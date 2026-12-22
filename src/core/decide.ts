@@ -12,8 +12,11 @@
 // Ties keep the order they came in (each product's own order, then the products' order), so the
 // list is stable as you work through it.
 
+import { betMissing, betWritten } from "./betsentence.ts";
+import type { Branch } from "./branches.ts";
 import { writtenOnly } from "./claimtext.ts";
-import type { Claim, GateItem } from "./types.ts";
+import { agentWord } from "./text.ts";
+import type { BoardChange, Claim, GateItem, PageInfo } from "./types.ts";
 
 export interface DecisionSource {
   product: string;
@@ -38,6 +41,12 @@ export interface Decision extends GateItem {
 // Setup the person can do for many products in one step.
 export const BATCH_ACTIONS = ["commit-check"] as const;
 export type BatchAction = (typeof BATCH_ACTIONS)[number];
+
+// Whether an item is a decision, so it counts in "Waiting on you". Setup (turning on the commit check,
+// connecting the tool that counts a prediction) is a chore: it's listed with the checks, and never adds
+// to a count. A change to the product that would count it is a decision: the person starts it.
+// A group is what its members are: each shape holds only decisions or only chores (shapeOf).
+export const isDecision = (t: Pick<GateItem, "kind" | "ref"> & { group?: Pick<GateItem, "kind" | "ref">[] }): boolean => (t.group ? t.group.some((m) => isDecision(m)) : t.kind !== "setup" && !(t.kind === "count" && t.ref?.change === undefined));
 
 // Whole days from `today` to `by` (both YYYY-MM-DD); negative once it's passed.
 export const daysLeftOf = (by: string | null | undefined, today: string): number | null => {
@@ -68,6 +77,80 @@ export const reconfirmItem = (c: Claim, days: number, places = 0): GateItem => (
   places,
 });
 
+// ------------------------------------------------------------------ an agent's changes, one item a run
+
+const RUN = "run-";
+const CHANGE = "change-at-";
+// An agent's board changes waiting for Keep or Undo: the run's id, or the one change's time when it
+// belongs to no run. Null for any other item.
+export const agentWork = (t: Pick<GateItem, "id">): { run: string } | { at: string } | null => (t.id.startsWith(RUN) ? { run: t.id.slice(RUN.length) } : t.id.startsWith(CHANGE) ? { at: t.id.slice(CHANGE.length) } : null);
+
+// "3 cards added, 1 changed", from the changes of one run read oldest first: a card added and then
+// removed is nothing.
+const didWords = (changes: BoardChange[]): string => {
+  const added = new Set<string>();
+  const changed = new Set<string>();
+  const removed = new Set<string>();
+  const lines = new Set<string>();
+  for (const h of changes) {
+    for (const c of h.added) added.add(c);
+    for (const c of h.changed) if (!added.has(c)) changed.add(c);
+    for (const c of h.removed) {
+      changed.delete(c);
+      if (!added.delete(c)) removed.add(c);
+    }
+    for (const l of h.lines ?? []) lines.add(l);
+  }
+  const parts = ([[added, "added"], [changed, "changed"], [removed, "removed"]] as const).flatMap(([s, w]) => (s.size ? [{ n: s.size, w }] : []));
+  if (parts.length) return parts.map((p, i) => `${p.n}${i ? "" : p.n === 1 ? " card" : " cards"} ${p.w}`).join(", ");
+  return lines.size ? `${lines.size} ${lines.size === 1 ? "line" : "lines"} drawn` : "The board changed";
+};
+
+// What agents changed on the board that nobody has kept or undone, one item per run: a run is judged
+// as one, on however many branches it touched. `history` is newest first; `runs` names each run.
+export const agentItems = (history: BoardChange[], runs: ReadonlyMap<string, { agent: string; prompt: string }>, branchName: (page: string) => string | null): GateItem[] => {
+  const groups = new Map<string, BoardChange[]>();
+  for (const h of history) {
+    if (h.settled) continue;
+    const id = h.run ? `${RUN}${h.run}` : `${CHANGE}${h.at}`;
+    groups.set(id, [h, ...(groups.get(id) ?? [])]);
+  }
+  return [...groups].map(([id, changes]) => {
+    const run = runs.get(changes[0]?.run ?? "");
+    const on = [...new Set(changes.flatMap((h) => (h.page ? [branchName(h.page)] : [])).filter((x): x is string => x !== null))];
+    const asked = (run?.prompt || changes.at(-1)?.why || "").trim();
+    return {
+      id,
+      kind: "proposal",
+      title: `Keep what ${agentWord(run?.agent ?? changes[0]?.by)} did? ${didWords(changes)}`,
+      sub: [on.length ? `On ${on.join(" and ")}.` : "", asked ? `“${asked.length > 140 ? `${asked.slice(0, 138)}…` : asked}”` : ""].filter(Boolean).join(" "),
+      ref: null,
+    };
+  });
+};
+
+// ------------------------------------------------------------------ what each branch waits on
+
+// The branch an item belongs to when it names one: `bet-<page>`, `call-<page>`, `count-<page>`,
+// `merge-<page>`. The open branch's own are "bet", "call" and "count".
+export const branchOf = (t: Pick<GateItem, "id" | "kind">): string | null => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? (/^(?:bet|call|count|merge)-(.+)$/.exec(t.id)?.[1] ?? null) : null);
+
+// The prediction to write, the test to call or the merge to make on main and each branch, one at a
+// time each, whichever branch is open. A test is called once its date has passed, the date the person
+// set: a kill Tract would make sooner is advice on the branch, not a decision, and once they keep it,
+// scale it or move the date the call is gone.
+export const branchItems = (pages: PageInfo[], open: string, branches: Pick<Branch, "id" | "recommend" | "verdict">[], today: string): GateItem[] =>
+  pages.flatMap((p): GateItem[] => {
+    const b = branches.find((x) => x.id === p.id);
+    const id = (kind: "bet" | "call") => (p.id === open ? kind : `${kind}-${p.id}`);
+    if (b?.recommend?.act === "merge") return [{ id: `merge-${p.id}`, kind: "call", title: `Merge ${p.name} into main?`, sub: b.recommend.why, ref: null }];
+    const bet = p.bet && { says: p.bet.says, test: { by: p.bet.by, pass: p.bet.pass } };
+    if (!bet?.says) return [{ id: id("bet"), kind: "bet", title: `Write the prediction for ${p.name}`, sub: "Without one, nothing says whether it worked.", ref: null }];
+    if (!betWritten(bet)) return [{ id: id("bet"), kind: "bet", title: `Finish the prediction for ${p.name}`, sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null }];
+    if (p.bet?.stage === "testing" && bet.test.by < today) return [{ id: id("call"), kind: "call", title: `Keep or kill ${p.name}?`, sub: b?.verdict.says ?? "", ref: null }];
+    return [];
+  });
+
 // How much a fact you vouch for weighs per place that states it, and the most that adds.
 const PER_PLACE = 8;
 const PLACES_CAP = 4;
@@ -92,6 +175,8 @@ const unblocks = (t: GateItem): number => {
       // A yes that's gone old weighs a little less than one never given.
       return t.id.startsWith("fact-lost-") ? 70 : (t.id.startsWith("fact-again-") ? 42 : 50) + PER_PLACE * Math.min(t.places ?? 0, PLACES_CAP);
     case "proposal":
+      // Board changes are already in place, so keeping them blocks nothing.
+      if (agentWork(t)) return 35;
       // Claude's fix to a fact stands in for the fact itself.
       return t.ref?.claim || t.ref?.proposals ? 70 : 55;
     case "find":
@@ -224,7 +309,7 @@ export const shapeOf = (d: GateItem): string => {
     case "fact":
       return d.id.startsWith("fact-lost-") ? "fact-lost" : d.id.startsWith("fact-again-") ? "fact-again" : "fact";
     case "proposal":
-      return d.ref?.claim ? "proposal-fact" : d.title.startsWith("New rule") ? "proposal-rule" : "proposal";
+      return agentWork(d) ? "run" : d.ref?.claim ? "proposal-fact" : d.title.startsWith("New rule") ? "proposal-rule" : "proposal";
     case "find":
       return d.ref?.signals ? "finds" : "find";
     case "advice":
@@ -237,9 +322,11 @@ export const shapeOf = (d: GateItem): string => {
       return d.title.startsWith("Waiting on your merge") ? "change-merge" : d.title.startsWith("Couldn't prepare") ? "change-failed" : d.title.startsWith("Closed without merging") ? "change-closed" : "change";
     case "asked":
       return d.id.startsWith("maybe-shipped-") ? "asked-maybe" : "asked";
-    case "alert":
     case "call":
+      return d.id.startsWith("merge-") ? "merge" : "call";
     case "count":
+      return isDecision(d) ? "count-change" : "count";
+    case "alert":
     case "ship":
       return d.kind;
   }
@@ -247,10 +334,13 @@ export const shapeOf = (d: GateItem): string => {
 
 // What a group of each shape says, with how many there are.
 const GROUP_TITLE: Record<string, (n: number) => string> = {
-  call: (n) => `${n} tests have ended. Keep or kill each one?`,
-  bet: (n) => `${n} products have no bet yet`,
-  "bet-finish": (n) => `${n} bets have no stop rule or date yet`,
-  count: (n) => `${n} bets have never been counted`,
+  call: (n) => `${n} predictions to keep or kill`,
+  merge: (n) => `${n} branches to merge into main`,
+  bet: (n) => `${n} predictions to write`,
+  "bet-finish": (n) => `${n} predictions with no stop rule or date yet`,
+  count: (n) => `${n} predictions to count for the first time`,
+  "count-change": (n) => `${n} changes that would count a prediction`,
+  run: (n) => `${n} agent runs to keep or undo`,
   "copy-read": (n) => `${n} drafts to read`,
   "copy-send": (n) => `${n} approved pieces to send`,
   "copy-publish": (n) => `${n} approved pieces to publish`,
@@ -272,7 +362,7 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   "change-merge": (n) => `${n} pull requests waiting on your merge`,
   "change-failed": (n) => `${n} changes Claude couldn't prepare`,
   "change-closed": (n) => `${n} pull requests closed without merging`,
-  "setup-commit-check": (n) => `${n} products: check facts on every commit. Set it up for all?`,
+  "setup-commit-check": (n) => `${n} products: check facts on every commit`,
 };
 const BATCH: Record<string, BatchAction> = { "setup-commit-check": "commit-check" };
 
@@ -305,7 +395,7 @@ export const groupDecisions = (ranked: Decision[]): Decision[] => {
     if (done.has(k)) continue;
     done.add(k);
     const products = [...new Map(members.map((m) => [m.product, m.name])).values()];
-    const title = GROUP_TITLE[k]?.(k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k.startsWith("asked") || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
+    const title = GROUP_TITLE[k]?.(k.startsWith("bet") || k === "call" || k.startsWith("count") || k === "merge" || k === "run" || k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k.startsWith("asked") || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
     out.push({
       id: `group-${k}`,
       kind: d.kind,

@@ -107,13 +107,16 @@ export interface Branch {
   mergeable: boolean;
   // Prediction against what happened, in one plain line, and how it reads.
   verdict: { says: string; tone: "early" | "ahead" | "behind" | "none" | "done"; directional: boolean };
-  // What Tract would do, never done for the person: keep going, kill it, or merge it.
+  // What Tract would do, never done for the person: keep going, kill it, or merge it. Keep and kill are
+  // about a test still running: once the person has called it (scaling, holding), only a merge is left.
   recommend: { act: "keep" | "kill" | "merge"; why: string } | null;
   merged: { on: string; why: string; by?: string } | null;
 }
 
 const RANK: Record<RelationshipStage, number> = { asked: 0, told: 1, tried: 2, paid: 3, left: 4 };
 const day = (s: string): string => s.slice(0, 10);
+// "2027-02-01" as "Feb 1".
+const shortDay = (s: string): string => new Date(`${day(s)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const daysBetween = (from: string, to: string): number => Math.round((Date.parse(day(to)) - Date.parse(day(from))) / 86_400_000);
 
 // The page a piece of copy belongs to: its own, or main for copy from before pages.
@@ -200,7 +203,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       if (status === "merged") return { says: `Merged into main ${mergedInfo?.on ?? ""}${mergedInfo?.by ? ` by ${mergedInfo.by}` : ""}`.replace(/\s+/g, " ").trim(), tone: "done", directional: false };
       if (status === "killed") return { says: bet?.killedBy ? `Killed by ${bet.killedBy}` : "Killed", tone: "done", directional: false };
       if (!prediction) return { says: "No prediction yet: write what you expect before anything goes out.", tone: "none", directional };
-      if (!since) return { says: `Predicts ${prediction.pass || prediction.says}. Nothing has gone out yet.`, tone: "early", directional };
+      if (!since) return { says: `Predicts ${prediction.pass || prediction.says}${prediction.by ? ` by ${shortDay(prediction.by)}` : ""}. Nothing has gone out yet.`, tone: "early", directional };
       const of = prediction.of;
       const late = prediction.by && input.today > prediction.by;
       if (of !== null && n >= of) return { says: `${n} of ${of}: the prediction held${directional ? " (directional: fewer than 20 people reached)" : ""}.`, tone: "ahead", directional };
@@ -211,7 +214,7 @@ export const branchesOf = (input: BranchInput): Branch[] => {
     const recommend = ((): Branch["recommend"] => {
       if (isMain || status === "merged" || status === "killed") return null;
       if (mergeable) return { act: "merge", why: `${Math.max(paidHere, results.payment ?? 0)} paid through it. Merge folds its buyer, promise and price into main.` };
-      if (verdict.tone === "behind") {
+      if (verdict.tone === "behind" && bet?.stage === "testing") {
         // A big gap is a kill; a small one on a small sample is keep and reach more people.
         const gap = prediction?.of ? n / prediction.of : 0;
         return gap < 0.34 ? { act: "kill", why: "A big gap. Killing it frees its sends for another branch." } : { act: "keep", why: "Close enough to keep going: reach more people." };
@@ -285,8 +288,8 @@ export const suggestPrediction = (offer: Branch["offer"], now: Date = new Date()
   const short = /s$/.test(head) ? head : `${head}s`;
   const Short = short.charAt(0).toUpperCase() + short.slice(1);
   const price = paid?.says.split(" pay ").pop();
-  if (price) return { says: `${Short} pay ${price}: 6 of 20 reply, 2 pay`, test: { by: day, pass: `2 paying ${short}` } };
-  return { says: `${Short} say they need this: 6 of 20 reply`, test: { by: day, pass: `6 replies from ${short}` } };
+  if (price) return { says: `${Short} pay ${price}`, test: { by: day, pass: `2 paying ${short}` } };
+  return { says: `${Short} say they need this`, test: { by: day, pass: `6 replies from ${short}` } };
 };
 
 // How your predictions did, across every branch that's been called: killed, merged, or past its date
@@ -315,7 +318,7 @@ export const calibrationOf = (branches: Pick<Branch, "id" | "name" | "main" | "s
   const lean = ratio === null ? null : ratio < 80 ? "hot" : ratio > 125 ? "cold" : "close";
   const n = called.length;
   const says = !n
-    ? "No branch called yet. Your first prediction is scored on its date."
+    ? "No prediction has reached its date yet. Each is scored on its date."
     : `${n} branch${n === 1 ? "" : "es"} called: you predicted ${predicted}, ${got} came back (${ratio}%). ${lean === "hot" ? "You run hot: predict lower." : lean === "cold" ? "You run cold: aim higher." : "Close to right."}${n < CALIBRATION_MIN ? " Directional until 5 are called." : ""}`;
   return { called, predicted, got, ratio, lean, says };
 };
@@ -331,17 +334,27 @@ export const laneOrder = (branches: Branch[]): Branch[] => {
 
 // What each branch needs from you, in the order it matters: a merge or kill Tract would make, drafts
 // that can't go out, a prediction to write, then when the next one gets judged. The Inbox in the rail
-// holds every item; this is the same work read lane by lane. For the branches view.
+// holds every item; this is the same work read lane by lane. For an agent's get_branches.
 export type BranchDecision = { id: string; text: string; tone: "act" | "warn" | "wait" };
+// What stands on each branch that nobody has to decide: drafts that can't go out, and a prediction
+// still being judged. The app shows these under the decisions, which it reads from what waits on you.
+export const branchNotes = (lanes: Branch[], blocked: Record<string, { n: number; why: string }>, mainId: string | null): BranchDecision[] => {
+  const running = lanes.filter((b) => b.status !== "killed" && b.status !== "merged");
+  return [
+    ...running.flatMap((b): BranchDecision[] => {
+      const stuck = blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined);
+      return stuck?.n ? [{ id: b.id, text: `${stuck.n} draft${stuck.n === 1 ? "" : "s"} on ${b.name} can't go out`, tone: "warn" }] : [];
+    }),
+    ...running.flatMap((b): BranchDecision[] => (b.prediction && b.verdict.tone === "early" && b.since ? [{ id: b.id, text: `${b.name}: ${b.verdict.says.replace(/\.$/, "")}`, tone: "wait" }] : [])),
+  ];
+};
 export const branchDecisions = (lanes: Branch[], blocked: Record<string, { n: number; why: string }>, mainId: string | null): BranchDecision[] => {
-  const out: (BranchDecision & { rank: number })[] = [];
-  for (const b of lanes) {
-    if (b.status === "killed" || b.status === "merged") continue;
-    if (b.recommend) out.push({ id: b.id, text: `Tract would ${b.recommend.act} ${b.name}`, tone: "act", rank: 0 });
-    const stuck = blocked[b.id] ?? (b.main && mainId ? blocked[mainId] : undefined);
-    if (stuck?.n) out.push({ id: b.id, text: `${stuck.n} draft${stuck.n === 1 ? "" : "s"} on ${b.name} can't go out`, tone: "warn", rank: 1 });
-    if (!b.prediction && !b.main) out.push({ id: b.id, text: `Write what you expect from ${b.name}`, tone: "warn", rank: 2 });
-    else if (b.prediction && b.verdict.tone === "early" && b.since) out.push({ id: b.id, text: `${b.name}: ${b.verdict.says.replace(/\.$/, "")}`, tone: "wait", rank: 3 });
-  }
-  return out.sort((a, b) => a.rank - b.rank).map(({ id, text, tone }) => ({ id, text, tone }));
+  const running = lanes.filter((b) => b.status !== "killed" && b.status !== "merged");
+  const notes = branchNotes(lanes, blocked, mainId);
+  return [
+    ...running.flatMap((b): BranchDecision[] => (b.recommend ? [{ id: b.id, text: `Tract would ${b.recommend.act} ${b.name}`, tone: "act" }] : [])),
+    ...notes.filter((n) => n.tone === "warn"),
+    ...running.flatMap((b): BranchDecision[] => (!b.prediction && !b.main ? [{ id: b.id, text: `Write what you expect from ${b.name}`, tone: "warn" }] : [])),
+    ...notes.filter((n) => n.tone === "wait"),
+  ];
 };

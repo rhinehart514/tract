@@ -93,7 +93,7 @@ test("what waits on you leads the rail, and opens in it", async ({ page }) => {
 
 test("the product menu and the rail's waiting list count one thing, and the pill only the checks", async ({ page }) => {
   // The pill counts the checks; what waits on you is in the rail, so it isn't counted twice.
-  await expect(page.getByRole("button", { name: /^To look at: (\d+ checks? to look at|All clear)(, \d+ failing)?$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Waiting on you and checks: ((\d+ waiting on you( · \d+ checks?)?)|\d+ checks? to look at|All clear)(, \d+ failing)?$/ })).toBeVisible();
   const waiting = page.getByRole("region", { name: "Waiting on you" });
   const heading = await waiting.getByRole("heading").textContent();
   const inbox = Number(/· (\d+)/.exec(heading ?? "")?.[1] ?? 0);
@@ -392,8 +392,8 @@ test("Settings opens from the portfolio home, with a product's tools to pick", a
   await expect(sheet.getByRole("region", { name: "You" })).toBeVisible();
 });
 
-test("the GTM's name and the replay and checkpoint controls stay out of the way with one GTM", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /^GTM:/ })).toHaveCount(0);
+test("the top bar always says which branch is open; replay and checkpoints stay out of the way with one", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /^Branch:/ })).toBeVisible();
   await page.getByRole("button", { name: /^Activity/ }).click();
   await expect(page.getByRole("button", { name: "Replay today" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Checkpoints" })).toHaveCount(0);

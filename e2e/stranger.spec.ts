@@ -322,8 +322,10 @@ test("steps 13 to 15: tract start says what it did with the digest, prints no de
     // Step 13: on a Mac, the digest is turned on, or the start says it was left off and how to turn it on.
     if (process.platform === "darwin") expect(said).toContain("Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on.");
     // It tells Claude Code, in the repo's own rules, not to say yes for the person.
-    expect(said).toContain("deny Bash(tract facts confirm *)");
-    expect((JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8")) as { permissions: { deny: string[] } }).permissions.deny).toContain("Edit(**/*.tract)");
+    // The start names the file and what the rules stop; the rules themselves are in it.
+    expect(said).toMatch(/\.claude\/settings\.json \(new, \d+ deny rules: agents can't confirm facts, merge, or edit the \.tract file\)/);
+    const deny = (JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
+    expect(deny).toEqual(expect.arrayContaining(["Edit(**/*.tract)", "Bash(tract facts confirm *)"]));
     // Step 14: every link it prints answers.
     const links = said.match(/https?:\/\/[^\s)]+/g) ?? [];
     expect(links.length).toBeGreaterThan(0);

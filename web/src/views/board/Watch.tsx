@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { amount, Sparkline } from "@/lib/arch";
 import { unquote } from "@core/claimtext.ts";
+import { isDecision } from "@core/decide.ts";
 import { realDrop } from "@core/noise.ts";
 import { ago } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
@@ -28,14 +29,14 @@ const time = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(
 // counted on its own so its number is the one the Inbox (and the product menu, and the home) shows.
 // It opens right under itself, a short read, not a sheet.
 export const lookWords = (waiting: number, checks: number): string =>
-  waiting && checks ? `${waiting} waiting · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
+  waiting && checks ? `${waiting} waiting on you · ${plural(checks, "check")}` : waiting ? `${waiting} waiting on you` : checks ? `${plural(checks, "check")} to look at` : "All clear";
 
-// The pill's name for screen readers: its visible words, after "To look at:", and how many of the
+// The pill's name for screen readers: its visible words, after "Waiting on you and checks:", and how many of the
 // checks are red when some are (the colour says it on screen). Built from the same counts as the
 // words, so the two never disagree.
 export const lookName = (waiting: number, checks: GtmChecks): string => {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
-  return `To look at: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
+  return `Waiting on you and checks: ${lookWords(waiting, checks.checks.length)}${reds ? `, ${reds} failing` : ""}`;
 };
 
 export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }: { checks: GtmChecks; waiting?: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
@@ -50,7 +51,7 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
         {lookWords(waiting, checks.checks.length)}
       </PopoverTrigger>
-      <PopoverContent title="To look at" hideTitle>
+      <PopoverContent title="Waiting on you and checks" hideTitle>
         {children}
       </PopoverContent>
     </Popover>
@@ -59,7 +60,8 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
 
 const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />);
 
-export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
+// `chores`: checks that are setup still to do; each opens where it's done.
+export function ChecksPanel({ checks, chores, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; chores: string[]; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
   // A check's detail folds under it: Show can only open one place, and some checks (several numbers,
   // facts nobody vouched for) have no one place to open.
@@ -67,6 +69,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
   return (
     <section aria-label="Checks" className="space-y-2 border-t border-border px-2 pt-2 pb-3">
       <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">Checks</h2>
+      {checks.checks.length > 0 && <p className="px-2 text-xs text-muted-foreground">Things Tract noticed. None of them is a decision, so they aren't in Waiting on you.</p>}
       {checks.checks.length === 0 ? (
         <p className="flex items-center gap-2 px-2 text-sm text-foreground">
           <CircleCheck className="size-4 text-success" aria-hidden="true" /> Everything passes.
@@ -75,7 +78,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
         <ul className="space-y-1" aria-label="What to fix">
           {checks.checks.map((c) => {
             // A check on the bet opens the bet, where it's fixed.
-            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet"));
+            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet") || chores.includes(c.id));
             return (
             <li key={c.id}>
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">
@@ -335,7 +338,7 @@ export function ActivityPanel({
       </div>
 
       {waiting.length > 0 && (
-        <Section title={`Waiting on you · ${waiting.length} run${waiting.length === 1 ? "" : "s"}`}>
+        <Section title={`Claude's changes to keep · ${waiting.length}`}>
           <div className="space-y-2.5">
             {waiting.map((r) => (
               <RunCard key={r.id} run={r} nodes={nodes} onCard={onCard} onKeep={() => onKeepRun(r.id)} onUndo={() => onUndoRun(r.id)} busy={busy} />
@@ -550,12 +553,12 @@ export function useNotify(ws: Workspace): () => void {
   const seen = useRef<{ product: string; done: Set<number>; waiting: Set<string> } | null>(null);
   useEffect(() => {
     const done = new Set(ws.requests.filter((r) => r.status === "done" || r.status === "failed").map((r) => r.id));
-    const waiting = new Set(ws.waiting.map((w) => w.id));
+    const waiting = new Set(ws.waiting.filter(isDecision).map((w) => w.id));
     const was = seen.current;
     seen.current = { product: ws.product, done, waiting };
     if (!was || was.product !== ws.product || !document.hidden || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     for (const r of ws.requests) if (done.has(r.id) && !was.done.has(r.id)) new Notification(r.status === "failed" ? "An ask didn't finish" : "Claude finished", { body: r.asked || r.instruction.slice(0, 120), tag: `tract-ask-${r.id}` });
-    const fresh = ws.waiting.filter((w) => !was.waiting.has(w.id));
+    const fresh = ws.waiting.filter((w) => isDecision(w) && !was.waiting.has(w.id));
     if (fresh[0]) new Notification(fresh.length === 1 ? "Waiting on you" : `${fresh.length} things wait on you`, { body: fresh[0].title, tag: `tract-wait-${ws.product}` });
   }, [ws]);
   // Asked once, from a click (browsers only allow it then).

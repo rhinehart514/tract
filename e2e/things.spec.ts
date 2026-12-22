@@ -79,7 +79,7 @@ test("one board: a page's card says its facts at a glance, and its panel shows t
   await expect(page.getByRole("radio", { name: "Things" })).toHaveCount(0);
   await settled(page);
   // The card leads with what Tract read from its page, not a sentence.
-  await expect(cardNamed(page, "strelva.com").first()).toContainText(/\d+ facts? · \d+ (to check|proven)/);
+  await expect(cardNamed(page, "strelva.com").first()).toContainText(/\d+ facts? · \d+ (not proven yet|proven)/);
   await shot(page, "1-strelva-board");
 
   await openCard(page, "strelva.com");
@@ -146,7 +146,7 @@ test("the top bar and the rail take a mouse: nothing invisible sits over what wa
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/p/strelva");
     await page.reload();
-    const pill = page.getByRole("button", { name: /^To look at:/ });
+    const pill = page.getByRole("button", { name: /^Waiting on you and checks:/ });
     // What a real mouse would land on is the control itself, not a layer over it.
     const hit = await pill.evaluate((el) => {
       const r = el.getBoundingClientRect();

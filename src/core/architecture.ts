@@ -1,6 +1,6 @@
 // Pure operations on a board: check it, and place cards that have no position yet.
 
-import type { ArchEdge, ArchNode, Architecture, NodeKind } from "./types.ts";
+import { SURFACE_TYPES, type ArchEdge, type ArchNode, type Architecture, type NodeKind } from "./types.ts";
 
 export const problems = (a: Architecture): string[] => {
   const out: string[] = [];
@@ -8,7 +8,7 @@ export const problems = (a: Architecture): string[] => {
   for (const n of a.nodes) {
     if (ids.has(n.id)) out.push(`Two nodes share the id "${n.id}".`);
     ids.add(n.id);
-    if (n.kind === "surface" && !n.surface) out.push(`Surface "${n.id}" needs a surface type.`);
+    if (n.kind === "surface" && !n.surface) out.push(`Surface "${n.id}" needs a surface type: set surface to ${SURFACE_TYPES.join(", ").replace(/, (?=[^,]*$)/, " or ")}.`);
   }
   const frames = new Set<string>();
   for (const f of a.frames ?? []) {

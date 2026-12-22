@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 export type PaletteItem = {
   id: string;
-  group: "Cards" | "Copy" | "GTMs" | "Facts" | "Commands";
+  group: "Cards" | "Copy" | "Branches" | "Facts" | "Commands";
   label: string;
   meta?: string;
   // More words it answers to, never shown: a card's line and kind ("price" finds a pay step).
@@ -24,7 +24,7 @@ export type PaletteItem = {
   ask?: () => void;
 };
 
-const GROUPS: PaletteItem["group"][] = ["Cards", "Copy", "GTMs", "Facts", "Commands"];
+const GROUPS: PaletteItem["group"][] = ["Cards", "Copy", "Branches", "Facts", "Commands"];
 
 // Where the query sits in the label, ignoring case; -1 when it doesn't.
 const at = (label: string, q: string) => (q ? label.toLowerCase().indexOf(q.toLowerCase()) : 0);
@@ -51,8 +51,8 @@ function RowIcon({ item }: { item: PaletteItem }) {
   return <Hash className={cls} aria-hidden="true" />;
 }
 
-export function CommandPalette({ open, onOpenChange, items: given, commands = [], hide = [] }: { open: boolean; onOpenChange: (open: boolean) => void; items: PaletteItem[]; commands?: { id: string; label: string; keys?: string; run: () => void }[]; hide?: string[] }) {
-  const items = useMemo(() => [...given, ...commands.filter((c) => !hide.includes(c.id)).map((c): PaletteItem => ({ id: `cmd-${c.id}`, group: "Commands", label: c.label, keys: c.keys, icon: "command", run: c.run }))], [given, commands, hide]);
+export function CommandPalette({ open, onOpenChange, items: given, commands = [], hide = [] }: { open: boolean; onOpenChange: (open: boolean) => void; items: PaletteItem[]; commands?: { id: string; label: string; terms?: string; keys?: string; run: () => void }[]; hide?: string[] }) {
+  const items = useMemo(() => [...given, ...commands.filter((c) => !hide.includes(c.id)).map((c): PaletteItem => ({ id: `cmd-${c.id}`, group: "Commands", label: c.label, terms: c.terms, keys: c.keys, icon: "command", run: c.run }))], [given, commands, hide]);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -138,7 +138,7 @@ export function CommandPalette({ open, onOpenChange, items: given, commands = []
                   run(current, e.metaKey || e.ctrlKey);
                 }
               }}
-              placeholder="Find a card, copy, a GTM, a fact, or a command"
+              placeholder="Find a card, copy, a branch, a fact, or a command"
               role="combobox"
               aria-expanded="true"
               aria-controls="palette-list"

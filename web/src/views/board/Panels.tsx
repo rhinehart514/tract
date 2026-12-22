@@ -5,10 +5,10 @@
 
 import { localDay } from "@core/dates.ts";
 import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
-import { ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
+import { Check, ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
-import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type Bet, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
+import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
 import { daysTo, dueWords, Ring } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -30,12 +30,12 @@ function Heading({ children, action }: { children: string; action?: React.ReactN
   );
 }
 
-// The GTMs in the file. Opening one makes its board the one everything works on.
+// Main and the branches in the file. Opening one makes its board the one everything works on.
 export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws: Workspace; onChanged: () => void; onError: (m: string) => void; onCompare?: () => void; onOpened?: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const run = (p: Promise<unknown>) => void p.then(onChanged, (e: Error) => onError(e.message));
   return (
-    <section aria-label="GTMs" className="px-2 pt-2 pb-3">
+    <section aria-label="Branch list" className="px-2 pt-2 pb-3">
       <Heading
         action={
           <span className="flex items-center gap-1">
@@ -45,19 +45,19 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
             </button>
           )}
           <Menu>
-            <Tooltip label="New GTM">
-              <MenuTrigger render={<Button variant="ghost" size="icon" className="size-6 rounded-item text-muted-foreground" aria-label="New GTM" />}>
+            <Tooltip label="New branch">
+              <MenuTrigger render={<Button variant="ghost" size="icon" className="size-6 rounded-item text-muted-foreground" aria-label="New branch" />}>
                 <Plus className="size-3.5" />
               </MenuTrigger>
             </Tooltip>
             <MenuContent>
-              <MenuItem onClick={() => void api.addPage(ws.product, "New GTM", false).then((w) => {
+              <MenuItem onClick={() => void api.addPage(ws.product, "New branch", false).then((w) => {
                     onChanged();
                     setRenaming(w.page);
                   }, (e: Error) => onError(e.message))}>
-                <FileText /> Blank GTM
+                <FileText /> Blank branch
               </MenuItem>
-              <MenuItem onClick={() => void api.addPage(ws.product, `${ws.pages.find((p) => p.id === ws.page)?.name ?? "GTM"} copy`, true).then((w) => {
+              <MenuItem onClick={() => void api.addPage(ws.product, `${ws.pages.find((p) => p.id === ws.page)?.name ?? "Main"} copy`, true).then((w) => {
                     onChanged();
                     setRenaming(w.page);
                   }, (e: Error) => onError(e.message))}>
@@ -68,7 +68,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
           </span>
         }
       >
-        GTMs
+        Branches
       </Heading>
       <ul className="space-y-px">
         {ws.pages.map((p) => {
@@ -79,7 +79,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
                 <input
                   autoFocus
                   defaultValue={p.name}
-                  aria-label="GTM name"
+                  aria-label="Branch name"
                     onFocus={(e) => e.currentTarget.select()}
                   className="h-7 w-full rounded-item bg-background px-2 text-[13px] ring-1 ring-selection outline-none"
                   onBlur={(e) => {
@@ -121,7 +121,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
                     <MenuItem onClick={() => setRenaming(p.id)}>Rename</MenuItem>
                     <MenuSeparator />
                     <MenuItem disabled={ws.pages.length < 2} onClick={() => run(api.removePage(ws.product, p.id))} className="text-destructive">
-                      <Trash2 /> Delete GTM
+                      <Trash2 /> Delete branch
                     </MenuItem>
                   </MenuContent>
                 </Menu>
@@ -137,7 +137,7 @@ export function PagesList({ ws, onChanged, onError, onCompare, onOpened }: { ws:
 // A GTM's ring: its bet's count against its target; red once killed, empty with no bet.
 function GtmRing({ bet }: { bet: PageInfo["bet"] }) {
   const v = bet?.of ? (bet.n ?? 0) / bet.of : 0;
-  return <Ring value={v} size={28} stroke={3} tone={bet?.stage === "killed" ? "dead" : "ink"} label={bet?.of ? `${bet.n ?? 0} of ${bet.of}` : "No bet yet"} />;
+  return <Ring value={v} size={28} stroke={3} tone={bet?.stage === "killed" ? "dead" : "ink"} label={bet?.of ? `${bet.n ?? 0} of ${bet.of}` : "No prediction yet"} />;
 }
 const soon = (bet: PageInfo["bet"]): boolean => {
   const d = daysTo(bet?.by ?? "");
@@ -145,11 +145,11 @@ const soon = (bet: PageInfo["bet"]): boolean => {
 };
 // "3 of 10 paid · 6d left", "Killed", or how many cards it has when there's no bet yet.
 const betLine = (bet: PageInfo["bet"], cards: number): string => {
-  if (!bet) return `No bet yet · ${plural(cards, "card")}`;
+  if (!bet) return `No prediction yet · ${plural(cards, "card")}`;
   if (bet.stage === "killed") return "Killed";
   if (bet.stage === "scaling") return "Scaling";
   // Nothing has counted it yet: say so, never a 0 nobody counted.
-  if (bet.n === null && !bet.tally.length) return ["Not counted", dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
+  if (bet.n === null && !bet.tally.length) return ["Nothing counted yet", dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
   const count = bet.of ? `${bet.n ?? 0} of ${bet.of}${bet.per ? " a week" : ""}` : "Testing";
   const due = dueWords(daysTo(bet.by));
   const p = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }), per: bet.per ?? null, weeks: bet.n !== null ? [bet.n] : [] }, localDay());
@@ -160,7 +160,8 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
 export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2, person: MessageCircleReply };
 
 // What waits on you, each in a few words, pointing at what it's about. Opening one shows it in the right panel.
-export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {
+// `cleared`: the last one that left the list, so a decision you just made reads as done even when another takes its place.
+export function InboxList({ items, open, onOpen, cleared = null }: { items: GateItem[]; cleared?: GateItem | null; open: string | null; onOpen: (item: GateItem) => void }) {
   return (
     <section aria-label="Waiting on you" className="px-2 pt-2 pb-1">
       <Heading>{`Waiting on you${items.length ? ` · ${items.length}` : ""}`}</Heading>
@@ -176,15 +177,42 @@ export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet
                 <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
                   <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
                   {/* A few words a row; the full wording and its detail open in the panel. */}
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t, bet)}</span>
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t)}</span>
                 </button>
               </li>
             );
           })}
         </ul>
       )}
+      <Cleared item={cleared} />
     </section>
   );
+}
+
+// The decision that just left the list, by name.
+export function Cleared({ item }: { item: GateItem | null }) {
+  return (
+    <p role="status" className={cn(item && "flex items-center gap-2.5 px-2 py-1.5 text-xs text-muted-foreground")}>
+      {item && (
+        <>
+          <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Cleared: {shortOf(item)}</span>
+        </>
+      )}
+    </p>
+  );
+}
+// Which decision left the list last, on this product and branch. One that comes back (Undo) isn't cleared.
+export function useCleared(scope: string, items: GateItem[]): GateItem | null {
+  const [seen, setSeen] = useState<{ scope: string; items: GateItem[]; cleared: GateItem | null }>({ scope, items, cleared: null });
+  const same = seen.items.length === items.length && seen.items.every((t, i) => t.id === items[i]?.id);
+  if (seen.scope !== scope) setSeen({ scope, items, cleared: null });
+  else if (!same) {
+    const here = new Set(items.map((t) => t.id));
+    const left = seen.items.find((t) => !here.has(t.id));
+    setSeen({ scope, items, cleared: left ?? (seen.cleared && here.has(seen.cleared.id) ? null : seen.cleared) });
+  }
+  return seen.scope === scope ? seen.cleared : null;
 }
 
 // The open GTM's layers: each frame with the cards inside it, then the cards in no frame.
@@ -214,7 +242,7 @@ export function LayersList({ arch, selected, onSelect }: { arch: Architecture; s
     <section aria-label="Layers" className="px-2 pt-2 pb-3">
       <Heading>Layers</Heading>
       {arch.nodes.length === 0 ? (
-        <p className="px-2 text-xs text-muted-foreground">Nothing on this GTM yet.</p>
+        <p className="px-2 text-xs text-muted-foreground">Nothing on this branch yet.</p>
       ) : (
         <ul className="space-y-px">
           {frames.map((f) => (

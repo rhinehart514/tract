@@ -95,35 +95,35 @@ test("the branches view: lanes from the file, a prediction written from its lane
   // It opens on what waits on you, and how your predictions have done.
   const decisions = page.getByRole("region", { name: "What your branches need" });
   await expect(decisions).toBeVisible();
-  await expect(decisions.getByRole("button", { name: "Write what you expect from Freelancers" })).toBeVisible();
+  await expect(decisions.getByRole("button", { name: "Write the prediction for Freelancers" })).toBeVisible();
   // How your predictions have done: none called yet, or the ones another test already merged.
-  await expect(decisions).toContainText(/No branch called yet|branch(es)? called: you predicted/);
+  await expect(decisions).toContainText(/No prediction has reached its date yet|branch(es)? called: you predicted/);
 
   // Each branch is a lane drawn from what happened: five said it, one was told.
   const agencies = view.getByRole("group", { name: "Branch: Agencies at $49" });
-  await expect(agencies.getByLabel("Said it: 5")).toBeVisible();
+  await expect(agencies.getByLabel("Asked: 5")).toBeVisible();
   await expect(agencies.getByLabel("Told: 1")).toBeVisible();
   await expect(view.getByRole("group", { name: /^Main: / })).toBeVisible();
   await page.waitForTimeout(1800);
 
   // The branch with no prediction: write it from its lane; it lands in the .tract file and redraws.
   const freelancers = view.getByRole("group", { name: "Branch: Freelancers" });
-  await expect(freelancers.getByLabel("Said it: 2")).toBeVisible();
-  await freelancers.getByRole("button", { name: "Write the prediction" }).click();
+  await expect(freelancers.getByLabel("Asked: 2")).toBeVisible();
+  // From the list of what waits: its row opens the same form.
+  await decisions.getByRole("button", { name: "Write the prediction for Freelancers" }).click();
   const form = page.getByRole("form", { name: "Prediction for Freelancers" });
-  await form.getByRole("button", { name: "Edit" }).click();
-  await form.getByLabel("What you expect").fill("Freelancers say yes: 1 of 2 reply");
-  await form.getByLabel("Pass line").fill("1 reply");
+  await form.getByLabel("What has to be true (optional)").fill("Freelancers say yes: 1 of 2 reply");
+  await form.getByLabel("The number that gets scored").fill("1 reply");
   await form.getByLabel("By").fill("2027-01-31");
   await page.waitForTimeout(400);
-  await form.getByRole("button", { name: "Use it" }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(freelancers.getByText(/Predicts 1 reply/)).toBeVisible();
-  await expect(decisions.getByRole("button", { name: "Write what you expect from Freelancers" })).toHaveCount(0);
+  await expect(decisions.getByRole("button", { name: "Write the prediction for Freelancers" })).toHaveCount(0);
   await expect.poll(() => readFileSync(FILE, "utf8").includes("Freelancers say yes: 1 of 2 reply")).toBe(true);
   await page.waitForTimeout(1500);
 
   // Zoom into a stage: its people by name, and what they said where they said it.
-  await agencies.getByRole("button", { name: "Zoom in on Said it" }).click();
+  await agencies.getByRole("button", { name: "Zoom in on Asked" }).click();
   const omar = agencies.getByRole("button", { name: "Omar Haddad" });
   await expect(omar).toBeVisible();
   await page.waitForTimeout(500);
@@ -174,6 +174,27 @@ test("the branches view: lanes from the file, a prediction written from its lane
   await expect(page.getByText(/changed since you opened it/)).toHaveCount(0);
   await expect(page.getByLabel("Your note: Second thought")).toBeVisible();
   await page.unroute(`**/api/products/${P}/scratch`);
+});
+
+// A person starts a branch from the app, the same one change from main an agent's branch_from_main
+// makes: before, the view said "Fork one from main" with no control to do it.
+test("a person starts a branch from main in the app: one change, who to look for, and it lands in the file", async ({ page }) => {
+  await page.goto("/#/p/strelva");
+  await page.evaluate(() => localStorage.setItem("tract:layout", "branches"));
+  await page.reload();
+  const decisions = page.getByRole("region", { name: "What your branches need" });
+  await decisions.getByRole("button", { name: "New branch" }).click();
+  const form = page.getByRole("form", { name: "New branch from main" });
+  await form.getByLabel("Branch name").fill("Solo founders");
+  await form.getByRole("radio", { name: "Buyer" }).click();
+  await form.getByLabel("The new buyer").fill("Solo founders shipping client sites");
+  await form.getByLabel("Who to look for").fill("solo founders asking how to get client sign-off faster");
+  await form.getByRole("button", { name: "Start the branch" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Solo founders/ }).first()).toBeVisible();
+  await expect.poll(() => readFileSync(FILE, "utf8").includes("name: Solo founders shipping client sites"), { timeout: 5000 }).toBe(true);
+  // Main stays open: the top bar still says so.
+  await expect(page.getByRole("button", { name: /^Branch: / })).toBeVisible();
 });
 
 // The same branches inline in a harness thread (T3 Code draws MCP Apps): get_branches over MCP, its
@@ -237,10 +258,10 @@ test.describe("inline in a harness thread", () => {
     await expect(app.getByRole("list", { name: "What your branches need" })).toBeVisible();
     await expect(app.getByRole("button", { name: /^Main: / })).toBeVisible();
     const agencies = app.getByRole("button", { name: "Branch: Agencies at $49" });
-    await expect(agencies).toContainText("5Said it");
+    await expect(agencies).toContainText("5Asked");
     await expect(agencies).toContainText("1Told");
     await expect(app.getByRole("button", { name: "Branch: Freelancers" })).toContainText("0 of 1 by 2027-01-31");
-    await expect(app.getByText(/No branch called yet|branch(es)? called: you predicted/)).toBeVisible();
+    await expect(app.getByText(/No prediction has reached its date yet|branch(es)? called: you predicted/)).toBeVisible();
     await expect(app.getByText(/As of \d{4}-\d\d-\d\d \d\d:\d\d UTC/)).toBeVisible();
     // The frame grows to the page: the host was told its height.
     await expect.poll(async () => (await sent(page, "ui/notifications/size-changed")).length).toBeGreaterThan(0);

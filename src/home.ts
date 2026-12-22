@@ -18,9 +18,10 @@ import type { DecisionSource } from "./core/decide.ts";
 import type { WorkspaceStore } from "./core/store.ts";
 import type { PortfolioRow, ProductSummary } from "./core/types.ts";
 import { str } from "./shared/sql.ts";
+import { readPath } from "./truth/files.ts";
 
 // Bump when what a row holds changes shape: every kept row is worked out again.
-const VERSION = "4";
+const VERSION = "6";
 // Products worked out at once when several changed (a new day, the first read after an upgrade).
 const WORKERS = 6;
 
@@ -74,7 +75,12 @@ const tractStamp = (dir: string): string => {
   try {
     return readdirSync(dir)
       .filter((f) => f.endsWith(".tract"))
-      .map((f) => `${f}:${stamp(join(dir, f))}`)
+      .map((f) => {
+        // A dev build reads its own copy of the file: its rows are worked out from that, and never
+        // taken for the real file's (nor the real file's for its).
+        const path = readPath(join(dir, f));
+        return `${path === join(dir, f) ? f : path}:${stamp(path)}`;
+      })
       .join(",");
   } catch {
     return "gone";

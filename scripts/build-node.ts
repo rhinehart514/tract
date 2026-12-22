@@ -13,7 +13,7 @@ const dist = join(root, "dist");
 // Everything tsc wrote last time goes; the built app stays.
 for (const e of readdirSync(dist, { withFileTypes: true }).filter((e) => e.name !== "web")) rmSync(join(dist, e.name), { recursive: true, force: true });
 
-const tsc = spawnSync(join(root, "node_modules", ".bin", "tsc"), ["-p", join(root, "tsconfig.build.json")], { stdio: "inherit" });
+const tsc = spawnSync(join(root, "node_modules", ".bin", "tsc"), ["-p", join(root, "tsconfig.build.json"), "--removeComments"], { stdio: "inherit" });
 if (tsc.status !== 0) process.exit(tsc.status ?? 1);
 
 // tsc rewrites import specifiers but not file URLs: point the few that name a .ts file at its .js.

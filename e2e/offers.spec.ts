@@ -45,14 +45,14 @@ const command = async (page: Page, name: string) => {
 };
 
 test("Compare shows each GTM's offer, and changes one in place", async ({ page }) => {
-  await command(page, "GTMs:");
-  await page.getByRole("button", { name: "New GTM" }).click();
-  await page.getByRole("menuitem", { name: /Blank GTM/ }).click();
-  await page.getByLabel("GTM name").fill("Solo developers");
-  await page.getByLabel("GTM name").press("Enter");
+  await command(page, "Branches:");
+  await page.getByRole("button", { name: "New branch" }).click();
+  await page.getByRole("menuitem", { name: /Blank branch/ }).click();
+  await page.getByLabel("Branch name").fill("Solo developers");
+  await page.getByLabel("Branch name").press("Enter");
   await expect.poll(() => fileHas("name: Solo developers"), { timeout: 5000 }).toBe(true);
 
-  if (await page.getByRole("region", { name: "GTMs" }).isVisible()) await page.keyboard.press("Escape");
+  if (await page.getByRole("region", { name: "Branch list" }).isVisible()) await page.keyboard.press("Escape");
   await command(page, "Compare branches");
   const compare = page.getByRole("dialog", { name: /^Compare main and 1 branch/ });
   const solo = compare.getByRole("region", { name: "Solo developers" });
@@ -63,7 +63,7 @@ test("Compare shows each GTM's offer, and changes one in place", async ({ page }
   await form.getByLabel("Price").fill("$49 a month");
   await form.getByRole("button", { name: "Freelance developers" }).click();
   await shot(compare, "compare-editing");
-  await form.getByRole("button", { name: "Save for this GTM" }).click();
+  await form.getByRole("button", { name: "Save for this branch" }).click();
 
   await expect(solo.getByText("Its own promise, buyers and price")).toBeVisible();
   await expect(solo.getByText("$49 a month")).toBeVisible();

@@ -239,7 +239,10 @@ Each person is saved as a find with the post as evidence. Replies are drafted as
 ## Develop
 
 ```bash
-pnpm dev                          # the app with hot reload (it talks to a running `tract`)
+pnpm dev                          # Tract from this checkout, updating as you change it: screens in place, the server on save,
+                                  # writes to a dev copy of each .tract file until `tract promote`
+pnpm stage0                       # keep a trusted build of main that Tract's tools fall back on when the code can't start
+pnpm loop-speed                   # how long a saved change takes to show up: screens, the server, Tract's tools
 pnpm check                        # typecheck, lint, unit tests, build, browser tests
 pnpm e2e --update-snapshots       # after a visual change you meant: new reference screenshots
 ```

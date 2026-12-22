@@ -89,6 +89,8 @@ const asset = (product: string, id: string) => ({ param: { product, asset: id } 
 export const api = {
   // The menu only: finds and people stay on the server.
   state: (): Promise<State> => call(r.state.$get({ query: { lean: "1" } })),
+  // Which code the server runs, and what else runs other code or wrote a dev copy (src/shared/build.ts).
+  build: () => call(r.build.$get()),
   offer: (product: string): Promise<Offer> => call(r.products[":product"].offer.$get({ param: { product } })),
   confirmClaim: (product: string, claim: string): Promise<Offer> => call(r.products[":product"].claims[":claim"].confirm.$post({ param: { product, claim: encodeURIComponent(claim) } })),
   // Drop a fact the product no longer backs.
@@ -121,11 +123,13 @@ export const api = {
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
   // A GTM's own offer. An empty value takes that field back to the product's.
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
-  branches: (product: string): Promise<{ branches: Branch[]; calibration: Calibration }> => call(r.products[":product"].branches.$get({ param: { product } })),
+  branches: (product: string): Promise<{ branches: Branch[]; calibration: Calibration; cards: Record<string, string> }> => call(r.products[":product"].branches.$get({ param: { product } })),
   // The scratch layer: your notes over the branches view, a JSON Canvas file beside the .tract file.
   scratch: (product: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$get({ param: { product } })),
   writeScratch: (product: string, canvas: JsonCanvas, base: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$put({ param: { product }, json: { canvas, base } })),
   mergeBranch: (product: string, page: string, why = ""): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].merge.$post({ param: { product, page }, json: { why } })),
+  // Start a branch from main that changes one thing (buyer, promise or price), with who to look for.
+  startBranch: (product: string, draft: { name: string; buyer?: string; promise?: string; price?: string; find: string }): Promise<{ page: string; branches: Branch[] }> => call(r.products[":product"].branches.$post({ param: { product }, json: draft })),
   // The person writes a branch's prediction (its bet); agents never do.
   writePrediction: (product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<{ branches: Branch[] }> => call(r.products[":product"].branches[":page"].prediction.$put({ param: { product, page }, json: p })),
   setGtmOffer: (product: string, page: string, fields: { message?: string; offer?: string; price?: string; audiences?: string[] }): Promise<Workspace> => call(r.products[":product"].pages[":page"].offer.$put({ param: { product, page }, json: fields })),

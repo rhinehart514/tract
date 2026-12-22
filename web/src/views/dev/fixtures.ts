@@ -183,7 +183,7 @@ export const ws: Workspace = {
   ],
   checks: {
     status: "warn",
-    checks: [{ id: "numbers", level: "warn", title: "2 live cards have no number", detail: "“Waitlist”, “?via= referral”. Connect a tool that counts them.", card: "waitlist", asset: null }],
+    checks: [{ id: "numbers", level: "warn", title: "2 live cards have nothing counting them", detail: "“Waitlist”, “?via= referral”. Connect a tool that counts them.", card: "waitlist", asset: null }],
     passed: ["Bet", "Copy", "Facts", "Links", "Frames"],
   },
   checkpoints: [{ id: 1, page: "main", name: "Before the pricing blitz", by: "you", at: AT, cards: 22 }],

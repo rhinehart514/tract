@@ -211,6 +211,8 @@ export interface PortfolioRow {
   // How much of its go-to-market something measures: steps on the board with a tool's number or a
   // list, of all its steps. Rows kept from before it existed have none.
   measured?: { n: number; of: number };
+  // What it promises buyers, for a product with no prediction to read yet.
+  promise?: string;
 }
 
 export interface Offer {

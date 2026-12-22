@@ -38,7 +38,10 @@
     "node": ">=24.15"
   },
   "scripts": {
-    "dev": "vite --config web/vite.config.ts",
+    "dev": "node scripts/dev.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "stage0": "node scripts/stage0.ts",
+    "loop-speed": "node scripts/loop-speed.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "node src/cli.ts open",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",

@@ -66,16 +66,16 @@ describe("the bet sentence", () => {
 });
 
 describe("a half-written bet", () => {
-  it("stays a decision on the home: Finish the bet, until the stop rule and date are in", async () => {
+  it("stays a decision on the home: Finish the prediction, until the stop rule and date are in", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tract-betdraft-"));
     cpSync(EXAMPLE, dir, { recursive: true });
     const gtm = await createGtm(await memoryStore());
     await gtm.truth.register(dir);
     await gtm.truth.setBet("strelva", bet("Buffalo-area parents pay $4 a month"));
     const items = await gtm.waiting("strelva", "2027-01-15");
-    expect(items.find((t) => t.id === "bet")).toMatchObject({ kind: "bet", title: "Finish the bet", sub: "Add the stop rule and its date." });
+    expect(items.find((t) => t.id === "bet")).toMatchObject({ kind: "bet", title: "Finish the prediction", sub: "Add the stop rule and its date." });
     const row = (await gtm.portfolio("2027-01-15")).find((r) => r.product === "strelva");
-    expect(row?.due).toBe("Finish the bet");
+    expect(row?.due).toBe("Finish the prediction");
     await gtm.truth.setBet("strelva", bet("Buffalo-area parents pay $4 a month", "50 paying", "2027-03-01"));
     expect((await gtm.waiting("strelva", "2027-01-15")).some((t) => t.id === "bet")).toBe(false);
     await gtm.close();
@@ -83,8 +83,8 @@ describe("a half-written bet", () => {
 
   it("groups apart from products with no bet at all", () => {
     const d = (product: string, title: string) => ({ product, name: product, daysLeft: null, items: [{ id: "bet", kind: "bet" as const, title, sub: "", ref: null }] });
-    const groups = groupDecisions(rankDecisions([d("a", "Finish the bet"), d("b", "Finish the bet"), d("c", "Write the bet"), d("e", "Write the bet")]));
-    expect(groups.map((g) => g.title).sort()).toEqual(["2 bets have no stop rule or date yet", "2 products have no bet yet"]);
+    const groups = groupDecisions(rankDecisions([d("a", "Finish the prediction"), d("b", "Finish the prediction"), d("c", "Write the prediction"), d("e", "Write the prediction")]));
+    expect(groups.map((g) => g.title).sort()).toEqual(["2 predictions to write", "2 predictions with no stop rule or date yet"]);
   });
 });
 

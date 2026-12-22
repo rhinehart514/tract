@@ -20,10 +20,28 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 
 ## Words people see
 
-The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you**, and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**. Relationships are **people**, listed by stage (**asked**, **told**, **tried it**, **paid**, **left**, **quiet**); a shipped change that answers asks is **N people asked for X. It shipped**.
+The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you** (decisions only, one count everywhere: the top bar, the rail, the product menu, the home; setup and warnings are **checks** or **setup**), and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**. Relationships are **people**, listed by stage (**asked**, **told**, **tried it**, **paid**, **left**, **quiet**); a shipped change that answers asks is **N people asked for X. It shipped**.
 
-On the board, after a design file: the product's file holds **GTMs** (pages; one is open), each with **frames** (named regions you draw) holding cards. A card's **shape** is how it looks (a person or company, a quote, a page, a number, a bet, a statement, stages, a channel, a group, a note) and its **area** is which part of the go-to-market it's in (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations), shown as one pastel dot.
+On the board, after a design file: the product's file holds **main** and its **branches** (one is open, and the top bar always says which), each with **frames** (named regions you draw) holding cards. A card's **shape** is how it looks (a person or company, a quote, a page, a number, a bet, a statement, stages, a channel, a group, a note) and its **area** is which part of the go-to-market it's in (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations), shown as one pastel dot.
 
-Each GTM has its own **offer** (its promise, price, offer line and who it sells to, or the product's). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.
+Each branch has its own **offer** (its promise, price, offer line and who it sells to, or the product's). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.
 
-Since adr 0023 the app's model is git for your market: **main** (what's proven), a **branch** (a GTM page: a bet on buyer, promise and path, with a **prediction**), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a payment folds a branch into main). A first message to someone is a **first touch**.
+Since adr 0023 the app's model is git for your market: **main** (what's proven), a **branch** (a bet on one change from main, buyer, promise or price, with a **prediction**: a number by a date), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a payment folds a branch into main). A first message to someone is a **first touch**.
+
+## Retired words
+
+The app's controlled vocabulary: one word per thing. A retired word still means what it meant in old
+docs, threads and an agent's memory, so this table points it at the word in use. Nothing the app shows
+says a retired word: `tests/vocabulary.test.ts` reads this table and fails if one comes back.
+
+| Retired | Use instead | Why |
+|---|---|---|
+| GTM, GTMs | branch (main is the first) | Since adr 0023 a GTM page is a branch; the screen said both for one thing |
+| Fork | New branch | A git word for the same act, with two names on one screen |
+| Said it | Asked | A person's stages are asked, told, tried it, paid, left, quiet |
+| To look at, Needs you, to decide | Waiting on you | Four names for what waits on a person |
+| Map | Board | The free layout of the cards; the Map was the lanes it replaced |
+| Write the bet, Finish the bet, Count the bet | Write the prediction, Finish the prediction, Count it | A branch is the bet; its prediction is the number by a date. Three names for writing it was one too many |
+| No branch called yet | No prediction has reached its date yet | "Called" was a poker word for scoring a prediction |
+| Pass line | What counts as passing | A bet's stop rule, in plain words |
+| No bet yet | No prediction yet | What's missing is the number by a date, not the bet |

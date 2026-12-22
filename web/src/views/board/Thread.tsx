@@ -15,7 +15,7 @@ import { ConnectAgent } from "@/components/patterns/ConnectAgent";
 import { ago, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { costOf } from "../AgentThread";
-import { DRAFT_BOARD } from "../story/plain";
+import { DRAFT_BOARD, FIND_PEOPLE } from "../story/plain";
 import { AREA_BG } from "../story/StoryCard";
 import { areaOf } from "@core/shapes.ts";
 
@@ -32,6 +32,8 @@ export interface Sending {
   on: string[];
   // The newest request when it was sent: the one filed for it comes after.
   after: number;
+  // The request it was filed as, once the server has it.
+  filed?: number;
 }
 
 // A line the app wrote itself: a board command it did ("Showing the board as a Flow").
@@ -333,6 +335,8 @@ export function Thread({
   ].sort((a, b) => a.at - b.at);
   const labels = (ids: string[]) => ids.flatMap((id) => arch.nodes.find((n) => n.id === id)?.label ?? []);
   const calm = useReducedMotion();
+  // Letting board changes land without you takes a second yes: it changes what waits from then on.
+  const [trusting, setTrusting] = useState(false);
   const newestOpen = [...requests].filter((r) => r.status === "open").sort((a, b) => sqlMs(b.createdAt) - sqlMs(a.createdAt))[0]?.id;
   const pending = entries.some((e) => (e.kind === "ask" && e.run && !e.run.settled && e.run.changes.length > 0) || (e.kind === "run" && !e.run.settled && e.run.changes.length > 0) || (e.kind === "change" && !e.h.settled));
 
@@ -386,7 +390,7 @@ export function Thread({
                 {cancel(r)}
               </p>
             ) : (
-              <ConnectAgent onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
+              <ConnectAgent people={r.asked === FIND_PEOPLE} about={r.selection.length === 1 ? labels(r.selection)[0] : undefined} onCancel={() => void api.cancelRequest(r.id).then(onChanged)} />
             ))}
           {live && (
             <>
@@ -452,9 +456,23 @@ export function Thread({
           </ol>
         )}
         {pending && !trusted && (
-          <button type="button" onClick={onTrust} className="self-start pl-4 text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
-            Keep agents' board changes as they land from now on
-          </button>
+          <p className="flex flex-wrap gap-x-3 pl-4 text-[11px] text-muted-foreground">
+            {trusting ? (
+              <>
+                <span>Board changes will stop waiting for you. Copy and sending still wait.</span>
+                <button type="button" onClick={onTrust} className="font-medium text-foreground outline-none hover:underline focus-visible:underline">
+                  Turn it on
+                </button>
+                <button type="button" onClick={() => setTrusting(false)} className="outline-none hover:text-foreground focus-visible:underline">
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={() => setTrusting(true)} className="outline-none hover:text-foreground focus-visible:underline">
+                Keep agents' board changes as they land from now on
+              </button>
+            )}
+          </p>
         )}
         {entries.length + sending.length === 0 && !pinned && (
           <div className="space-y-1 px-1 pb-1">

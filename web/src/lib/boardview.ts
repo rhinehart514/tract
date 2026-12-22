@@ -6,7 +6,7 @@ import type { ArchEdge, ArchNode, BoardFrame } from "@core/types.ts";
 // the other four are the board's cards.
 export const BOARD_LAYOUTS = ["branches", "map", "flow", "tree", "list"] as const;
 export type BoardLayout = (typeof BOARD_LAYOUTS)[number];
-export const LAYOUT_LABEL: Record<BoardLayout, string> = { branches: "Branches", map: "Map", flow: "Flow", tree: "Tree", list: "List" };
+export const LAYOUT_LABEL: Record<BoardLayout, string> = { branches: "Branches", map: "Board", flow: "Flow", tree: "Tree", list: "List" };
 // Think quiets numbers and brings notes, ideas and Claude's comments forward; Run is the board at work.
 export const BOARD_MODES = ["think", "run"] as const;
 export type BoardMode = (typeof BOARD_MODES)[number];

@@ -6,8 +6,8 @@
 
 import { localDay } from "../core/dates.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
@@ -15,6 +15,7 @@ import { AREAS, ASSET_KINDS, CHANNELS, CLAIM_KINDS, CONFIDENCES, type ClaimKind,
 import { cardText, domainOf, findSubject, freeSubjectId, mergeSubjects, SUBJECT_OF_CARD, subjectFromCard } from "../core/subjects.ts";
 import { ownFields, resolveGtm, type BaseOffer, type GtmOffer, type OfferOverride } from "../core/offers.ts";
 import { TruthError } from "../shared/errors.ts";
+import { defaultSqlitePath } from "../shared/store.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { merge3, type MergeConflict } from "../core/merge3.ts";
 import { peopleData, type PeopleFinding } from "../core/peopledata.ts";
@@ -333,17 +334,72 @@ const docText = (path: string): string => {
     const r = spawnSync("git", ["-C", dirname(path), "show", `:./${basename(path)}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (r.status === 0) return r.stdout;
   }
-  return readFileSync(path, "utf8");
+  return readFileSync(readPath(path), "utf8");
+};
+
+// ------------------------------------------------------------------ dev copies
+// A dev build (TRACT_DEV=1: `pnpm dev`, or `TRACT_DEV=1 tract mcp`) is Tract's own code while it's
+// being changed. It never overwrites a product's real .tract file: its first write copies the file
+// beside the store, and from then on it reads and writes that copy. `tract promote` merges the copy
+// into the real file (the merge rule git uses for .tract files, against the file as it was when the
+// copy was made); `tract promote --drop` throws it away.
+
+const devBuild = (): boolean => process.env.TRACT_DEV === "1";
+
+export const devCopyOf = (path: string): { copy: string; base: string } => {
+  const real = resolve(path);
+  const name = `${createHash("sha256").update(real).digest("hex").slice(0, 12)}-${basename(real)}`;
+  const dir = join(dirname(defaultSqlitePath()), "dev");
+  return { copy: join(dir, name), base: join(dir, `${name}.base`) };
+};
+
+// The file this process reads for a product's .tract file: its dev copy, in a dev build that made one.
+export const readPath = (path: string): string => (devBuild() && existsSync(devCopyOf(path).copy) ? devCopyOf(path).copy : path);
+
+export type Promotion = { did: "nothing" | "promoted" | "dropped"; file: string } | { did: "conflict"; file: string; why: string };
+
+// Put a dev copy's changes into the real file, or drop them. A person's act: the CLI's, never an agent's.
+export const promoteDevCopy = (path: string, drop = false): Promotion => {
+  const { copy, base } = devCopyOf(path);
+  if (!existsSync(copy)) return { did: "nothing", file: path };
+  if (!drop) {
+    const real = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const merged = mergeTractTexts(existsSync(base) ? readFileSync(base, "utf8") : real, readFileSync(copy, "utf8"), real);
+    if (!merged.ok) return { did: "conflict", file: path, why: merged.why };
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, merged.text);
+    renameSync(tmp, path);
+  }
+  rmSync(copy, { force: true });
+  rmSync(base, { force: true });
+  return { did: drop ? "dropped" : "promoted", file: path };
 };
 
 export const readDoc = (path: string): Tract => parseDoc(docText(path), path);
+
+// One read of a product asks for its file dozens of times, and YAML is slow to parse: a file with a
+// month of agent runs in it took over a second a screen. Each text is parsed once. Callers change what
+// they get, so each gets its own copy. Keyed by the text itself, so it can't be stale.
+const PARSED = new Map<string, unknown>();
+const PARSED_MAX = 32;
+const parseOnce = (text: string): unknown => {
+  const raw = PARSED.has(text) ? PARSED.get(text) : (parse(text) as unknown);
+  // Newest last, so the first one is the longest unused.
+  PARSED.delete(text);
+  PARSED.set(text, raw);
+  if (PARSED.size > PARSED_MAX) for (const oldest of PARSED.keys()) {
+    PARSED.delete(oldest);
+    break;
+  }
+  return structuredClone(raw);
+};
 
 // A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
 // in what it says is wrong.
 export const parseDoc = (text: string, label: string): Tract => {
   let raw: unknown;
   try {
-    raw = parse(text);
+    raw = parseOnce(text);
   } catch (e) {
     throw new TruthError(`${label} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
@@ -351,8 +407,15 @@ export const parseDoc = (text: string, label: string): Tract => {
   if (!r.success) throw new TruthError(`${label}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   withSubjects(r.data);
   READ.set(r.data, shown(r.data));
+  // Fields a newer Tract wrote that this one doesn't know: written back as they were, so an older
+  // build (stage0, a teammate's) never drops them (expand and contract, tests/expandcontract.test.ts).
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const extra = Object.entries(raw).filter(([k]) => !(k in DocSchema.shape));
+    if (extra.length) LATER.set(r.data, Object.fromEntries(extra));
+  }
   return r.data;
 };
+const LATER = new WeakMap<object, Record<string, unknown>>();
 
 // ------------------------------------------------------------------ subjects
 // Every subject lives once, in `subjects`. Reading fills each card that shows one with its name, line
@@ -386,6 +449,7 @@ const withSubjects = (d: Tract): void => {
   // The offer's audiences are subjects of kind audience, with the same ids.
   for (const a of d.audiences) if (!byId(a.id)) subjects.push({ id: a.id, kind: "audience", name: a.who.trim() || a.id });
   d.audiences = [];
+  const buyersBefore = subjects.filter((s) => s.kind === "audience").map((s) => s.id);
   const boards = boardsOf(d);
   for (const b of boards)
     for (const n of b.nodes) {
@@ -438,6 +502,21 @@ const withSubjects = (d: Tract): void => {
     const s = f.subject ? findSubject(subjects, f.subject) : null;
     if (s) f.subject = s.id;
   }
+  keepNewBuyersOnTheirGtm(d, buyersBefore);
+};
+
+// Groups of buyers are the product's, and a GTM without its own list sells to all of them. So a group
+// first drawn on a branch would join main's buyers too. Instead every other GTM without its own list
+// is pinned to the groups it had, the way starting a branch with a new buyer pins them (pages.ts).
+const keepNewBuyersOnTheirGtm = (d: Tract, before: string[]): void => {
+  const born = d.subjects.filter((s) => s.kind === "audience" && !before.includes(s.id)).map((s) => s.id);
+  if (!born.length || d.pages.length < 2) return;
+  const main = d.pages.some((p) => p.id === MAIN_PAGE) ? MAIN_PAGE : d.pages[0]?.id;
+  const boards: [string, Tract["board"]][] = [[d.page, d.board], ...d.pages.flatMap((p): [string, Tract["board"]][] => (p.board && p.id !== d.page ? [[p.id, p.board]] : []))];
+  const homes = new Set(born.flatMap((id) => boards.filter(([, b]) => b.nodes.some((n) => n.subject === id || n.audience === id)).map(([page]) => page)));
+  if (!homes.size || homes.has(main ?? "")) return;
+  const prior = ["default", ...before.filter((id) => id !== "default")];
+  d.pages = d.pages.map((p) => (homes.has(p.id) || p.offer?.audiences ? p : { ...p, offer: { ...p.offer, audiences: prior } }));
 };
 
 // A card on the open board whose words someone changed since the file was read changes its subject.
@@ -520,12 +599,23 @@ const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the
 // Written in a fixed order so diffs stay small and readable; empty sections are left out.
 export const writeDoc = (path: string, doc: TractDoc): void => {
   const text = docText_(doc);
+  const from = readPath(path);
   // Nothing changed: the file isn't touched, so reading or registering a repo leaves no diff.
-  if (existsSync(path) && readFileSync(path, "utf8") === text) return;
+  if (existsSync(from) && readFileSync(from, "utf8") === text) return;
+  // A dev build writes its copy; its first write keeps the real file as it was, for the merge back.
+  let to = path;
+  if (devBuild() && existsSync(path)) {
+    const dev = devCopyOf(path);
+    if (!existsSync(dev.copy)) {
+      mkdirSync(dirname(dev.copy), { recursive: true });
+      writeFileSync(dev.base, readFileSync(path, "utf8"));
+    }
+    to = dev.copy;
+  }
   // Written beside it and moved into place, so a reader never sees half a file.
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${to}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
-  renameSync(tmp, path);
+  renameSync(tmp, to);
 };
 
 // The file's text for a doc, as writeDoc writes it.
@@ -548,6 +638,7 @@ const docText_ = (doc: TractDoc): string => {
   if (d.history.length) out.history = d.history;
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
   if (d.touches.length) out.touches = [...d.touches].sort((a, b) => a.on.localeCompare(b.on));
+  for (const [k, v] of Object.entries(LATER.get(doc) ?? {})) out[k] ??= v;
   return HEADER + stringify(out, { lineWidth: 0 });
 };
 

@@ -47,7 +47,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
                 Deleted {ago(lost.at)} in <span className="font-mono text-[13px]">{lost.sha}</span>
               </p>
               <p className="truncate text-xs text-muted-foreground">
-                “{lost.subject}” · {plural(lost.cards, "card")} on its open GTM
+                “{lost.subject}” · {plural(lost.cards, "card")} on its open branch
               </p>
             </div>
           </div>

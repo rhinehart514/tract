@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { flatDecisions, withProduct, type Decision } from "../src/core/decide.ts";
+import { flatDecisions, isDecision, withProduct, type Decision } from "../src/core/decide.ts";
 import { PortfolioOut } from "../src/mcp/portfolio.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { createApp } from "../src/server/http.ts";
@@ -82,14 +82,14 @@ describe("the portfolio home", () => {
     // The counts first, the sooner end first; gamma's missing bet has no end to hurry it.
     expect(flatDecisions(decisions).slice(0, 3).map((d) => `${d.product}:${d.kind}`)).toEqual(["alpha:count", "beta:count", "gamma:bet"]);
     // Alpha's and beta's uncounted bets are one decision of one shape, in the place of the first.
-    expect(decisions[0]).toMatchObject({ id: "group-count", product: "", name: "2 products", title: "2 bets have never been counted" });
+    expect(decisions[0]).toMatchObject({ id: "group-count", product: "", name: "2 products", title: "2 predictions to count for the first time" });
     expect(decisions[0]?.group?.map((d) => d.product)).toEqual(["alpha", "beta"]);
   });
 
   it("folds the same setup across products into one step for all, and leaves killed bets out", async () => {
     const { decisions } = await gtm.home(TODAY);
     const setup = decisions.find((d) => d.id === "group-setup-commit-check");
-    expect(setup).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit. Set it up for all?" });
+    expect(setup).toMatchObject({ batch: "commit-check", title: "3 products: check facts on every commit" });
     // A killed bet is settled: nothing of it waits on you, so nothing on the home can bring it back.
     await gtm.truth.setBet("beta", { stage: "killed", says: "Agencies pay", test: { by: "2027-03-01", pass: "10 paying agencies" }, primary: "Paying agencies", log: [{ on: TODAY, stage: "killed", why: "Nobody paid" }] });
     expect(flatDecisions((await gtm.home(TODAY)).decisions).some((d) => d.product === "beta" && d.kind === "call")).toBe(false);
@@ -139,12 +139,13 @@ describe("the portfolio home", () => {
 
   it("says one count everywhere: the menu, each Inbox, the home, the API and MCP", async () => {
     const { products, decisions: grouped } = await gtm.home(TODAY);
-    const decisions = flatDecisions(grouped);
+    // Setup is listed with the decisions but is a chore: no count includes it.
+    const decisions = flatDecisions(grouped).filter(isDecision);
     const state = await gtm.state();
     const menu = state.products.reduce((n, p) => n + p.waiting, 0);
     expect(decisions.length).toBe(menu);
     for (const p of state.products) {
-      const inbox = await gtm.waiting(p.id, TODAY);
+      const inbox = (await gtm.waiting(p.id, TODAY)).filter(isDecision);
       // The product menu's number and the Inbox's length.
       expect(p.waiting).toBe(inbox.length);
       // The portfolio row's count and first step.
@@ -153,9 +154,10 @@ describe("the portfolio home", () => {
       expect(decisions.filter((d) => d.product === p.id).map((d) => d.id)).toEqual(inbox.map((i) => i.id));
     }
     const api = (await (await createApp(gtm).request("/api/portfolio")).json()) as { decisions: Decision[]; products: unknown[] };
-    expect(flatDecisions(api.decisions)).toHaveLength(menu);
+    expect(flatDecisions(api.decisions).filter(isDecision)).toHaveLength(menu);
     const out = PortfolioOut.parse((await tools(gtm).get_portfolio?.handler({}))?.structuredContent);
-    expect(out.total?.decisions).toBe(menu);
+    // An agent reads the setup steps too, so its total is those and the decisions.
+    expect(out.total?.decisions).toBe(flatDecisions(grouped).length);
     expect(out.decisions).toHaveLength(Math.min(grouped.length, 25));
     expect(out.decisions.map((d) => d.rank)).toEqual(out.decisions.map((_, i) => i + 1));
     expect(out.decisions[0]?.members?.[0]?.product).toBe("alpha");

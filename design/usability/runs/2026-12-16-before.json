@@ -1,0 +1,347 @@
+{
+ "when": "2026-12-16",
+ "build": "57b468a (before)",
+ "agents": [
+  {
+   "tasks": [
+    {
+     "n": 1,
+     "finished": "partly",
+     "steps": 4,
+     "answer": "Strelva is betting that agency owners and freelance developers whose coding agents build client sites will pay for a safe layer (owner approves every change, one key per client) so they can sell that work to 'the next fifty'; it's not possible to say whether it works because no bet is written, nothing has gone out, and Said it/Told/Tried/Paid are all 0.",
+     "stuck": [
+      {
+       "where": "Portfolio home, Strelva row",
+       "gulf": "evaluation",
+       "words": "No bet yet",
+       "why": "The Strelva page shows a Main card with a clear pitch, so I couldn't tell whether that pitch is the bet or whether there really is no bet."
+      },
+      {
+       "where": "Strelva Branches view",
+       "gulf": "evaluation",
+       "words": "Your branches need nothing right now / No branch called yet. Your first prediction is scored on its date.",
+       "why": "The first thing on screen says everything is fine, but nothing is measured. 'called' and 'scored' don't tell me whether it's working."
+      },
+      {
+       "where": "Main card funnel",
+       "gulf": "evaluation",
+       "words": "Said it 0 \u00b7 Told 0 \u00b7 Tried 0 \u00b7 Paid 0",
+       "why": "It isn't clear who 'Said it' and 'Told' refer to. Four zeros look like a broken data source as much as 'not started'."
+      },
+      {
+       "where": "Checks popover",
+       "gulf": "evaluation",
+       "words": "7 live cards have no number",
+       "why": "Doesn't say which number, or why a card needs one."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "finished": "partly",
+     "steps": 5,
+     "answer": "2 for Strelva per 'Waiting on you \u00b7 2': 'Write the bet' (later 'Count the bet') and 'Check facts on commit'. Other things also look like they want a decision: an agent change ('Added 3 cards \u2014 Undo / Keep'), '1 check to look at' (7 live cards have no number), and the Portfolio says '4 things to decide' across products. About 50% sure the list is complete.",
+     "stuck": [
+      {
+       "where": "Right panel vs top bar vs home",
+       "gulf": "evaluation",
+       "words": "Waiting on you \u00b7 2 / 1 check to look at / 4 things to decide / Undo Keep",
+       "why": "Four places compete for 'needs me' with different counts, and the pending Keep/Undo isn't counted in 'Waiting on you'."
+      },
+      {
+       "where": "Waiting on you item",
+       "gulf": "execution",
+       "words": "Check facts on commit",
+       "why": "Reads like a statement. Only after clicking does it say 'A commit that makes a fact untrue will stop. Turn it on'. Unclear whether this is a decision or a setting."
+      },
+      {
+       "where": "Waiting on you item after saving a prediction",
+       "gulf": "evaluation",
+       "words": "Count the bet",
+       "why": "The item renamed itself from 'Write the bet' to 'Count the bet' with no explanation. I couldn't tell what 'counting' asks of me."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "finished": "no",
+     "steps": 10,
+     "answer": "I found no control to start a branch or bet for a new buyer. I looked in the Branches/Map/Tree/List layouts, the card 'More' menu, the product menu, the \u2318K palette ('new', 'branch', 'buyer'), and Think mode. In the end I typed it to Claude ('Start a new bet aimed at in-house web teams...'), which only queued: 'No agent is connected, so this waits here.' (I cancelled it afterwards.)",
+     "stuck": [
+      {
+       "where": "Branches layout",
+       "gulf": "execution",
+       "words": "Branches",
+       "why": "The layout is called Branches and shows Main, but it has no 'new branch' button and no hint about how to make one."
+      },
+      {
+       "where": "\u2318K palette",
+       "gulf": "execution",
+       "words": "Layout: Branches (1 results)",
+       "why": "Searching 'branch' only offers switching the layout. 'new' only offers 'New note'."
+      },
+      {
+       "where": "Buyer card (Agency owners) More menu",
+       "gulf": "execution",
+       "words": "Edit here / Open in the panel / Ask Claude about it / Put it in a frame / Center it / Delete",
+       "why": "I expected 'Try a different buyer' here. Nothing on the card relates to bets."
+      },
+      {
+       "where": "Ask Claude box",
+       "gulf": "evaluation",
+       "words": "No agent is connected, so this waits here. ... say: Answer my open Tract requests",
+       "why": "The only path needs an outside agent, so I can't finish this from the app."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "finished": "yes",
+     "steps": 4,
+     "answer": "I clicked 'Write the prediction' on the Main card, then 'Edit', and set What you expect = '4 of 20 agency owners reply, 1 pays', Pass line = '1 paying agency', By = 2027-01-31, then 'Use it'. After a reload the card reads 'Predicts 1 paying agency. Nothing has gone out yet.' and the chart reads '0 of 1 by 2027-01-31'. Saved.",
+     "stuck": [
+      {
+       "where": "Prediction form",
+       "gulf": "execution",
+       "words": "Pass line (placeholder: 2 paying landlords)",
+       "why": "The example mentions 'landlords', which has nothing to do with Strelva, and 'Pass line' vs 'What you expect' is unclear."
+      },
+      {
+       "where": "Two entry points",
+       "gulf": "execution",
+       "words": "Write the bet (I'm betting who will pay what. I'll decide by decision date...) vs Write the prediction",
+       "why": "Two different forms for what seems to be the same thing. I wasn't sure which one the task meant."
+      },
+      {
+       "where": "After saving",
+       "gulf": "evaluation",
+       "words": "Predicts 1 paying agency.",
+       "why": "Only the pass line is shown on the card. My 'What you expect' text appears elsewhere as 'Bet \u00b7 testing', so a prediction seems to quietly become the bet."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "finished": "partly",
+     "steps": 4,
+     "answer": "On the Map, I clicked the 'Agency owners' card and then 'Find 5 to talk to'. With no agent connected it only queued ('No agent is connected, so this waits here'). My best guess is that people would show up in that card's 'List' (now 'Empty') or under 'Their words', but nothing says so. (I cancelled the request afterwards.)",
+     "stuck": [
+      {
+       "where": "Branches/Main view",
+       "gulf": "execution",
+       "words": "(no 'find people' control on Main)",
+       "why": "The control only appears after you open a people card on the Map. Nothing on the main view points there."
+      },
+      {
+       "where": "After Find 5 to talk to",
+       "gulf": "evaluation",
+       "words": "No agent is connected, so this waits here.",
+       "why": "Nothing says where the 5 people will appear when it does run."
+      },
+      {
+       "where": "Agency owners details",
+       "gulf": "evaluation",
+       "words": "List \u00b7 Empty \u00b7 Sketch \u00b7 What belongs on it: Who or what, and where to look",
+       "why": "It might be where results land, but 'Sketch' and 'List' are ambiguous."
+      }
+     ]
+    }
+   ],
+   "confusing_words": [
+    "Said it / Told / Tried / Paid",
+    "Count the bet",
+    "Pass line",
+    "Check facts on commit",
+    "No branch called yet",
+    "Branches (vs Main / bet / prediction)",
+    "7 live cards have no number",
+    "Keep agents' board changes as they land from now on",
+    "Think / Run",
+    "Sketch",
+    "Follow path",
+    "Rival / Demand / Loop"
+   ],
+   "mental_model": "Tract is a go-to-market whiteboard for a product: it lays out who you sell to, what they say, your channels and offer as cards, plus a funnel that counts people from 'said it' to 'paid'. You write a bet or prediction (a number by a date) and Tract scores it, while an outside AI agent (Claude) does the legwork, like finding people or adding cards, which you keep or undo. Main seems to be the current plan and branches are alternative bets, though I couldn't make one.",
+   "things_named": [
+    "Portfolio",
+    "Product (Strelva)",
+    "Main",
+    "Branch",
+    "Bet",
+    "Prediction",
+    "Pass line",
+    "Said it / Told / Tried / Paid funnel",
+    "Cards (Agency owners, Demand, Rival, Loop, Live, Being built, Idea)",
+    "Map / Flow / Tree / List / Branches layouts",
+    "Think / Run modes",
+    "Checks",
+    "Facts",
+    "Waiting on you",
+    "Claude / agent requests",
+    "Notes",
+    "Frames"
+   ]
+  },
+  {
+   "tasks": [
+    {
+     "n": 1,
+     "finished": "partly",
+     "steps": 3,
+     "answer": "Strelva bets that agencies and freelance devs whose agents build client sites will pay for a layer that makes every agent change approved by the client owner (one key per client, undo); there is no evidence yet either way: 0 said it / told / tried / paid, the paid workspace is 'Being built. Nobody can sign up yet.', and no prediction existed.",
+     "stuck": [
+      {
+       "where": "Branches view, Main card",
+       "gulf": "evaluation",
+       "words": "Said it 0 \u00b7 Told 0 \u00b7 Tried 0 \u00b7 Paid 0 \u00b7 No prediction to draw",
+       "why": "Can't tell if zeros mean 'failing' or 'nothing sent yet'; the who-it's-for is only visible on a different layout (Map)."
+      },
+      {
+       "where": "Branches view, top-left panel",
+       "gulf": "evaluation",
+       "words": "Your branches need nothing right now / No branch called yet. Your first prediction is scored on its date.",
+       "why": "'called' is unclear (called by whom? like a poker call?), and 'need nothing' reads as 'all good' when nothing has been tested."
+      },
+      {
+       "where": "Main card click",
+       "gulf": "execution",
+       "words": "Main",
+       "why": "Clicking the card text did nothing on Branches; clicking the 'Main' button silently jumped to Map layout."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "finished": "partly",
+     "steps": 5,
+     "answer": "At least 4: 'Waiting on you \u00b7 2' (Write the bet, Check facts on commit), '1 check to look at' (7 live cards have no number), and an agent change 'Added 3 cards' with Undo/Keep. The product menu says 'Portfolio 4 to decide' while the panel says 2. Confidence: low-medium; three separate places show different counts.",
+     "stuck": [
+      {
+       "where": "Header vs side panel vs product menu",
+       "gulf": "evaluation",
+       "words": "Waiting on you \u00b7 2 / 1 check to look at / Portfolio 4 to decide",
+       "why": "Three different counters in three places; no single list of everything that needs me."
+      },
+      {
+       "where": "Waiting on you item",
+       "gulf": "evaluation",
+       "words": "Write the bet",
+       "why": "Opening it showed only 'Write the bet' + 'Write it', no explanation of what bet or why; the panel then listed only that one item under 'Waiting on you, most pressing first'."
+      },
+      {
+       "where": "Claude thread",
+       "gulf": "evaluation",
+       "words": "Added 3 cards  Undo  Keep",
+       "why": "An undecided agent change isn't counted in 'Waiting on you' but clearly waits on my decision."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "finished": "no",
+     "steps": 11,
+     "answer": "Could not start a new bet. Looked in Branches, Map, Tree, List, the product menu, the buyer card's More menu, and \u2318K ('branch', 'new', 'bet', 'buyer'). The only route was typing it into the Claude chat, which queued: 'No agent is connected, so this waits here.' (I cancelled it afterwards.)",
+     "stuck": [
+      {
+       "where": "Branches layout",
+       "gulf": "execution",
+       "words": "Branches / No branch called yet.",
+       "why": "A layout named Branches has no 'new branch' or 'try a different buyer' control."
+      },
+      {
+       "where": "\u2318K palette",
+       "gulf": "execution",
+       "words": "Find a card, copy, a GTM, a fact, or a command",
+       "why": "Searching 'branch' only returned 'Layout: Branches'; 'bet' returned keep/test/kill and count commands, not create."
+      },
+      {
+       "where": "Agency owners card",
+       "gulf": "execution",
+       "words": "Details \u00b7 What they're saying \u00b7 Who else feels it \u00b7 Find 5 to talk to \u00b7 Count them",
+       "why": "Picking a buyer gives research actions but nothing like 'bet on this buyer instead'."
+      },
+      {
+       "where": "Claude chat",
+       "gulf": "evaluation",
+       "words": "No agent is connected, so this waits here.",
+       "why": "Unclear if anything was created; no branch appeared."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "finished": "yes",
+     "steps": 4,
+     "answer": "On the Main card: Write the prediction \u2192 Edit \u2192 '5 of 30 agency owners try the approval link, 2 pay', pass line '2 paying agencies', by 2027-01-31 \u2192 Use it. Card now says 'Predicts 2 paying agencies. Nothing has gone out yet.' and '0 of 2 by 2027-01-31'; still there after reload.",
+     "stuck": [
+      {
+       "where": "Prediction form",
+       "gulf": "execution",
+       "words": "Pass line \u2014 placeholder '2 paying landlords'",
+       "why": "Placeholder about landlords doesn't fit Strelva; 'Pass line' vs 'What you expect' overlap and I wasn't sure which is the number that gets scored."
+      },
+      {
+       "where": "Two entry points",
+       "gulf": "execution",
+       "words": "Write the prediction (card) vs Write the bet (panel: 'I'm betting who will pay what\u2026')",
+       "why": "Same thing with two names and two different forms."
+      },
+      {
+       "where": "After saving",
+       "gulf": "evaluation",
+       "words": "Count the bet",
+       "why": "The waiting item silently changed from 'Write the bet' to 'Count the bet'; my 'what you expect' sentence only shows on the Map bet card, not on Main."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "finished": "partly",
+     "steps": 4,
+     "answer": "Map \u2192 pick 'Agency owners' \u2192 'Find 5 to talk to'. It queued a request for an agent ('No agent is connected, so this waits here\u2026 say: Answer my open Tract requests'). Where people will show up: my guess is the 'Said it' column on the Main bet and 'What they're saying' on the buyer card, but nothing on screen says so. (I cancelled the queued requests afterwards to leave the data clean.)",
+     "stuck": [
+      {
+       "where": "Agency owners card actions",
+       "gulf": "execution",
+       "words": "What they're saying / Who else feels it / Find 5 to talk to",
+       "why": "Three overlapping options; 'What they're saying' also queued an agent request instead of showing anything."
+      },
+      {
+       "where": "After clicking",
+       "gulf": "evaluation",
+       "words": "Waiting for an agent",
+       "why": "No hint where the found people will land or how I'll know."
+      }
+     ]
+    }
+   ],
+   "confusing_words": [
+    "Branch called",
+    "Said it / Told / Tried / Paid",
+    "Pass line",
+    "Write the bet vs Write the prediction vs Count the bet",
+    "Check facts on commit",
+    "7 live cards have no number",
+    "Think / Run",
+    "Main",
+    "Keep agents' board changes as they land from now on"
+   ],
+   "mental_model": "Tract is a board for planning how to sell a product, where your buyers, channels, product pieces and claims sit as cards and an AI agent (Claude, connected separately) adds and edits them. You write a bet or prediction (a number of paying customers by a date) and it tracks people through said it, told, tried and paid so you can keep, test longer or kill it. You approve what the agent does, and some things, like finding people, only run once an agent is connected.",
+   "things_named": [
+    "Main",
+    "Branches",
+    "Bet / prediction",
+    "Cards (buyers, demand, channels, product, growth)",
+    "Said it / Told / Tried / Paid",
+    "Checks",
+    "Facts",
+    "Waiting on you",
+    "Claude / agent",
+    "Map/Flow/Tree/List layouts",
+    "Think/Run modes",
+    "Notes",
+    "Portfolio"
+   ]
+  }
+ ]
+}

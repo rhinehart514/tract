@@ -17,7 +17,7 @@ export const FIRST_TOUCH_WORDS = 60;
 
 // The checks no reason gets past: a person fixes the words or waits (the cap, a pause), never overrides.
 // A branch's prediction comes before its first touch (step 3): nothing goes out that nothing can be checked against.
-export const GUARDRAILS: ReadonlySet<string> = new Set(["community_rules", "first_touch_cap", "own_community", "community_paused", "branch_prediction"]);
+export const GUARDRAILS: ReadonlySet<string> = new Set(["community_rules", "community_no_ai", "first_touch_cap", "own_community", "community_paused", "branch_prediction"]);
 
 export interface Community {
   // Stable id: "reddit.com/r/selfhosted", "github.com/acme/widget", "news.ycombinator.com".
@@ -232,6 +232,17 @@ export interface FirstTouchContext {
 
 export const ruleFor = (community: string, recorded: CommunityRule[]): CommunityRule | null => recorded.find((r) => r.community === community) ?? COMMUNITY_RULES.find((r) => r.community === community) ?? null;
 
+// A rule against AI-written words or bot accounts, in the community's own words: "No Ai Generated Content",
+// "#4 no AI responses", "Bot accounts will be banned". Every rule read there counts, not just the newest:
+// reading its self-promotion rule later doesn't lift the ban.
+const AI = String.raw`(?:a\.?i\.?|chat\s?gpt|gpt|llms?|bots?|artificial intelligence|machine[- ]generated)`;
+const BANS_AI = [
+  new RegExp(String.raw`\b(?:no|ban(?:s|ned)?|prohibit(?:s|ed)?|forbid(?:s|den)?|(?:do not|don['’]t|never|not) (?:use|post|submit|allow|permit))\b[^.!?\n]{0,40}\b${AI}\b`, "i"),
+  new RegExp(String.raw`\b${AI}\b[^.!?\n]{0,60}\b(?:banned|prohibited|forbidden|removed|(?:is|are|will)(?: not|n['’]t)(?: be)? (?:allowed|permitted|tolerated|accepted|welcome)|not (?:allowed|permitted|welcome))\b`, "i"),
+];
+export const bansAi = (quote: string): boolean => BANS_AI.some((re) => re.test(quote));
+export const aiBanFor = (community: string, recorded: CommunityRule[]): CommunityRule | null => [...recorded, ...COMMUNITY_RULES].find((r) => r.community === community && bansAi(r.quote)) ?? null;
+
 export const firstTouchChecks = (c: FirstTouchContext): Check[] => {
   const faults = firstTouchFaults(c.body, c.theirWords, c.productNames);
   const checks: Check[] = [
@@ -259,6 +270,10 @@ export const firstTouchChecks = (c: FirstTouchContext): Check[] => {
       ? { id: "community_rules", label: `${at.label}'s rules`, value: `read ${dayWords(rule.checkedAt)}: “${rule.quote}”`, ok: true, hint: rule.source, hard: true, community: at.id }
       : { id: "community_rules", label: `${at.label}'s rules`, value: `Tract hasn't read ${at.label}'s rules yet`, ok: false, hint: "Ask Claude to read its rules on self-promotion and record them, then check again.", hard: true, community: at.id },
   );
+  // An agent drafted these words, so they can't go where that's banned, whoever says yes.
+  const ban = aiBanFor(at.id, c.rules);
+  if (ban)
+    checks.push({ id: "community_no_ai", label: `${at.label} bans AI-written posts`, value: `“${ban.quote}”, read ${dayWords(ban.checkedAt)}`, ok: false, hint: "Write this one yourself, in the thread, in your own words. Then say what came back and Tract counts it.", hard: true, community: at.id });
   const n = c.today[at.id] ?? 0;
   if (n >= FIRST_TOUCH_CAP) checks.push({ id: "first_touch_cap", label: "First touches today", value: `${n} first touches in ${at.label} today; the next can go tomorrow`, ok: false, hint: `At most ${FIRST_TOUCH_CAP} a day into one community, so it doesn't read as a campaign.`, hard: true, community: at.id });
   return checks;

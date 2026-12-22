@@ -5,7 +5,7 @@
 import { mainOf, suggestPrediction, type Branch } from "@core/branches.ts";
 import { ownVsMain } from "@core/offers.ts";
 import { localDay } from "@core/dates.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FocusEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -122,7 +122,7 @@ export function Compare({
               <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium text-foreground">{p.name}</span>
-                  {branches.find((x) => x.id === p.id)?.main && p.name.trim().toLowerCase() !== "main" ? " · main" : ""} · {b ? STAGE[b.stage] : "No bet yet"} · {plural(p.cards, "card")}
+                  {branches.find((x) => x.id === p.id)?.main && p.name.trim().toLowerCase() !== "main" ? " · main" : ""} · {b ? STAGE[b.stage] : "No prediction yet"} · {plural(p.cards, "card")}
                 </span>
                 {p.id === best && (
                   <span className="flex shrink-0 items-center gap-1.5 text-foreground">
@@ -172,7 +172,7 @@ export function Compare({
 }
 
 // Who it sells to, short: two groups by name, then how many more.
-const groupsLine = (groups: { who: string }[]): string => {
+export const groupsLine = (groups: { who: string }[]): string => {
   const names = groups.map((g) => (g.who.length > 40 ? `${g.who.slice(0, 39).trim()}…` : g.who));
   return names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
 };
@@ -254,13 +254,13 @@ function OfferBlock({ page, main, product, groups, onChanged }: { page: PageInfo
         )}
         <div className="flex gap-1.5">
           <Button size="sm" type="submit">
-            Save for this GTM
+            Save for this branch
           </Button>
           <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(false)}>
             Cancel
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Left empty, a field stays the product's. Copy on this GTM is checked against this offer, and {"{price}"} in its words becomes this price.</p>
+        <p className="text-xs text-muted-foreground">Left empty, a field stays the product's. Copy on this branch is checked against this offer, and {"{price}"} in its words becomes this price.</p>
       </form>
     );
   return (
@@ -366,60 +366,75 @@ function Quotes({ branch: b }: { branch: Branch }) {
   );
 }
 
+// Arriving in the number's field picks the number itself, so typing changes it and keeps the words after
+// it. A browser would put the caret at the end and scroll the number out of a narrow field.
+const pickNumber = (e: FocusEvent<HTMLInputElement>) => {
+  const box = e.currentTarget;
+  const n = /\d[\d,.]*/.exec(box.value);
+  // A click chose its own place.
+  if (!n || box.matches(":active")) return;
+  // After the browser's own focus step, which would undo it.
+  requestAnimationFrame(() => {
+    if (document.activeElement !== box) return;
+    box.setSelectionRange(n.index, n.index + n[0].length);
+    if (n.index === 0) box.scrollLeft = 0;
+  });
+};
+
 // A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
-// person's to keep or change; nothing is written until they press Use it.
-export function Prediction({ branch: b, onSave }: { branch: Branch; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
+// person's to keep or change; nothing is written until they press Save. A half-written one starts
+// from what it already says. The one form a prediction is first written in, wherever it's asked for.
+export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<Branch, "name" | "offer">; draft?: { says: string; pass: string; by: string } | null; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
   const [now] = useState(() => new Date());
-  const start = suggestPrediction(b.offer, now);
+  const half = draft && (draft.says || draft.pass || draft.by) ? { says: draft.says, test: { pass: draft.pass, by: draft.by } } : null;
+  const start = half ?? suggestPrediction(b.offer, now);
   const [says, setSays] = useState(start?.says ?? "");
   const [pass, setPass] = useState(start?.test.pass ?? "");
   const [by, setBy] = useState(start?.test.by ?? "");
-  const [editing, setEditing] = useState(!start);
   const [error, setError] = useState<string | null>(null);
   const save = () => {
     setError(null);
-    onSave({ says: says.trim(), test: { by, pass: pass.trim() } }).catch((e: Error) => setError(e.message));
+    // The sentence is optional: with none, the prediction says its number.
+    onSave({ says: says.trim() || pass.trim(), test: { by, pass: pass.trim() } }).catch((e: Error) => setError(e.message));
   };
   return (
     <form
       aria-label={`Prediction for ${b.name}`}
+      data-prediction-form
       className="space-y-2 rounded-tile bg-surface p-2.5"
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
-      <p className="text-xs text-muted-foreground">No prediction yet. Write what you expect before anything goes out.</p>
-      {editing ? (
-        <div className="space-y-1.5">
-          <Input aria-label="What you expect" value={says} maxLength={200} placeholder="6 of 20 reply, 2 pay" onChange={(e) => setSays(e.target.value)} />
-          <div className="flex gap-1.5">
-            <Input aria-label="Pass line" value={pass} maxLength={200} placeholder="2 paying landlords" onChange={(e) => setPass(e.target.value)} />
-            <Input aria-label="By" type="date" value={by} className="w-36 shrink-0" onChange={(e) => setBy(e.target.value)} />
-          </div>
+      <p className="text-xs text-muted-foreground">{half ? "Half written. Fill in what's missing and save." : start ? "Tract's guess to start from. Change it to yours, then save." : "Write what you expect before anything goes out."}</p>
+      <div className="space-y-2">
+        {/* The one field that decides it leads, on its own row so all of it shows; the sentence is for whoever reads it later. */}
+        <label className="block space-y-1">
+          <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
+          <Input value={pass} maxLength={200} placeholder="2 paying customers" onFocus={pickNumber} onChange={(e) => setPass(e.target.value)} />
+        </label>
+        <div className="flex gap-1.5">
+          <label className="w-36 shrink-0 space-y-1">
+            <span className="block text-xs text-muted-foreground">By</span>
+            <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+          </label>
+          <label className="min-w-0 flex-1 space-y-1">
+            <span className="block text-xs text-muted-foreground">What has to be true (optional)</span>
+            <Input value={says} maxLength={200} placeholder="They pay $20 a month for this" onChange={(e) => setSays(e.target.value)} />
+          </label>
         </div>
-      ) : (
-        <p className="text-sm leading-snug">
-          {says}
-          <span className="block text-xs text-muted-foreground">
-            {pass} by {by}
-          </span>
-        </p>
-      )}
+        {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
+      </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
       )}
       <div className="flex gap-1.5">
-        <Button size="sm" variant="outline" type="submit" disabled={!says.trim() || !pass.trim() || !by}>
-          Use it
+        <Button size="sm" variant="outline" type="submit" disabled={!pass.trim() || !by}>
+          Save
         </Button>
-        {!editing && (
-          <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-        )}
       </div>
     </form>
   );

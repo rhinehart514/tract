@@ -34,7 +34,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
 | `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
-| `src/mcp/` | The `tract mcp` server: the tools agents call. Each sits on one of the four primitives (read, propose, check, ask) in `primitives.ts`, which sets its title prefix and annotations; a new tool must be listed there. |
+| `src/mcp/` | The `tract mcp` server: the tools agents call. Each sits on one of the four primitives (read, propose, check, ask) in `primitives.ts`, which sets its title prefix and annotations; a new tool must be listed there. A tool's `product` defaults to the repo the agent runs in, and a name works as well as an id. |
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
 | `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
@@ -131,6 +131,34 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
   canvas world layer: the element whose inline style has both `translate(` and `scale(`. Compare against
   the old build with `git stash`, `pnpm build`, measure, `git stash pop`, then rebuild. Before and after shots
   from earlier passes are in `docs/explorations/ux/shots/`.
+
+### While you use Tract on itself (adr 0029)
+
+Jacob does real GTM in Tract while agents change its code, so a change reaches the Tract in use without a
+restart:
+
+- **`pnpm dev`**: Tract from your checkout. Screens swap in place and keep what's open (Vite HMR); the server
+  restarts on save with the same launch key, and the page reconnects on its own. It's a **dev build**
+  (`TRACT_DEV=1`): it writes a dev copy of each `.tract` file beside the store, never the real one, until the
+  person runs `tract promote` in that repo (`--drop` throws it away). It runs no agents and no schedules.
+  Ports: `TRACT_PORT` (4327) and `TRACT_WEB_PORT` (5173), one pair per worktree.
+- **`tract mcp` from a checkout is a front** (`src/mcp/front.ts`) that stays up and passes calls to a worker.
+  A save under `src/` starts a new worker; once it answers, it takes over, the old one finishes its calls,
+  and the agent gets `notifications/tools/list_changed`. Claude Code (2.1.348) then finds a new tool mid-session; a tool it already loaded keeps its old description until the session restarts. A worker restart loses only which run each product
+  was on; the next write joins the thread's recent run. `TRACT_RELOAD=off` turns the front off.
+- **stage0** (`pnpm stage0 [ref]`, origin/main by default) is a checkout kept beside Tract's data. When the
+  code can't start, the front runs stage0's tools until the code changes again.
+- **Version skew**: every process writes which commit it runs into the `run` folder beside the store, and the
+  app's corner says when the page, the server, the tools or the store's host differ, or when a dev copy
+  waits on `tract promote`. A store host on older code than a client's is asked to hand over, so a new
+  migration lands without anyone restarting anything.
+- **Expand and contract**: migrations only add, and a column older code won't fill has a default; a `.tract`
+  field a newer Tract wrote at the top level survives an older one writing the file
+  (`tests/devcopy.test.ts`). A new field nested inside an existing one is still dropped by older code: add it
+  at the top level, or ship the reader before the writer.
+- **`pnpm loop-speed`** times each path from save to seen. On 2026-12-16: the tools 0.54s, the server 0.82s,
+  a screen 0.25s with the page not reloaded. Before, each needed a person: a Claude Code restart, a server
+  restart, `pnpm build` and a reload.
 
 ## Did it make agents better: `pnpm runs`
 

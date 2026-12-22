@@ -16,7 +16,7 @@ import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
 import { localDay } from "./core/dates.ts";
 import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, teamTouches, type Pause } from "./core/firsttouch.ts";
 import { createCommunities, type Communities } from "./signal/communities.ts";
-import { daysLeftOf, findDecisions, groupDecisions, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
+import { agentItems, branchItems, daysLeftOf, findDecisions, groupDecisions, isDecision, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
 import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
@@ -607,6 +607,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
         // A first touch that isn't one yet, or into a community whose rules nobody read, is the agent's to fix too.
         const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || c.id === "community_rules" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        // No rewording gets an agent's words into a community that bans them: the person writes that one.
+        const ban = v.blocking.find((c) => c.id === "community_no_ai");
+        if (ban) throw new GtmError(`Not offered: ${ban.label} (${ban.value}). Don't draft it or reword it. Give the person the link and two or three talking points, and they write it themselves.`, 422, "no_ai_here");
         const said: string[] = [];
         for (const c of fix)
           said.push(
@@ -1001,22 +1004,53 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const offer = await truth.offer(product);
     const bet = offer.bet;
     const items: GateItem[] = [];
-    // A killed bet is settled: nothing about it waits on you, and nothing here brings it back (the
-    // bet card does, on purpose). A call is a test whose date has passed.
-    if (bet?.stage === "killed") return [];
-    if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
-      items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
-    if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the bet", sub: "", ref: null });
-    // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
-    else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the bet", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
-    // A bet under test that nothing has ever counted shows no line and no chance: count it once.
-    else if (bet.stage === "testing" && bet.test?.by && bet.test.by >= today && !(await everCounted(product, bet))) {
+    // Main and the branches still running: a merged or killed one is settled, so nothing about it waits
+    // on you, and nothing here brings it back (the bet card does, on purpose).
+    const [{ pages, page: onPage }, merged] = await Promise.all([truth.pages(product), truth.merged(product)]);
+    const running = pages.filter((p) => !merged[p.id] && p.bet?.stage !== "killed");
+    if (!running.length) return [];
+    const branches = pages.length > 1 ? await branchesFor(product, today) : [];
+    if (branches.length) items.push(...branchItems(running, onPage, branches, today));
+    else {
+      // A call is a test whose date has passed.
+      if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
+        items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
+      if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the prediction", sub: "", ref: null });
+      // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
+      else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the prediction", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
+    }
+    // A bet under test that nothing has ever counted shows no line and no chance: count it once. Main
+    // and each branch ask for their own, whichever is open.
+    const bets = { ...(branches.length ? await board.bets(product) : {}), ...(bet ? { [onPage]: bet } : {}) };
+    // What each count item counts: a change to the product that would count it takes its place.
+    const counting: { item: GateItem; primary: string; by: string }[] = [];
+    // One connection to make is one item, however many branches it would count.
+    const steps = new Map<string, { item: GateItem; on: string[] }>();
+    for (const p of running) {
+      const b = bets[p.id];
+      const branch = branches.find((x) => x.id === p.id);
+      // One thing at a time: a branch someone paid on asks to be merged. One nothing has gone out on has nothing to count.
+      if (!b || branch?.recommend?.act === "merge" || (branch && !branch.main && !branch.since)) continue;
+      if (!betWritten(b) || b.stage !== "testing" || !b.test?.by || b.test.by < today || (await everCounted(product, b, p.id))) continue;
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
-      const proposed = bet.binding?.from === "you" ? null : await proposalFor(product, bet);
-      const step = proposed?.step ?? null;
-      const what = bet.primary ? bet.primary.toLowerCase() : "it";
+      const proposed = b.binding?.from === "you" ? null : await proposalFor(product, b);
       // Counting itself already (Tract's own results, a granted tool): nothing to ask.
-      if (!countsItself(proposed, bet.binding)) items.push({ id: "count", kind: "count", title: step ? `${step} to count ${what}` : "The bet has never been counted", sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(bet.test.by)}.`.trim() : `Ends ${day(bet.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+      if (countsItself(proposed, b.binding)) continue;
+      const step = proposed?.step ?? null;
+      const what = b.primary ? b.primary.toLowerCase() : "it";
+      const same = step ? steps.get(step) : undefined;
+      if (same) {
+        same.on.push(p.name);
+        same.item.title = `${step} to count ${same.on.join(" and ")}`;
+        if (p.id === onPage) same.item.id = "count";
+        continue;
+      }
+      const id = p.id === onPage ? "count" : `count-${p.id}`;
+      const title = step ? `${step} to count ${what}${branch ? ` on ${p.name}` : ""}` : `Nothing has counted the prediction${branch ? ` for ${p.name}` : ""} yet`;
+      const item: GateItem = { id, kind: "count", title, sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(b.test.by)}.`.trim() : `Ends ${day(b.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null };
+      items.push(item);
+      if (step) steps.set(step, { item, on: [p.name] });
+      counting.push({ item, primary: b.primary.trim().toLowerCase(), by: b.test.by });
     }
     // Words ready to go out, then words Claude wrote for you to read.
     const assets = await assetsOf(product);
@@ -1126,13 +1160,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // A proposed change that names what the bet counts ("Count weekly visitors without cookies") is
     // the step that makes the bet countable: one decision, in the count's place, never two.
     const changeItems = await changes.items(product);
-    const countAt = items.findIndex((t) => t.id === "count");
-    const counts = bet?.primary?.trim().toLowerCase() ?? "";
-    const counting = countAt < 0 || !counts ? -1 : changeItems.findIndex((t) => t.title.startsWith("Change the product") && `${t.title} ${t.sub}`.toLowerCase().includes(counts));
-    const lever = changeItems[counting];
-    if (lever && bet?.test?.by) {
-      changeItems.splice(counting, 1);
-      items[countAt] = { ...lever, id: "count", kind: "count", sub: `${lever.sub} Or count it by hand on the bet. Ends ${day(bet.test.by)}.` };
+    for (const c of counting) {
+      const at = c.primary ? changeItems.findIndex((t) => t.title.startsWith("Change the product") && `${t.title} ${t.sub}`.toLowerCase().includes(c.primary)) : -1;
+      const lever = changeItems[at];
+      if (!lever) continue;
+      changeItems.splice(at, 1);
+      // The item itself, not its id: opening a branch that shares the step renames it.
+      items[items.indexOf(c.item)] = { ...lever, id: c.item.id, kind: "count", sub: `${lever.sub} Or count it by hand on the bet. Ends ${day(c.by)}.` };
     }
     items.push(...changeItems);
     const repo = repoDir;
@@ -1191,7 +1225,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const diff = offerDiff(pr);
       items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: title(pr), sub: [agentWord(pr.proposedBy), pr.rationale].filter((x) => x.trim()).join(": "), ref: { proposal: pr.id }, ...(diff.length ? { diff } : {}) });
     }
-    // Setup is a to-do like any other, not a status light: once it's done it's gone.
+    // What agents changed on the board, waiting for Keep or Undo: one item a run.
+    const live = new Set(running.map((p) => p.id));
+    const undecided = (await truth.histories(product)).filter((h) => !h.settled && live.has(h.page ?? onPage));
+    const runNames = undecided.length ? await activity.runNames(product, undecided.flatMap((h) => (h.run ? [h.run] : []))) : new Map<string, never>();
+    items.push(...agentItems(undecided, runNames, (id) => (pages.length > 1 ? (pages.find((p) => p.id === id)?.name ?? null) : null)));
+    // Setup is a to-do, not a decision: it's listed with the checks and never counted. Once it's done it's gone.
     if (!hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
     const brief = (await board.briefs(product))[""];
     if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
@@ -1336,14 +1375,25 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const checks = async (product: string): Promise<GtmChecks> => runChecks(await checksInput(product));
   const pageProofs = async (product: string): Promise<string[]> => (await truth.offer(product)).claims.flatMap((c) => (c.anchor?.kind === "url" ? [c.anchor.url] : []));
 
+  // The results that count toward a branch's prediction, the open one's unless `on` names another. What came back through another branch's
+  // copy is that branch's: a branch nothing went out on hasn't sold anything because main did.
+  const resultsHere = async (product: string, on?: string): Promise<Outcome[]> => {
+    const [{ pages, page: open }, all] = await Promise.all([truth.pages(product), outcomes.list(product)]);
+    const page = on ?? open;
+    const main = mainOf(pages);
+    if (page === main) return all;
+    const mine = new Set((await assetsOf(product)).filter((a) => a.gtm === page).map((a) => a.id));
+    return all.filter((o) => o.asset === null || mine.has(o.asset));
+  };
+
   // The bet's count from what came back by ref, by its binding (or its words), with where it came
   // from in words. A rate is judged per week; people count once; MRR is subscriptions still active.
-  const betCount = async (product: string, given?: Offer["bet"], today = localDay()): Promise<(BoundCount & { says: string }) | null> => {
+  const betCount = async (product: string, given?: Offer["bet"], today = localDay(), on?: string): Promise<(BoundCount & { says: string }) | null> => {
     const bet = given === undefined ? (await truth.offer(product)).bet : given;
     if (!bet) return null;
     // "Products with results" counts across the portfolio: every product's results by ref.
     const products = countsProducts(bindingOf(bet)) ? await Promise.all((await truth.list()).map(async (p) => ({ product: p.id, outcomes: await outcomes.list(p.id) }))) : [];
-    const c = countBet(bet, await outcomes.list(product), today, { whose: await outcomes.whose(product), products });
+    const c = countBet(bet, await resultsHere(product, on), today, { whose: await outcomes.whose(product), products });
     return c ? { ...c, says: boundWords(c) || countWords(c) } : null;
   };
   // Tract's proposal for what counts the bet and from where, and the one smallest step that makes it
@@ -1403,11 +1453,12 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         : factsToCheck
             ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
             : !b?.says
-              ? "Write the bet"
+              ? "Write the prediction"
               : !betWritten(b)
-                ? "Finish the bet"
+                ? "Finish the prediction"
                 : null;
     const items = await waiting(p.id, today);
+    const decisions = items.filter(isDecision);
     const all = await outcomes.list(p.id);
     const pulled = await outcomes.lastPull(p.id);
     const never = b?.stage === "testing" && !(await everCounted(p.id, b));
@@ -1422,9 +1473,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const pinnedTo = await truth.evidence(p.id);
     const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: items.length, next: items[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { promise: o.primaryPromise, people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: decisions.length, next: decisions[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
-      summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: items.length },
+      summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: decisions.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],
       wide: countsProducts(bindingOf(b)),
       web: anchors.some((a) => a.kind === "url"),
@@ -1439,9 +1490,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     return { products: kept.flatMap((e) => (e.row ? [e.row] : [])), decisions: groupDecisions(rankDecisions(kept.flatMap((e) => (e.source ? [e.source] : [])))) };
   };
 
-  // Whether anything has ever counted the bet: a tool's reading it names, a result by ref, or a count by hand.
-  const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>): Promise<boolean> =>
-    Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet)));
+  // Whether anything has ever counted the bet (the open branch's, unless `on` names its own): a tool's reading it names, a result by ref, or a count by hand.
+  const everCounted = async (product: string, bet: NonNullable<Offer["bet"]>, on?: string): Promise<boolean> =>
+    Boolean(bet.count || bet.tally?.length || primaryOf(bet.primary, Object.values(await readings.latest(product)).flat()) || (await betCount(product, bet, localDay(), on)));
   // A run's changes on every GTM: one that forked part way through is still one run.
   const runChanges = async (product: string, run: string) => (await truth.histories(product)).filter((h) => h.run === run);
   const runsNow = async (): Promise<Run[]> =>

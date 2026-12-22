@@ -51,6 +51,8 @@ const GetOut = z.object({
   byAsset: z.record(z.string(), z.object({ totals: TotalsSchema, line: z.string().nullable() })),
   bet: BetCountSchema.nullable(),
   lastPull: z.string().nullable(),
+  // Only when nothing came back: what that means and how results get in, so no count is guessed.
+  none: z.string().optional(),
 });
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
@@ -63,7 +65,7 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
     {
       title: "Record a result by ref",
       description:
-        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). A payment or donation above 1 with no currency is an amount in the currency the price is written in, and is refused when the price names none. A ref a letter or a word off a copy's id is refused as a typo, with the id it likely meant. observed_at is when it happened (YYYY-MM-DD or a full time), never later than today. source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps it once. The result itself never carries a name or an email. When the tool says who it was (a Stripe customer's email), pass it as who: it's matched to a person or company on this machine, kept in Tract's local store apart from the result, and moves their relationship (get_relationships); it never goes into a file. kind cancel is a subscription someone ended. key is the tool's own anonymous id for who or what it's about (a visitor's distinct id, a subscription id: sub_…), never a name or an email: it lets a bet count people once, tell returning visitors apart and follow each subscription for MRR. event is a tool's own event by name (saved_search) when the bet counts one; event returning with kind visit is the tool's own count of returning visitors for one week. booking, call, donation, listing and subscriber count what bets that aren't sales count; a donation can carry an amount like a payment. removed, flagged and bot_question are a community taking a reply down, flagging it, or asking \"is this a bot?\": record them on that reply's ref, and the community it went into pauses for first touches until the person resumes it. Only record what a tool returned; never estimate. Storing a result changes no copy and sends nothing.",
+        "Store one result that came back for a piece of copy, by its ref (the copy's id, carried as ?ref= on its links and as client_reference_id on Stripe Payment Links): a visit, sign-up, payment, reply or install. kind payment with currency is one payment of that amount (value 29 and currency USD); any other is a count (value 12 visits). A payment or donation above 1 with no currency is in the currency the price is written in (refused when the price names none). A ref a letter off a copy's id is refused with the id it likely meant. observed_at is when it happened (YYYY-MM-DD or a full time), never later than today. source is the tool (Stripe, Vercel, PostHog, Gmail) and source_ref the tool's own id for it (the Checkout Session id, or the query and day for a count) so pulling it twice keeps one. The result never carries a name or an email. When the tool says who it was (a Stripe customer's email), pass it as who: it stays on this machine, apart from the result, and moves their relationship (get_relationships). kind cancel is a subscription someone ended. key is the tool's own anonymous id for who or what it's about (a visitor's distinct id, a subscription id: sub_…), never a name or an email: a bet counts people once and follows each subscription for MRR with it. event is a tool's own event by name (saved_search) when the bet counts one; event returning with kind visit is the tool's own count of returning visitors for one week. booking, call, donation, listing and subscriber count what bets that aren't sales count; a donation can carry an amount like a payment. removed, flagged and bot_question are a community taking a reply down, flagging it, or asking \"is this a bot?\": record them on that reply's ref, and the community it went into pauses for first touches until the person resumes it. Only record what a tool returned; never estimate.",
       inputSchema: z.object({
         product: z.string(),
         ref: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "The copy's id, as it rides on the link."),
@@ -124,7 +126,11 @@ export const registerOutcomeTools = (server: McpServer, gtm: Gtm, who: (agent: s
           return [id, { totals: t, line: totalsLine(t, a?.delivered?.on ?? a?.published?.on ?? null) }];
         }),
       );
-      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull: (await gtm.outcomes.lastPull(product))?.at ?? null });
+      const lastPull = (await gtm.outcomes.lastPull(product))?.at ?? null;
+      const none = r.outcomes.length
+        ? undefined
+        : `Nothing has come back by ref${ref ? ` for ${ref}` : ""} yet, so Tract has no count of visits, sign-ups or payments: it doesn't know how any copy did. ${lastPull ? `Results were last pulled ${lastPull}.` : "Results have never been pulled."} Record one you see in a tool with record_outcome; the person runs \`tract results pull\` to read granted tools.`;
+      return structured({ product, outcomes: r.outcomes, byAsset, bet: r.bet, lastPull, ...(none ? { none } : {}) });
     },
   );
 };

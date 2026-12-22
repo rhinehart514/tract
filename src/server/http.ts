@@ -21,11 +21,11 @@ import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { fillBranches, pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
-import { BindingSchema } from "../truth/files.ts";
+import { BindingSchema, devCopyOf, findTract } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
 import { CanvasSchema, readScratch, writeScratch } from "../truth/scratch.ts";
-import { calibrationOf } from "../core/branches.ts";
+import { calibrationOf, cardPages } from "../core/branches.ts";
 import { localDay } from "../core/dates.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
@@ -35,6 +35,7 @@ import { guard, launchKey, withKey, type Guard } from "./guard.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
 import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
+import { build, buildLabel, running, skewOf } from "../shared/build.ts";
 import { serial } from "../shared/serial.ts";
 import { withYesSource } from "../shared/yes.ts";
 import type { ActivityKind } from "../core/types.ts";
@@ -184,6 +185,22 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // lean=1: the menu only (what the app reads); without it, every find and person too, as before.
     .get("/api/state", valid("query", z.object({ lean: z.string().optional() })), async (c) => c.json(await gtm.state({ lean: c.req.valid("query").lean === "1" })))
 
+    // Which code this server runs, which code every other Tract process runs when it differs, and the
+    // products a dev build wrote a copy of instead of the real file (src/shared/build.ts, src/truth/files.ts).
+    .get("/api/build", async (c) => {
+      const all = running();
+      const me = all.find((r) => r.pid === process.pid) ?? { role: "app" as const, pid: process.pid, started: "", dev: process.env.TRACT_DEV === "1", build: build() };
+      const devCopies = (await gtm.truth.list()).flatMap((p) => {
+        try {
+          const file = findTract(p.dir);
+          return existsSync(devCopyOf(file).copy) ? [{ product: p.id, name: p.name, file }] : [];
+        } catch {
+          return [];
+        }
+      });
+      return c.json({ commit: me.build.commit, label: buildLabel(me.build), dev: me.dev, skew: skewOf(me, all), devCopies });
+    })
+
     // What changed, pushed: { product, kind } per change (see live.ts), and a comment every 20s.
     .get("/api/events", (c) =>
       streamSSE(c, async (stream) => {
@@ -289,7 +306,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const was = await gtm.truth.pages(P);
       const from = was.pages.find((x) => x.id === was.page)?.name ?? "";
       await gtm.truth.addPage(P, b.name, b.copy);
-      await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: b.copy ? `Forked “${from}” into “${b.name.trim()}”` : `Made a new GTM, “${b.name.trim()}”` });
+      await gtm.activity.record(P, { page: await pageOf(P), who: "you", kind: "page", said: b.copy ? `Copied “${from}” into a new branch, “${b.name.trim()}”` : `Made a new branch, “${b.name.trim()}”` });
       await gtm.observe(P, "you");
       return c.json(await ws(P));
     })
@@ -324,7 +341,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // Undo one of Claude's changes to the board (and any it made after).
     .post("/api/products/:product/history/undo", valid("json", z.object({ at: z.string().max(40) })), async (c) => {
-      await gtm.truth.undo(c.req.param("product"), c.req.valid("json").at);
+      const product = c.req.param("product");
+      const { at } = c.req.valid("json");
+      // A change on a branch that isn't open is undone there; the open one stays open.
+      const [open, on] = [await pageOf(product), (await gtm.truth.histories(product)).find((h) => h.at === at)?.page];
+      if (on && on !== open) await gtm.truth.undoOn(product, on, at);
+      else await gtm.truth.undo(product, at);
       await gtm.observe(c.req.param("product"), "you", { lead: "Undid an agent's change" });
       return c.json(await ws(c.req.param("product")));
     })
@@ -545,9 +567,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
     .get("/api/products/:product/branches", async (c) => {
-      const branches = await gtm.branches(c.req.param("product"));
-      return c.json({ branches, calibration: calibrationOf(branches, localDay()) });
+      const P = c.req.param("product");
+      const [branches, { pages }, boards] = await Promise.all([gtm.branches(P), gtm.truth.pages(P), gtm.truth.boards(P)]);
+      return c.json({ branches, calibration: calibrationOf(branches, localDay()), cards: Object.fromEntries(cardPages({ pages, boards })) });
     })
+    // A person starts a branch from main, the same draft an agent's branch_from_main makes: main's
+    // board, one thing changed (buyer, promise or price) and a card of its own saying who to look for.
+    .post(
+      "/api/products/:product/branches",
+      valid("json", z.object({ name: z.string().trim().min(1).max(60), buyer: z.string().max(120).optional(), promise: z.string().max(200).optional(), price: z.string().max(80).optional(), find: z.string().trim().min(1).max(300) })),
+      async (c) => {
+        const P = c.req.param("product");
+        const draft = c.req.valid("json");
+        const b = await gtm.truth.startBranch(P, draft);
+        await gtm.activity.record(P, { page: b.page, who: "you", kind: "page", said: `Branched “${draft.name}” from main: its own ${b.changes}` });
+        await gtm.setJob(P, b.card, { on: true, every: "day" });
+        await gtm.observe(P, "you");
+        return c.json({ page: b.page, branches: await gtm.branches(P) });
+      },
+    )
     // The scratch layer over the branches view: your notes in a JSON Canvas file beside the .tract
     // file. A write names the version it read; a newer file refuses it (409) instead of losing a note.
     .get("/api/products/:product/scratch", async (c) => c.json(readScratch(await gtm.truth.fileOf(c.req.param("product")))))
