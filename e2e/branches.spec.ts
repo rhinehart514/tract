@@ -1,8 +1,8 @@
 // The branches view (docs/intent.md): main and its branches drawn from what they are. Two branches
 // with real-looking people, one with a prediction and a reply, one without. The person reads what
-// waits, writes the missing prediction from the lane (it lands in the .tract file), zooms into a stage
-// to read who's there and what they said, and thinks in a note that lands in a JSON Canvas file, which
-// an edit from outside (Obsidian, an agent) redraws.
+// waits, writes the missing prediction in its row (it lands in the .tract file), opens the Find people
+// step to read who's there and what they said, and thinks in a note that lands in a JSON Canvas file,
+// which an edit from outside (Obsidian, an agent) redraws.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { withoutHarness } from "../src/core/guardrails.ts";
@@ -84,7 +84,7 @@ test.afterAll(() => {
 
 test.use({ viewport: { width: 1440, height: 900 }, video: { mode: "on", size: { width: 1440, height: 900 } } });
 
-test("the branches view: lanes from the file, a prediction written from its lane, people by zoom, and notes in a canvas file both ways", async ({ page }) => {
+test("the branches view: each branch on its own steps, a prediction written in its row, people in their step, and notes in a canvas file both ways", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/#/p/strelva");
   await page.evaluate(() => localStorage.setItem("tract:layout", "branches"));
@@ -92,77 +92,83 @@ test("the branches view: lanes from the file, a prediction written from its lane
 
   const view = page.getByRole("region", { name: "Branches", exact: true });
   await expect(view).toBeVisible();
-  // It opens on what waits on you, and how your predictions have done.
-  const decisions = page.getByRole("region", { name: "What your branches need" });
-  await expect(decisions).toBeVisible();
-  await expect(decisions.getByRole("button", { name: "Write the prediction for Freelancers" })).toBeVisible();
   // How your predictions have done: none called yet, or the ones another test already merged.
-  await expect(decisions).toContainText(/No prediction has reached its date yet|branch(es)? called: you predicted/);
-
-  // Each branch is a lane drawn from what happened: five said it, one was told.
-  const agencies = view.getByRole("group", { name: "Branch: Agencies at $49" });
-  await expect(agencies.getByLabel("Asked: 5")).toBeVisible();
-  await expect(agencies.getByLabel("Told: 1")).toBeVisible();
+  await expect(view).toContainText(/No prediction has reached its date yet|branch(es)? called: you predicted/);
+  // The agent's setup is said once, above the rows.
+  await expect(view.getByText("No agent is connected.")).toHaveCount(1);
   await expect(view.getByRole("group", { name: /^Main: / })).toBeVisible();
-  await page.waitForTimeout(1800);
 
-  // The branch with no prediction: write it from its lane; it lands in the .tract file and redraws.
+  // Each branch is on its own step: five found, one told, so this one is at its result, open already.
+  const agencies = view.getByRole("group", { name: "Branch: Agencies at $49" });
+  const step = (row: typeof agencies, name: string) => row.getByRole("tab", { name: new RegExp(`^${name}`) });
+  await expect(step(agencies, "Predict, done")).toContainText("3 replies by Jan 20");
+  await expect(step(agencies, "Find people, done")).toContainText("5 people found");
+  await expect(step(agencies, "Send, done")).toContainText("1 person told");
+  await expect(step(agencies, "Result")).toHaveAttribute("aria-current", "step");
+  await expect(agencies.getByLabel("Found: 5")).toBeVisible();
+  await expect(agencies.getByLabel("Told: 1")).toBeVisible();
+  await page.waitForTimeout(1200);
+
+  // The branch with no prediction is at Predict, whoever was found for it. The waiting list goes to
+  // the form in its row; saving lands in the .tract file and the row moves on to its next step.
   const freelancers = view.getByRole("group", { name: "Branch: Freelancers" });
-  await expect(freelancers.getByLabel("Asked: 2")).toBeVisible();
-  // From the list of what waits: its row opens the same form.
-  await decisions.getByRole("button", { name: "Write the prediction for Freelancers" }).click();
+  await expect(step(freelancers, "Predict")).toHaveAttribute("aria-current", "step");
+  await expect(step(freelancers, "Find people, done")).toContainText("2 people found");
+  const toWrite = page.getByRole("button", { name: "Write the prediction for Freelancers" });
+  await toWrite.click();
   const form = page.getByRole("form", { name: "Prediction for Freelancers" });
+  await expect(form).toHaveCount(1);
+  await expect(form.getByLabel("How many")).toBeFocused();
   await form.getByLabel("What has to be true (optional)").fill("Freelancers say yes: 1 of 2 reply");
-  await form.getByLabel("The number that gets scored").fill("1 reply");
+  await form.getByLabel("How many").fill("1");
+  await form.getByLabel("Of what").fill("reply");
   await form.getByLabel("By").fill("2027-01-31");
   await page.waitForTimeout(400);
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(freelancers.getByText(/Predicts 1 reply/)).toBeVisible();
-  await expect(decisions.getByRole("button", { name: "Write the prediction for Freelancers" })).toHaveCount(0);
+  await expect(step(freelancers, "Predict, done")).toContainText("1 reply by Jan 31");
+  await expect(step(freelancers, "Send")).toHaveAttribute("aria-selected", "true");
+  await expect(freelancers.getByRole("button", { name: "Draft first messages on Freelancers" })).toBeVisible();
+  await expect(toWrite).toHaveCount(0);
   await expect.poll(() => readFileSync(FILE, "utf8").includes("Freelancers say yes: 1 of 2 reply")).toBe(true);
-  await page.waitForTimeout(1500);
-
-  // Zoom into a stage: its people by name, and what they said where they said it.
-  await agencies.getByRole("button", { name: "Zoom in on Asked" }).click();
-  const omar = agencies.getByRole("button", { name: "Omar Haddad" });
-  await expect(omar).toBeVisible();
-  await page.waitForTimeout(500);
   await page.waitForTimeout(1200);
-  await omar.click();
-  await expect(page.getByText("“Clients approve in Slack, in email, in calls. I lose track of what they said yes to”")).toBeVisible();
-  await page.waitForTimeout(1800);
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Fit" }).click();
-  await page.waitForTimeout(500);
 
-  // A note: written on the canvas, saved as JSON Canvas beside the .tract file.
+  // Any step opens on a click: who was found, and what they said where they said it.
+  await step(agencies, "Find people").click();
+  await expect(agencies.getByText("Omar Haddad")).toBeVisible();
+  await expect(agencies.getByText("“Clients approve in Slack, in email, in calls. I lose track of what they said yes to”")).toBeVisible();
+  await agencies.getByRole("button", { name: "Show all 5" }).click();
+  await expect(agencies.getByText("Lena Ortiz")).toBeVisible();
+  await page.waitForTimeout(1200);
+  // What went out, one click from its words.
+  await step(agencies, "Send").click();
+  await expect(agencies.getByRole("button", { name: /^Your approvals post/ })).toContainText("Out");
+
+  // A note: written under the rows, saved as JSON Canvas beside the .tract file.
   await page.getByRole("button", { name: "Add a note" }).click();
   await page.getByRole("textbox", { name: "Your note" }).fill("Agencies reply faster than freelancers? Ask Rhea what two lost launches cost.");
   await page.waitForTimeout(400);
-  await decisions.click({ position: { x: 10, y: 10 } });
+  await view.getByRole("heading", { name: "Your notes" }).click();
   await expect.poll(() => (existsSync(CANVAS) ? readFileSync(CANVAS, "utf8") : ""), { timeout: 10_000 }).toContain("Ask Rhea what two lost launches cost");
   const saved = JSON.parse(readFileSync(CANVAS, "utf8")) as { nodes: { id: string; type: string; x: number; y: number; width: number; height: number; text?: string }[]; edges: unknown[] };
   expect(saved.nodes[0]).toMatchObject({ type: "text", width: 220, height: 120 });
 
-  // Edited from outside (Obsidian, an agent's file tools): the canvas redraws with it.
+  // Edited from outside (Obsidian, an agent's file tools): the notes redraw with it.
   const first = saved.nodes[0];
   writeFileSync(CANVAS, JSON.stringify({ nodes: [...saved.nodes, { id: "from-obsidian-01", type: "text", x: first?.x ?? 0, y: (first?.y ?? 0) + 150, width: 220, height: 100, text: "Written in Obsidian" }], edges: [] }, null, "\t"));
   await expect(page.getByLabel("Your note: Written in Obsidian")).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(2000);
 
-  // Writing while a slow save is still out: each edit waits for the one before it, and clicking the
-  // canvas to finish keeps what was typed. Nothing is refused and nothing reverts.
+  // Writing while a slow save is still out: each edit waits for the one before it, and clicking
+  // away to finish keeps what was typed. Nothing is refused and nothing reverts.
   await page.route(`**/api/products/${P}/scratch`, async (route) => {
     if (route.request().method() === "PUT") await new Promise((r) => setTimeout(r, 1200));
     await route.continue();
   });
   const edit = async (from: string, to: string) => {
-    await page.getByLabel(`Your note: ${from}`).dblclick();
+    await page.getByLabel(`Your note: ${from}`).click();
     const box = page.getByRole("textbox", { name: "Your note" });
     await box.fill(to);
-    // Finish by clicking empty canvas, not by leaving the field.
-    const r = await view.boundingBox();
-    await page.mouse.click((r?.x ?? 0) + (r?.width ?? 0) - 40, (r?.y ?? 0) + (r?.height ?? 0) - 120);
+    await view.getByRole("heading", { name: "Your notes" }).click();
     await expect(box).toHaveCount(0);
     await expect(page.getByLabel(`Your note: ${to}`)).toBeVisible();
   };
@@ -182,8 +188,7 @@ test("a person starts a branch from main in the app: one change, who to look for
   await page.goto("/#/p/strelva");
   await page.evaluate(() => localStorage.setItem("tract:layout", "branches"));
   await page.reload();
-  const decisions = page.getByRole("region", { name: "What your branches need" });
-  await decisions.getByRole("button", { name: "New branch" }).click();
+  await page.getByRole("region", { name: "Branches", exact: true }).getByRole("button", { name: "New branch" }).click();
   const form = page.getByRole("form", { name: "New branch from main" });
   await form.getByLabel("Branch name").fill("Solo founders");
   await form.getByRole("radio", { name: "Buyer" }).click();
@@ -191,7 +196,7 @@ test("a person starts a branch from main in the app: one change, who to look for
   await form.getByLabel("Who to look for").fill("solo founders asking how to get client sign-off faster");
   await form.getByRole("button", { name: "Start the branch" }).click();
   await expect(form).toBeHidden();
-  await expect(page.getByRole("button", { name: /^Solo founders/ }).first()).toBeVisible();
+  await expect(page.getByRole("group", { name: "Branch: Solo founders" }).getByText("New buyer: Solo founders shipping client sites")).toBeVisible();
   await expect.poll(() => readFileSync(FILE, "utf8").includes("name: Solo founders shipping client sites"), { timeout: 5000 }).toBe(true);
   // Main stays open: the top bar still says so.
   await expect(page.getByRole("button", { name: /^Branch: / })).toBeVisible();

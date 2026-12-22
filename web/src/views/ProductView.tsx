@@ -18,7 +18,7 @@ import { mainOf as mainPageOf } from "@core/branches.ts";
 import { branchOf, isDecision } from "@core/decide.ts";
 import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
-import { blockedOf } from "@core/market.ts";
+import { copyByBranch } from "@core/steps.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
 import { CardLook, InboxList, LayersList, PagesList, useCleared } from "./board/Panels";
@@ -70,7 +70,7 @@ import { Gate, mainOf, shortOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, assetState, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
-import { CAPABILITIES, COLUMNS, FIND_PEOPLE, kindWord, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
+import { CAPABILITIES, COLUMNS, DRAFT_FIRST, draftFirstAsk, FIND_PEOPLE, kindWord, NEW_LABEL, nextFor, placeClaims, powersFor, shipAsk, writtenOnly } from "./story/plain";
 import { StoryCard, type Card } from "./story/StoryCard";
 import { ListSection, ListSheet, listWords } from "./board/List";
 import { SectionSheet } from "./board/SectionSheet";
@@ -867,6 +867,18 @@ export function ProductView({
   };
   const gateActions = {
     bet: (branch?: string) => {
+      // On Branches the form is already in the branch's own row: go there, never open a second one.
+      const row = document.querySelector<HTMLElement>(`[data-branch="${CSS.escape(branch ?? ws.page)}"]`);
+      if (row) {
+        setPop(null);
+        setInboxOpen(null);
+        row.querySelector<HTMLElement>('[data-step="predict"]')?.click();
+        requestAnimationFrame(() => {
+          row.scrollIntoView({ block: "nearest" });
+          row.querySelector<HTMLElement>("[data-prediction-form] input")?.focus();
+        });
+        return;
+      }
       onBranch(branch);
       setPop(null);
       // The bet is written in the Claude tab: open it there, on the GTM, with nothing selected.
@@ -1041,7 +1053,9 @@ export function ProductView({
 
   // Ask Claude for people on a branch: the buyer card it looks for, on the branch's own board. The
   // branch opens first, so the ask, and how to connect an agent when none is, sit beside its cards.
-  const findPeople = async (branch: string, card: string | null) => {
+  const findPeople = (branch: string, card: string | null) => askOnBranch(branch, card, (n) => powersFor(n).execute);
+  const draftFirst = (branch: string, card: string | null) => askOnBranch(branch, card, () => ({ ask: draftFirstAsk(branch), label: DRAFT_FIRST }));
+  const askOnBranch = async (branch: string, card: string | null, what: (n: ArchNode) => { ask: string; label: string }) => {
     try {
       const on = branch === ws.page ? ws : await api.openPage(ws.product, branch);
       const buyers = on.architecture.nodes.filter((n) => n.kind === "audience");
@@ -1052,7 +1066,7 @@ export function ProductView({
         if (on !== ws) onReload();
         return toast.show("Add a card for who you sell to first. Claude looks for people like it.");
       }
-      const { ask, label } = powersFor(n).execute;
+      const { ask, label } = what(n);
       openInbox(null);
       setTab("claude");
       await askAbout([n.id], ask, label);
@@ -1436,6 +1450,9 @@ export function ProductView({
   const pins: Record<string, number> = {};
   for (const t of ws.waiting) if (t.ref?.card) pins[t.ref.card] = (pins[t.ref.card] ?? 0) + 1;
   const openInbox = (id: string | null) => {
+    // On Branches a prediction is written in its row: go straight to it.
+    const item = layout === "branches" ? ws.waiting.find((t) => t.id === id && t.kind === "bet") : undefined;
+    if (item) return gateActions.bet(branchOf(item) ?? undefined);
     setInboxOpen(id);
     if (id) setOpenAsset(null);
   };
@@ -1515,8 +1532,10 @@ export function ProductView({
   const widgetX = GROWTH * LANE_W;
   const widgetY0 = cardYs.length ? Math.min(...cardYs) : 0;
   const WIDGET_Y = [0, 210, 400, 560, 700];
-  // Drafts that can't go out yet, by the branch they're for, with the first reason (for the branches view).
-  const blockedByBranch = useMemo(() => blockedOf(ws.checks.checks, ws.assets, ws.pages), [ws.checks, ws.assets, ws.pages]);
+  // Each branch's copy and what it needs, for its Send step.
+  const branchCopy = useMemo(() => copyByBranch(ws.checks.checks, ws.assets, ws.pages), [ws.checks, ws.assets, ws.pages]);
+  // Asks filed from a branch's row and not finished, by the card they are for.
+  const askedFor = (asked: string) => Object.fromEntries(ws.requests.flatMap((r) => (r.asked === asked && (r.status === "open" || r.status === "running") ? r.selection.map((card): [string, "open" | "running"] => [card, r.status === "running" ? "running" : "open"]) : [])));
   // Flow and Tree place the same cards by rule, for this view only: nothing moves in the file.
   const arranged = useMemo(() => {
     if (layout === "flow") return { ...flowLayout(prod.nodes, prod.edges, sectionAt, COLUMNS.length, (c) => COLUMNS[c]?.title ?? ""), loose: [] as string[] };
@@ -2423,15 +2442,15 @@ export function ProductView({
                 <Branches
                   product={ws.product}
                   pages={ws.pages}
-                  blocked={blockedByBranch}
-                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t), call: t.kind === "call", write: t.kind === "bet" }] : []))}
-                  looking={Object.fromEntries(
-                    ws.requests.flatMap((r) => {
-                      const { status } = r;
-                      return r.asked === FIND_PEOPLE && (status === "open" || status === "running") ? r.selection.map((card): [string, "open" | "running"] => [card, status]) : [];
-                    }),
-                  )}
+                  agent={ws.runner !== null}
+                  copy={branchCopy}
+                  waiting={queue.flatMap((t) => (t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t) }] : []))}
+                  looking={askedFor(FIND_PEOPLE)}
+                  drafting={askedFor(DRAFT_FIRST)}
                   onFind={(id, card) => void findPeople(id, card)}
+                  onDraft={(id, card) => void draftFirst(id, card)}
+                  onOpenCopy={gateActions.openAsset}
+                  onOpenWaiting={openInbox}
                   onOpenBranch={(id) => {
                     if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
                     setLayout("map");

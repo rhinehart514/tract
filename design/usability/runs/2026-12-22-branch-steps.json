@@ -1,0 +1,183 @@
+{
+ "when": "2026-12-22",
+ "model": "claude-sonnet",
+ "build": "rows of steps, before its last fixes",
+ "summarised": true,
+ "agents": [
+  {
+   "tasks": [
+    {
+     "n": 1,
+     "finished": "yes",
+     "steps": 3,
+     "stuck": [
+      {
+       "where": "Home, Strelva row",
+       "words": "No prediction yet",
+       "why": "no plain verdict on whether it's working"
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "finished": "yes",
+     "steps": 3,
+     "stuck": [
+      {
+       "where": "Home against the product's pill",
+       "words": "3 waiting on you / 2 waiting on you · 2 checks",
+       "why": "two numbers; the home counts another product"
+      },
+      {
+       "where": "Pill",
+       "words": "2 checks",
+       "why": "looks like part of the list until the popover says otherwise"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "finished": "yes",
+     "steps": 4,
+     "stuck": [
+      {
+       "where": "New branch form",
+       "words": "What to search for, to find them",
+       "why": "a phrase, a question or keywords? The placeholder is cut off"
+      },
+      {
+       "where": "After Start the branch",
+       "words": "Branched from main. Write its prediction before anything goes out.",
+       "why": "the only sign is a new row lower down"
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "finished": "yes",
+     "steps": 3,
+     "stuck": [
+      {
+       "where": "Predict form",
+       "words": "Tract's guess to start from",
+       "why": "filled in with real-looking values"
+      },
+      {
+       "where": "Side panel's bet card",
+       "words": "Stop if fewer than 3 paying customers by Feb 15.",
+       "why": "a stop rule and counting controls nobody asked for"
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "finished": "partly",
+     "steps": 2,
+     "stuck": [
+      {
+       "where": "Row and side panel",
+       "words": "The search is waiting for an agent.",
+       "why": "what to do next is only in the side panel"
+      },
+      {
+       "where": "Banner and side panel",
+       "words": "tract connect / Answer my open Tract requests",
+       "why": "two commands, no order"
+      },
+      {
+       "where": "Side panel",
+       "words": "Agency owners",
+       "why": "a card name not seen anywhere else"
+      }
+     ]
+    }
+   ],
+   "mental_model": "Tract is a place where each product's go-to-market lives, like git for selling. Main is what you sell today, and a branch tries one change, such as a different buyer, promise or price. Each bet needs your written prediction. A connected agent then finds people and drafts messages, and you approve every send and check the results on the prediction's date."
+  },
+  {
+   "tasks": [
+    {
+     "n": 1,
+     "finished": "yes",
+     "steps": 2,
+     "stuck": [
+      {
+       "where": "Home, then Branches",
+       "words": "Nothing measured yet · No prediction yet",
+       "why": "had to infer 'unknown' from empty cells"
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "finished": "yes",
+     "steps": 3,
+     "stuck": [
+      {
+       "where": "Home against the product's header",
+       "words": "3 waiting on you / 2 waiting on you · 2 checks / Optional setup",
+       "why": "three counts on different screens"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "finished": "yes",
+     "steps": 3,
+     "stuck": [
+      {
+       "where": "New branch form",
+       "words": "What to search for, to find them",
+       "why": "required? what does a good one look like?"
+      },
+      {
+       "where": "After Start the branch",
+       "words": "Branched from main. Write its prediction before anything goes out.",
+       "why": "the toast fades fast and the count went up without saying why"
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "finished": "partly",
+     "steps": 3,
+     "stuck": [
+      {
+       "where": "Predict form",
+       "words": "6 replies from owners",
+       "why": "typed the whole line over the number and the unit was said twice"
+      },
+      {
+       "where": "Row and bet card",
+       "words": "10 replies from agency owners replies from owners",
+       "why": "reads garbled"
+      },
+      {
+       "where": "Bet card",
+       "words": "Count it from Gmail · Count by hand for now",
+       "why": "is anything here needed now?"
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "finished": "yes",
+     "steps": 2,
+     "stuck": [
+      {
+       "where": "Find people step",
+       "words": "The search is waiting for an agent.",
+       "why": "what to do is only in the side panel"
+      },
+      {
+       "where": "Side panel",
+       "words": "Answer my open Tract requests",
+       "why": "typed into another program, not obvious to a newcomer"
+      }
+     ]
+    }
+   ],
+   "mental_model": "Tract is a place where you run your go-to-market like git. Main is what you sell today, and each branch is a bet on a different buyer, promise, or price. For each bet you write a number you expect by a date, your agent finds people who have the problem, you approve what goes out, and the result is scored on that date."
+  }
+ ]
+}

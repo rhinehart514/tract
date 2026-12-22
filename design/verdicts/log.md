@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-22 · each branch on its own steps (Tract) · direction
+![](shots/2026-12-22-branch-steps.png)
+> "Yeah, the design, go find packages to be able to do this better. You need to make stuff extremely understandable. I think that having each branch on its own steps makes a lot of sense. Build around B."
+What he reacted to: three mocks of the Branches screen, replacing the zoomed canvas of lanes: A, one decision at a time; B, each branch a row of its own steps (predict, find people, send, result) with the current one open and the agent setup said once; C, a table of branches beside main. Built as B, on ReUI's stepper look over Base UI Tabs. The shot is the build, not yet reacted to.
+
 ## 2026-12-08 · the card's full inspector (Tract) · reject
 ![](../../docs/explorations/ux/shots/2026-12-08-rail/inspector.png)
 > "teh full inspector is slop"

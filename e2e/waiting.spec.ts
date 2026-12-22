@@ -75,31 +75,34 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   await page.evaluate(() => localStorage.setItem("tract:layout", "branches"));
   await page.reload();
   const lane = page.getByRole("group", { name: "Branch: Landlords" });
-  await expect(lane.getByText("For Landlords with 5 to 20 units")).toBeVisible();
-  await expect(lane.getByText("New buyer. Same promise and price as main.")).toBeVisible();
-  await expect(lane.getByText("Nothing has gone out yet", { exact: true })).toBeVisible();
+  await expect(lane.getByText("New buyer: Landlords with 5 to 20 units")).toBeVisible();
+  await expect(lane.getByText("Same promise and price as main")).toBeVisible();
+  await lane.getByRole("tab", { name: /^Result/ }).click();
+  await expect(lane.getByText("Nothing has gone out yet.")).toBeVisible();
   await expect(page.getByRole("group", { name: /^Main: / }).getByText(/^For /)).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-branches.png` });
 
-  // The prediction: one field is the number that gets scored, and Save saves it.
-  await lane.getByRole("button", { name: "Write the prediction" }).click();
+  // The prediction: the number and what it counts are what gets scored, and Save saves it.
+  await lane.getByRole("tab", { name: /^Predict/ }).click();
   const form = page.getByRole("form", { name: "Prediction for Landlords" });
-  await form.getByLabel("The number that gets scored").fill("3 paying landlords");
+  await form.getByLabel("How many").fill("3");
+  await form.getByLabel("Of what").fill("paying landlords");
   await form.getByLabel("By").fill("2027-06-01");
   await form.getByLabel("What has to be true (optional)").fill("Landlords pay to stop chasing rent");
   await page.screenshot({ path: `${RUN_DIR}waiting-form.png` });
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(lane.getByText("Predicts 3 paying landlords by Jun 1. Nothing has gone out yet.")).toBeVisible();
+  await expect(lane.getByRole("tab", { name: /^Predict, done/ })).toContainText("3 paying landlords by Jun 1");
 
   // Finding people from the row: the ask is filed for the branch's buyer, with what to say next.
   await lane.getByRole("button", { name: "Find 5 to talk to on Landlords" }).click();
   const thread = page.getByRole("list", { name: "Thread" });
-  const ask = thread.getByRole("listitem").filter({ hasText: "show on the card “Landlords with 5 to 20 units” on the board, and under Asked" });
+  const ask = thread.getByRole("listitem").filter({ hasText: "show on the card “Landlords with 5 to 20 units” on the board, and under Find people" });
   await expect(ask).toBeVisible({ timeout: 15_000 });
   await expect(ask.getByText(/No agent is connected/)).toBeVisible();
   await expect(ask.getByRole("button", { name: /Copy/ })).toBeVisible();
-  // Asking again for what already waits shows the ask that's there, never one stuck on its way.
-  await lane.getByRole("button", { name: "Find 5 to talk to on Landlords" }).click();
+  // The row says the search waits, and takes no second one.
+  await expect(lane.getByText("The search is waiting for an agent.")).toBeVisible();
+  await expect(lane.getByRole("button", { name: "Find 5 to talk to on Landlords" })).toHaveCount(0);
   await expect(thread.getByText("Sending to Claude")).toHaveCount(0, { timeout: 15_000 });
   await page.screenshot({ path: `${RUN_DIR}waiting-find.png` });
 

@@ -5,7 +5,7 @@
 import { mainOf, suggestPrediction, type Branch } from "@core/branches.ts";
 import { ownVsMain } from "@core/offers.ts";
 import { localDay } from "@core/dates.ts";
-import { useEffect, useState, type FocusEvent } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -366,76 +366,72 @@ function Quotes({ branch: b }: { branch: Branch }) {
   );
 }
 
-// Arriving in the number's field picks the number itself, so typing changes it and keeps the words after
-// it. A browser would put the caret at the end and scroll the number out of a narrow field.
-const pickNumber = (e: FocusEvent<HTMLInputElement>) => {
-  const box = e.currentTarget;
-  const n = /\d[\d,.]*/.exec(box.value);
-  // A click chose its own place.
-  if (!n || box.matches(":active")) return;
-  // After the browser's own focus step, which would undo it.
-  requestAnimationFrame(() => {
-    if (document.activeElement !== box) return;
-    box.setSelectionRange(n.index, n.index + n[0].length);
-    if (n.index === 0) box.scrollLeft = 0;
-  });
+// A pass line as its number and what it counts: "6 replies from owners" is 6 of "replies from owners".
+// Words that don't start with a number stay whole, so nothing already written is lost.
+const splitPass = (pass: string): [string, string] => {
+  const m = /^\s*([$€£]?\d[\d,.]*[%+]?)\s+(.*)$/.exec(pass);
+  return m ? [m[1] ?? "", m[2] ?? ""] : /^\s*[$€£]?\d[\d,.]*[%+]?\s*$/.test(pass) ? [pass.trim(), ""] : ["", pass.trim()];
 };
 
 // A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
 // person's to keep or change; nothing is written until they press Save. A half-written one starts
-// from what it already says. The one form a prediction is first written in, wherever it's asked for.
-export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<Branch, "name" | "offer">; draft?: { says: string; pass: string; by: string } | null; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
+// from what it already says. `lead`: it's the next thing to do on its screen, so Save is the solid button. The one form a prediction is first written in, wherever it's asked for.
+export function Prediction({ branch: b, draft = null, className, lead = false, onSave }: { branch: Pick<Branch, "name" | "offer">; draft?: { says: string; pass: string; by: string } | null; className?: string; lead?: boolean; onSave: (p: { says: string; test: { by: string; pass: string } }) => Promise<void> }) {
   const [now] = useState(() => new Date());
   const half = draft && (draft.says || draft.pass || draft.by) ? { says: draft.says, test: { pass: draft.pass, by: draft.by } } : null;
+  const whole = !!half && !!half.test.pass && !!half.test.by;
   const start = half ?? suggestPrediction(b.offer, now);
   const [says, setSays] = useState(start?.says ?? "");
-  const [pass, setPass] = useState(start?.test.pass ?? "");
+  const [[many, what], setPass] = useState(() => splitPass(start?.test.pass ?? ""));
+  const pass = [many, what.trim()].filter(Boolean).join(" ");
   const [by, setBy] = useState(start?.test.by ?? "");
   const [error, setError] = useState<string | null>(null);
   const save = () => {
     setError(null);
     // The sentence is optional: with none, the prediction says its number.
-    onSave({ says: says.trim() || pass.trim(), test: { by, pass: pass.trim() } }).catch((e: Error) => setError(e.message));
+    onSave({ says: says.trim() || pass, test: { by, pass } }).catch((e: Error) => setError(e.message));
   };
   return (
     <form
       aria-label={`Prediction for ${b.name}`}
       data-prediction-form
-      className="space-y-2 rounded-tile bg-surface p-2.5"
+      className={cn("@container space-y-2 rounded-tile bg-surface p-2.5", className)}
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
-      <p className="text-xs text-muted-foreground">{half ? "Half written. Fill in what's missing and save." : start ? "Tract's guess to start from. Change it to yours, then save." : "Write what you expect before anything goes out."}</p>
-      <div className="space-y-2">
-        {/* The one field that decides it leads, on its own row so all of it shows; the sentence is for whoever reads it later. */}
-        <label className="block space-y-1">
-          <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
-          <Input value={pass} maxLength={200} placeholder="2 paying customers" onFocus={pickNumber} onChange={(e) => setPass(e.target.value)} />
+      <p className="text-xs text-muted-foreground">{whole ? "Change it, then save." : half ? "Half written. Fill in what's missing and save." : start ? "This is Tract's guess. Change it to yours, then save. It's scored on its date." : "Write what you expect before anything goes out."}</p>
+      {/* The number and what it counts are what gets scored, so they lead; with room it all reads as one
+          line. The sentence is for whoever reads it later. */}
+      <div className="flex flex-wrap items-end gap-x-1.5 gap-y-2">
+        <label className="block w-18 shrink-0 space-y-1">
+          <span className="block text-xs font-medium text-foreground">How many</span>
+          {/* Only the number: what it counts has its own field, so typing the whole line can't say it twice. */}
+          <Input inputMode="numeric" value={many} maxLength={12} placeholder="2" className="tabular-nums" onChange={(e) => setPass([e.target.value.replace(/[^\d.,$€£%+]/g, ""), what])} />
         </label>
-        <div className="flex gap-1.5">
-          <label className="w-36 shrink-0 space-y-1">
-            <span className="block text-xs text-muted-foreground">By</span>
-            <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
-          </label>
-          <label className="min-w-0 flex-1 space-y-1">
-            <span className="block text-xs text-muted-foreground">What has to be true (optional)</span>
-            <Input value={says} maxLength={200} placeholder="They pay $20 a month for this" onChange={(e) => setSays(e.target.value)} />
-          </label>
-        </div>
-        {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
+        <label className="block min-w-40 flex-1 space-y-1">
+          <span className="block text-xs font-medium text-foreground">Of what</span>
+          <Input value={what} maxLength={180} placeholder="paying customers" onChange={(e) => setPass([many, e.target.value])} />
+        </label>
+        <label className="block w-36 shrink-0 space-y-1">
+          <span className="block text-xs text-muted-foreground">By</span>
+          <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+        </label>
+        <label className="block min-w-52 flex-1 space-y-1">
+          <span className="block text-xs text-muted-foreground">What has to be true (optional)</span>
+          <Input value={says} maxLength={200} placeholder="They pay $20 a month for this" onChange={(e) => setSays(e.target.value)} />
+        </label>
+        <Button size="sm" variant={lead ? "default" : "outline"} type="submit" className="mb-1" disabled={!pass || !by}>
+          Save
+        </Button>
       </div>
+      {pass && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Say how many, or there's nothing to score.</p>}
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
       )}
-      <div className="flex gap-1.5">
-        <Button size="sm" variant="outline" type="submit" disabled={!pass.trim() || !by}>
-          Save
-        </Button>
-      </div>
     </form>
   );
 }
