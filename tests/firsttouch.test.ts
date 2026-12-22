@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { fixFirst } from "../src/core/checks.ts";
 import { localDay } from "../src/core/dates.ts";
-import { communityOf, firstTouchChecks, firstTouchFaults, firstTouchesOn, isFirstTouch, pausesInForce, remoteCommunity, type FirstTouchContext, type TouchCopy, type TouchSignal } from "../src/core/firsttouch.ts";
+import { communityOf, bansAi, firstTouchChecks, firstTouchFaults, firstTouchesOn, isFirstTouch, pausesInForce, remoteCommunity, type FirstTouchContext, type TouchCopy, type TouchSignal } from "../src/core/firsttouch.ts";
 import { OUTCOME_KINDS } from "../src/core/outcomes.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { resolveCommunity } from "../src/signal/communities.ts";
@@ -122,6 +122,18 @@ describe("the guardrails", () => {
     expect(byId(firstTouchChecks(ctx({ community: communityOf("https://news.ycombinator.com/item?id=1") })), "community_rules")).toMatchObject({ ok: true, value: expect.stringContaining("Please don't use HN primarily for promotion") });
     // A reply to someone's own feed has no community, so no community checks.
     expect(firstTouchChecks(ctx({ community: null })).map((c) => c.id)).toEqual(["first_touch"]);
+  });
+
+  it("keeps an agent's words out of a community that bans them, whatever else was read there", () => {
+    const rule = (quote: string) => ({ community: "reddit.com/r/selfhosted", label: "r/selfhosted", quote, source: "https://www.reddit.com/r/selfhosted/", checkedAt: "2026-12-16" });
+    for (const quote of ["#4 no AI responses (rule 1: You Must Be Qualified to Answer Questions Here)", "9 No Ai Generated Content", "5 Bot accounts will be banned. REPORT BOT ACTIVITY TO THE MODS.", "Do not use ChatGPT to write answers.", "AI-generated posts are not allowed.", "LLM content will be removed."])
+      expect(bansAi(quote), quote).toBe(true);
+    for (const quote of ["No spam or excessive self-promotion.", "Posts about AI are welcome on Fridays.", "No memes. Bots like AutoModerator answer common questions.", "Email us for details; no surveys."]) expect(bansAi(quote), quote).toBe(false);
+    // The newest rule read is about self-promotion; the older ban still holds.
+    const rules = [rule("No spam or excessive self-promotion."), rule("9 No Ai Generated Content")];
+    expect(byId(firstTouchChecks(ctx({ rules })), "community_no_ai")).toMatchObject({ ok: false, hard: true, label: "r/selfhosted bans AI-written posts" });
+    expect(byId(firstTouchChecks(ctx({ rules: rules.slice(0, 1) })), "community_no_ai")).toBeUndefined();
+    expect(fixFirst("community_no_ai")).toBe(true);
   });
 
   it("holds the sixth first touch into one community a day", () => {

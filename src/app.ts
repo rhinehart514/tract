@@ -607,6 +607,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const v = await assets.verdict(product, { id, kind, card: s.card ?? was?.card ?? null, gtm: was ? was.gtm : await pageOf(product), items, to: s.to ?? was?.to ?? null, replies: s.replies ?? was?.replies ?? [], title: s.title, body: s.body });
         // A first touch that isn't one yet, or into a community whose rules nobody read, is the agent's to fix too.
         const fix = v.blocking.filter((c) => c.id === "claims_filled" || c.id === "first_touch" || c.id === "community_rules" || (LIMIT_IDS.has(c.id) && c.value.includes(TOO_LONG_FOR)));
+        // No rewording gets an agent's words into a community that bans them: the person writes that one.
+        const ban = v.blocking.find((c) => c.id === "community_no_ai");
+        if (ban) throw new GtmError(`Not offered: ${ban.label} (${ban.value}). Don't draft it or reword it. Give the person the link and two or three talking points, and they write it themselves.`, 422, "no_ai_here");
         const said: string[] = [];
         for (const c of fix)
           said.push(
