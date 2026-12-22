@@ -71,10 +71,12 @@ Next: install Claude Code (claude.com/claude-code), open it in this folder and p
 ```
 
 It names what it found, every file it changed, the board link and one next step for your setup: look at the
-board (after Claude drafted it), paste a line into Codex, or install Claude Code and paste `/mcp__tract__start`.
+board (after Claude drafted it), paste a line into Codex, open Claude Code and paste `/mcp__tract__start`, or
+install Claude Code first if it isn't there.
 Nothing it wrote counts until you've looked at it on the board. `tract start --verbose` also prints each rule
-and step as it happens. A folder that's empty, read-only or not a git repo ends in a plain fix instead of a
-stack trace.
+and step as it happens. A folder that's empty, read-only or has an unreadable `.tract` file stops before it writes
+anything and says how to fix it; a folder that isn't a git repo (or sits inside one) starts, with a note on what that
+turns off. If a start fails partway, the error lists what it had already changed in the repo.
 
 `tract` alone (or `tract --help`) lists the few commands you need first and the rest by what they're for.
 

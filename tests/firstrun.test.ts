@@ -90,11 +90,46 @@ describe("what a start says", () => {
     const found = foundLines({ offer, link: "http://127.0.0.1:4317/#/p/pagewatch", inRepo: [], onMachine: [], notes: [] });
     expect(found).toEqual(["Pagewatch is set up.", "  Promise  Nightly checks for every client page", "  Buyer    not written yet", "  Offer    Pro is $29 a month per agency.", "  Facts    none yet", "  Board    http://127.0.0.1:4317/#/p/pagewatch"]);
     expect(changedLines({ offer, link: "", inRepo: [], onMachine: ["morning digest left off"], notes: [] })).toEqual(["Nothing changed in this repo.", "Changed on this machine: morning digest left off."]);
-    expect(nextStep({ drafted: true, codex: null, repoMcp: true })[0]).toMatch(/open the board/);
-    expect(nextStep({ drafted: false, codex: true, repoMcp: true }).join("\n")).toMatch(/into Codex.*get_checks with started: true/s);
-    expect(nextStep({ drafted: false, codex: false, repoMcp: true })[0]).toMatch(/tract setup.*Codex/);
-    expect(nextStep({ drafted: false, codex: null, repoMcp: true })).toEqual(["Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:", "  /mcp__tract__start"]);
-    expect(nextStep({ drafted: false, codex: null, repoMcp: false })[0]).toContain("run `tract setup`");
+    expect(nextStep({ drafted: true, claude: true, codex: null, repoMcp: true })[0]).toMatch(/open the board/);
+    expect(nextStep({ drafted: false, claude: false, codex: true, repoMcp: true }).join("\n")).toMatch(/into Codex.*get_checks with started: true/s);
+    expect(nextStep({ drafted: false, claude: false, codex: false, repoMcp: true })[0]).toMatch(/tract setup.*Codex/);
+    expect(nextStep({ drafted: false, claude: false, codex: null, repoMcp: true })).toEqual(["Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:", "  /mcp__tract__start"]);
+    expect(nextStep({ drafted: false, claude: false, codex: null, repoMcp: false })[0]).toContain("run `tract setup`");
+    expect(nextStep({ drafted: false, claude: true, codex: null, repoMcp: true })).toEqual(["Next: open Claude Code in this folder and paste:", "  /mcp__tract__start"]);
+    expect(nextStep({ drafted: false, drafting: true, claude: true, codex: null, repoMcp: true })[0]).toMatch(/still drafting/);
     expect(digestChange("! Couldn't turn on the morning digest: x")).toEqual({ change: null, warning: "! Couldn't turn on the morning digest: x" });
+  });
+});
+
+describe("a start that can't go on says why before it writes", () => {
+  let dir = "";
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "tract-firstrun-"));
+    writeFileSync(join(dir, "package.json"), '{"name":"pagewatch"}\n');
+  });
+  afterEach(() => {
+    spawnSync("chmod", ["-R", "u+w", dir]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("stops on a broken or empty .tract file with the fix, and leaves the repo as it was", () => {
+    spawnSync("git", ["init", "-q", dir]);
+    writeFileSync(join(dir, "pagewatch.tract"), "a: [b\n  c: }");
+    expect(preflight(dir).stop).toMatch(/pagewatch\.tract can't be read \(not valid YAML.*Nothing was changed.*mv pagewatch\.tract/);
+    writeFileSync(join(dir, "pagewatch.tract"), "");
+    expect(preflight(dir).stop).toMatch(/can't be read.*Nothing was changed/);
+  });
+  it("stops when .git can't be written, before any file is", () => {
+    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    chmodSync(join(dir, ".git", "hooks"), 0o555);
+    if (process.getuid?.() !== 0) expect(preflight(dir).stop).toMatch(/can't write in .*\.git.*chmod -R u\+w/);
+  });
+  it("inside another repo, says to start from its top and not to git init", () => {
+    spawnSync("git", ["init", "-q", dir]);
+    const sub = join(dir, "pkg");
+    mkdirSync(sub);
+    writeFileSync(join(sub, "package.json"), "{}\n");
+    const note = preflight(sub).notes.join(" ");
+    expect(note).toMatch(/inside the git repo at .*Run tract start from .*Don't run git init here/);
   });
 });

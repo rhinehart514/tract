@@ -56,13 +56,15 @@ import { startGoal } from "./mcp/prompts.ts";
 import { guardLines, writeClaudeGuard } from "./guardrules.ts";
 import { setYesSource } from "./shared/yes.ts";
 import { helpText, unknownCommand } from "./core/help.ts";
-import { changedLines, digestChange, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "./start-output.ts";
+import { changedLines, digestChange, errnoSentence, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "./start-output.ts";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
 const out = (s: string) => process.stdout.write(`${s}\n`);
+// What a start had changed in the repo when it failed, so a failure never hides a write.
+let stopNote = (): string => "";
 const fail = (s: string): never => {
-  process.stderr.write(`tract: ${s}\n`);
+  process.stderr.write(`tract: ${s}${stopNote()}\n`);
   process.exit(1);
 };
 // An error nobody planned for ends as a sentence and a fix, not a stack (TRACT_DEBUG=1 keeps the stack).
@@ -77,7 +79,7 @@ const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
   try {
     return await f();
   } catch (e) {
-    return fail(e instanceof Error ? e.message : String(e));
+    return fail(errnoSentence(e) ?? (e instanceof Error ? e.message : String(e)));
   }
 };
 
@@ -112,6 +114,7 @@ const codexAdded = (): boolean | null => {
   if (r.error) return null;
   return r.status === 0;
 };
+const claudeInstalled = (): boolean => spawnSync(process.env.TRACT_CLAUDE ?? "claude", ["--version"], { stdio: "ignore" }).status === 0;
 // Whether Claude Code has an MCP by that name running Tract: null without Claude Code,
 // "stale" when the name runs another command.
 const mcpAdded = (name = "tract"): boolean | "stale" | null => {
@@ -366,14 +369,19 @@ switch (cmd) {
       if (verbose || s.startsWith("!")) out(s);
     };
     const before = snapshotRepo(cwd);
+    stopNote = () => {
+      const changed = repoChanges(cwd, before);
+      return changed.length ? `\nBefore it stopped, Tract had changed in this repo: ${changed.join(", ")}.` : "";
+    };
     const storeWasThere = existsSync(defaultStorePath());
     shareThroughRepo(cwd, say);
     const g = await gtm();
     // The result: what it found, what it changed, the board link, one next step. The link is printed
     // only once the board answers on it (started in the background when it wasn't running).
-    const show = async (product: string, drafted: boolean) => {
+    const show = async (product: string, drafted: boolean, drafting = false) => {
       const guard = writeClaudeGuard(cwd);
-      for (const l of guardLines(guard)) say(l);
+      // A failed guard is a warning with the rules to add by hand: shown whole, not just its first line.
+      for (const l of guardLines(guard)) ("error" in guard ? out : say)(l);
       const digest = digestChange(digestAtStart({ bin: BIN, node: NODE }));
       if (digest.warning) out(digest.warning);
       if (verbose && digest.change) out(`Morning digest: ${digest.change}`);
@@ -397,7 +405,7 @@ switch (cmd) {
       }
       const codex = codexAdded();
       out("");
-      for (const l of nextStep({ drafted, codex, repoMcp: existsSync(join(cwd, ".git")) })) out(l);
+      for (const l of nextStep({ drafted, drafting, claude: claudeInstalled(), codex, repoMcp: existsSync(join(cwd, ".git")) })) out(l);
       if (open) openWindow(link);
     };
     // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
@@ -415,15 +423,17 @@ switch (cmd) {
       if (!runner || r.status === "running") {
         say(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet.`);
         say(startLine(await g.started(o.product)));
-        await show(o.product, false);
+        await show(o.product, false, r.status === "running");
         break;
       }
       out(`… Claude is reading ${cwd} to draft ${o.name}'s board. This takes a few minutes.`);
       await attempt(() => runner.run(r, cwd));
       let said = "";
+      let drafted: boolean;
       for (;;) {
         const now = await g.requests.get(r.id);
         if (now.status !== "open" && now.status !== "running") {
+          drafted = now.status === "done";
           out(now.status === "done" ? "✓ Claude's draft is on the board: keep what fits, undo the rest." : `! Claude didn't finish the draft${now.response ? `: ${now.response}` : "."}`);
           if (now.status !== "done") process.exitCode = 1;
           break;
@@ -432,7 +442,7 @@ switch (cmd) {
         await sleep(500);
       }
       out(startLine(await g.started(o.product)));
-      await show(o.product, true);
+      await show(o.product, drafted);
       break;
     }
     await attempt(() => checkStartable(cwd));

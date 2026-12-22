@@ -4,10 +4,11 @@
 // that end in a plain fix, and the one place an unexpected error becomes a sentence instead of a stack.
 
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { templateReadme } from "./core/started.ts";
+import { parseDoc } from "./truth/files.ts";
 import type { Offer } from "./core/types.ts";
 
 const README_NAMES = ["README.md", "readme.md", "Readme.md", "README.markdown", "README"];
@@ -28,17 +29,54 @@ export interface Preflight {
   notes: string[];
 }
 
+const gitTop = (dir: string): string | null => {
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+};
+
+const writable = (path: string): boolean => {
+  try {
+    accessSync(path, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Why a .tract file can't be read, in a sentence with the fix. Nothing has been written when this is said.
+const unreadable = (dir: string, files: string[]): string | null => {
+  if (files.length > 1) return `This folder has ${files.length} .tract files (${files.join(", ")}). Tract keeps one per repo: move the extras out, then run tract start again.`;
+  const file = files[0];
+  if (!file) return null;
+  try {
+    parseDoc(readFileSync(join(dir, file), "utf8"), file);
+    return null;
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0]?.replace(/^.*?\.tract:? /, "").replace(/^.*?isn't valid YAML: /, "not valid YAML: ") ?? "";
+    const first = why.split("; ")[0] ?? why;
+    const more = why.split("; ").length - 1;
+    return `${file} can't be read (${first.replace(/[:.]$/, "")}${more > 0 ? `, and ${more} more problem${more === 1 ? "" : "s"}` : ""}). Nothing was changed. Fix that line, or move the file aside (mv ${file} ${file}.bak) and run tract start again for a fresh one.`;
+  }
+};
+
 export const preflight = (dir: string): Preflight => {
   const names = readdirSync(dir).filter((f) => f !== ".git" && f !== ".DS_Store");
   if (dir === homedir() || dir === "/") return { stop: `${dir} is not a product's repo. Open a terminal in the product's folder (cd path/to/your/product), then run tract start.`, notes: [] };
-  try {
-    accessSync(dir, constants.W_OK);
-  } catch {
-    return { stop: `Tract can't write in ${dir}: the folder is read-only. Make it writable (chmod u+w "${dir}") or start from a copy you own, then run tract start again.`, notes: [] };
-  }
+  if (!writable(dir)) return { stop: `Tract can't write in ${dir}: the folder is read-only. Make it writable (chmod u+w "${dir}") or start from a copy you own, then run tract start again.`, notes: [] };
   if (!names.length) return { stop: `${dir} is empty, so there is nothing to read. Put the product's code and README here (or cd into the folder that has them), then run tract start.`, notes: [] };
+  const gitDir = join(dir, ".git");
+  // The commit check lives in .git/hooks: when .git can't be written, say so before anything is written.
+  if (existsSync(gitDir) && statSync(gitDir).isDirectory() && !(writable(gitDir) && (!existsSync(join(gitDir, "hooks")) || writable(join(gitDir, "hooks"))))) {
+    return { stop: `Tract can't write in ${gitDir} (it is read-only), and the commit check lives there. Make it writable (chmod -R u+w "${gitDir}"), then run tract start again. Nothing was changed.`, notes: [] };
+  }
+  const bad = unreadable(dir, names.filter((f) => f.endsWith(".tract")));
+  if (bad) return { stop: bad, notes: [] };
   const notes: string[] = [];
-  if (!existsSync(join(dir, ".git"))) notes.push("This folder isn't a git repo, so the commit check and sharing through git are off. Run `git init` and then `tract start` again to turn them on.");
+  if (!existsSync(gitDir)) {
+    const top = gitTop(dir);
+    if (top) notes.push(`This folder is inside the git repo at ${top}, so the commit check and sharing through git are off here. Run tract start from ${top} to turn them on. Don't run git init here: it would nest a second repo inside yours.`);
+    else notes.push("This folder isn't a git repo, so the commit check and sharing through git are off. Run `git init` and then `tract start` again to turn them on.");
+  }
   const readme = README_NAMES.map((n) => readIf(join(dir, n))).find((t): t is string => t !== null);
   if (readme === undefined && !existsSync(join(dir, "package.json"))) notes.push("There is no README or package.json to read, so the product is named after its folder and the promise is blank. Write both on the board.");
   else if (readme !== undefined) {
@@ -121,6 +159,10 @@ export const changedLines = (r: Report): string[] => [
 export interface Situation {
   // Claude drafted the board in this run: the person's step is the board.
   drafted: boolean;
+  // Claude is drafting it right now (another run started it): wait, then the board.
+  drafting?: boolean;
+  // Claude Code is installed (so the step is to open it, not to install it).
+  claude: boolean;
   // Codex: null when it isn't installed, else whether it has the tract MCP.
   codex: boolean | null;
   // The repo gives Claude Code the tract MCP itself (.mcp.json), so no `tract setup` is needed there.
@@ -129,10 +171,12 @@ export interface Situation {
 
 export const nextStep = (s: Situation): string[] => {
   if (s.drafted) return ["Next: open the board, read each fact beside its proof in your code, and confirm the ones that are true. Nothing counts until you do."];
+  if (s.drafting) return ["Next: Claude is still drafting. Open the board in a few minutes: the draft lands there for you to keep or undo."];
   if (s.codex !== null) {
     return [`Next: ${s.codex ? "paste this into Codex" : "run `tract setup` (it adds Tract to Codex), then paste this into Codex"}, in this folder:`, "  Set up Tract for this product: call get_checks with started: true on the tract MCP, and do what it says is missing."];
   }
-  return [`Next: install Claude Code (claude.com/claude-code), ${s.repoMcp ? "" : "run `tract setup`, "}open it in this folder and paste:`, "  /mcp__tract__start"];
+  const open = `open it in this folder and paste:`;
+  return [s.claude ? `Next: ${s.repoMcp ? "" : "run `tract setup`, "}open Claude Code in this folder and paste:` : `Next: install Claude Code (claude.com/claude-code), ${s.repoMcp ? "" : "run `tract setup`, "}${open}`, "  /mcp__tract__start"];
 };
 
 // ---------------------------------------------------------------- an error as a sentence
@@ -144,12 +188,19 @@ const ERRNO: Record<string, string> = {
   ENOSPC: "the disk is full",
 };
 
-// The sentence for an error nobody planned for, or null when the person should see it as it is.
-export const plainError = (e: unknown): string => {
+// The sentence for a file error with a known fix, or null.
+export const errnoSentence = (e: unknown): string | null => {
   if (e && typeof e === "object" && "code" in e && typeof e.code === "string" && e.code in ERRNO) {
     const path = "path" in e && typeof e.path === "string" ? e.path : "a file";
     return `Tract couldn't write ${path}: ${ERRNO[e.code]}. Fix that (for a read-only folder: chmod u+w), then run the command again.`;
   }
+  return null;
+};
+
+// The sentence for an error nobody planned for.
+export const plainError = (e: unknown): string => {
+  const known = errnoSentence(e);
+  if (known) return known;
   const message = e instanceof Error ? e.message : String(e);
   return `${message.split("\n")[0]}\nThat one is Tract's bug, not yours. TRACT_DEBUG=1 prints the trace to send us.`;
 };
