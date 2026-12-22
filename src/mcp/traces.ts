@@ -96,7 +96,7 @@ export const registerTraceTools = (server: McpServer, gtm: Gtm, tools: () => str
     {
       title: "Agent traces",
       description:
-        "The paths agents walked through Tract's tools, newest run first: for each run its job (what begin_run said it was for), the agent, thread and branch, then every tool it called in order with how long each took and the error's code when one failed, and the names of the arguments it passed (never their values). summary: the tool pairs and triples called one after another most often across recent runs, and the tools no run used. Read-only, and nothing in it is anyone's words but the job. Pass run for one run's steps.",
+        "The paths agents walked through Tract's tools, newest run first: for each run its job (what begin_run said it was for), the agent, thread and branch, then every tool it called in order with how long each took and the error's code when one failed, and the names of the arguments it passed (never their values). summary: the tool pairs and triples called one after another most often across recent runs, and the tools no run used. Pass run for one run's steps.",
       inputSchema: z.object({ product: z.string().optional(), run: z.string().optional(), limit: z.number().int().min(1).max(50).default(10) }),
       outputSchema: TracesOut,
     },

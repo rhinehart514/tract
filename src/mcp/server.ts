@@ -16,13 +16,14 @@ import { startLines } from "../core/started.ts";
 import { ASSET_KIND_LABEL, ASSET_KINDS, CONFIDENCES, ENTITY_KINDS, RULE_KINDS, SIGNAL_KINDS } from "../core/types.ts";
 import { briefClaimId, FactChange } from "../truth/index.ts";
 import { agentName, diffBoards, sayDiff } from "../canvas/activity.ts";
+import { helpful, typoIn } from "./argerrors.ts";
 import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { registerMarketTools } from "./market.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { themeKey } from "../core/ship.ts";
-import { GtmError } from "../shared/errors.ts";
+import { GtmError, TruthError } from "../shared/errors.ts";
 import { serial } from "../shared/serial.ts";
 import { registerOutcomeTools } from "./outcomes.ts";
 import { registerCommunityTools } from "./communities.ts";
@@ -57,7 +58,7 @@ Jobs, and the tools that do them:
 - Any task: get_in_flight, then begin_run (what was asked, and the branch). Do the work, get_checks, end_run.
 - Start a product (no .tract file yet, or an empty board): the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
 - Try a different buyer, promise or price: branch_from_main, one change. Main stays as it is.
-- Find people for a branch: add_signal per person, with their exact words, source_url, and card set to the branch's id (or its card from get_branches).
+- Find people for a branch: one add_signal with signals (up to 25), each with their exact words and source_url, and card set to the branch's id.
 - Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch is their words or a pointer to them and one question: no link, pitch or ref.
 - Fix red copy: suggest_asset again under the same asset_id. Never edit the .tract file.
 - Results from Stripe, PostHog, Vercel or Gmail: record_outcome per ref; get_outcomes for totals.
@@ -117,17 +118,21 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     };
   // A call whose arguments don't fit the tool never reaches it; the SDK refuses it first. Its step
   // is written here, so a path shows where an agent guessed wrong.
-  const sdk = server as unknown as { validateToolInput?: (tool: unknown, args: unknown, name: string) => Promise<unknown> };
+  const sdk = server as unknown as { validateToolInput?: (tool: { inputSchema?: unknown }, args: unknown, name: string) => Promise<unknown> };
   const validate = sdk.validateToolInput?.bind(server);
   if (validate)
     sdk.validateToolInput = async (tool, args, name) => {
       const startedAt = new Date().toISOString();
       try {
         const parsed = await validate(tool, args, name);
+        // A name the tool doesn't take is dropped, so a typo for an argument left out would lose its words silently.
+        const typo = typoIn(name, tool.inputSchema, args);
+        if (typo) throw new Error(typo);
         if (parsed && typeof parsed === "object") passed.set(parsed, argKeys(args));
         return parsed;
       } catch (e) {
         step(name, args, startedAt, 0, "invalid_args");
+        if (e instanceof Error && !e.message.startsWith(name)) e.message = helpful(name, tool.inputSchema, args, e.message);
         throw e;
       }
     };
@@ -248,7 +253,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Start a product",
       description:
-        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then work until get_checks with started: true says the product is started (the first board, a branch, landing claims the code doesn't back flagged), and give the person open_board's link. A template README (Lovable, create-next-app) and landing copy aren't proof: read the code.",
+        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then work until get_checks with started: true says the product is started (the first board, a branch, landing claims the code doesn't back flagged), and give the person open_board's link. A template README and landing copy aren't proof: read the code.",
       inputSchema: z.object({
         dir: z.string().optional().describe("The repo's full path. Defaults to the current directory."),
         name: z.string().min(1).max(80),
@@ -289,7 +294,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Open the board",
       description:
-        "Start the Tract app if it isn't running, and return a link to a product's board, optionally with one block selected and in view. Give the person the link; they keep or skip changes and confirm claims there.",
+        "Start the Tract app if it isn't running, and return a link to a product's board, optionally with one block selected and in view. Give the person the link.",
       inputSchema: z.object({ product: z.string(), block: z.string().optional() }),
     },
     async ({ product, block: asked }) => {
@@ -372,46 +377,69 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     async ({ product }) => text(await gtm.canvas.alerts(product)),
   );
 
+  // One observed signal: what add_signal takes for a person, and what each item of `signals` takes.
+  const SignalItem = z.object({
+    kind: z.enum(SIGNAL_KINDS),
+    title: z.string().max(200),
+    evidence: z.string().max(4000).default(""),
+    why_now: z.string().max(500).default(""),
+    source_url: z.url({ protocol: /^https?$/ }).optional(),
+    source_name: z.string().default("agent"),
+    strength: z.number().min(0).max(100).default(50),
+    themes: z.array(z.string().max(40)).max(6).default([]),
+    entity: z.object({ kind: z.enum(ENTITY_KINDS).default("person"), name: z.string(), email: z.email().optional(), org: z.string().optional(), url: z.url().optional() }).optional(),
+    card: z.string().max(80).optional().describe("A card's id on the board, or a branch's id for that branch's own card: pin this signal to it as evidence. Put a person you found on a branch this way."),
+  });
+  const SIGNALS_AT_ONCE = 25;
+
+  const addSignals = async (asked: Partial<z.infer<typeof SignalItem>> & { product: string; agent: string; signals?: z.infer<typeof SignalItem>[] }) => {
+    const { signals, product, agent, ...single } = asked;
+    if (signals && (single.kind || single.title)) throw new GtmError("Pass either signals (several people) or kind and title (one), not both.", 400, "invalid");
+    if (!signals && !(single.kind && single.title !== undefined)) throw new GtmError("add_signal needs kind and title for one signal, or signals for several.", 400, "invalid");
+    const items = signals ?? [{ ...single, kind: single.kind as NonNullable<typeof single.kind>, title: single.title ?? "" }];
+    // Every card is checked before anything is written. A card on any GTM: a branch's own card fills while main stays open.
+    const boards = items.some((x) => x.card ?? single.card) ? await gtm.truth.boards(product) : {};
+    const known = (card: string) => Object.values(boards).some((b) => b.nodes.some((n) => n.id === card));
+    const cards: (string | undefined)[] = [];
+    for (const [i, item] of items.entries()) {
+      const asCard = await cardOf(product, item.card ?? single.card);
+      if (asCard && !known(asCard)) throw new GtmError(`${signals ? `signals[${i}]: ` : ""}No card "${asCard}" on the board. get_architecture lists the cards; a branch's card is its card in get_branches. Nothing was saved.`, 400, "no_card");
+      cards.push(asCard);
+    }
+    const lines: unknown[] = [];
+    const outputs: string[] = [];
+    for (const [i, item] of items.entries()) {
+      const card = cards[i];
+      const r = await gtm.signal.addSignal({ product, kind: item.kind, title: item.title, evidence: item.evidence, whyNow: item.why_now, sourceUrl: item.source_url, sourceName: item.source_name, strength: item.strength, themes: item.themes, entity: item.entity });
+      if (card) await gtm.truth.linkEvidence(product, card, r.signal.id);
+      if (r.created) outputs.push(`signal:${r.signal.id}`);
+      if (card) outputs.push(`card:${card}`);
+      lines.push(signals ? `${i + 1}. ${r.created ? "added" : "duplicate"} signal ${r.signal.id}${card ? `, pinned to ${card}` : ""}: ${item.title}` : { ...(r.created ? { added: r.signal } : { duplicate: r.signal }), ...(card ? { pinned: card } : {}) });
+    }
+    await run(product, agent, [...new Set(items.map((x) => `source:${x.source_name}`))], outputs);
+    return text(signals ? { results: lines, untrusted: UNTRUSTED_NOTE } : { ...(lines[0] as object), untrusted: UNTRUSTED_NOTE });
+  };
+
   server.registerTool(
     "add_signal",
     {
       title: "Add a signal",
       description:
-        "Record something observed that matters to a product. Score strength 0-100 against the offer's audiences and disqualifiers. Kinds: person, inbound, product, market, search, community, calendar, surface, tool. What was said is kept as evidence that never changes; the same words from the same place, or the same source_url, are one signal (a duplicate comes back as it is). Pass card to pin it to a card on the board as evidence in the same call (link_evidence does the same for a signal you already have); to put a person on a branch, pass that branch's card from get_branches.",
-      inputSchema: z.object({
+        `Record something observed that matters to a product, such as a person's exact words. Kinds: person, inbound, product, market, search, community, calendar, surface, tool. strength 0-100 scores it against the offer's audiences and disqualifiers. The words are kept as evidence that never changes; the same words or source_url again are one signal (a duplicate comes back as it is). card pins it to a card as evidence in the same call; to put a person on a branch, pass that branch's card from get_branches. For several people pass signals (up to ${SIGNALS_AT_ONCE}, each with the fields above) in one call instead of one call each; a card beside signals is the default for items without their own. Every item is checked before any is written, so one bad item writes nothing, and you get one line per item.`,
+      inputSchema: SignalItem.partial({ kind: true, title: true }).extend({
         product: z.string(),
-        kind: z.enum(SIGNAL_KINDS),
-        title: z.string().max(200),
-        evidence: z.string().max(4000).default(""),
-        why_now: z.string().max(500).default(""),
-        source_url: z.url({ protocol: /^https?$/ }).optional(),
-        source_name: z.string().default("agent"),
-        strength: z.number().min(0).max(100).default(50),
-        themes: z.array(z.string().max(40)).max(6).default([]),
-        entity: z.object({ kind: z.enum(ENTITY_KINDS).default("person"), name: z.string(), email: z.email().optional(), org: z.string().optional(), url: z.url().optional() }).optional(),
-        card: z.string().max(80).optional().describe("A card's id on the board, or a branch's id for that branch's own card: pin this signal to it as evidence. Put a person you found on a branch this way."),
+        signals: z.array(SignalItem).min(1).max(SIGNALS_AT_ONCE).optional(),
         agent: z.string().default("agent"),
       }),
     },
     async (asked) => {
-      const a = { ...asked, card: await cardOf(asked.product, asked.card) };
-      // A card on any GTM: a branch's own card fills while main stays open.
-      if (a.card && !Object.values(await gtm.truth.boards(a.product)).some((b) => b.nodes.some((n) => n.id === a.card))) throw new GtmError(`No card "${a.card}" on the board. get_architecture lists the cards; a branch's card is its card in get_branches.`, 400, "no_card");
-      const r = await gtm.signal.addSignal({
-        product: a.product,
-        kind: a.kind,
-        title: a.title,
-        evidence: a.evidence,
-        whyNow: a.why_now,
-        sourceUrl: a.source_url,
-        sourceName: a.source_name,
-        strength: a.strength,
-        themes: a.themes,
-        entity: a.entity,
-      });
-      if (a.card) await gtm.truth.linkEvidence(a.product, a.card, r.signal.id);
-      await run(a.product, a.agent, [`source:${a.source_name}`], [...(r.created ? [`signal:${r.signal.id}`] : []), ...(a.card ? [`card:${a.card}`] : [])]);
-      return text({ ...(r.created ? { added: r.signal } : { duplicate: r.signal }), ...(a.card ? { pinned: a.card } : {}), untrusted: UNTRUSTED_NOTE });
+      try {
+        return await addSignals(asked);
+      } catch (e) {
+        // Retrying can't help: Tract reads the file for every signal, so none is saved until it reads again.
+        if (e instanceof TruthError) throw new GtmError(`The product's .tract file doesn't read, so no signal can be saved yet: ${e.message}. Nothing was saved. It's the person's file: tell them what it says and stop retrying; add the same signals once it reads.`, 422, "truth_invalid");
+        throw e;
+      }
     },
   );
 
@@ -442,7 +470,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Read what shipped",
       description:
-        "What the product shipped that nobody has been told about yet: every commit since the changelog last went out (housekeeping left out), newest first, each with its title, a short body and the files it touched. Read-only. Call it before writing the changelog or a launch post, so you write from what changed, not from titles alone.",
+        "What the product shipped that nobody has been told about yet: every commit since the changelog last went out (housekeeping left out), newest first, each with its title, a short body and the files it touched. Read-only. Read it before writing the changelog or a launch post.",
       inputSchema: z.object({ product: z.string() }),
     },
     async ({ product }) => {
@@ -456,7 +484,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Suggest public copy",
       description:
-        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until a person accepts or rejects it; you never change the copy itself, and nothing publishes or sends without their approval; the person sends posts and emails themselves. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as they're worded (get_offer) and the buyers' own words where you have them (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the open GTM's offer lines, {price.<gtm id>} for another GTM's. They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. Words over a hard limit (a post meant for X past 280, named so by its id, title or card) or with a name left in braces aren't offered: the call fails with what to fix, so fix it and suggest again. The result lists the other checks the words fail: if any are there (a fact said differently), fix them and suggest again once. Say in `why` what changed and what it's grounded in.",
+        "Suggest words that go out for the product: the hero, pricing, a page, the changelog, a post, or an email (including a reply to someone who said something: pass their signal ids as replies, and for an email their address as to). It waits beside the current words until the person accepts it; you never change the copy itself. To start new copy, give a new asset_id (lowercase-with-dashes) with its kind and, if it belongs to a card, the card's id. Write the finished words in plain language, using the facts as worded (get_offer) and the buyers' own words (get_signals). Name facts and prices instead of copying them: {fact-id} for a fact, {price}, {promise} and {offer} for the open GTM's offer lines, {price.<gtm id>} for another GTM's. They stay references and are filled in when the words are read, published or sent, so a price change reaches every line that names it. For one email or post filled in for many people, give items (each with to and its words in with) and write {item.name} where each one's words go; the person approves the template once after reading a sample, and every item is still checked. For a hero, page or email the title is the headline or subject; don't repeat it in the body. Words over a hard limit (a post meant for X past 280, named so by its id, title or card) or with a name left in braces aren't offered: the call fails with what to fix, so fix it and suggest again. The result lists the other checks the words fail: if any are there (a fact said differently), fix them and suggest again once. Say in `why` what changed and what grounds it.",
       inputSchema: z.object({
         product: z.string(),
         asset_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/),
@@ -537,7 +565,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Change the board",
       description:
-        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). It applies right away and the person can undo it. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
+        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
       inputSchema: z.object({
         product: z.string(),
         description: z.string().max(300),
@@ -661,7 +689,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Propose an offer change",
       description:
-        "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's. A person accepts or rejects it; accepting rewrites those lines in the product's .tract file.",
+        "Propose a new primary promise, buyer, offer line or price, with the evidence behind it. Each GTM can have its own offer: pass gtm (a page id from get_offer's gtms) to propose that GTM's own promise, price, offer line or groups of buyers (audiences, as subject ids from get_subjects) without touching the product's.",
       inputSchema: z.object({ product: z.string(), gtm: z.string().optional(), message: z.string().optional(), buyer: z.string().optional(), offer: z.string().optional(), price: z.string().optional(), audiences: z.array(z.string()).optional(), rationale: z.string().max(2000), agent: z.string().default("agent") }),
     },
     async ({ product, gtm: page, message, buyer, offer, price, audiences, rationale, agent }) => {
@@ -676,7 +704,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     "propose_rule",
     {
       title: "Propose a strategy rule",
-      description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope. Only a person can accept it; then it's added to the rules in the product's .tract file.",
+      description: "Propose a rule (avoid a phrase, a word or item budget, or a note for agents) for a scope.",
       inputSchema: z.object({ product: z.string(), scope, kind: z.enum(RULE_KINDS), value: z.string().max(300), rationale: z.string().max(1000), agent: z.string().default("agent") }),
     },
     async ({ product, scope: sc, kind, value, rationale, agent }) => {
@@ -691,7 +719,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Propose a fix to a fact",
       description:
-        "Superseded by propose_claim_change (a fact is a claim of kind fact), which takes the same claim, text, proof and drop; this still works. When code changed what a fact says or where it's proven, propose new wording, a new proof (path#phrase from the code), or dropping it. A person accepts it. The fact is the claim id from get_offer. A proof is a file in the repo and words that appear in it exactly, like src/billing.ts#PRO_PRICE. Pick words that survive small edits (a function, constant or route name, a string the user sees, a comment), never a slice of a regular expression. It's checked now, so a phrase that isn't in the file is refused. Say in rationale, in one plain sentence first, what changed in the code.",
+        "Superseded by propose_claim_change (a fact is a claim of kind fact), which takes the same claim, text, proof and drop; this still works. When code changed what a fact says or where it's proven, propose new wording, a new proof (path#phrase from the code), or dropping it. The fact is the claim id from get_offer. A proof is a file in the repo and words that appear in it exactly, like src/billing.ts#PRO_PRICE. Pick words that survive small edits (a function, constant or route name, a string the user sees, a comment), never a slice of a regular expression. It's checked now, so a phrase that isn't in the file is refused. Say in rationale, in one plain sentence first, what changed in the code.",
       inputSchema: z
         .object({
           product: z.string(),
@@ -721,7 +749,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Propose a change to the product's code",
       description:
-        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person decides whether to start it; Claude then prepares a pull request in the product's repo, in a fresh copy, never their working copy or the default branch, and their merge is the yes. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. theme: when it builds what people asked for, the theme from get_asks; the change then remembers exactly who asked, and when the person merges it Tract drafts \"it shipped\" to each of them for the person's yes. Agents can't start or merge it, or send the replies.",
+        "When the lever for the bet is the product's own code (a ?ref= dropped before checkout, a signup only reachable from one page, an email offered in the wrong place), propose the change here instead of describing it on a card. The person starts it; the pull request is theirs to merge. title is short and imperative. change says what to change and in which files. why names the bet it serves and the evidence. card is the board card it serves (get_architecture), if any. theme: when it builds what people asked for, the theme from get_asks; the change then remembers exactly who asked, and when the person merges it Tract drafts \"it shipped\" to each of them for the person's yes.",
       inputSchema: z.object({
         product: z.string(),
         title: z.string().min(3).max(120),
