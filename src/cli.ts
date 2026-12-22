@@ -1,61 +1,5 @@
-// tract: one command, run from any product repo.
-//   tract setup                   once per computer: tract on your PATH, the app built, Tract in Applications, the MCP in Claude Code
-//   tract start [--no-open]       in a repo: Claude reads the code and drafts the .tract file and the first board, starts the board and opens it, and turns on the morning digest
-//   tract guard                   in a repo: keep agents from saying yes for you (Claude Code's project rules; tract start does it too)
-//   tract init [slug] [Name]      write a .tract file here from what the repo says (its README's title, its description), no agent
-//   tract                         open the board
-//   tract register [dir]          add a repo with a .tract file to Tract
-//   tract status                  what to decide first across every product, then each product: its bet, its test, its number
-//   tract check [--strict] [--web]   fail when a fact's proof changed or is gone (CI and the commit hook); --web reads pages too
-//   tract hooks                   run tract check before every commit in this repo
-//   tract merge-file <base> <ours> <theirs>   git's merge rule for .tract files: merges two branches' edits field by field (tract start sets it up)
-//   tract proof [product]         write PROOF.md and tract-proof.svg here: each fact beside its proof, and the bet's number
-//   tract facts                   each fact and whether its code still proves it
-//   tract facts confirm <id|--all> [--yes]   show each fact beside its proof's line, then confirm it's true of the code (y/N, or --yes)
-//   tract facts add "<what's true>" <file>#<words>   add a fact, proven by those words in that file
-//   tract facts move <id> <file>[#<words>]   point a fact at where it's true now (a renamed file keeps its words)
-//   tract facts drop <id>         take a fact out: it isn't true any more
-//   tract facts --history <id>    every version a fact (or belief, number, decision) has had, and who made each
-//   tract facts prove [--force]   look in the code for proof of facts only your docs back (Haiku, $0.10 cap)
-//   tract change "<what>" [--card id] [--why "..."]   Claude prepares a pull request that changes the product ($2 cap)
-//   tract changes [--start <id>]  changes to the product's code: proposed, waiting on your merge, merged
-//   tract context                 in a repo with a .tract file: a short brief for a coding session (the plugin's SessionStart hook)
-//   tract mcp                     serve the agent interface over stdio
-//   tract connect                 how to add the tract MCP to Codex, Cursor, T3 Code or any other agent
-//   tract watch [product]         every write to a product as it happens, in plain words
-//   tract ci [product]            the GTM's checks (bet, copy, facts, links, numbers, frames); exits 1 on a red
-//   tract channels [id|query] [--json]   how each channel works: limits, delivery links, rules, APIs, with sources
-//   tract outcomes [product] [--json]     what came back by ref: totals per piece of copy, and the bet's count
-//   tract outcomes add <ref> <kind> [value] [--currency USD] [--on YYYY-MM-DD] [--source you] [--source-ref id] [--key id] [--event name] [--product p]
-//                                 log one result by hand (visit, signup, payment, reply, install, booking, call, donation, listing, subscriber, other;
-//                                 removed, flagged or bot_question on a reply pauses the community it went into)
-//   tract communities [product]   communities first touches go into: their rules as read, and which are paused
-//   tract communities resume <community> [--product p]   let first touches go into a paused community again
-//   tract results pull [product]  read the tools you granted for results by ref since the last pull (Haiku, $0.10 cap)
-//   tract people [product] [--json]     where each person or company stands: asked, told, tried, paid, left, quiet,
-//                                 who waits on you, who hasn't answered in 24 hours, and what you promised them
-//   tract said "<sentence>" [--product p] [--who id] [--kind reply|call|booking|payment|signup|no] [--ref copy]
-//                                 a result in one sentence: "Dee replied, wants a call Thursday", "Sam paid $49"
-//   tract build "<theme>"         build what people asked for: Claude prepares the pull request, and merging it drafts "it shipped" to each of them
-//   tract shipped ["<theme>"] [--not]  say that something already out shipped what people asked for (or that it didn't), when only its words suggest it
-//   tract branches [product] [--json]   main and its branches: people, the prediction against what came back, keep, kill or merge
-//   tract merge [product] <branch> [--why "..."]   fold a branch someone paid on into main (your call, never an agent's)
-//   tract share <product> <product>...  these products are one business: their agents may read each other's people
-//   tract share --off <product>   take a product out of its group again (`tract share` lists the groups)
-//   tract budget [dollars]        the daily budget for agent work across every product, and what's spent today
-//   tract traces [product] [--run <id>] [--json]   the paths agents walked: each run's job and its tools in order, errors marked,
-//                                 and the paths taken most and the tools never used (argument names only, never values)
-//   tract paths [product] [--days 7] [--json] [--from runs/<day>-<sha>.json]   desire paths: one thing agents did through Tract's tools that
-//                                 no one tool supports, with the runs it was seen in, how to pave it, and the `pnpm runs` check that proves it
-//                                 (--from reads the traces a scored run kept instead of this machine's). It proposes; nothing changes.
-//   tract subjects [product] [--json]   the real things the GTM is about: audiences, rivals, partners, channels, markets
-//   tract subjects merge <a> <b> [--product p]   a and b are one thing: fold a into b (every reference moves; a's id stays in b's history)
-//   tract store                   where people data lives (Postgres), and the SQLite file it came from
-//   tract store export <file.db>  every row written back into a new SQLite file (a backup, or the way back)
-//   tract digest                  run the background jobs once, then one notification of what waits on you (launchd runs it at 08:30; Mondays it names the week's desire path)
-//   tract digest --on | --off     turn the morning digest on or off
-//   tract promote [--drop]        in a repo: put what a dev build of Tract (`pnpm dev` in Tract's repo) wrote into the real .tract file, or drop it
-//   tract doctor                  check the setup
+// tract: one command, run from any product repo. `tract --help` lists them; the list lives in src/core/help.ts.
+// `tract start` says what it found and the one next step (src/start-output.ts).
 
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
@@ -111,14 +55,23 @@ import { startFiles } from "./truth/landing.ts";
 import { startGoal } from "./mcp/prompts.ts";
 import { guardLines, writeClaudeGuard } from "./guardrules.ts";
 import { setYesSource } from "./shared/yes.ts";
+import { helpText, unknownCommand } from "./core/help.ts";
+import { changedLines, digestChange, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "./start-output.ts";
 
-const [cmd = "open", ...args] = process.argv.slice(2);
+const [cmd = "help", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
 const out = (s: string) => process.stdout.write(`${s}\n`);
 const fail = (s: string): never => {
   process.stderr.write(`tract: ${s}\n`);
   process.exit(1);
 };
+// An error nobody planned for ends as a sentence and a fix, not a stack (TRACT_DEBUG=1 keeps the stack).
+const stopWith = (e: unknown): never => {
+  if (process.env.TRACT_DEBUG) console.error(e);
+  return fail(plainError(e));
+};
+process.on("uncaughtException", stopWith);
+process.on("unhandledRejection", stopWith);
 // Run a step whose errors are meant for the person: print the reason and stop.
 const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
   try {
@@ -249,15 +202,15 @@ const startVerdict = async (g: Gtm, dir: string): Promise<StartVerdict> => {
 };
 
 // A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
-const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}): Promise<string> => {
+const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}, say: (s: string) => void = out): Promise<string> => {
   const { slug, name, file, hook, says } = await attempt(() => startRepo(cwd, o));
   await attempt(() => g.truth.register(cwd));
-  out(`✓ Wrote ${file} for ${name}${says?.from.name && !o.name ? ` (the name as ${says.from.name} writes it)` : ""}.`);
-  if (says?.promise) out(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change on the board.`);
-  if (says?.offer) out(`  Draft offer, from ${says.from.offer}: “${says.offer}”${says.price && !says.offer.includes(says.price) ? ` (${says.price})` : ""}`);
-  else if (says?.price) out(`  Price, from ${says.from.offer}: ${says.price}`);
-  out(`  On the board: write the bet${says?.promise ? "" : ", the promise"} and who pays.`);
-  out(`  ${NO_FACTS}${hook ? "\n  From then on, a commit that makes a fact untrue is stopped." : ""}`);
+  say(`✓ Wrote ${file} for ${name}${says?.from.name && !o.name ? ` (the name as ${says.from.name} writes it)` : ""}.`);
+  if (says?.promise) say(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change on the board.`);
+  if (says?.offer) say(`  Draft offer, from ${says.from.offer}: “${says.offer}”${says.price && !says.offer.includes(says.price) ? ` (${says.price})` : ""}`);
+  else if (says?.price) say(`  Price, from ${says.from.offer}: ${says.price}`);
+  say(`  On the board: write the bet${says?.promise ? "" : ", the promise"} and who pays.`);
+  say(`  ${NO_FACTS}${hook ? "\n  From then on, a commit that makes a fact untrue is stopped." : ""}`);
   return slug;
 };
 
@@ -285,7 +238,7 @@ const openWindow = (url: string): void => {
 // .tract file. Both files are the person's to commit; this clone's git runs the rule from now on.
 // Installed through npx, the driver names npx too: npx's cache comes and goes.
 const driverBin = (): [string, string] | null => (BIN.includes("/_npx/") ? null : [NODE, BIN]);
-const shareThroughRepo = (repo: string): void => {
+const shareThroughRepo = (repo: string, out: (s: string) => void): void => {
   if (!existsSync(join(repo, ".git"))) return;
   const mcp = writeProjectMcp(repo);
   out(
@@ -306,6 +259,12 @@ const shareThroughRepo = (repo: string): void => {
 };
 
 switch (cmd) {
+  case "help":
+  case "--help":
+  case "-h": {
+    out(helpText());
+    break;
+  }
   case "setup": {
     // 1. The command, on PATH. The gtm link from before the rename goes. npm already put it there.
     if (PACKAGED) out("✓ tract is on your PATH");
@@ -373,14 +332,16 @@ switch (cmd) {
   }
   case "init": {
     const slug = await initHere(await gtm(), { ...(args[0] ? { slug: args[0] } : {}), ...(args[1] ? { name: args[1] } : {}) });
-    out(`Open the board: tract (or ${boardLink(slug)} while Tract runs). For Claude's draft of the board: tract start.`);
+    out(`Open the board: tract open (or ${boardLink(slug)} while Tract runs). For Claude's draft of the board: tract start.`);
     break;
   }
   case "start": {
     // One command to a first board: Claude reads the code, writes the .tract file (name, promise, who
     // it's for, facts tied to the code, the first board), proves the facts, and the board opens.
-    // Started means the start checks pass (src/core/started.ts), not that some steps ran.
+    // It ends with what it found, what it changed and one next step (src/start-output.ts); --verbose
+    // keeps every step and rule it wrote. Started means the start checks pass (src/core/started.ts).
     const open = !args.includes("--no-open");
+    const verbose = args.includes("--verbose");
     // --check: only the start checks, what passes and what's missing.
     if (args.includes("--check")) {
       const v = await startVerdict(await gtm(), cwd);
@@ -392,32 +353,51 @@ switch (cmd) {
     // nothing is written and no other agent is started.
     const harness = harnessOf(process.env);
     if (harness) {
-      out(`Run inside ${harness}: you are the agent for this start, so Tract hands you the goal and the checks instead of starting another agent. Nothing was written. Use the tract MCP tools; \`tract start --check\` (or get_checks with started: true) says what's missing.\n`);
+      out(`You are inside ${harness}, so Tract hands you this start instead of starting another agent. Nothing was written. Use the tract MCP tools; \`tract start --check\` (or get_checks with started: true) says what's missing.\n`);
       out(startGoal(cwd));
       out("");
       for (const l of startLines(await startVerdict(await gtm(), cwd))) out(l);
       break;
     }
-    shareThroughRepo(cwd);
+    const pre = preflight(cwd);
+    if (pre.stop) fail(pre.stop);
+    // Steps and rules only with --verbose; a warning always.
+    const say = (s: string) => {
+      if (verbose || s.startsWith("!")) out(s);
+    };
+    const before = snapshotRepo(cwd);
+    const storeWasThere = existsSync(defaultStorePath());
+    shareThroughRepo(cwd, say);
     const g = await gtm();
-    // The link is printed only once the board answers on it (started in the background when it
-    // wasn't running), so it works whether or not the window opens.
-    const show = async (product: string) => {
-      for (const l of guardLines(writeClaudeGuard(cwd))) out(l);
-      const digest = digestAtStart({ bin: BIN, node: NODE });
-      if (digest) out(digest);
+    // The result: what it found, what it changed, the board link, one next step. The link is printed
+    // only once the board answers on it (started in the background when it wasn't running).
+    const show = async (product: string, drafted: boolean) => {
+      const guard = writeClaudeGuard(cwd);
+      for (const l of guardLines(guard)) say(l);
+      const digest = digestChange(digestAtStart({ bin: BIN, node: NODE }));
+      if (digest.warning) out(digest.warning);
+      if (verbose && digest.change) out(`Morning digest: ${digest.change}`);
       const link = boardLink(product);
+      const wasUp = await tractAt();
       const why = await ensureApp().then(
         () => null,
         (e: unknown) => (e instanceof Error ? e.message : String(e)),
       );
+      const rules = "added" in guard ? guard.added.length : 0;
+      const onMachine = [...(!wasUp && !why ? [`started the board in the background on port ${new URL(appUrl()).port}, which stops on its own when nothing uses it`] : []), ...(storeWasThere ? [] : [`created Tract's data folder ${defaultStorePath()} (people data stays there, never in the repo)`]), ...(digest.change ? [digest.change] : [])];
+      const offer = await g.truth.offer(product);
+      out("");
+      for (const l of foundLines({ offer, link, inRepo: [], onMachine: [], notes: [] })) out(l);
+      for (const l of changedLines({ offer, link, inRepo: repoChanges(cwd, before, { denyRules: rules }), onMachine, notes: pre.notes })) out(l);
       if (why) {
         out(`\n! ${why}`);
         out(`Start it with tract open; then the board is at ${link}`);
         process.exitCode = 1;
         return;
       }
-      out(`\nThe board: ${link}`);
+      const codex = codexAdded();
+      out("");
+      for (const l of nextStep({ drafted, codex, repoMcp: existsSync(join(cwd, ".git")) })) out(l);
       if (open) openWindow(link);
     };
     // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
@@ -425,18 +405,17 @@ switch (cmd) {
     if (hasTract(cwd)) {
       const o = await attempt(() => g.truth.register(cwd));
       if ((await g.truth.architecture(o.product)).nodes.length) {
-        out(`${o.name} already has a board. Ask Claude about it there.`);
-        await show(o.product);
+        say(`${o.name} already has a board. Ask Claude about it there.`);
+        await show(o.product, true);
         break;
       }
       const asked = (await g.requests.list(o.product)).find((r) => (r.status === "open" || r.status === "running") && r.instruction.trim() === DRAFT_BOARD.trim());
       const r = asked ?? (await g.requests.file(o.product, [], DRAFT_BOARD, DRAFT_ASKED));
       const runner = budgetedRunner(g);
       if (!runner || r.status === "running") {
-        out(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet: in Claude Code, inside this repo, type /mcp__tract__start (another agent: tract connect says what to paste).`);
-        out("Until then the board is yours: write the bet and add the first card.");
-        out(startLine(await g.started(o.product)));
-        await show(o.product);
+        say(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet.`);
+        say(startLine(await g.started(o.product)));
+        await show(o.product, false);
         break;
       }
       out(`… Claude is reading ${cwd} to draft ${o.name}'s board. This takes a few minutes.`);
@@ -453,16 +432,15 @@ switch (cmd) {
         await sleep(500);
       }
       out(startLine(await g.started(o.product)));
-      await show(o.product);
+      await show(o.product, true);
       break;
     }
     await attempt(() => checkStartable(cwd));
     const runner = budgetedRunner(g);
     if (!runner) {
-      const slug = await initHere(g);
-      out("For Claude's draft of the facts and the first board: install Claude Code (claude.com/claude-code), run tract setup, then in this repo type /mcp__tract__start: your agent gets the goal and the checks that say it's done.");
-      out(startLine(await g.started(slug)));
-      await show(slug);
+      const slug = await initHere(g, {}, say);
+      say(startLine(await g.started(slug)));
+      await show(slug, false);
       break;
     }
     const t0 = Date.now();
@@ -481,14 +459,14 @@ switch (cmd) {
     const product = (await g.truth.list()).find((p) => p.dir === cwd || p.dir === realpathSync(cwd))?.id;
     if (!product || end?.status === "failed") {
       out(`! Claude didn't finish the draft${end?.error ? `: ${end.error}` : "."} Writing the file from what the repo says instead.`);
-      const slug = await initHere(g);
-      await show(slug);
+      const slug = await initHere(g, {}, say);
+      await show(slug, false);
       process.exitCode = 1;
       break;
     }
     const branches = (await g.branches(product).catch(() => [])).filter((b) => !b.main);
     out(`✓ Main drafted in ${secs < 90 ? `${secs}s` : `${Math.round(secs / 60)} min`}${branches.length ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}: ${branches.map((b) => b.name).join(", ")}` : ""}`);
-    if (end?.step) out(`  ${end.step}`);
+    if (end?.step) say(`  ${end.step}`);
     // Proof first, in this process, then the fills in the app's server. Each process keeps its own
     // reservations of the day's budget, so the one that runs second sees what the first spent instead
     // of both granting the same money at once.
@@ -498,12 +476,11 @@ switch (cmd) {
       out("checked" in r ? `${r.error ? "!" : "✓"} ${proveLine(r)}` : `! Couldn't prove the facts: ${r.error}`);
     }
     // People for each branch, found by the app's server so they keep arriving after this exits.
-    if (branches.length) out(await fillOnServer(product, branches.length));
+    if (branches.length) say(await fillOnServer(product, branches.length));
     const v = await g.started(product);
     out(startLine(v));
     for (const x of v.items.filter((i) => !i.ok)) for (const m of x.missing.slice(0, 2)) out(`  ${m}`);
-    out("Every fact waits on your check; nothing goes out without your yes.");
-    await show(product);
+    await show(product, true);
     break;
   }
   case "guard": {
@@ -572,7 +549,7 @@ switch (cmd) {
     // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
     const runner = dev ? null : createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget });
     const url = await startServer(g, port, runner).catch((e: unknown) =>
-      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract` : `The board couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
+      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The board couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );
     out(`Tract is running at ${url}  (data: ${g.store.where})`);
     announce("app");
@@ -1566,5 +1543,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`Unknown command "${cmd}". Try: setup, start, guard, init, open, status, digest, check, ci, watch, hooks, proof, facts, build, change, changes, context, mcp, connect, register, channels, outcomes, results, people, said, branches, merge, share, budget, subjects, traces, paths, store, promote, doctor.`);
+    fail(unknownCommand(cmd));
 }

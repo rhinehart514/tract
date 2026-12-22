@@ -9,7 +9,7 @@
 // comes from an agent's call over the installed `tract mcp`, as a stranger's Claude Code would make it.
 // Run it with `pnpm test:stranger-install`.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -35,6 +35,10 @@ const freePort = (): Promise<number> =>
       s.close(() => (port === 4791 ? freePort().then(done, fail) : done(port)));
     });
   });
+
+// Bytes under a folder (what an install costs on disk).
+const sizeOf = (path: string): number => (statSync(path).isDirectory() ? readdirSync(path).reduce((n, f) => n + sizeOf(join(path, f)), 0) : statSync(path).size);
+const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 const run = (cmd: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) => {
   const r = spawnSync(cmd, args, { cwd: o.cwd ?? ROOT, env: o.env ?? process.env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -97,7 +101,7 @@ try {
   console.log("… Installing it with npm i -g");
   const t0 = Date.now();
   run("npm", ["install", "-g", "--prefix", prefix, "--no-audit", "--no-fund", tarball], { cwd: work });
-  console.log(`  installed in ${Math.round((Date.now() - t0) / 1000)}s`);
+  console.log(`  installed in ${((Date.now() - t0) / 1000).toFixed(1)}s: tarball ${mb(statSync(tarball).size)}, on disk ${mb(sizeOf(join(prefix, "lib", "node_modules", "tract-gtm")))}`);
   const tract = join(prefix, "bin", "tract");
 
   // The stranger's machine: nothing of the real one.
@@ -140,6 +144,12 @@ try {
   console.log(said.replace(/^/gm, "  | "));
   const slug = (/\/#\/p\/([^/\s]+)/.exec(said)?.[1] ?? "").trim();
   check(Boolean(slug), "tract start names the product in its board link");
+  // The result is short and ends in one step; the rules it wrote are in the file, not on the screen.
+  const lines = said.split("\n").filter((l) => l.trim()).length;
+  check(lines <= 16, `tract start prints ${lines} lines, 16 at most`);
+  check(/Changed in this repo: .*pagewatch\.tract/.test(said), "tract start says which files it wrote in the repo");
+  check(!/deny Bash/.test(said), "tract start leaves each deny rule for --verbose");
+  check(/^Next: /m.test(said) && said.includes("/mcp__tract__start"), "tract start ends with one next step and the words to paste");
 
   const agent = mcp(tract, repo, env);
   await agent.start();
@@ -153,8 +163,8 @@ try {
   check(secs * 1000 < LIMIT_MS, `main and a first branch in ${secs.toFixed(1)}s, under ${LIMIT_MS / 1000}s`);
 
   // Step 13: the digest is turned on, or the start says it was left off and how to turn it on.
-  if (process.platform === "darwin") check(said.includes("Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on."), "tract start says the morning digest was left off, and how to turn it on");
-  else check(!/Morning digest/.test(said), "no digest line where there's no launchd");
+  if (process.platform === "darwin") check(said.includes("morning digest left off here (tract digest --on turns it on)"), "tract start says the morning digest was left off, and how to turn it on");
+  else check(!/morning digest/i.test(said), "no digest line where there's no launchd");
 
   // Step 14: every link it printed answers, the board's first.
   const links = said.match(/https?:\/\/[^\s)]+/g) ?? [];
