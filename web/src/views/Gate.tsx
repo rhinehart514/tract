@@ -166,13 +166,13 @@ export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.sta
 export const fullOf = (t: GateItem): string => [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
 
 // The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
-export const shortOf = (t: GateItem, bet: Bet | null): string => {
+export const shortOf = (t: GateItem): string => {
   const after = (prefix: string) => (t.title.startsWith(prefix) ? t.title.slice(prefix.length) : null);
   switch (t.kind) {
     case "call":
       return branchOf(t) || t.title.startsWith("Keep or kill") ? t.title : "Keep or kill the bet";
     case "count":
-      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : branchOf(t) ? t.title : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count it for the first time";
+      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : t.title;
     case "copy":
       return t.title.replace(/^Read .+?'s words for /, "Read ");
     case "fact":

@@ -26,8 +26,8 @@ export const closest = (guess: string, known: string[]): string | undefined => {
   if (!g) return undefined;
   const scored = known.map((k) => {
     const s = squash(k);
-    const d = g === s ? 0 : g.length >= 3 && (s.includes(g) || g.includes(s)) ? 1 : distance(g, s);
-    return { k, d, limit: Math.max(2, Math.floor(s.length / 4)) };
+    const d = g === s ? 0 : Math.min(g.length, s.length) >= 3 && (s.includes(g) || g.includes(s)) ? 1 : distance(g, s);
+    return { k, d, limit: s.length <= 4 ? 1 : Math.max(2, Math.floor(s.length / 4)) };
   });
   return scored.filter((x) => x.d <= x.limit).sort((a, b) => a.d - b.d)[0]?.k;
 };
@@ -53,11 +53,25 @@ const list = (schema: unknown): string =>
     .map((a) => (a.required ? `${a.name} (required)` : a.name))
     .join(", ");
 
-// The name a guess most likely meant, when the call left that name out: a typo that would be dropped silently.
+const wrongNames = (us: { given: string; meant?: string }[]): string => us.map((u) => (u.meant ? `"${u.given}" (did you mean "${u.meant}"?)` : `"${u.given}"`)).join(", ");
+
+// The names nested in an item (entity's), each as "entity.emial".
+const unknownWithin = (schema: z.ZodObject, row: unknown): { given: string; meant?: string }[] => {
+  if (!row || typeof row !== "object") return [];
+  const nested = Object.entries(schema.shape).flatMap(([name, field]) => {
+    let f = field as { def?: { innerType?: unknown } };
+    for (let i = 0; i < 4 && !(f instanceof z.ZodObject) && f.def?.innerType; i++) f = f.def.innerType;
+    return f instanceof z.ZodObject ? unknownArgs(f, (row as Record<string, unknown>)[name]).map((u) => ({ given: `${name}.${u.given}`, ...(u.meant ? { meant: `${name}.${u.meant}` } : {}) })) : [];
+  });
+  return [...unknownArgs(schema, row), ...nested];
+};
+
+// A name the tool doesn't take would be dropped and the call would still say it worked: the person's
+// words lost, or a filter that filtered nothing. So every unknown name is refused, close match or not.
 export const typoIn = (tool: string, schema: unknown, args: unknown): string | null => {
   const given = args && typeof args === "object" ? args : {};
-  const typos = unknownArgs(schema, args).filter((u) => u.meant && !(u.meant in given));
-  if (typos.length) return `${tool} has no argument ${typos.map((u) => `"${u.given}" (did you mean "${u.meant}"?)`).join(", ")}. It takes: ${list(schema)}.`;
+  const typos = schema instanceof z.ZodObject ? unknownWithin(schema, args) : [];
+  if (typos.length) return `${tool} has no argument ${wrongNames(typos)}. It takes: ${list(schema)}.`;
   // The same inside each item of a list argument, named by position: a batch must not drop a person's words either.
   if (schema instanceof z.ZodObject) {
     for (const [name, field] of Object.entries(schema.shape)) {
@@ -65,8 +79,8 @@ export const typoIn = (tool: string, schema: unknown, args: unknown): string | n
       const rows = (given as Record<string, unknown>)[name];
       if (!item || !Array.isArray(rows)) continue;
       for (const [i, row] of rows.entries()) {
-        const bad = unknownArgs(item, row).filter((u) => u.meant && !(u.meant in (row as object)));
-        if (bad.length) return `${tool} ${name}[${i}] has no field ${bad.map((u) => `"${u.given}" (did you mean "${u.meant}"?)`).join(", ")}. Each item takes: ${list(item)}. Nothing was saved.`;
+        const bad = unknownWithin(item, row);
+        if (bad.length) return `${tool} ${name}[${i}] has no field ${wrongNames(bad)}. Each item takes: ${list(item)}. Nothing was saved.`;
       }
     }
   }
@@ -76,7 +90,7 @@ export const typoIn = (tool: string, schema: unknown, args: unknown): string | n
 // The SDK's complaint with what to do about it: the wrong names, the closest right ones and the full list.
 export const helpful = (tool: string, schema: unknown, args: unknown, complaint: string): string => {
   const unknown = unknownArgs(schema, args);
-  const wrong = unknown.length ? ` Not arguments of ${tool}: ${unknown.map((u) => (u.meant ? `"${u.given}" (did you mean "${u.meant}"?)` : `"${u.given}"`)).join(", ")}.` : "";
+  const wrong = unknown.length ? ` Not arguments of ${tool}: ${wrongNames(unknown)}.` : "";
   const taken = list(schema);
   // A path into a list reads as its position: signals.2.title is signals[2].title (the first is 0).
   const said = complaint.replace(/\b([a-z_]+)\.(\d+)\b/g, "$1[$2]").replace(/\.?$/, ".");

@@ -58,7 +58,7 @@ import { setYesSource } from "./shared/yes.ts";
 import { helpText, unknownCommand } from "./core/help.ts";
 import { changedLines, digestChange, errnoSentence, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "./start-output.ts";
 
-const [cmd = "help", ...args] = process.argv.slice(2);
+const [cmd = "open", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
 const out = (s: string) => process.stdout.write(`${s}\n`);
 // What a start had changed in the repo when it failed, so a failure never hides a write.
@@ -355,6 +355,8 @@ switch (cmd) {
     // Run by an agent in its own shell: that agent does the start. It gets the goal and the checks,
     // nothing is written and no other agent is started.
     const harness = harnessOf(process.env);
+    const pre = preflight(cwd);
+    if (pre.stop) fail(pre.stop);
     if (harness) {
       out(`You are inside ${harness}, so Tract hands you this start instead of starting another agent. Nothing was written. Use the tract MCP tools; \`tract start --check\` (or get_checks with started: true) says what's missing.\n`);
       out(startGoal(cwd));
@@ -362,8 +364,6 @@ switch (cmd) {
       for (const l of startLines(await startVerdict(await gtm(), cwd))) out(l);
       break;
     }
-    const pre = preflight(cwd);
-    if (pre.stop) fail(pre.stop);
     // Steps and rules only with --verbose; a warning always.
     const say = (s: string) => {
       if (verbose || s.startsWith("!")) out(s);
@@ -405,13 +405,15 @@ switch (cmd) {
       }
       const codex = codexAdded();
       out("");
-      for (const l of nextStep({ drafted, drafting, claude: claudeInstalled(), codex, repoMcp: existsSync(join(cwd, ".git")) })) out(l);
+      for (const l of nextStep({ drafted, drafting, facts: { all: offer.claims.length, waiting: offer.claims.filter((c) => c.status !== "verified").length }, claude: claudeInstalled(), codex, repoMcp: existsSync(join(cwd, ".git")) })) out(l);
       if (open) openWindow(link);
     };
     // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
     // app's "Draft from the code" does. What it drafts comes as suggestions; nothing written is lost.
     if (hasTract(cwd)) {
       const o = await attempt(() => g.truth.register(cwd));
+      // A repo that became one after its first start (git init) gets the commit check now.
+      await attempt(() => installHook(cwd));
       if ((await g.truth.architecture(o.product)).nodes.length) {
         say(`${o.name} already has a board. Ask Claude about it there.`);
         await show(o.product, true);

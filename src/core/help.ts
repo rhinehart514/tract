@@ -11,7 +11,7 @@ export interface Cmd {
 // The handful a person needs, in the order they need them.
 export const FIRST: readonly Cmd[] = [
   { use: "tract start", does: "In a product's repo: write its .tract file, draft the board, open it. Run this first." },
-  { use: "tract open", does: "Open the board for your products." },
+  { use: "tract open", does: "Open the board for your products (plain tract does too)." },
   { use: "tract status", does: "What to decide first across your products, and each one's bet and number." },
   { use: "tract branches", does: "Main and its branches: people, the prediction against what came back." },
   { use: "tract setup", does: "Once per computer: put Tract in Claude Code and Codex, and in Applications." },
@@ -131,7 +131,7 @@ export const closestCommand = (typed: string): string | null => {
   const t = typed.toLowerCase();
   const scored = COMMANDS.map((c) => ({ c, d: distance(t, c) })).sort((x, y) => x.d - y.d);
   const best = scored[0];
-  return best && best.d <= Math.max(2, Math.floor(t.length / 3)) ? best.c : null;
+  return best && best.d <= Math.min(2, Math.floor(t.length / 2)) && /^[a-z]/.test(t) ? best.c : null;
 };
 
 export const unknownCommand = (typed: string): string => {

@@ -7,6 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { localDay } from "../src/core/dates.ts";
+import { isDecision } from "../src/core/decide.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
@@ -146,7 +147,9 @@ test("keeping a branch past its date clears it for good, and opening another bra
   const call = rail(page).getByRole("button", { name: "Keep or kill Landlords?" });
   await expect(call).toBeVisible();
   expect(await listed(page)).toBe(n);
-  await expect(rail(page).getByRole("button", { name: /(to count booked calls on|counted the prediction for) / })).toBeVisible();
+  // Connecting the tool that counts main's calls is setup, so it's in no count and not in this list.
+  expect((await gtm.waiting(P)).some((t) => t.kind === "count" && !isDecision(t))).toBe(true);
+  await expect(rail(page).getByRole("button", { name: /to count booked calls|counted the prediction/ })).toHaveCount(0);
   await page.screenshot({ path: `${RUN_DIR}waiting-count.png` });
 
   await call.click();

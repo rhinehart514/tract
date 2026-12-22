@@ -163,7 +163,7 @@ try {
   check(secs * 1000 < LIMIT_MS, `main and a first branch in ${secs.toFixed(1)}s, under ${LIMIT_MS / 1000}s`);
 
   // Step 13: the digest is turned on, or the start says it was left off and how to turn it on.
-  if (process.platform === "darwin") check(said.includes("morning digest left off here (tract digest --on turns it on)"), "tract start says the morning digest was left off, and how to turn it on");
+  if (process.platform === "darwin") check(said.includes("Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on."), "tract start says the morning digest was left off, and how to turn it on");
   else check(!/morning digest/i.test(said), "no digest line where there's no launchd");
 
   // Step 14: every link it printed answers, the board's first.

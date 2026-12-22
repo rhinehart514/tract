@@ -19,7 +19,7 @@ export function InboxDeck({ product, items, cleared, bet, actions, onChanged }: 
     return (
       <>
         <p className="rounded-panel px-4 py-5 text-sm text-muted-foreground ring-1 ring-border">All clear. Nothing waits on you.</p>
-        <Cleared item={cleared} bet={bet} />
+        <Cleared item={cleared} />
       </>
     );
   const i = Math.min(at, items.length - 1);
@@ -81,7 +81,7 @@ export function InboxDeck({ product, items, cleared, bet, actions, onChanged }: 
           )}
         </>
       )}
-      <Cleared item={cleared} bet={bet} />
+      <Cleared item={cleared} />
     </div>
   );
 }

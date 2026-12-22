@@ -2190,7 +2190,10 @@ export function ProductView({
       <section aria-label="Write the prediction" className="space-y-2 rounded-[18px] bg-background p-4 shadow-card ring-1 ring-border/60">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the prediction" : bet?.says ? "Finish the prediction" : "What are you betting on?"}</h3>
-          <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
+          <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={(e) => {
+              // Every blank saves as you leave it. One that couldn't be read keeps the form open, with why.
+              if (!e.currentTarget.closest("section")?.querySelector("[role=alert]")) setEditingBet(false);
+            }}>
             Save
           </Button>
         </div>
@@ -2240,7 +2243,7 @@ export function ProductView({
   const claudePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
       <Thread
-        waiting={queue.length > 0 || cleared ? <InboxList items={queue} cleared={cleared} bet={bet} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} /> : null}
+        waiting={queue.length > 0 || cleared ? <InboxList items={queue} cleared={cleared} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} /> : null}
         requests={ws.requests}
         runs={ws.runs}
         history={ws.history}
@@ -2366,7 +2369,6 @@ export function ProductView({
               {queue.length > 0 && (
                 <InboxList
                   items={queue}
-                  bet={bet}
                   open={inboxOpen}
                   onOpen={(t) => {
                     setChecksOpen(false);
@@ -2418,7 +2420,7 @@ export function ProductView({
                   product={ws.product}
                   pages={ws.pages}
                   blocked={blockedByBranch}
-                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t, bet), call: t.kind === "call" }] : []))}
+                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" || t.kind === "count" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t), call: t.kind === "call" }] : []))}
                   onFind={(id, card) => void findPeople(id, card)}
                   onOpenBranch={(id) => {
                     if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));

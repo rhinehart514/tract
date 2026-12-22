@@ -8,7 +8,7 @@ import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
 import { Check, ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
-import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type Bet, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
+import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
 import { daysTo, dueWords, Ring } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -161,7 +161,7 @@ export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, 
 
 // What waits on you, each in a few words, pointing at what it's about. Opening one shows it in the right panel.
 // `cleared`: the last one that left the list, so a decision you just made reads as done even when another takes its place.
-export function InboxList({ items, bet, open, onOpen, cleared = null }: { items: GateItem[]; cleared?: GateItem | null; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {
+export function InboxList({ items, open, onOpen, cleared = null }: { items: GateItem[]; cleared?: GateItem | null; open: string | null; onOpen: (item: GateItem) => void }) {
   return (
     <section aria-label="Waiting on you" className="px-2 pt-2 pb-1">
       <Heading>{`Waiting on you${items.length ? ` · ${items.length}` : ""}`}</Heading>
@@ -177,26 +177,26 @@ export function InboxList({ items, bet, open, onOpen, cleared = null }: { items:
                 <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
                   <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
                   {/* A few words a row; the full wording and its detail open in the panel. */}
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t, bet)}</span>
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t)}</span>
                 </button>
               </li>
             );
           })}
         </ul>
       )}
-      <Cleared item={cleared} bet={bet} />
+      <Cleared item={cleared} />
     </section>
   );
 }
 
 // The decision that just left the list, by name.
-export function Cleared({ item, bet }: { item: GateItem | null; bet: Bet | null }) {
+export function Cleared({ item }: { item: GateItem | null }) {
   return (
     <p role="status" className={cn(item && "flex items-center gap-2.5 px-2 py-1.5 text-xs text-muted-foreground")}>
       {item && (
         <>
           <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">Cleared: {shortOf(item, bet)}</span>
+          <span className="min-w-0 flex-1 truncate">Cleared: {shortOf(item)}</span>
         </>
       )}
     </p>

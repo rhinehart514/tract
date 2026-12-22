@@ -124,7 +124,9 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     if (draft.buyer?.trim()) {
       // Groups of buyers are the product's, and a GTM without its own list sells to all of them. Pin
       // every other GTM to the list it has now, so a new branch's buyer doesn't join main's.
-      const prior = ["default", ...subjects.filter((s) => s.kind === "audience" && s.id !== "default").map((s) => s.id)];
+      const groups = subjects.filter((s) => s.kind === "audience").map((s) => s.id);
+      // "default" is only a placeholder once the product names a real group of buyers.
+      const prior = groups.length ? groups : ["default"];
       d.pages = withPages(d).map((p) => (p.offer?.audiences ? p : { ...p, offer: { ...p.offer, audiences: prior } }));
       who = freeSubjectId(subjects, slug(draft.buyer).slice(0, 40));
       subjects.push({ id: who, kind: "audience", name: draft.buyer.trim().slice(0, 120) });

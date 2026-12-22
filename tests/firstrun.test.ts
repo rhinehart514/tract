@@ -19,11 +19,10 @@ const tract = (...args: string[]) => {
 };
 
 describe("help", () => {
-  it("leads with the handful of commands, then groups the rest, for no arguments and --help alike", () => {
+  it("leads with the handful of commands, then groups the rest, for --help", () => {
     const text = helpText();
     expect(text.indexOf("tract start")).toBeLessThan(text.indexOf("Facts and checks"));
     for (const c of FIRST) expect(text).toContain(c.use);
-    expect(tract().out).toBe(`${text}\n`);
     expect(tract("--help").out).toBe(`${text}\n`);
   });
   it("lists every command the CLI answers to", () => {
@@ -90,13 +89,15 @@ describe("what a start says", () => {
     const found = foundLines({ offer, link: "http://127.0.0.1:4317/#/p/pagewatch", inRepo: [], onMachine: [], notes: [] });
     expect(found).toEqual(["Pagewatch is set up.", "  Promise  Nightly checks for every client page", "  Buyer    not written yet", "  Offer    Pro is $29 a month per agency.", "  Facts    none yet", "  Board    http://127.0.0.1:4317/#/p/pagewatch"]);
     expect(changedLines({ offer, link: "", inRepo: [], onMachine: ["morning digest left off"], notes: [] })).toEqual(["Nothing changed in this repo.", "Changed on this machine: morning digest left off."]);
-    expect(nextStep({ drafted: true, claude: true, codex: null, repoMcp: true })[0]).toMatch(/open the board/);
-    expect(nextStep({ drafted: false, claude: false, codex: true, repoMcp: true }).join("\n")).toMatch(/into Codex.*get_checks with started: true/s);
-    expect(nextStep({ drafted: false, claude: false, codex: false, repoMcp: true })[0]).toMatch(/tract setup.*Codex/);
-    expect(nextStep({ drafted: false, claude: false, codex: null, repoMcp: true })).toEqual(["Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:", "  /mcp__tract__start"]);
-    expect(nextStep({ drafted: false, claude: false, codex: null, repoMcp: false })[0]).toContain("run `tract setup`");
-    expect(nextStep({ drafted: false, claude: true, codex: null, repoMcp: true })).toEqual(["Next: open Claude Code in this folder and paste:", "  /mcp__tract__start"]);
-    expect(nextStep({ drafted: false, drafting: true, claude: true, codex: null, repoMcp: true })[0]).toMatch(/still drafting/);
+    expect(nextStep({ drafted: true, facts: { all: 3, waiting: 2 }, claude: true, codex: null, repoMcp: true })[0]).toMatch(/open the board/);
+    // Every fact confirmed already: a second run never asks for them again.
+    expect(nextStep({ drafted: true, facts: { all: 5, waiting: 0 }, claude: true, codex: null, repoMcp: true })[0]).not.toMatch(/confirm/);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: true, repoMcp: true }).join("\n")).toMatch(/into Codex.*get_checks with started: true/s);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: false, repoMcp: true })[0]).toMatch(/tract setup.*Codex/);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: null, repoMcp: true })).toEqual(["Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:", "  /mcp__tract__start"]);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: null, repoMcp: false })[0]).toContain("run `tract setup`");
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: true, codex: null, repoMcp: true })).toEqual(["Next: open Claude Code in this folder and paste:", "  /mcp__tract__start"]);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, drafting: true, claude: true, codex: null, repoMcp: true })[0]).toMatch(/still drafting/);
     expect(digestChange("! Couldn't turn on the morning digest: x")).toEqual({ change: null, warning: "! Couldn't turn on the morning digest: x" });
   });
 });

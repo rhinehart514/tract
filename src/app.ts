@@ -1024,6 +1024,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const bets = { ...(branches.length ? await board.bets(product) : {}), ...(bet ? { [onPage]: bet } : {}) };
     // What each count item counts, by its id: a change to the product that would count it takes its place.
     const counting: { id: string; primary: string; by: string }[] = [];
+    // One connection to make is one item, however many branches it would count.
+    const steps = new Map<string, { item: GateItem; on: string[] }>();
     for (const p of running) {
       const b = bets[p.id];
       const branch = branches.find((x) => x.id === p.id);
@@ -1036,9 +1038,18 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (countsItself(proposed, b.binding)) continue;
       const step = proposed?.step ?? null;
       const what = b.primary ? b.primary.toLowerCase() : "it";
+      const same = step ? steps.get(step) : undefined;
+      if (same) {
+        same.on.push(p.name);
+        same.item.title = `${step} to count ${same.on.join(" and ")}`;
+        if (p.id === onPage) same.item.id = "count";
+        continue;
+      }
       const id = p.id === onPage ? "count" : `count-${p.id}`;
       const title = step ? `${step} to count ${what}${branch ? ` on ${p.name}` : ""}` : `Nothing has counted the prediction${branch ? ` for ${p.name}` : ""} yet`;
-      items.push({ id, kind: "count", title, sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(b.test.by)}.`.trim() : `Ends ${day(b.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null });
+      const item: GateItem = { id, kind: "count", title, sub: step ? `${proposed?.why ?? ""} Or count it by hand on the bet. Ends ${day(b.test.by)}.`.trim() : `Ends ${day(b.test.by)}. Nothing counts ${what} yet, so there's no chance to show.`, ref: null };
+      items.push(item);
+      if (step) steps.set(step, { item, on: [p.name] });
       counting.push({ id, primary: b.primary.trim().toLowerCase(), by: b.test.by });
     }
     // Words ready to go out, then words Claude wrote for you to read.

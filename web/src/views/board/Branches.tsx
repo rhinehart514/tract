@@ -488,6 +488,8 @@ function Lane({
   const quiet = b.status === "killed" || b.status === "merged";
   // Nobody on it and nothing out: words, never a row of zeros and an empty chart.
   const untouched = !quiet && !b.since && b.n === 0 && counts.every((n) => n === 0) && b.stages.left === 0;
+  // The card is one height, so it has room for one closing line: what's stuck comes before advice.
+  const foot = blocked && blocked.n > 0 ? { warn: true, says: `${plural(blocked.n, "draft")} can't go out: ${blocked.why}` } : b.recommend ? { warn: false, says: `Tract would ${b.recommend.act}: ${b.recommend.why}` } : null;
   return (
     <div data-lane={b.id} aria-label={`${b.main ? "Main" : "Branch"}: ${b.name}`} role="group" className={cn("absolute left-0", quiet && "opacity-60")} style={{ top: y, width: LANE_W, height: LANE_H }}>
       {/* The lane's track, faint, so the eye reads one row per branch. */}
@@ -503,19 +505,19 @@ function Lane({
           <p className="mt-0.5 max-w-[420px] text-sm text-muted-foreground">{b.verdict.says}</p>
         </div>
       ) : (
-        <div data-interactive className="absolute top-3 left-3 flex flex-col gap-1.5 rounded-panel bg-background p-3 shadow-card" style={{ width: HEAD_W - 12, height: LANE_H - 24 }}>
+        <div data-interactive className="absolute top-3 left-3 flex flex-col gap-1 rounded-panel bg-background p-3 shadow-card" style={{ width: HEAD_W - 12, height: LANE_H - 24 }}>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onOpen} className="min-w-0 flex-1 truncate text-left text-base font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection">
               {b.name}
             </button>
             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{b.main ? "Main" : STATUS[b.status]}</span>
           </div>
-          <p className="truncate text-sm leading-snug">{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
-          <p className={cn("text-sm leading-snug text-muted-foreground", b.prediction ? "truncate" : "line-clamp-2")}>{changeLine(b, main)}</p>
+          <p className="shrink-0 truncate text-sm leading-snug">{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
+          <p className={cn("shrink-0 text-sm leading-snug text-muted-foreground", b.prediction ? "truncate" : "line-clamp-2")}>{changeLine(b, main)}</p>
           {b.prediction ? (
             <p className="flex items-start gap-1.5 text-sm leading-snug">
               <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", TONE[b.verdict.tone])} aria-hidden="true" />
-              <span className="line-clamp-2">{b.verdict.says}</span>
+              <span className={foot ? "line-clamp-1" : "line-clamp-2"}>{b.verdict.says}</span>
             </p>
           ) : quiet ? (
             <p className="text-xs text-muted-foreground">{b.verdict.says}</p>
@@ -545,8 +547,7 @@ function Lane({
               </Button>
             </div>
           )}
-          {blocked && blocked.n > 0 && <p className="text-xs text-warning">{`${plural(blocked.n, "draft")} can't go out: ${blocked.why}`}</p>}
-          {b.recommend && <p className="mt-auto text-xs text-muted-foreground">{`Tract would ${b.recommend.act}: ${b.recommend.why}`}</p>}
+          {foot && <p className={cn("mt-auto shrink-0 truncate text-xs", foot.warn ? "text-warning" : "text-muted-foreground")}>{foot.says}</p>}
         </div>
       )}
 

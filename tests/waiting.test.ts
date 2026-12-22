@@ -103,7 +103,7 @@ describe("what waits on you", () => {
     }
   });
 
-  it("asks for a first count on every branch, whichever is open", async () => {
+  it("asks once for the tool that counts, for every branch it would count, and never as a decision", async () => {
     const mainId = (await gtm.truth.pages(P)).page;
     const { page } = await gtm.truth.startBranch(P, { name: "Landlords", buyer: "Landlords", find: "landlords chasing rent" });
     const testing = { stage: "testing" as const, says: "They pay", test: { by: "2099-01-31", pass: "3 paying customers" }, primary: "Paying customers", log: [] };
@@ -113,20 +113,21 @@ describe("what waits on you", () => {
     await gtm.assets.approve(P, "landlord-post", post.hash, "", post.reads);
     await gtm.assets.deliver(P, "landlord-post", "copied");
     await gtm.truth.setBet(P, testing);
-    const counts = async () => (await decisions()).filter((t) => t.kind === "count");
+    const counts = async () => (await gtm.waiting(P, TODAY)).filter((t) => t.kind === "count");
+    const names = Object.fromEntries((await gtm.truth.pages(P)).pages.map((p) => [p.id, p.name]));
 
     const before = (await decisions()).length;
-    expect((await counts()).map((t) => t.id).sort()).toEqual(["count", `count-${mainId}`]);
-    const titles = (await counts()).map((t) => t.title).sort();
+    expect(await counts()).toMatchObject([{ id: "count" }]);
+    const title = (await counts())[0]?.title ?? "";
+    for (const id of [mainId, page]) expect(title).toContain(names[id]);
     await gtm.truth.openPage(P, mainId);
-    expect((await counts()).map((t) => t.id).sort()).toEqual(["count", `count-${page}`]);
-    expect((await counts()).map((t) => t.title).sort()).toEqual(titles);
+    expect(await counts()).toMatchObject([{ id: "count", title }]);
     await sameEverywhere(before);
 
     // Counting main's settles main's alone.
     await gtm.truth.setBet(P, { ...testing, count: { n: 0, on: TODAY } });
-    expect((await counts()).map((t) => t.id)).toEqual([`count-${page}`]);
-    await sameEverywhere(before - 1);
+    expect(await counts()).toMatchObject([{ id: `count-${page}` }]);
+    await sameEverywhere(before);
   });
 
   it("never counts main's sale toward a branch nothing went out on", async () => {

@@ -149,7 +149,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   // No agent can pick up an ask here: a step that only asks Claude opens the item in its Inbox instead.
   const noAgent = query.data?.runner === null;
   // A decision in a few words, the same words its product's Inbox and Start here use; a group keeps its own.
-  const titleOf = (d: Decision) => (d.group ? d.title : shortOf(d, betOf(d.product)));
+  const titleOf = (d: Decision) => (d.group ? d.title : shortOf(d));
   // What waits on you in one product: the same items its Inbox lists and its pill counts.
   const waitingIn = (product: string) => flat.filter((d) => d.product === product && !isHeld(held, d.product, d.id)).length;
 
@@ -329,7 +329,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
               <button type="button" onClick={() => onOpen(m.product)} className="w-40 shrink-0 truncate text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
                 {m.name}
               </button>
-              <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m, betOf(m.product))}</p>
+              <p className={cn("min-w-0 flex-1 text-sm text-foreground", !vouches(m) && "truncate")}>{vouches(m) ? fullOf(m) : shortOf(m)}</p>
               {!d.batch && (
                 <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => (mm?.run ? (mm.hold ? holdDecision(m.product, m.id, saidOf(mm.label), mm.run, refresh, (e) => setError(e.message)) : run(key, mm.run)) : onOpen(m.product, m.id))}>
                   {mm?.label ?? "Open"}

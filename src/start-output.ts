@@ -77,6 +77,8 @@ export const preflight = (dir: string): Preflight => {
     if (top) notes.push(`This folder is inside the git repo at ${top}, so the commit check and sharing through git are off here. Run tract start from ${top} to turn them on. Don't run git init here: it would nest a second repo inside yours.`);
     else notes.push("This folder isn't a git repo, so the commit check and sharing through git are off. Run `git init` and then `tract start` again to turn them on.");
   }
+  // A product already written down has its name and promise: what the repo lacks no longer matters.
+  if (names.some((f) => f.endsWith(".tract"))) return { stop: null, notes };
   const readme = README_NAMES.map((n) => readIf(join(dir, n))).find((t): t is string => t !== null);
   if (readme === undefined && !existsSync(join(dir, "package.json"))) notes.push("There is no README or package.json to read, so the product is named after its folder and the promise is blank. Write both on the board.");
   else if (readme !== undefined) {
@@ -123,7 +125,8 @@ export const repoChanges = (dir: string, before: Snapshot, o: { denyRules?: numb
 export const digestChange = (line: string | null): { change: string | null; warning: string | null } => {
   if (!line) return { change: null, warning: null };
   if (line.startsWith("!")) return { change: null, warning: line };
-  if (line.includes("left off")) return { change: "morning digest left off here (tract digest --on turns it on)", warning: null };
+  // Nothing changed, but it says so, and how to turn it on.
+  if (line.includes("left off")) return { change: null, warning: line };
   return { change: "morning digest turned on, 8:30 each day (tract digest --off stops it)", warning: null };
 };
 
@@ -159,6 +162,8 @@ export const changedLines = (r: Report): string[] => [
 export interface Situation {
   // Claude drafted the board in this run: the person's step is the board.
   drafted: boolean;
+  // The product's facts, and how many still wait for the person's yes.
+  facts: { all: number; waiting: number };
   // Claude is drafting it right now (another run started it): wait, then the board.
   drafting?: boolean;
   // Claude Code is installed (so the step is to open it, not to install it).
@@ -170,6 +175,7 @@ export interface Situation {
 }
 
 export const nextStep = (s: Situation): string[] => {
+  if (s.drafted && !s.facts.waiting) return [`Next: open the board and take the first thing under "Waiting on you".${s.facts.all ? "" : " No fact is written yet: ask your agent for what the code proves."}`];
   if (s.drafted) return ["Next: open the board, read each fact beside its proof in your code, and confirm the ones that are true. Nothing counts until you do."];
   if (s.drafting) return ["Next: Claude is still drafting. Open the board in a few minutes: the draft lands there for you to keep or undo."];
   if (s.codex !== null) {

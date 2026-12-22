@@ -77,6 +77,17 @@ describe("add_signal with several people", () => {
     expect(await signalCount()).toBe(0);
   });
 
+  it("refuses a name it doesn't take, close match or not, and fields beside signals that no item would get", async () => {
+    const quote = await call("add_signal", { product: P, signals: [{ kind: "person", title: "Ana", quote: "approvals take us a day" }] });
+    expect(quote).toMatchObject({ isError: true, text: expect.stringMatching(/signals\[0\] has no field "quote".*evidence/) });
+    const nested = await call("add_signal", { product: P, signals: [person("bo", { entity: { name: "Bo", emial: "bo@shop.test" } })] });
+    expect(nested.text).toMatch(/"entity\.emial" \(did you mean "entity\.email"\?\)/);
+    const beside = await call("add_signal", { product: P, signals: [person("cy")], source_name: "Reddit", themes: ["x"] });
+    expect(beside).toMatchObject({ isError: true, text: expect.stringMatching(/Put source_name, themes inside each item/) });
+    expect((await call("get_outcomes", { product: P, days: 7 })).text).toMatch(/no argument "days"/);
+    expect(await signalCount()).toBe(0);
+  });
+
   it("refuses a typo inside an item instead of dropping the person's words, and a bad byte names its item and field", async () => {
     const typo = await call("add_signal", { product: P, signals: [{ kind: "person", title: "ana", evidnce: "my exact words", source_url: "https://example.com/1" }] });
     expect(typo.isError).toBe(true);

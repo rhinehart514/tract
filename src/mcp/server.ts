@@ -56,7 +56,7 @@ Every tool sits on one of four primitives; its title starts with it:
 
 Jobs, and the tools that do them:
 - Any task: get_in_flight, then begin_run (what was asked, and the branch). Do the work, get_checks, end_run.
-- Start a product (no .tract file yet, or an empty board): the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
+- Start a product (no .tract file yet, or an empty board): call start_product before any other tool, then the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
 - Try a different buyer, promise or price: branch_from_main, one change. Main stays as it is.
 - Find people for a branch: one add_signal with signals (up to 25), each with their exact words and source_url, and card set to the branch's id.
 - Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch is their words or a pointer to them and one question: no link, pitch or ref.
@@ -125,7 +125,6 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       const startedAt = new Date().toISOString();
       try {
         const parsed = await validate(tool, args, name);
-        // A name the tool doesn't take is dropped, so a typo for an argument left out would lose its words silently.
         const typo = typoIn(name, tool.inputSchema, args);
         if (typo) throw new Error(typo);
         if (parsed && typeof parsed === "object") passed.set(parsed, argKeys(args));
@@ -396,6 +395,9 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     const { signals, product, agent, ...single } = asked;
     if (signals && (single.kind || single.title)) throw new GtmError("Pass either signals (several people) or kind and title (one), not both.", 400, "invalid");
     if (!signals && !(single.kind && single.title !== undefined)) throw new GtmError("add_signal needs kind and title for one signal, or signals for several.", 400, "invalid");
+    // Beside signals only card is shared: anything else there would be lost, so it's refused by name.
+    const beside = signals ? (passed.get(asked) ?? []).filter((k) => k in SignalItem.shape && k !== "card") : [];
+    if (beside.length) throw new GtmError(`Put ${beside.join(", ")} inside each item of signals: beside signals, only card is shared. Nothing was saved.`, 400, "invalid");
     const items = signals ?? [{ ...single, kind: single.kind as NonNullable<typeof single.kind>, title: single.title ?? "" }];
     // Every card is checked before anything is written. A card on any GTM: a branch's own card fills while main stays open.
     const boards = items.some((x) => x.card ?? single.card) ? await gtm.truth.boards(product) : {};
@@ -408,7 +410,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     }
     // A NUL byte can't be stored: say which field, before anything is written.
     for (const [i, item] of items.entries())
-      for (const [field, v] of Object.entries(item)) if (typeof v === "string" && v.includes("\u0000")) throw new GtmError(`${signals ? `signals[${i}].` : ""}${field} has a NUL byte (\\u0000), which can't be saved. Remove it. Nothing was saved.`, 400, "invalid");
+      for (const [field, v] of [...Object.entries(item), ...Object.entries(item.entity ?? {}).map(([k, x]) => [`entity.${k}`, x] as const)]) if (typeof v === "string" && v.includes("\u0000")) throw new GtmError(`${signals ? `signals[${i}].` : ""}${field} has a NUL byte (\\u0000), which can't be saved. Remove it. Nothing was saved.`, 400, "invalid");
     const lines: unknown[] = [];
     const outputs: string[] = [];
     // All or nothing: one transaction, so a failure partway writes none, and the error says which item.
@@ -578,7 +580,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Change the board",
       description:
-        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
+        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). Node ids are lowercase-with-dashes; every surface needs a surface type; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
       inputSchema: z.object({
         product: z.string(),
         description: z.string().max(300),

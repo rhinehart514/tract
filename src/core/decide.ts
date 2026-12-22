@@ -42,9 +42,10 @@ export interface Decision extends GateItem {
 export const BATCH_ACTIONS = ["commit-check"] as const;
 export type BatchAction = (typeof BATCH_ACTIONS)[number];
 
-// Whether an item is a decision, so it counts in "Waiting on you". Setup (turning on the commit check)
-// is a chore: it's listed with the checks, and never adds to a count.
-export const isDecision = (t: Pick<GateItem, "kind">): boolean => t.kind !== "setup";
+// Whether an item is a decision, so it counts in "Waiting on you". Setup (turning on the commit check,
+// connecting the tool that counts a prediction) is a chore: it's listed with the checks, and never adds
+// to a count. A change to the product that would count it is a decision: the person starts it.
+export const isDecision = (t: Pick<GateItem, "kind" | "ref">): boolean => t.kind !== "setup" && !(t.kind === "count" && t.ref?.change === undefined);
 
 // Whole days from `today` to `by` (both YYYY-MM-DD); negative once it's passed.
 export const daysLeftOf = (by: string | null | undefined, today: string): number | null => {
