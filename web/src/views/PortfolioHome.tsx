@@ -133,6 +133,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   const chores = listed.filter((d) => !isDecision(d));
   // Every decision, groups opened: the count, and the table's order.
   const flat = flatDecisions(decisions);
+  const spans = new Set(flat.map((d) => d.product)).size;
   // Products in the order of their first decision, so the table reads like the list above it.
   const firstAt = (product: string) => {
     const i = flat.findIndex((d) => d.product === product);
@@ -392,6 +393,8 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
           <h2 id="decide-title" className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
             {count ? `${count} waiting on you` : "Nothing waits on you"}
           </h2>
+          {/* The count spans every product; each product's own is in the table. */}
+          {count > 0 && spans > 1 && <p className="text-sm text-muted-foreground tabular-nums">Across {spans} products</p>}
           {/* First things first is the order itself; J, K and Enter work without being told. */}
           {!count && <p className="text-sm text-muted-foreground">Every product is clear. New things land here first.</p>}
         </div>

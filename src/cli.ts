@@ -55,7 +55,7 @@ import { startFiles } from "./truth/landing.ts";
 import { startGoal } from "./mcp/prompts.ts";
 import { guardLines, writeClaudeGuard } from "./guardrules.ts";
 import { setYesSource } from "./shared/yes.ts";
-import { helpText, unknownCommand } from "./core/help.ts";
+import { COMMANDS, helpFor, helpText, unknownCommand } from "./core/help.ts";
 import { changedLines, digestChange, errnoSentence, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "./start-output.ts";
 
 const [cmd = "open", ...args] = process.argv.slice(2);
@@ -82,6 +82,12 @@ const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
     return fail(errnoSentence(e) ?? (e instanceof Error ? e.message : String(e)));
   }
 };
+
+// Asking what a command does never runs it.
+if (args.includes("--help") || args.includes("-h")) {
+  out(helpFor(cmd) ?? (COMMANDS.includes(cmd) ? helpText() : unknownCommand(cmd)));
+  process.exit(0);
+}
 
 const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));

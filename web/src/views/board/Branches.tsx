@@ -528,7 +528,7 @@ function Lane({
             </button>
             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{b.main ? "Main" : STATUS[b.status]}</span>
           </div>
-          <p className={cn("shrink-0 text-sm leading-snug", b.main || b.prediction || foot ? "truncate" : "line-clamp-2")}>{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
+          <p className={cn("shrink-0 text-sm leading-snug", b.prediction || foot ? "truncate" : "line-clamp-2")}>{b.offer.audiences.length ? `For ${groupsLine(b.offer.audiences)}` : "No buyer yet"}</p>
           <p className={cn("shrink-0 text-sm leading-snug text-muted-foreground", b.prediction ? "truncate" : "line-clamp-2")}>{changeLine(b, main)}</p>
           {b.prediction ? (
             <p className="flex items-start gap-1.5 text-sm leading-snug">

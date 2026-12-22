@@ -45,7 +45,8 @@ export type BatchAction = (typeof BATCH_ACTIONS)[number];
 // Whether an item is a decision, so it counts in "Waiting on you". Setup (turning on the commit check,
 // connecting the tool that counts a prediction) is a chore: it's listed with the checks, and never adds
 // to a count. A change to the product that would count it is a decision: the person starts it.
-export const isDecision = (t: Pick<GateItem, "kind" | "ref">): boolean => t.kind !== "setup" && !(t.kind === "count" && t.ref?.change === undefined);
+// A group is what its members are: each shape holds only decisions or only chores (shapeOf).
+export const isDecision = (t: Pick<GateItem, "kind" | "ref"> & { group?: Pick<GateItem, "kind" | "ref">[] }): boolean => (t.group ? t.group.some((m) => isDecision(m)) : t.kind !== "setup" && !(t.kind === "count" && t.ref?.change === undefined));
 
 // Whole days from `today` to `by` (both YYYY-MM-DD); negative once it's passed.
 export const daysLeftOf = (by: string | null | undefined, today: string): number | null => {
@@ -323,8 +324,9 @@ export const shapeOf = (d: GateItem): string => {
       return d.id.startsWith("maybe-shipped-") ? "asked-maybe" : "asked";
     case "call":
       return d.id.startsWith("merge-") ? "merge" : "call";
-    case "alert":
     case "count":
+      return isDecision(d) ? "count-change" : "count";
+    case "alert":
     case "ship":
       return d.kind;
   }
@@ -337,6 +339,7 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   bet: (n) => `${n} predictions to write`,
   "bet-finish": (n) => `${n} predictions with no stop rule or date yet`,
   count: (n) => `${n} predictions to count for the first time`,
+  "count-change": (n) => `${n} changes that would count a prediction`,
   run: (n) => `${n} agent runs to keep or undo`,
   "copy-read": (n) => `${n} drafts to read`,
   "copy-send": (n) => `${n} approved pieces to send`,
@@ -392,7 +395,7 @@ export const groupDecisions = (ranked: Decision[]): Decision[] => {
     if (done.has(k)) continue;
     done.add(k);
     const products = [...new Map(members.map((m) => [m.product, m.name])).values()];
-    const title = GROUP_TITLE[k]?.(k.startsWith("bet") || k === "call" || k === "count" || k === "merge" || k === "run" || k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k.startsWith("asked") || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
+    const title = GROUP_TITLE[k]?.(k.startsWith("bet") || k === "call" || k.startsWith("count") || k === "merge" || k === "run" || k.startsWith("fact") || k.startsWith("copy") || k.startsWith("proposal") || k === "find" || k === "finds" || k.startsWith("asked") || k === "alert" || k === "advice-taken" || k.startsWith("change") ? members.length : products.length) ?? `${members.length} alike: ${d.title}`;
     out.push({
       id: `group-${k}`,
       kind: d.kind,

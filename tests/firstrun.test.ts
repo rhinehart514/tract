@@ -30,6 +30,12 @@ describe("help", () => {
     const cases = [...cli.matchAll(/^ {2}case "([a-z-]+)"/gm)].map((m) => m[1] ?? "");
     expect(cases.filter((c) => !COMMANDS.includes(c) && !["--help", "-h", "merge-file"].includes(c))).toEqual([]);
   });
+  it("says what a command does for --help, without running it", () => {
+    const r = tract("start", "--help");
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^tract start\n {2}In a product's repo/);
+    expect(r.out).not.toContain("tract doctor");
+  });
   it("names the closest real command for a typo, and nothing for nonsense", () => {
     expect(closestCommand("statrt")).toBe("start");
     expect(closestCommand("brnaches")).toBe("branches");

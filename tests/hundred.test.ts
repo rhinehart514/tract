@@ -13,7 +13,7 @@ import { createAgentRunner, type AgentRunner, type QueryFn } from "../src/canvas
 import { createBudget } from "../src/canvas/budget.ts";
 import { tickOnce } from "../src/canvas/schedule.ts";
 import type { WorkspaceStore } from "../src/core/store.ts";
-import { flatDecisions, groupDecisions, rankDecisions, type DecisionSource } from "../src/core/decide.ts";
+import { flatDecisions, groupDecisions, isDecision, rankDecisions, type DecisionSource } from "../src/core/decide.ts";
 import type { AgentRequest, GateItem } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { setPeopleGroup } from "../src/mcp/scope.ts";
@@ -244,6 +244,12 @@ describe("alike decisions across products", () => {
     const change = (p: string, title: string): DecisionSource => ({ product: p, name: p, daysLeft: null, items: [item(`change-${p}`, "change", { title, ref: { change: 1 } })] });
     const grouped = groupDecisions(rankDecisions([change("a", "Waiting on your merge: Add pricing"), change("b", "Waiting on your merge: Fix signup"), change("c", "Change the product: Add a FAQ")]));
     expect(grouped.map((d) => d.title)).toEqual(["2 pull requests waiting on your merge", "Change the product: Add a FAQ"]);
+  });
+
+  it("groups changes that would count a prediction as decisions, apart from counting tools to connect", () => {
+    const count = (p: string, ref: GateItem["ref"]): DecisionSource => ({ product: p, name: p, daysLeft: null, items: [item(`count-${p}`, "count", { title: "Count it", ref })] });
+    const grouped = groupDecisions(rankDecisions([count("a", { change: 1 }), count("b", { change: 2 }), count("c", null), count("d", null)]));
+    expect(grouped.map((d) => [d.group?.length, isDecision(d)])).toEqual([[2, true], [2, false]]);
   });
 
   it("sets up the commit check for the products the person chose, in one step", async () => {

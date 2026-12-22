@@ -111,6 +111,12 @@ export const helpText = (): string => {
   return `Tract: your go-to-market in a file in your repo, checked against your code.\n\nStart here\n${pad(FIRST, 14).join("\n")}\n\n${groups}`;
 };
 
+// What `tract <command> --help` prints: that command's own lines. Null when there are none to print.
+export const helpFor = (cmd: string): string | null => {
+  const mine = [...FIRST, ...MORE.flatMap((g) => g.cmds)].filter((c) => c.use.split(/\s+/)[1] === cmd);
+  return mine.length ? `${mine.map((c) => `${c.use}\n  ${c.does}`).join("\n")}\n\n\`tract --help\` lists every command.` : null;
+};
+
 // Edit distance, for the closest real command to a typo.
 const distance = (a: string, b: string): number => {
   const row = Array.from({ length: b.length + 1 }, (_, j) => j);

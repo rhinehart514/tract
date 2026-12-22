@@ -60,7 +60,8 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
 
 const CheckIcon = ({ c }: { c: GtmCheck }) => (c.level === "fail" ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />);
 
-export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
+// `chores`: checks that are setup still to do; each opens where it's done.
+export function ChecksPanel({ checks, chores, checking, onCheck, onOpen, onFix }: { checks: GtmChecks; chores: string[]; checking: boolean; onCheck: () => void; onOpen: (c: GtmCheck) => void; onFix: (() => void) | null }) {
   const reds = checks.checks.filter((c) => c.level === "fail").length;
   // A check's detail folds under it: Show can only open one place, and some checks (several numbers,
   // facts nobody vouched for) have no one place to open.
@@ -77,7 +78,7 @@ export function ChecksPanel({ checks, checking, onCheck, onOpen, onFix }: { chec
         <ul className="space-y-1" aria-label="What to fix">
           {checks.checks.map((c) => {
             // A check on the bet opens the bet, where it's fixed.
-            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet") || c.id.startsWith("setup"));
+            const opens = Boolean(c.card || c.asset || c.id.startsWith("bet") || chores.includes(c.id));
             return (
             <li key={c.id}>
               <div className="flex items-start gap-1 rounded-tile hover:bg-muted">

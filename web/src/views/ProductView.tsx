@@ -2282,7 +2282,7 @@ export function ProductView({
   const lookChecks: GtmChecks = (() => {
     const asked = queue.some((t) => t.id === "bet");
     // Setup not done yet reads as a check: it's a chore, and doing it is one click from its row.
-    const todo = setup.map((t): GtmChecks["checks"][number] => ({ id: t.id, level: "warn", title: "Commits aren't checked against your facts yet", detail: t.sub, card: null, asset: null }));
+    const todo = setup.map((t): GtmChecks["checks"][number] => ({ id: t.id, level: "warn", title: t.kind === "setup" ? "Commits aren't checked against your facts yet" : t.title, detail: t.sub, card: null, asset: null }));
     if (!asked && !todo.length) return checks;
     const rest = [...checks.checks.filter((c) => !asked || (c.id !== "bet-none" && c.id !== "bet-stop" && c.id !== "bet-date")), ...todo];
     return { ...checks, checks: rest, status: rest.some((c) => c.level === "fail") ? "fail" : rest.length ? "warn" : "pass" };
@@ -2381,6 +2381,7 @@ export function ProductView({
               )}
               <ChecksPanel
                 checks={lookChecks}
+                chores={setup.map((t) => t.id)}
                 checking={checking}
                 onCheck={checkNow}
                 onOpen={(c) => {

@@ -377,12 +377,29 @@ export const promoteDevCopy = (path: string, drop = false): Promotion => {
 
 export const readDoc = (path: string): Tract => parseDoc(docText(path), path);
 
+// One read of a product asks for its file dozens of times, and YAML is slow to parse: a file with a
+// month of agent runs in it took over a second a screen. Each text is parsed once. Callers change what
+// they get, so each gets its own copy. Keyed by the text itself, so it can't be stale.
+const PARSED = new Map<string, unknown>();
+const PARSED_MAX = 32;
+const parseOnce = (text: string): unknown => {
+  const raw = PARSED.has(text) ? PARSED.get(text) : (parse(text) as unknown);
+  // Newest last, so the first one is the longest unused.
+  PARSED.delete(text);
+  PARSED.set(text, raw);
+  if (PARSED.size > PARSED_MAX) for (const oldest of PARSED.keys()) {
+    PARSED.delete(oldest);
+    break;
+  }
+  return structuredClone(raw);
+};
+
 // A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
 // in what it says is wrong.
 export const parseDoc = (text: string, label: string): Tract => {
   let raw: unknown;
   try {
-    raw = parse(text);
+    raw = parseOnce(text);
   } catch (e) {
     throw new TruthError(`${label} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }

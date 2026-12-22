@@ -5,7 +5,7 @@
 import { mainOf, suggestPrediction, type Branch } from "@core/branches.ts";
 import { ownVsMain } from "@core/offers.ts";
 import { localDay } from "@core/dates.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FocusEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -366,6 +366,21 @@ function Quotes({ branch: b }: { branch: Branch }) {
   );
 }
 
+// Arriving in the number's field picks the number itself, so typing changes it and keeps the words after
+// it. A browser would put the caret at the end and scroll the number out of a narrow field.
+const pickNumber = (e: FocusEvent<HTMLInputElement>) => {
+  const box = e.currentTarget;
+  const n = /\d[\d,.]*/.exec(box.value);
+  // A click chose its own place.
+  if (!n || box.matches(":active")) return;
+  // After the browser's own focus step, which would undo it.
+  requestAnimationFrame(() => {
+    if (document.activeElement !== box) return;
+    box.setSelectionRange(n.index, n.index + n[0].length);
+    if (n.index === 0) box.scrollLeft = 0;
+  });
+};
+
 // A branch with no prediction gets one to start from: a number, of whom, by a date. It's the
 // person's to keep or change; nothing is written until they press Save. A half-written one starts
 // from what it already says. The one form a prediction is first written in, wherever it's asked for.
@@ -394,21 +409,21 @@ export function Prediction({ branch: b, draft = null, onSave }: { branch: Pick<B
     >
       <p className="text-xs text-muted-foreground">{half ? "Half written. Fill in what's missing and save." : start ? "Tract's guess to start from. Change it to yours, then save." : "Write what you expect before anything goes out."}</p>
       <div className="space-y-2">
-        {/* The one field that decides it leads, with its date; the sentence is for whoever reads it later. */}
+        {/* The one field that decides it leads, on its own row so all of it shows; the sentence is for whoever reads it later. */}
+        <label className="block space-y-1">
+          <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
+          <Input value={pass} maxLength={200} placeholder="2 paying customers" onFocus={pickNumber} onChange={(e) => setPass(e.target.value)} />
+        </label>
         <div className="flex gap-1.5">
-          <label className="min-w-0 flex-1 space-y-1">
-            <span className="block text-xs font-medium text-foreground">The number that gets scored</span>
-            <Input value={pass} maxLength={200} placeholder="2 paying customers" onChange={(e) => setPass(e.target.value)} />
-          </label>
           <label className="w-36 shrink-0 space-y-1">
             <span className="block text-xs text-muted-foreground">By</span>
             <Input type="date" value={by} onChange={(e) => setBy(e.target.value)} />
           </label>
+          <label className="min-w-0 flex-1 space-y-1">
+            <span className="block text-xs text-muted-foreground">What has to be true (optional)</span>
+            <Input value={says} maxLength={200} placeholder="They pay $20 a month for this" onChange={(e) => setSays(e.target.value)} />
+          </label>
         </div>
-        <label className="block space-y-1">
-          <span className="block text-xs text-muted-foreground">What has to be true (optional)</span>
-          <Input value={says} maxLength={200} placeholder="They pay $20 a month for this" onChange={(e) => setSays(e.target.value)} />
-        </label>
         {pass.trim() && !/\d/.test(pass) && <p className="text-xs text-muted-foreground">Put a number in it, like “2 paying customers”, or there's nothing to score.</p>}
       </div>
       {error && (
