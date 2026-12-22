@@ -244,6 +244,10 @@ export const CAPABILITIES: { id: Capability; label: string }[] = [
 // the product's own site (Distribution's Channels): a listing, a group, a newsletter.
 // The ask that finds people for a buyer's card, by the name it goes by everywhere it's offered.
 export const FIND_PEOPLE = "Find 5 to talk to";
+// The ask that writes to the people a branch found. Every draft waits for the person's yes.
+export const DRAFT_FIRST = "Draft first messages";
+export const draftFirstAsk = (branch: string, card: string): string =>
+  `Write a first message to each person found for the branch "${branch}" who has no draft yet, up to five. Use suggest_asset once per person, with card "${card}" and replies set to their find's id (get_signals has their words). A first message is their own words, or a pointer to them, and one question: no link, no pitch, no ref. Before writing for a community, read its rules (get_communities, record_community_rule); where it bans AI-written posts, write nothing and tell me, with two or three points I can put in my own words. Don't approve or send anything.`;
 export function powersFor(n: ArchNode, channel = false): Record<Capability, Ask> {
   const l = unquote(n.label);
   const url = n.url && /^https?:\/\//.test(n.url) ? n.url : null;

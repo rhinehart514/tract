@@ -16,7 +16,7 @@ export function ConnectAgent({ onCancel, cancelling = false, className, about, p
     <div role="status" aria-live="polite" className={cn("space-y-2", className)}>
       <p className="text-xs text-muted-foreground">No agent is connected, so this waits here. In Claude Code (or any agent with the tract MCP), inside this repo, say:</p>
       <CopyLine text={ANSWER_ASKS} label="What to say to your agent" />
-      {about && <p className="text-xs text-muted-foreground">{people ? `The people it finds show on the card “${about}” on the board, and under Asked in this branch's row on Branches.` : `When an agent picks it up, what it finds shows on “${about}”.`}</p>}
+      {about && <p className="text-xs text-muted-foreground">{people ? `The people it finds show on the card “${about}” on the board, and under Find people in this branch's row on Branches.` : `When an agent picks it up, what it finds shows on “${about}”.`}</p>}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           Not set up? <code className="font-mono">tract connect</code> says what to paste.

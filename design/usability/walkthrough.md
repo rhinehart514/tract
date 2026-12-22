@@ -51,6 +51,7 @@ points, the confusing words list, and how many distinct things the mental-model 
 | climb, round 1 | 781ddc9 | 3 and 3 | 11, 11 | done by both | the prediction got harder: partly for both |
 | climb, round 2 | fe05c15 | 5 and 3 | 9, 12 | done by both | prediction done by both |
 | climb, round 3 | 8e12c76 | 3 and 5 | 11, 8 | done by both | same score as round 2, so the climb stopped |
+| [branch steps](runs/2026-12-22-branch-steps.json) | rows of steps, before its last fixes | 4 and 4 (1 partly each) | 10, 9 | done by both | both: main, branches, and predict, find, send, scored |
 
 Stuck points went up because both agents now got further into each task, not stopping at a missing
 control. What they still stuck on, both runs agreeing:
@@ -80,3 +81,11 @@ in most runs:
 
 Fixed after round 3 and not re-walked: the side panel's form names its branch. Two agents per build is a
 small sample: read a one-task difference as noise.
+
+### Branch steps, 2026-12-22
+
+The Branches screen became a row of steps per branch. Same score as before within the noise, but both agents
+now name the four steps, unprompted, when asked what Tract is. Fixed after it and not re-walked: "How many"
+and "Of what" are two fields (one agent's prediction saved its unit twice), a waiting search says what to
+tell the agent in its own row, and the new-branch form's last label is a question. Still open: the home's
+count against a product's, and the counting controls that appear right after a prediction is saved.

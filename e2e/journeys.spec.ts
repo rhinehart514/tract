@@ -68,7 +68,8 @@ test("the bet: written in place, counted by hand, tested longer, killed with a r
   await page.getByRole("button", { name: "Write the prediction" }).last().click();
   // First written in the short form, and saved only when you say so.
   const form = page.getByRole("form", { name: /^Prediction for / });
-  await form.getByLabel("The number that gets scored").fill("10 paying agencies");
+  await form.getByLabel("How many").fill("10");
+  await form.getByLabel("Of what").fill("paying agencies");
   await form.getByLabel("By").fill("2027-01-20");
   await form.getByLabel("What has to be true (optional)").fill("Agency owners pay $49/mo for owner approval");
   await form.getByRole("button", { name: "Save", exact: true }).click();
