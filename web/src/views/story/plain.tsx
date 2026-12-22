@@ -242,6 +242,8 @@ export const CAPABILITIES: { id: Capability; label: string }[] = [
 // this step ("Find 5 to talk to", "Count sign-ups"). The capability underneath stays the same, so
 // every card still has an Observe, an Explore, an Execute and a Measure. `channel` is a place off
 // the product's own site (Distribution's Channels): a listing, a group, a newsletter.
+// The ask that finds people for a buyer's card, by the name it goes by everywhere it's offered.
+export const FIND_PEOPLE = "Find 5 to talk to";
 export function powersFor(n: ArchNode, channel = false): Record<Capability, Ask> {
   const l = unquote(n.label);
   const url = n.url && /^https?:\/\//.test(n.url) ? n.url : null;
@@ -265,7 +267,7 @@ export function powersFor(n: ArchNode, channel = false): Record<Capability, Ask>
       return {
         observe: { label: "What they're saying", ask: `Find where ${lowerFirst(l)} are and what they say about this problem, in their own words. For each real quote, call add_signal with the exact words, where it came from as source_name and source_url, then link_evidence to the card "${n.id}". Add the places they gather as cards linked to this one. Never your own summary.` },
         explore: { label: "Who else feels it", ask: explore(`groups close to ${lowerFirst(l)} who might feel this problem more`) },
-        execute: { label: "Find 5 to talk to", ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each with add_signal, card "${n.id}", so they show on this card. ${NOSEND}` },
+        execute: { label: FIND_PEOPLE, ask: `Find five real ${lowerFirst(l)} (or the places they talk) I could reach this week, from our finds and connected tools. Save each with add_signal, card "${n.id}" and who they are as its entity (kind person, their name), so they show on this card and their branch. ${NOSEND}` },
         measure: { label: "Count them", ask: `How many ${lowerFirst(l)} are there, and how many have we reached? Use our finds, the connected tools and public sources you can cite. ${NUMBER}` },
       };
     case "intent":

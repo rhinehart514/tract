@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export type Command = { id: string; label: string; keys?: string; run: () => void };
+// `terms`: more words ⌘K finds it by, never shown.
+export type Command = { id: string; label: string; terms?: string; keys?: string; run: () => void };
 
 export const BAR_INPUT = "bar-ask";
 

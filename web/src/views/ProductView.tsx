@@ -15,12 +15,13 @@ import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu"
 import { hintLearned, hintUsed } from "@/lib/hints";
 import { Branches } from "./board/Branches";
 import { mainOf as mainPageOf } from "@core/branches.ts";
+import { branchOf, isDecision } from "@core/decide.ts";
 import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
 import { frameOf } from "@core/shapes.ts";
 import { blockedOf } from "@core/market.ts";
 import type { ContextTarget } from "@/components/signature/FreeCanvas";
 import { AddButton, AddCopy, CardEditor, EmptyBoard, NoteEditor } from "./board/parts";
-import { CardLook, InboxList, LayersList, PagesList } from "./board/Panels";
+import { CardLook, InboxList, LayersList, PagesList, useCleared } from "./board/Panels";
 import { InboxDeck } from "./board/InboxDeck";
 import { Compare } from "./board/Compare";
 import { History, type HistoryRow } from "./board/History";
@@ -65,7 +66,7 @@ import { leadOf } from "@core/noise.ts";
 import { usePanelFocus } from "@/lib/focus";
 import { cn, monthDay, plural } from "@/lib/utils";
 import { AgentThread, Conversation } from "./AgentThread";
-import { Gate, mainOf } from "./Gate";
+import { Gate, mainOf, shortOf } from "./Gate";
 import { ADD_KINDS, AssetChip, AssetPanel, KIND_LABEL, assetState, newAssetId } from "./story/AssetPanel";
 import { BetSentence } from "./story/BetSentence";
 import { CardPanel, type CardEdits } from "./story/CardPanel";
@@ -141,7 +142,7 @@ function KeysList() {
 
 // ⌘K commands that act on the canvas, which an empty board doesn't show: they'd do nothing there.
 // Copy and facts stay findable by name in ⌘K's own groups ("drafts" lists every draft).
-const BOARD_ONLY = [...Object.values(WIDGET).map((w) => `widget-${w}`), "copy", "facts", "blocking", "tidy", "overview", "fit", "frame", "link", "mode", ...BOARD_LAYOUTS.map((l) => `layout-${l}`)];
+const BOARD_ONLY = ["find-people", ...Object.values(WIDGET).map((w) => `widget-${w}`), "copy", "facts", "blocking", "tidy", "overview", "fit", "frame", "link", "mode", ...BOARD_LAYOUTS.map((l) => `layout-${l}`)];
 
 // How each kind reads zoomed out, before its name is read: its shape and its icon. A channel is a
 // place off the product's own site (sectionKind), so it's Distribution's, drawn as a pill.
@@ -355,7 +356,7 @@ export function ProductView({
   }
   if (wide && pop === "queue") {
     setPop(null);
-    setInboxOpen(ws.waiting[0]?.id ?? null);
+    setInboxOpen(ws.waiting.find(isDecision)?.id ?? null);
   }
   const [editing, setEditing] = useState<string | null>(null);
   const [prodSeen, setProdSeen] = useState(ws.product);
@@ -526,7 +527,9 @@ export function ProductView({
     return api
       .request(ws.product, sel, instruction, asked)
       .then(
-        () => {
+        (filed) => {
+          // Asking again for what already waits answers with the ask that's there.
+          setSending((x) => x.map((y) => (y.id === id ? { ...y, filed: filed.id } : y)));
           onReload();
           // Shown until the filed ask reaches this window (below); gone for good a while after.
           setTimeout(drop, 30_000);
@@ -642,7 +645,7 @@ export function ProductView({
     const page = pageOfCard(id);
     if (page) {
       const f = factsOn(page, offer?.claims ?? []);
-      return f.all ? [`${f.all} ${f.all === 1 ? "fact" : "facts"}`, f.open ? `${f.open} to check` : `${f.proven} proven`].join(" · ") : page.error ? "Couldn't read it" : null;
+      return f.all ? [`${f.all} ${f.all === 1 ? "fact" : "facts"}`, f.open ? `${f.open} not proven yet` : `${f.proven} proven`].join(" · ") : page.error ? "Couldn't read it" : null;
     }
     const rival = rivalOfCard(id);
     if (rival?.changed) {
@@ -854,9 +857,17 @@ export function ProductView({
 
   // ---------------------------------------------------------------- the bar
 
-  const queue = ws.waiting;
+  // What waits on you is the decisions; setup is listed with the checks and never counted.
+  const queue = ws.waiting.filter(isDecision);
+  const setup = ws.waiting.filter((t) => !isDecision(t));
+  const cleared = useCleared(`${ws.product}/${ws.page}`, queue);
+  // An action about a branch that isn't open opens it first.
+  const onBranch = (branch: string | undefined) => {
+    if (branch && branch !== ws.page) void api.openPage(ws.product, branch).then(onReload, (e: Error) => setError(e.message));
+  };
   const gateActions = {
-    bet: () => {
+    bet: (branch?: string) => {
+      onBranch(branch);
       setPop(null);
       // The bet is written in the Claude tab: open it there, on the GTM, with nothing selected.
       setInboxOpen(null);
@@ -887,7 +898,13 @@ export function ProductView({
       void askAbout([], shipAsk(ws.unshipped.commits), "Write up what I shipped");
       setPop("talk");
     },
-    count: () => {
+    compare: () => {
+      setPop(null);
+      setInboxOpen(null);
+      setComparing(true);
+    },
+    count: (branch?: string) => {
+      onBranch(branch);
       setPop(null);
       // The bet's card opens in the Claude tab with nothing selected; it's where you count.
       setBetOpen(true);
@@ -982,7 +999,6 @@ export function ProductView({
       setTimeout(() => canvas.current?.focus(here[0] ?? ""), 80);
     } else canvas.current?.focus(here[0] ?? "");
   };
-  const waitingRuns = ws.runs.filter((r) => !r.settled && r.changes.length).length;
   const startReplay = () => {
     api.replay(ws.product).then(
       (snaps) => {
@@ -1021,7 +1037,31 @@ export function ProductView({
     />
   );
 
+  // Ask Claude for people on a branch: the buyer card it looks for, on the branch's own board. The
+  // branch opens first, so the ask, and how to connect an agent when none is, sit beside its cards.
+  const findPeople = async (branch: string, card: string | null) => {
+    try {
+      const on = branch === ws.page ? ws : await api.openPage(ws.product, branch);
+      const buyers = on.architecture.nodes.filter((n) => n.kind === "audience");
+      const who = on.pages.find((p) => p.id === on.page)?.offer.audiences.map((a) => a.id) ?? [];
+      const own = buyers.filter((n) => n.subject !== undefined && who.includes(n.subject));
+      const n = buyers.find((x) => x.id === card) ?? own.find((x) => x.find?.trim()) ?? own[0] ?? buyers.find((x) => x.find?.trim()) ?? buyers[0];
+      if (!n) {
+        if (on !== ws) onReload();
+        return toast.show("Add a card for who you sell to first. Claude looks for people like it.");
+      }
+      const { ask, label } = powersFor(n).execute;
+      openInbox(null);
+      setTab("claude");
+      await askAbout([n.id], ask, label);
+      saidAsked(`${label} · ${unquote(n.label)}`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const commands: Command[] = [
+    { id: "find-people", label: "Find people: 5 to talk to on this branch", terms: "customers buyers prospects leads users", run: () => void findPeople(ws.page, null) },
     ...COLUMNS.map((c, col) => ({ id: `section-${col}`, label: `Section: ${c.title}, ${c.question.toLowerCase()}`, run: () => setSectionOpen(col) })),
     { id: "think", label: `${THINK_ASKED}: Claude brings openings, conflicts and drift onto the board`, run: () => void askAbout([], thinkAsk(), THINK_ASKED).then(() => saidAsked(THINK_ASKED)) },
     ...BOARD_LAYOUTS.map((l) => ({ id: `layout-${l}`, label: `Layout: ${LAYOUT_LABEL[l]}`, run: () => setLayout(l) })),
@@ -1389,6 +1429,7 @@ export function ProductView({
   const running = ws.requests.filter((r) => r.status === "running");
   // The waiting item open in the right panel (from the Inbox or a pin on a card).
   const inboxItem = ws.waiting.find((t) => t.id === inboxOpen) ?? null;
+  const inboxTitle = inboxItem && !isDecision(inboxItem) ? "Setup" : "Waiting on you";
   // How many things wait on you about each card: the pins on the canvas.
   const pins: Record<string, number> = {};
   for (const t of ws.waiting) if (t.ref?.card) pins[t.ref.card] = (pins[t.ref.card] ?? 0) + 1;
@@ -1440,6 +1481,8 @@ export function ProductView({
   };
   type BoardWidget = { id: string; label: string; open: () => void; render: (on: boolean) => React.ReactNode };
   const boardWidgets: BoardWidget[] = [];
+  // Whether anything has gone out on the open branch. Copy from before branches is main's.
+  const wentOut = ws.assets.some((a) => (a.gtm ?? mainPageOf(ws.pages)) === ws.page && Boolean(a.delivered || a.published || a.items.some((i) => i.delivered)));
   // The bet is on the board once there is one; until then the Claude tab asks for it.
   if (bet?.says) {
     const uncounted = ws.waiting.some((t) => t.id === "count");
@@ -1447,8 +1490,8 @@ export function ProductView({
     const verbs: Verb[] = !written ? [{ label: "Finish it", run: gateActions.bet }] : uncounted ? [{ label: "Count it", run: gateActions.count }] : bet?.says ? [claudeDoes("Check pace", `Is the bet "${bet.says}" on pace for ${bet.test?.pass ?? "its target"}? Read the latest count and say yes or no in one line, then the one thing that would move it most.`)] : [{ label: "Write it", run: gateActions.bet }];
     // Its name on the board when zoomed out: the count against the target.
     const n = ws.betCount?.n ?? bet?.count?.n ?? (countsItself(ws.countProposal, bet.binding) ? 0 : null);
-    const label = !bet?.says ? "No prediction yet" : uncounted || n === null ? `Bet · not counted · ${bet.test?.pass ?? ""}`.trim() : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
-    boardWidgets.push({ id: WIDGET.bet, label, open: written ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} selected={on} verbs={verbs} /> });
+    const label = !bet?.says ? "No prediction yet" : uncounted || n === null ? `Bet · ${wentOut ? "nothing counted yet" : "nothing has gone out yet"}` : `Bet · ${n} of ${bet.test?.pass ?? "?"}`;
+    boardWidgets.push({ id: WIDGET.bet, label, open: written ? openBet : gateActions.bet, render: (on) => <BetWidget ws={ws} sent={wentOut} selected={on} verbs={verbs} /> });
   }
   {
     const pages = { read: (things?.pages ?? []).filter((p) => p.snapshot).length, failed: (things?.pages ?? []).filter((p) => p.error).length };
@@ -1806,7 +1849,7 @@ export function ProductView({
   };
   // What's wrong with a card, on its corner: the worst of its checks.
   const flags: Record<string, { level: "fail" | "warn"; text: string }> = {};
-  // A check about several cards ("7 live cards have no number") points at its first only so Show has
+  // A check about several cards ("7 live cards have nothing counting them") points at its first only so Show has
   // somewhere to go; on that card's corner it would read as that card's own problem.
   const aboutMany = (c: GtmCheck) => c.id === "numbers" && !c.title.startsWith("1 ");
   for (const c of checks.checks) if (c.card && !aboutMany(c) && flags[c.card]?.level !== "fail") flags[c.card] = { level: c.level, text: c.title };
@@ -2121,10 +2164,10 @@ export function ProductView({
       })()
     : null;
   // Where to start (the Claude tab with nothing selected). Writing the bet has its own section.
-  const start = ws.waiting[0] && ws.waiting[0].id !== "bet" ? ws.waiting[0] : null;
+  const start = queue[0] && queue[0].id !== "bet" ? queue[0] : null;
   const betCard = (proposal: typeof ws.countProposal) =>
     bet ? (
-      <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={proposal}>
+      <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={proposal} sent={wentOut}>
         {ws.pulls.last || ws.betCount || ws.assets.some((x) => x.published || x.delivered) ? <ResultsPull product={ws.product} pulls={ws.pulls} onPulled={onReload} /> : null}
       </BetCard>
     ) : null;
@@ -2148,7 +2191,7 @@ export function ProductView({
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{betWritten(bet) ? "Change the prediction" : bet?.says ? "Finish the prediction" : "What are you betting on?"}</h3>
           <Button size="sm" variant="ghost" className="-mr-2 h-7" onClick={() => setEditingBet(false)}>
-            Done
+            Save
           </Button>
         </div>
         {!bet?.says && suggested && (
@@ -2161,7 +2204,7 @@ export function ProductView({
               size="sm"
               onClick={() => void api.setBet(ws.product, { stage: "testing", says: suggested.says, test: suggested.test, primary: "", log: [] }).then(onReload, (e: Error) => setError(e.message))}
             >
-              Use this bet
+              Save this prediction
             </Button>
             <p className="text-xs text-muted-foreground">Or write your own below.</p>
           </div>
@@ -2182,7 +2225,7 @@ export function ProductView({
       if (!Object.keys(ws.readings).length) out.push({ id: "catch-up", label: CATCH_UP_ASKED });
       if (!(prod.frames ?? []).length) out.push({ id: "tidy", label: "Tidy into sections" });
     }
-    const top = ws.waiting.find((t) => t.id !== "bet");
+    const top = queue.find((t) => t.id !== "bet");
     if (top) out.push({ id: `wait:${top.id}`, label: top.title });
     return out;
   })();
@@ -2197,7 +2240,7 @@ export function ProductView({
   const claudePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
       <Thread
-        waiting={ws.waiting.length > 0 ? <InboxList items={ws.waiting} bet={bet} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} /> : null}
+        waiting={queue.length > 0 || cleared ? <InboxList items={queue} cleared={cleared} bet={bet} open={inboxOpen} onOpen={(t) => openInbox(inboxOpen === t.id ? null : t.id)} /> : null}
         requests={ws.requests}
         runs={ws.runs}
         history={ws.history}
@@ -2205,7 +2248,7 @@ export function ProductView({
         runner={ws.runner}
         trusted={ws.trusted}
         local={localLines}
-        sending={sending.filter((x) => !ws.requests.some((r) => r.id > x.after && (r.asked || r.instruction) === x.text))}
+        sending={sending.filter((x) => !ws.requests.some((r) => r.id === x.filed || (r.id > x.after && (r.asked || r.instruction) === x.text)))}
         suggestions={suggestions}
         onSuggest={pickSuggestion}
         now={now}
@@ -2231,8 +2274,11 @@ export function ProductView({
   // The pill counts each thing once: "Write the prediction" or "Finish the prediction" waiting on you is the
   // missing bet, stop rule and date checks.
   const lookChecks: GtmChecks = (() => {
-    if (!ws.waiting.some((t) => t.id === "bet")) return checks;
-    const rest = checks.checks.filter((c) => c.id !== "bet-none" && c.id !== "bet-stop" && c.id !== "bet-date");
+    const asked = queue.some((t) => t.id === "bet");
+    // Setup not done yet reads as a check: it's a chore, and doing it is one click from its row.
+    const todo = setup.map((t): GtmChecks["checks"][number] => ({ id: t.id, level: "warn", title: "Commits aren't checked against your facts yet", detail: t.sub, card: null, asset: null }));
+    if (!asked && !todo.length) return checks;
+    const rest = [...checks.checks.filter((c) => !asked || (c.id !== "bet-none" && c.id !== "bet-stop" && c.id !== "bet-date")), ...todo];
     return { ...checks, checks: rest, status: rest.some((c) => c.level === "fail") ? "fail" : rest.length ? "warn" : "pass" };
   })();
   // Picking a card docks it above the box; its full inspector opens only when asked for.
@@ -2240,6 +2286,23 @@ export function ProductView({
   const shownTab = tab === "activity" ? "activity" : (tab === "card" || asset) && editor ? "card" : "claude";
   // Opened from the keyboard, what the right panel shows takes focus; closed, focus goes back.
   usePanelFocus(inboxItem ? `inbox:${inboxItem.id}` : shownTab === "card" && editor ? `open:${openAsset ?? selection[0] ?? ""}` : null, panelRef);
+
+  // Main and its branches side by side, where a branch merges: from ⌘K, the branch list, or a merge that waits on you.
+  const compareSheet = (
+    <Sheet open={comparing} onOpenChange={setComparing} title={`Compare main and ${plural(ws.pages.length - 1, "branch", "branches")}`} className="max-w-3xl">
+      <Compare
+        pages={ws.pages}
+        open={ws.page}
+        product={ws.product}
+        groups={ws.subjects.filter((x) => x.kind === "audience").map((x) => ({ id: x.id, name: x.name }))}
+        onChanged={onReload}
+        onOpen={(id) => {
+          setComparing(false);
+          if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
+        }}
+      />
+    </Sheet>
+  );
 
   if (wide)
     return (
@@ -2299,10 +2362,10 @@ export function ProductView({
                 <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
               </button>
             )}
-            <ChecksPill checks={lookChecks} waiting={ws.waiting.length} open={checksOpen} onOpenChange={setChecksOpen}>
-              {ws.waiting.length > 0 && (
+            <ChecksPill checks={lookChecks} waiting={queue.length} open={checksOpen} onOpenChange={setChecksOpen}>
+              {queue.length > 0 && (
                 <InboxList
-                  items={ws.waiting}
+                  items={queue}
                   bet={bet}
                   open={inboxOpen}
                   onOpen={(t) => {
@@ -2321,6 +2384,7 @@ export function ProductView({
                   if (a) showAsset(a.id);
                   else if (c.card) showCards([c.card]);
                   else if (c.id.startsWith("bet")) openTheBet();
+                  else if (setup.some((t) => t.id === c.id)) openInbox(c.id);
                 }}
                 onFix={
                   ws.runner
@@ -2354,6 +2418,8 @@ export function ProductView({
                   product={ws.product}
                   pages={ws.pages}
                   blocked={blockedByBranch}
+                  waiting={queue.flatMap((t) => (t.kind === "bet" || t.kind === "call" ? [{ id: t.id, branch: branchOf(t) ?? ws.page, text: shortOf(t, bet), call: t.kind === "call" }] : []))}
+                  onFind={(id, card) => void findPeople(id, card)}
                   onOpenBranch={(id) => {
                     if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
                     setLayout("map");
@@ -2510,10 +2576,10 @@ export function ProductView({
             )}
           </main>
           {/* Always on screen, so a region beside the board (complementary), not a dialog that never closes. */}
-          <aside ref={panelRef} tabIndex={-1} aria-label={inboxItem ? "Waiting on you" : shownTab === "card" && editor ? editor.label : "Claude"} data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background outline-none transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
+          <aside ref={panelRef} tabIndex={-1} aria-label={inboxItem ? inboxTitle : shownTab === "card" && editor ? editor.label : "Claude"} data-canvas-panel className={cn("flex shrink-0 flex-col border-l border-border bg-background outline-none transition-[width] duration-200", "w-[380px] 2xl:w-[420px]")}>
             {inboxItem ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {head("Waiting on you", () => openInbox(null))}
+                {head(inboxTitle, () => openInbox(null))}
                 <div className="space-y-4 px-4 pb-4">
                   <Gate flat product={ws.product} items={[inboxItem]} bet={bet} onChanged={onReload} actions={gateActions} />
                   {inboxItem.ref?.card && prod.nodes.some((n) => n.id === inboxItem.ref?.card) && (
@@ -2551,10 +2617,9 @@ export function ProductView({
                         </span>
                       </>
                     )}
-                    <Tooltip label={waitingRuns ? `Activity · ${waitingRuns} waiting for Keep` : "Activity: every change, runs, checkpoints"}>
-                      <button type="button" aria-label={waitingRuns ? `Activity · ${waitingRuns}` : "Activity"} aria-pressed={shownTab === "activity"} onClick={() => setTab(shownTab === "activity" ? "claude" : "activity")} className={cn("relative ml-auto grid size-7 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-selection", shownTab === "activity" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
+                    <Tooltip label="Activity: every change, runs, checkpoints">
+                      <button type="button" aria-label="Activity" aria-pressed={shownTab === "activity"} onClick={() => setTab(shownTab === "activity" ? "claude" : "activity")} className={cn("relative ml-auto grid size-7 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-selection", shownTab === "activity" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
                         <HistoryIcon className="size-4" aria-hidden="true" />
-                        {waitingRuns > 0 && <span className="absolute -top-0.5 -right-0.5 grid size-3.5 place-items-center rounded-full bg-claude text-[9px] font-medium text-background tabular-nums">{waitingRuns}</span>}
                       </button>
                     </Tooltip>
                   </div>
@@ -2573,19 +2638,7 @@ export function ProductView({
             )}
           </aside>
         </div>
-        <Sheet open={comparing} onOpenChange={setComparing} title={`Compare main and ${plural(ws.pages.length - 1, "branch", "branches")}`} className="max-w-3xl">
-          <Compare
-            pages={ws.pages}
-            open={ws.page}
-            product={ws.product}
-            groups={ws.subjects.filter((x) => x.kind === "audience").map((x) => ({ id: x.id, name: x.name }))}
-            onChanged={onReload}
-            onOpen={(id) => {
-              setComparing(false);
-              if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
-            }}
-          />
-        </Sheet>
+        {compareSheet}
         {menu && (() => {
           const m = menuActions(menu.target);
           return <ContextMenu x={menu.x} y={menu.y} title={m.title} actions={m.actions} onClose={() => setMenu(null)} />;
@@ -2673,15 +2726,21 @@ export function ProductView({
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
             deck's count is the one on the product's tab. */}
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} bet={bet} onChanged={onReload} actions={gateActions} />
+          <InboxDeck product={ws.product} items={queue} cleared={cleared} bet={bet} onChanged={onReload} actions={gateActions} />
         </section>
+        {setup.length > 0 && (
+          <section aria-label="Setup" className="space-y-2 border-b border-border px-4 py-4">
+            <h2 className="px-1 text-sm font-medium text-muted-foreground">Setup</h2>
+            <Gate product={ws.product} items={setup} label="Setup" bet={bet} onChanged={onReload} actions={gateActions} />
+          </section>
+        )}
         <div className="border-b border-border px-4 py-3">
-          <BetSentence key={ws.product} product={ws.product} bet={bet} onSaved={onReload} />
+          <BetSentence key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} onSaved={onReload} />
         </div>
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (
           <div className="border-b border-border px-4 py-4">
-            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} />
+            <BetCard key={`${ws.product}/${ws.page}`} product={ws.product} bet={bet} gtm={gtmName} onChanged={onReload} onEdit={() => setEditingBet(true)} counters={counters} assets={ws.assets} byRef={ws.betCount} proposal={ws.countProposal} sent={wentOut} />
           </div>
         )}
         {(errorLine || trail) && (
@@ -2708,6 +2767,7 @@ export function ProductView({
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">
         {asset && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">{assetBody(asset)}</div>}
       </Sheet>
+      {compareSheet}
       {undoDialog}
     </div>
   );

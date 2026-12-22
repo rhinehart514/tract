@@ -51,8 +51,8 @@ function RowIcon({ item }: { item: PaletteItem }) {
   return <Hash className={cls} aria-hidden="true" />;
 }
 
-export function CommandPalette({ open, onOpenChange, items: given, commands = [], hide = [] }: { open: boolean; onOpenChange: (open: boolean) => void; items: PaletteItem[]; commands?: { id: string; label: string; keys?: string; run: () => void }[]; hide?: string[] }) {
-  const items = useMemo(() => [...given, ...commands.filter((c) => !hide.includes(c.id)).map((c): PaletteItem => ({ id: `cmd-${c.id}`, group: "Commands", label: c.label, keys: c.keys, icon: "command", run: c.run }))], [given, commands, hide]);
+export function CommandPalette({ open, onOpenChange, items: given, commands = [], hide = [] }: { open: boolean; onOpenChange: (open: boolean) => void; items: PaletteItem[]; commands?: { id: string; label: string; terms?: string; keys?: string; run: () => void }[]; hide?: string[] }) {
+  const items = useMemo(() => [...given, ...commands.filter((c) => !hide.includes(c.id)).map((c): PaletteItem => ({ id: `cmd-${c.id}`, group: "Commands", label: c.label, terms: c.terms, keys: c.keys, icon: "command", run: c.run }))], [given, commands, hide]);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const list = useRef<HTMLDivElement>(null);

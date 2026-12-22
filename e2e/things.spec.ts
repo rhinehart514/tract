@@ -79,7 +79,7 @@ test("one board: a page's card says its facts at a glance, and its panel shows t
   await expect(page.getByRole("radio", { name: "Things" })).toHaveCount(0);
   await settled(page);
   // The card leads with what Tract read from its page, not a sentence.
-  await expect(cardNamed(page, "strelva.com").first()).toContainText(/\d+ facts? · \d+ (to check|proven)/);
+  await expect(cardNamed(page, "strelva.com").first()).toContainText(/\d+ facts? · \d+ (not proven yet|proven)/);
   await shot(page, "1-strelva-board");
 
   await openCard(page, "strelva.com");

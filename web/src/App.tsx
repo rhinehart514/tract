@@ -7,6 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isDecision } from "@core/decide.ts";
 import { useLiveEvents } from "@/hooks/useLiveEvents";
 import { useMedia } from "@/hooks/useMedia";
 import { ErrorBoundary } from "@/components/patterns/ErrorBoundary";
@@ -19,7 +20,7 @@ import { Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { api, detailOf } from "@/lib/api";
-import { heldIn, isHeld, settled, useHeld } from "@/lib/held";
+import { heldDecisions, heldIn, isHeld, settled, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { addressOf, historyStep, linkOf, NO_VIEW, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
@@ -129,7 +130,7 @@ export function App() {
   const products = state ? [...state.products].sort((a, b) => Number(Boolean(a.missing)) - Number(Boolean(b.missing))) : [];
   // What waits on you in a product: the open one counts its own list (the one its pill and Inbox
   // show); the others, the server's count less anything held for its Undo.
-  const waitingOf = (p: (typeof products)[number]) => (ws && p.id === ws.product ? ws.waiting.length : Math.max(0, p.waiting - heldIn(held, p.id)));
+  const waitingOf = (p: (typeof products)[number]) => (ws && p.id === ws.product ? ws.waiting.filter(isDecision).length : Math.max(0, p.waiting - heldDecisions(held, p.id)));
   // Everything waiting on you, across every product: the home's count, and the sum of the menu's.
   const waitingAll = products.reduce((n, p) => n + waitingOf(p), 0);
   // A product whose file is gone gets the recovery screen; one whose file is only unreadable keeps its board and says why.

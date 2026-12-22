@@ -84,7 +84,7 @@ describe("a half-written bet", () => {
   it("groups apart from products with no bet at all", () => {
     const d = (product: string, title: string) => ({ product, name: product, daysLeft: null, items: [{ id: "bet", kind: "bet" as const, title, sub: "", ref: null }] });
     const groups = groupDecisions(rankDecisions([d("a", "Finish the prediction"), d("b", "Finish the prediction"), d("c", "Write the prediction"), d("e", "Write the prediction")]));
-    expect(groups.map((g) => g.title).sort()).toEqual(["2 bets have no stop rule or date yet", "2 products have no bet yet"]);
+    expect(groups.map((g) => g.title).sort()).toEqual(["2 predictions to write", "2 predictions with no stop rule or date yet"]);
   });
 });
 

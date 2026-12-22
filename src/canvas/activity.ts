@@ -139,6 +139,8 @@ export interface Activity {
   // Runs still open on the product, newest first.
   open(product: string): Promise<OpenRun[]>;
   runs(product: string, history: BoardChange[], limit?: number): Promise<AgentRun[]>;
+  // Who began each of these runs, and what was asked.
+  runNames(product: string, ids: string[]): Promise<Map<string, { agent: string; prompt: string }>>;
   saveCheckpoint(product: string, page: string, name: string, by: string, board: Architecture): Promise<Checkpoint>;
   checkpoints(product: string): Promise<Checkpoint[]>;
   checkpoint(product: string, idOrName: number | string): Promise<Checkpoint & { board: Architecture }>;
@@ -301,6 +303,14 @@ export const createActivity = (db: Sql): Activity => {
           lines: (await db.all("select * from activity where product = ? and run = ? order by id desc limit 40", product, id)).map(toEntry),
         };
         if (run.lines.length || run.changes.length) out.push(run);
+      }
+      return out;
+    },
+    async runNames(product, ids) {
+      const out = new Map<string, { agent: string; prompt: string }>();
+      for (const id of new Set(ids)) {
+        const r = await db.one("select agent, prompt from agent_runs where product = ? and id = ?", product, id);
+        if (r) out.set(id, { agent: str(r.agent), prompt: str(r.prompt) });
       }
       return out;
     },

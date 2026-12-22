@@ -8,13 +8,20 @@ import { useState } from "react";
 import type { Bet, GateItem } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
 import { Gate, type GateActions } from "../Gate";
+import { Cleared } from "./Panels";
 
-export function InboxDeck({ product, items, bet, actions, onChanged }: { product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void }) {
+export function InboxDeck({ product, items, cleared, bet, actions, onChanged }: { cleared: GateItem | null; product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void }) {
   const [at, setAt] = useState(0);
   const [dir, setDir] = useState(1);
   const [list, setList] = useState(false);
   const reduce = useReducedMotion();
-  if (items.length === 0) return <p className="rounded-panel px-4 py-5 text-sm text-muted-foreground ring-1 ring-border">All clear. Nothing waits on you.</p>;
+  if (items.length === 0)
+    return (
+      <>
+        <p className="rounded-panel px-4 py-5 text-sm text-muted-foreground ring-1 ring-border">All clear. Nothing waits on you.</p>
+        <Cleared item={cleared} bet={bet} />
+      </>
+    );
   const i = Math.min(at, items.length - 1);
   const item = items[i];
   const go = (d: number) => {
@@ -74,6 +81,7 @@ export function InboxDeck({ product, items, bet, actions, onChanged }: { product
           )}
         </>
       )}
+      <Cleared item={cleared} bet={bet} />
     </div>
   );
 }

@@ -72,9 +72,9 @@ function SourceRow({ name, ok, note }: { name: string; ok: boolean; note: string
   );
 }
 
-export function BetWidget({ ws, selected, verbs }: { ws: Workspace; selected: boolean; verbs: Verb[] }) {
+export function BetWidget({ ws, sent, selected, verbs }: { ws: Workspace; sent: boolean; selected: boolean; verbs: Verb[] }) {
   const bet = ws.bet;
-  if (!bet?.says) return <Widget tag="Bet" warn selected={selected} verbs={verbs}><Big n="No bet" /></Widget>;
+  if (!bet?.says) return <Widget tag="Bet" warn selected={selected} verbs={verbs}><Big n="No prediction yet" /></Widget>;
   const of = targetOf(bet.test?.pass);
   const self = countsItself(ws.countProposal, bet.binding);
   const count = ws.betCount?.n ?? bet.count?.n ?? (self ? 0 : null);
@@ -85,10 +85,10 @@ export function BetWidget({ ws, selected, verbs }: { ws: Workspace; selected: bo
     <Widget tag={`Bet · ${bet.stage}`} warn={uncounted} selected={selected} verbs={verbs}>
       <p className="line-clamp-2 text-sm font-medium text-foreground">{bet.says}</p>
       <div className="flex items-baseline gap-2">
-        <Big n={uncounted ? "—" : count} unit={of ? `/ ${of}${weekly ? " a week" : ""}` : undefined} />
+        {uncounted ? <p className="text-sm text-muted-foreground">{sent ? "Nothing counted yet" : "Nothing has gone out yet"}</p> : <Big n={count} unit={of ? `/ ${of}${weekly ? " a week" : ""}` : undefined} />}
         {left !== null && <span className="ml-auto text-xs text-muted-foreground tabular-nums">{left < 0 ? `${-left}d over` : `${left}d left`}</span>}
       </div>
-      <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={count ?? 0} of={of} start={startOf(bet)} by={bet.test?.by ?? ""} height={24} />
+      {!uncounted && <BetLine tally={ws.betCount?.tally ?? bet.tally ?? []} n={count ?? 0} of={of} start={startOf(bet)} by={bet.test?.by ?? ""} height={24} />}
     </Widget>
   );
 }
@@ -129,7 +129,7 @@ export function FactsWidget({ claims, selected, verbs }: { claims: Claim[]; sele
         </span>
         {open > 0 && (
           <span className="text-warning">
-            {open} <span className="text-muted-foreground">to check</span>
+            {open} <span className="text-muted-foreground">not proven yet</span>
           </span>
         )}
       </p>

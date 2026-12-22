@@ -108,6 +108,8 @@ const subscribe = (l: () => void) => {
 // The decisions held right now, as `product/id` keys.
 export const useHeld = (): ReadonlySet<string> => useSyncExternalStore(subscribe, () => shown);
 export const isHeld = (set: ReadonlySet<string>, product: string, id: string) => set.has(keyOf(product, id));
+// Held decisions of a product: setup held for its Undo was never in the count (core/decide.ts isDecision).
+export const heldDecisions = (set: ReadonlySet<string>, product: string) => [...set].filter((k) => k.startsWith(`${product}/`) && !k.startsWith(`${product}/setup-`)).length;
 export const heldIn = (set: ReadonlySet<string>, product: string) => [...set].filter((k) => k.startsWith(`${product}/`)).length;
 
 // What the toast says while a decision is held: "Accepted" is "Accepting…" until the server has it.

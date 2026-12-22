@@ -20,7 +20,7 @@ import type { PortfolioRow, ProductSummary } from "./core/types.ts";
 import { str } from "./shared/sql.ts";
 
 // Bump when what a row holds changes shape: every kept row is worked out again.
-const VERSION = "4";
+const VERSION = "5";
 // Products worked out at once when several changed (a new day, the first read after an upgrade).
 const WORKERS = 6;
 

@@ -5,7 +5,7 @@
 
 import { localDay } from "@core/dates.ts";
 import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
-import { ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
+import { Check, ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
 import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type Bet, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
@@ -149,7 +149,7 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
   if (bet.stage === "killed") return "Killed";
   if (bet.stage === "scaling") return "Scaling";
   // Nothing has counted it yet: say so, never a 0 nobody counted.
-  if (bet.n === null && !bet.tally.length) return ["Not counted", dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
+  if (bet.n === null && !bet.tally.length) return ["Nothing counted yet", dueWords(daysTo(bet.by))].filter(Boolean).join(" · ");
   const count = bet.of ? `${bet.n ?? 0} of ${bet.of}${bet.per ? " a week" : ""}` : "Testing";
   const due = dueWords(daysTo(bet.by));
   const p = paceOf({ n: bet.n ?? 0, of: bet.of, start: bet.start, by: bet.by, amount: isAmount({ pass: bet.pass }), per: bet.per ?? null, weeks: bet.n !== null ? [bet.n] : [] }, localDay());
@@ -160,7 +160,8 @@ const betLine = (bet: PageInfo["bet"], cards: number): string => {
 export const GATE_ICON: Record<GateKind, typeof CircleDot> = { call: CircleDot, bet: PenLine, count: Hash, copy: FileText, fact: CircleHelp, alert: TriangleAlert, ship: Rocket, asked: Users, find: MessageSquareQuote, proposal: GitPullRequest, change: GitBranch, advice: Lightbulb, setup: Settings2, person: MessageCircleReply };
 
 // What waits on you, each in a few words, pointing at what it's about. Opening one shows it in the right panel.
-export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {
+// `cleared`: the last one that left the list, so a decision you just made reads as done even when another takes its place.
+export function InboxList({ items, bet, open, onOpen, cleared = null }: { items: GateItem[]; cleared?: GateItem | null; bet: Bet | null; open: string | null; onOpen: (item: GateItem) => void }) {
   return (
     <section aria-label="Waiting on you" className="px-2 pt-2 pb-1">
       <Heading>{`Waiting on you${items.length ? ` · ${items.length}` : ""}`}</Heading>
@@ -183,8 +184,35 @@ export function InboxList({ items, bet, open, onOpen }: { items: GateItem[]; bet
           })}
         </ul>
       )}
+      <Cleared item={cleared} bet={bet} />
     </section>
   );
+}
+
+// The decision that just left the list, by name.
+export function Cleared({ item, bet }: { item: GateItem | null; bet: Bet | null }) {
+  return (
+    <p role="status" className={cn(item && "flex items-center gap-2.5 px-2 py-1.5 text-xs text-muted-foreground")}>
+      {item && (
+        <>
+          <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Cleared: {shortOf(item, bet)}</span>
+        </>
+      )}
+    </p>
+  );
+}
+// Which decision left the list last, on this product and branch. One that comes back (Undo) isn't cleared.
+export function useCleared(scope: string, items: GateItem[]): GateItem | null {
+  const [seen, setSeen] = useState<{ scope: string; items: GateItem[]; cleared: GateItem | null }>({ scope, items, cleared: null });
+  const same = seen.items.length === items.length && seen.items.every((t, i) => t.id === items[i]?.id);
+  if (seen.scope !== scope) setSeen({ scope, items, cleared: null });
+  else if (!same) {
+    const here = new Set(items.map((t) => t.id));
+    const left = seen.items.find((t) => !here.has(t.id));
+    setSeen({ scope, items, cleared: left ?? (seen.cleared && here.has(seen.cleared.id) ? null : seen.cleared) });
+  }
+  return seen.scope === scope ? seen.cleared : null;
 }
 
 // The open GTM's layers: each frame with the cards inside it, then the cards in no frame.

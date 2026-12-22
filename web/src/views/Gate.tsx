@@ -5,6 +5,7 @@
 
 import { localDay } from "@core/dates.ts";
 import { unquote } from "@core/claimtext.ts";
+import { agentWork, branchOf } from "@core/decide.ts";
 import { faceName } from "@core/shapes.ts";
 import { useState } from "react";
 import type { Bet, GateItem, Stage } from "@core/types.ts";
@@ -15,13 +16,15 @@ import { holdDecision, saidOf } from "@/lib/held";
 import { cn } from "@/lib/utils";
 
 export type GateActions = {
-  // Put the cursor in the bet's first blank.
-  bet: () => void;
+  // Put the cursor in the prediction's first blank: the open branch's, or the named branch's, opened first.
+  bet: (branch?: string) => void;
   openAsset: (id: string) => void;
   ask: (instruction: string, asked: string) => void;
   ship: () => void;
-  // Show the bet's card, where it's counted by hand or from a tool.
-  count: () => void;
+  // Show the bet's card, where it's counted by hand or from a tool and called: the open branch's, or the named one's.
+  count: (branch?: string) => void;
+  // Main and its branches side by side, where a branch merges.
+  compare: () => void;
 };
 
 const todayIso = () => localDay();
@@ -77,10 +80,14 @@ export type MainAction = { label: string; run?: () => Promise<unknown>; open?: (
 export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = false): MainAction | null => {
   const claim = t.ref?.claim ?? "";
   switch (t.kind) {
-    case "call":
+    case "call": {
+      if (t.id.startsWith("merge-")) return { label: "Compare, then merge", open: (a) => a.compare() };
+      const branch = branchOf(t);
+      if (branch) return { label: "Open the branch", open: (a) => a.count(branch) };
       return bet?.stage === "killed" ? { label: "Bring it back", open: (a) => a.count() } : { label: "Keep or kill", open: (a) => a.count() };
+    }
     case "bet":
-      return { label: t.title.startsWith("Finish") ? "Finish it" : "Write it", open: (a) => a.bet() };
+      return { label: t.title.startsWith("Finish") ? "Finish it" : "Write it", open: (a) => a.bet(branchOf(t) ?? undefined) };
     case "count": {
       // The change to the product's code that makes the bet countable stands in for the count.
       const change = t.ref?.change;
@@ -122,6 +129,9 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
       return entity === undefined ? null : { label: "Write a reply", open: (a) => a.ask(personAsk(entity), "Write a reply") };
     }
     case "proposal": {
+      // An agent's board changes, already in place: Keep settles the whole run.
+      const work = agentWork(t);
+      if (work) return { label: "Keep", run: () => ("run" in work ? api.keepRun(product, work.run) : api.keepChange(product, work.at)) };
       // Code proof for several facts: one yes accepts them all.
       const many = t.ref?.proposals;
       if (many?.length)
@@ -152,7 +162,7 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
 
 // An action that vouches for exact words (a fact is true, the code's words replace a fact, a proposal
 // is accepted) shows those words in full before the click: a short name can drop the qualifier that matters.
-export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || t.kind === "proposal";
+export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || (t.kind === "proposal" && !agentWork(t));
 export const fullOf = (t: GateItem): string => [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
 
 // The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
@@ -160,9 +170,9 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
   const after = (prefix: string) => (t.title.startsWith(prefix) ? t.title.slice(prefix.length) : null);
   switch (t.kind) {
     case "call":
-      return "Keep or kill the bet";
+      return branchOf(t) || t.title.startsWith("Keep or kill") ? t.title : "Keep or kill the bet";
     case "count":
-      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count it so far";
+      return t.ref?.change !== undefined ? (after("Change the product: ") ?? t.title) : bet?.primary ? `Count ${bet.primary.toLowerCase()}` : "Count it for the first time";
     case "copy":
       return t.title.replace(/^Read .+?'s words for /, "Read ");
     case "fact":
@@ -177,7 +187,7 @@ export const shortOf = (t: GateItem, bet: Bet | null): string => {
     case "ship":
       return t.title.replace("Tell people what you shipped: ", "Announce ");
     case "setup":
-      return "Check facts on commit";
+      return "Check facts on every commit";
     case "person":
       return t.title.replace(/ is waiting on you$/, " waits on you");
     case "advice":
@@ -229,8 +239,9 @@ export function Proposed({ item }: { item: GateItem }) {
   );
 }
 
-// flat: one item inside the bar's queue, without its own frame.
-export function Gate({ product, items, bet, actions, onChanged, flat = false }: { product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void; flat?: boolean }) {
+// flat: one item inside the bar's queue, without its own frame. `label` names the list when it isn't
+// what waits on you (setup).
+export function Gate({ product, items, bet, actions, onChanged, flat = false, label = "Waiting on you, most pressing first" }: { label?: string; product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void; flat?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [killing, setKilling] = useState(false);
@@ -261,9 +272,10 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
 
   return (
     <div className="space-y-2">
-      <ol className={flat ? "" : "divide-y divide-border rounded-panel ring-1 ring-border"} aria-label="Waiting on you, most pressing first">
+      <ol className={flat ? "" : "divide-y divide-border rounded-panel ring-1 ring-border"} aria-label={label}>
         {items.map((t, i) => {
-          const main = i === 0 ? "default" : "outline";
+          const main = i === 0 && t.kind !== "setup" ? "default" : "outline";
+          const work = agentWork(t);
           const off = busy === t.id;
           const act = mainOf(t, product, bet);
           return (
@@ -274,7 +286,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
               </div>
               <Proposed item={t} />
               <div className="flex flex-wrap gap-1.5">
-                {t.kind === "call" ? (
+                {t.id === "call" ? (
                   bet?.stage === "killed" ? (
                     <Button size="sm" variant={main} disabled={off} onClick={() => call(before, "Brought back.", "Brought back")}>
                       Bring it back
@@ -300,7 +312,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                       <Button size="sm" variant={main} disabled={off} onClick={() => call("scaling", "Kept it: scale it.", "Kept and scaling")}>
                         Keep and scale
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={off} onClick={actions.bet}>
+                      <Button size="sm" variant="ghost" disabled={off} onClick={() => actions.bet()}>
                         Test longer
                       </Button>
                       <Button size="sm" variant="ghost" disabled={off} onClick={() => setKilling(true)}>
@@ -318,6 +330,11 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                 {t.kind === "fact" && t.ref?.claim && (
                   <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => api.dropClaim(product, t.ref?.claim ?? ""), saidOf("Drop it"))}>
                     Drop it
+                  </Button>
+                )}
+                {work && (
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => run(t.id, () => ("run" in work ? api.undoRun(product, work.run) : api.undo(product, work.at)))}>
+                    Undo
                   </Button>
                 )}
                 {t.kind === "asked" && t.id.startsWith("maybe-shipped-") && (
@@ -360,7 +377,7 @@ export function Gate({ product, items, bet, actions, onChanged, flat = false }: 
                   </Button>
                 )}
                 {t.kind === "count" && t.ref?.change !== undefined && (
-                  <Button size="sm" variant="ghost" disabled={off} onClick={actions.count}>
+                  <Button size="sm" variant="ghost" disabled={off} onClick={() => actions.count()}>
                     By hand
                   </Button>
                 )}
