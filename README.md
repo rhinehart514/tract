@@ -51,10 +51,34 @@ Inside your product's repo:
 tract start
 ```
 
-Claude reads your code and drafts the file: the name, the promise, who it's for and facts tied to the code. It
-lays out your first board, checks each fact against the code and opens the board. Nothing it wrote counts until
-you've looked at it there. Without Claude Code, `tract start` writes the file from your README and
-`package.json` and tells you how to get Claude's draft.
+With Claude Code installed, Claude reads your code and drafts the file: the name, the promise, who it's for and
+facts tied to the code. It lays out your first board, checks each fact against the code and opens the board.
+Without it, `tract start` writes the file from your README and `package.json`. Either way it ends the same way,
+in about a dozen lines:
+
+```
+Pagewatch is set up.
+  Promise  Nightly checks for every client page
+  Buyer    not written yet
+  Offer    Pro is $29 a month per agency.
+  Facts    none yet
+  Board    http://127.0.0.1:4317/#/p/pagewatch
+Changed in this repo: pagewatch.tract (new), .mcp.json (new), .gitattributes (new), .claude/settings.json (new, 14 deny rules: ...), .ignore (new), .git/hooks/pre-commit (new), git merge rule (this clone's config).
+Changed on this machine: started the board in the background on port 4317, ...
+
+Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:
+  /mcp__tract__start
+```
+
+It names what it found, every file it changed, the board link and one next step for your setup: look at the
+board (after Claude drafted it), paste a line into Codex, open Claude Code and paste `/mcp__tract__start`, or
+install Claude Code first if it isn't there.
+Nothing it wrote counts until you've looked at it on the board. `tract start --verbose` also prints each rule
+and step as it happens. A folder that's empty, read-only or has an unreadable `.tract` file stops before it writes
+anything and says how to fix it; a folder that isn't a git repo (or sits inside one) starts, with a note on what that
+turns off. If a start fails partway, the error lists what it had already changed in the repo.
+
+`tract` alone (or `tract --help`) lists the few commands you need first and the rest by what they're for.
 
 ## What's in the file
 
