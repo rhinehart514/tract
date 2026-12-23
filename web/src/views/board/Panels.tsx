@@ -5,19 +5,20 @@
 
 import { localDay } from "@core/dates.ts";
 import { chanceShort, isAmount, paceOf } from "@core/bet.ts";
-import { Check, ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "lucide-react";
+import { Check, ChevronRight, CircleDot, CircleHelp, Copy, FileText, Frame, GitBranch, GitPullRequest, Hash, Lightbulb, MessageCircleReply, MessageSquareQuote, MoreHorizontal, PenLine, Plus, Rocket, Settings2, Trash2, TriangleAlert, Users } from "@/components/ui/icons";
 import { useState } from "react";
 import { AREA_LABEL, SHAPE_LABEL, areaOf, frameOf, shapeOf } from "@core/shapes.ts";
 import { AREAS, SHAPES, type Area, type ArchNode, type Architecture, type GateItem, type GateKind, type PageInfo, type Shape, type Workspace } from "@core/types.ts";
 import { daysTo, dueWords, Ring } from "@/components/patterns/Bet";
 import { Button } from "@/components/ui/button";
+import { Face } from "@/components/ui/face";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { cn, plural } from "@/lib/utils";
 import { AREA_BG } from "../story/StoryCard";
 import { unquote } from "@core/claimtext.ts";
-import { shortOf } from "../Gate";
+import { shortOf, whoOf } from "../Gate";
 
 const ROW = "flex h-7 w-full items-center gap-2 rounded-item px-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-selection";
 
@@ -171,11 +172,12 @@ export function InboxList({ items, open, onOpen, cleared = null }: { items: Gate
         <ul className="space-y-px">
           {items.map((t) => {
             const Icon = GATE_ICON[t.kind];
+            const who = whoOf(t);
             const on = open === t.id;
             return (
               <li key={t.id}>
                 <button type="button" aria-pressed={on} onClick={() => onOpen(t)} className={cn("flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selection", on ? "bg-selection/10" : "hover:bg-muted/60")}>
-                  <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
+                  {who ? <Face name={who} size="sm" className="-mx-[3px] -my-px" /> : <Icon className={cn("mt-0.5 size-3.5 shrink-0", t.kind === "alert" || (t.kind === "fact" && !/^Is this true/.test(t.title)) ? "text-destructive" : t.kind === "call" || t.kind === "fact" ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />}
                   {/* A few words a row; the full wording and its detail open in the panel. */}
                   <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-foreground">{shortOf(t)}</span>
                 </button>

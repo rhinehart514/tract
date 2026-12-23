@@ -7,7 +7,7 @@
 //   ReplayBar                 scrub through the day's boards
 //   useNotify                 a system notification when an ask finishes or something new waits, while you're away
 
-import { Bot, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert, User, X } from "lucide-react";
+import { Bot, Eye, CircleCheck, CircleX, FileWarning, Pause, Play, TriangleAlert, User, X } from "@/components/ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActivityEntry, AgentRequest, AgentRun, ArchNode, Bet, GtmCheck, GtmChecks, Reading, Snapshot, Workspace } from "@core/types.ts";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         aria-label={lookName(waiting, checks)}
-        className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
+        className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection", fail ? "bg-destructive/10 text-destructive hover:bg-destructive/15" : "bg-muted text-muted-foreground hover:text-foreground")}
       >
         <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
         {lookWords(waiting, checks.checks.length)}
@@ -376,7 +376,7 @@ export function ActivityPanel({
           <ul className="space-y-1">
             {asks.map((r: AgentRequest) => (
               <li key={r.id} className="flex items-center gap-2 px-2.5 py-1 text-sm">
-                <span className={cn("size-1.5 shrink-0 rounded-full", r.status === "running" ? "animate-pulse bg-selection" : "bg-muted-foreground/40")} aria-hidden="true" />
+                <span className={cn("size-1.5 shrink-0 rounded-full", r.status === "running" ? " bg-selection" : "bg-muted-foreground/40")} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-foreground">{r.asked || r.instruction}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">{r.status === "running" ? "working" : "queued"}</span>
               </li>

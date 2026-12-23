@@ -3,7 +3,7 @@
 // can be turned on for other products in one step, for the ones you pick. A tool held to reading by a
 // read policy (PostHog) says what it can read under its name, before it's turned on.
 
-import { ArrowUpRight, RotateCw } from "lucide-react";
+import { ArrowUpRight, RotateCw } from "@/components/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Connector } from "@core/types.ts";
@@ -183,7 +183,7 @@ export function ConnectorsView({ product, productName, onChanged }: { product: s
                 Add a tool <ArrowUpRight />
               </Button>
               <Button size="sm" variant="ghost" className="-mr-2" onClick={() => recheck.mutate()} disabled={loading}>
-                <RotateCw className={cn(loading && "animate-spin")} /> Check again
+                <RotateCw /> Check again
               </Button>
             </div>
           </>

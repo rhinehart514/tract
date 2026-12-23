@@ -18,14 +18,16 @@ describe("a branch's steps", () => {
     const live: Branch = { ...predicted, people: 5, since: "2026-12-22", status: "live" };
     expect(at(live)).toEqual({ now: "result", done: ["predict", "find", "send"] });
     // A draft that needs you comes before waiting on results; a call Tract would make comes before both.
-    const draft = [{ id: "a", title: "A", state: "read" as const, note: "" }];
+    const draft = [{ id: "a", title: "A", state: "read" as const, note: "", words: "", replies: [], to: null, many: false }];
     expect(at(live, draft).now).toBe("send");
+    // Said yes to, then stopped by a check: still on Send, never lost behind Result.
+    expect(at(live, [{ id: "a", title: "A", state: "draft", note: "", words: "Which one bites?", replies: [4], to: null, many: false }]).now).toBe("send");
     expect(at({ ...live, recommend: { act: "kill", why: "" } }, draft).now).toBe("result");
     expect(at({ ...live, status: "killed" }).now).toBeNull();
   });
 
   it("sorts a branch's copy by what needs you, and copy with no branch is main's", () => {
-    const a = (id: string, x: object) => ({ id, gtm: "b", title: id, suggested: null, approved: null, delivered: null, published: null, hash: "h", items: [], ...x });
+    const a = (id: string, x: object) => ({ id, gtm: "b", title: id, suggested: null, approved: null, delivered: null, published: null, hash: "h", items: [], shown: { title: id, body: "Ours" }, replies: [], to: null, ...x });
     const out = copyByBranch(
       [{ level: "fail", asset: "red", detail: "A post: over 280 characters" }],
       [a("sent", { delivered: { via: "copied", on: "2026-12-20", hash: "h" } }), a("ready", { approved: { hash: "h", on: "2026-12-20" } }), a("red", {}), a("page", { published: { hash: "h", on: "2026-12-19" }, suggested: { title: "New", body: "x", why: "", by: "claude", at: "", stale: false } }), a("old", { gtm: null })],
@@ -33,6 +35,8 @@ describe("a branch's steps", () => {
     );
     expect(out.b?.map((c) => [c.id, c.state])).toEqual([["red", "fix"], ["page", "read"], ["ready", "ready"], ["sent", "sent"]]);
     expect(out.b?.[0]?.note).toBe("over 280 characters");
+    // What waits for your yes shows the words you would say yes to, never the ones already out.
+    expect(out.b?.[1]).toMatchObject({ title: "New", words: "x" });
     expect(out.main?.map((c) => c.id)).toEqual(["old"]);
   });
 });

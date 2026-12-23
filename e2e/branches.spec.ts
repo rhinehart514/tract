@@ -92,11 +92,14 @@ test("the branches view: each branch on its own steps, a prediction written in i
 
   const view = page.getByRole("region", { name: "Branches", exact: true });
   await expect(view).toBeVisible();
-  // How your predictions have done: none called yet, or the ones another test already merged.
-  await expect(view).toContainText(/No prediction has reached its date yet|branch(es)? called: you predicted/);
   // The agent's setup is said once, above the rows.
   await expect(view.getByText("No agent is connected.")).toHaveCount(1);
-  await expect(view.getByRole("group", { name: /^Main: / })).toBeVisible();
+  // Main reads as what's proven, and isn't asked for a prediction while its branches carry the bets.
+  const main = view.getByRole("group", { name: /^Main: / });
+  await expect(main.getByText("Buyer", { exact: true })).toBeVisible();
+  await expect(main.getByText("Nobody yet")).toBeVisible();
+  await expect(main.getByRole("tab")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Write the prediction for Main" })).toHaveCount(0);
 
   // Each branch is on its own step: five found, one told, so this one is at its result, open already.
   const agencies = view.getByRole("group", { name: "Branch: Agencies at $49" });
@@ -141,7 +144,7 @@ test("the branches view: each branch on its own steps, a prediction written in i
   await page.waitForTimeout(1200);
   // What went out, one click from its words.
   await step(agencies, "Send").click();
-  await expect(agencies.getByRole("button", { name: /^Your approvals post/ })).toContainText("Out");
+  await expect(agencies.getByRole("button", { name: /^Rhea Lund: Your approvals post, sent/ })).toBeVisible();
 
   // A note: written under the rows, saved as JSON Canvas beside the .tract file.
   await page.getByRole("button", { name: "Add a note" }).click();
@@ -308,4 +311,40 @@ test.describe("inline in a harness thread", () => {
     await page.screenshot({ path: `${RUN_DIR}inline-phone.png`, fullPage: true });
     await ctx.close();
   });
+});
+
+// The step a person can't hand off: read who it's to, what they said and the words that would go, say
+// yes in the row, and send it yourself. Tract records that it went; the row moves on.
+test("a first message is read, approved and sent from its branch's row", async ({ page, request }) => {
+  const gtm = await createGtm(await storeOf(), () => Promise.resolve([]));
+  try {
+    const rows = await gtm.branches(P);
+    const branch = rows.find((b) => b.name === "Agencies at $49");
+    const omar = branch?.persons.find((p) => p.name === "Omar Haddad");
+    await gtm.truth.openPage(P, branch?.id ?? "");
+    await agent(gtm)("suggest_asset", { product: P, asset_id: "agency-omar-first", kind: "email", to: "omar@haddad.example", replies: omar?.finds, title: "Approvals in three places", body: "You said clients approve in Slack, in email and in calls. Which one bites you most?", why: "He asked.", agent: "Claude" });
+    await gtm.truth.openPage(P, "main");
+  } finally {
+    await gtm.close();
+  }
+  await page.goto("/#/p/strelva");
+  await page.evaluate(() => localStorage.setItem("tract:layout", "branches"));
+  await page.reload();
+  const row = page.getByRole("group", { name: "Branch: Agencies at $49" });
+  await expect(row.getByRole("tab", { name: /^Send/ })).toHaveAttribute("aria-current", "step");
+  await expect(row.getByText("“Clients approve in Slack, in email, in calls. I lose track of what they said yes to”")).toBeVisible();
+  await expect(row.getByText("Which one bites you most?")).toBeVisible();
+  await row.getByRole("button", { name: "Approve the message to Omar Haddad" }).click();
+  await row.getByRole("button", { name: "Send it: Omar Haddad" }).click();
+  // Nothing has gone out on the yes alone.
+  const omars = async () => ((await (await request.get(`/api/products/${P}/assets`)).json()) as { id: string; approved: unknown; delivered: unknown }[]).find((a) => a.id === "agency-omar-first");
+  const waiting = await omars();
+  expect(waiting?.approved).toBeTruthy();
+  expect(waiting?.delivered).toBeNull();
+  await expect(page.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", /omar%40haddad\.example/);
+  await page.getByRole("button", { name: "I sent it" }).click();
+  await page.getByRole("button", { name: "Yes, I sent it" }).click();
+  await expect(row.getByRole("tab", { name: /^Send, done/ })).toContainText("2 people told");
+  await expect(row.getByRole("tab", { name: /^Result/ })).toHaveAttribute("aria-current", "step");
+  await expect(row.getByLabel("Told: 2")).toBeVisible();
 });

@@ -6,6 +6,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ProductSummary, StrategyRule } from "@core/types.ts";
+import { Check, ChevronDown } from "@/components/ui/icons";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { ConnectorsView } from "./ConnectorsView";
@@ -34,14 +36,21 @@ export function SettingsView({ product: given, products, onChanged }: { product:
         <section aria-label="Tools" className="border-b border-border">
           {given === null && products.length > 1 ? (
             <h2 className="flex flex-wrap items-center gap-2 px-6 pt-5 text-sm font-medium">
-              <label htmlFor="settings-product">Tools Claude may read for</label>
-              <select id="settings-product" value={product} onChange={(e) => setPicked(e.target.value)} className="h-8 rounded-tile bg-surface px-2 text-sm font-medium text-foreground ring-1 ring-border outline-none focus-visible:ring-selection">
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              Tools Claude may read for
+              <Menu>
+                <MenuTrigger aria-label={`Product: ${productName}`} className="-mx-1 flex h-7 items-center gap-1 rounded-item px-1.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted">
+                  {productName}
+                  <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                </MenuTrigger>
+                <MenuContent>
+                  {products.map((p) => (
+                    <MenuItem key={p.id} onClick={() => setPicked(p.id)}>
+                      <span className="flex-1">{p.name}</span>
+                      {p.id === product && <Check aria-hidden="true" />}
+                    </MenuItem>
+                  ))}
+                </MenuContent>
+              </Menu>
             </h2>
           ) : (
             <h2 className="px-6 pt-5 text-sm font-medium">Tools Claude may read for {productName}</h2>

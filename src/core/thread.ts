@@ -3,19 +3,11 @@
 // evidence relationships use (src/core/relationships.ts); nothing here is stored or typed in. Pure:
 // no Node imports, the app reads it too.
 
-import { localDay } from "./dates.ts";
+import { dayOf, momentOf } from "./dates.ts";
 
 // A day of evidence, or a full time. Days compare as days; a full time compares to the minute.
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const startOf = (on: string): number => {
-  if (DAY.test(on)) {
-    const [y, m, d] = on.split("-").map(Number) as [number, number, number];
-    return new Date(y, m - 1, d).getTime();
-  }
-  const t = Date.parse(on);
-  return Number.isNaN(t) ? 0 : t;
-};
-const dayOf = (on: string): string => (DAY.test(on) ? on : localDay(startOf(on)));
+const startOf = (on: string): number => momentOf(on) ?? 0;
 
 // What a thread entry is: they said something (a find), something went to them (copy), or a result
 // came back tied to them. `order` settles two on the same day when one of them has no time: what

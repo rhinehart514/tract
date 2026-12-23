@@ -58,7 +58,7 @@ export function BoardList({
     );
 
   return (
-    <div className="canvas-fill h-full overflow-y-auto">
+    <div className="h-full overflow-y-auto bg-canvas">
       <div className="mx-auto max-w-[720px] space-y-6 px-4 pt-6 pb-24">
         {(comments.length > 0 || conflicts.length > 0) && (
           <section aria-label="Claude raised" className="space-y-2">

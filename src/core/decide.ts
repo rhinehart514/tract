@@ -13,7 +13,7 @@
 // list is stable as you work through it.
 
 import { betMissing, betWritten } from "./betsentence.ts";
-import type { Branch } from "./branches.ts";
+import { mainOf, type Branch } from "./branches.ts";
 import { writtenOnly } from "./claimtext.ts";
 import { agentWord } from "./text.ts";
 import type { BoardChange, Claim, GateItem, PageInfo } from "./types.ts";
@@ -138,18 +138,22 @@ export const branchOf = (t: Pick<GateItem, "id" | "kind">): string | null => (t.
 // The prediction to write, the test to call or the merge to make on main and each branch, one at a
 // time each, whichever branch is open. A test is called once its date has passed, the date the person
 // set: a kill Tract would make sooner is advice on the branch, not a decision, and once they keep it,
-// scale it or move the date the call is gone.
-export const branchItems = (pages: PageInfo[], open: string, branches: Pick<Branch, "id" | "recommend" | "verdict">[], today: string): GateItem[] =>
-  pages.flatMap((p): GateItem[] => {
+// scale it or move the date the call is gone. Main is what's proven: with a branch running, the bets
+// are on the branches, and main isn't asked for a prediction it doesn't have.
+export const branchItems = (pages: PageInfo[], open: string, branches: Pick<Branch, "id" | "recommend" | "verdict">[], today: string): GateItem[] => {
+  const main = mainOf(pages);
+  return pages.flatMap((p): GateItem[] => {
     const b = branches.find((x) => x.id === p.id);
     const id = (kind: "bet" | "call") => (p.id === open ? kind : `${kind}-${p.id}`);
     if (b?.recommend?.act === "merge") return [{ id: `merge-${p.id}`, kind: "call", title: `Merge ${p.name} into main?`, sub: b.recommend.why, ref: null }];
     const bet = p.bet && { says: p.bet.says, test: { by: p.bet.by, pass: p.bet.pass } };
+    if (!bet?.says && !bet?.test.pass && p.id === main && pages.length > 1) return [];
     if (!bet?.says) return [{ id: id("bet"), kind: "bet", title: `Write the prediction for ${p.name}`, sub: "Without one, nothing says whether it worked.", ref: null }];
     if (!betWritten(bet)) return [{ id: id("bet"), kind: "bet", title: `Finish the prediction for ${p.name}`, sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null }];
     if (p.bet?.stage === "testing" && bet.test.by < today) return [{ id: id("call"), kind: "call", title: `Keep or kill ${p.name}?`, sub: b?.verdict.says ?? "", ref: null }];
     return [];
   });
+};
 
 // How much a fact you vouch for weighs per place that states it, and the most that adds.
 const PER_PLACE = 8;

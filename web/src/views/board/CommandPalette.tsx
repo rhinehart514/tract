@@ -3,7 +3,7 @@
 // arrows move, Enter runs, ⌘Enter asks Claude about the card under the cursor, Esc closes.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { CornerDownLeft, FileText, Hash, MessageCircle, PenLine, Search, Variable } from "lucide-react";
+import { CornerDownLeft, FileText, Hash, MessageCircle, PenLine, Search, Variable } from "@/components/ui/icons";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { stillThere, useOpener } from "@/lib/focus";
 import { cn } from "@/lib/utils";

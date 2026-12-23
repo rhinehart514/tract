@@ -1,20 +1,22 @@
-// The branches view: main and each branch as a row that shows its own steps, left to right: predict,
-// find people, send, result (core/steps.ts). The step to do now is open in its row, with the one thing
-// to do; any other step opens on a click. What's true of every branch (no agent is connected, how your
-// predictions have done) is said once, at the top. Your notes sit under the rows (Notes.tsx).
+// The branches view. Main reads as what's proven: who buys, what you promise, the price, who paid. Each
+// branch is a row of its own steps, left to right: predict, find people, send, result (core/steps.ts).
+// The step to do now is open in its row, with the one thing to do; any other step opens on a click. The
+// people on a branch are the same faces from found to paid. Your notes sit under the rows (Notes.tsx).
 //
-// A read model: what changes the market (a prediction, a merge) is written to the .tract file and the
-// rows redraw. Nothing here approves or sends.
+// What changes the market (a prediction, a merge, your yes to a first message) is written to the .tract
+// file and the rows redraw. A message is approved here only when its words are all on screen and every
+// check passes; otherwise it opens in its panel. Nothing here sends.
 
 import { mainOf, type Branch, type BranchPerson, type Calibration } from "@core/branches.ts";
 import { ownVsMain } from "@core/offers.ts";
-import { stepsOf, type BranchCopy, type StepId } from "@core/steps.ts";
-import { ChevronRight, Plus } from "lucide-react";
+import { stepsOf, unfinished, type BranchCopy, type StepId } from "@core/steps.ts";
+import { ChevronRight, Plus } from "@/components/ui/icons";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { BetLine } from "@/components/patterns/Bet";
 import { ANSWER_ASKS } from "@/components/patterns/ConnectAgent";
 import { CopyLine } from "@/components/patterns/CopyLine";
 import { Button } from "@/components/ui/button";
+import { Face, Faces } from "@/components/ui/face";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -83,7 +85,8 @@ export function Branches({
   );
   useEffect(() => {
     void read();
-  }, [read, pages]);
+    // `copy` too: a message that went out moves its person on.
+  }, [read, pages, copy]);
 
   const all = branches ?? [];
   const mainId = mainOf(all);
@@ -95,29 +98,21 @@ export function Branches({
   const askOn = (asks: Record<string, Asking>, b: Branch) => Object.entries(asks).find(([card]) => cards[card] === b.id || card === b.finding?.card)?.[1];
 
   // The first branch with something to do holds the screen's one solid button.
-  const lead = running.find((b) => stepsOf(b, copy[b.id], askOn(looking, b)).now !== "result" || waiting.some((t) => t.branch === b.id))?.id;
+  const alone = running.length === 1;
+  const lead = running.find((b) => (!b.main || alone || b.prediction) && stepsOf(b, copy[b.id], askOn(looking, b)).now !== "result" || waiting.some((t) => t.branch === b.id))?.id;
+  const started = (r: { branches: Branch[] }) => {
+    setBranches(r.branches);
+    onChanged();
+    toast.show("Branched from main. Write its prediction before anything goes out.");
+  };
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain bg-canvas" aria-label="Branches" role="region">
       <div className="mx-auto max-w-5xl space-y-3 p-4 pb-24">
-        <header className="flex items-start gap-3 px-1">
-          <p className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">
-            Main is what you sell today. A branch tries one change.
-            {calibration && <span className="block">{calibration.says}</span>}
-          </p>
-          <NewBranch
-            product={product}
-            onStarted={(r) => {
-              setBranches(r.branches);
-              onChanged();
-              toast.show("Branched from main. Write its prediction before anything goes out.");
-            }}
-          />
-        </header>
         {!agent && (
           <section aria-label="Connect an agent" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-panel bg-background py-2.5 pr-2.5 pl-4 shadow-card">
             <p className="min-w-60 flex-1 text-sm">
-              No agent is connected. <span className="text-muted-foreground">Finding people and writing drafts wait until one is. Run this in your terminal to set one up:</span>
+              No agent is connected. <span className="text-muted-foreground">One finds people and writes to them. Run this in your terminal:</span>
             </p>
             <CopyLine text="tract connect" label="The command that connects an agent" />
           </section>
@@ -133,6 +128,8 @@ export function Branches({
             branch={b}
             lead={b.id === lead}
             main={main}
+            alone={alone}
+            newBranch={b.main ? <NewBranch product={product} onStarted={started} /> : null}
             product={product}
             copy={copy[b.id] ?? []}
             waiting={waiting.filter((t) => t.branch === b.id)}
@@ -144,16 +141,18 @@ export function Branches({
             onFind={() => onFind(b.id, b.finding?.card ?? null)}
             onDraft={() => onDraft(b.id, b.finding?.card ?? null)}
             onSaved={(r) => (setBranches(r), onChanged())}
+            onChanged={onChanged}
           />
         ))}
         {settled.length > 0 && (
           <section aria-label="Finished branches" className="space-y-2 pt-2">
             <h2 className="px-1 text-sm font-medium">Finished</h2>
+            {calibration && calibration.called.length > 0 && <p className="px-1 text-sm text-muted-foreground">{calibration.says}</p>}
             <ul className="divide-y divide-border rounded-panel bg-background shadow-card">
               {settled.map((b) => (
                 <li key={b.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm">
                   <OpenName branch={b} onOpen={() => onOpenBranch(b.id)} />
-                  <span className="min-w-0 flex-1 text-muted-foreground">{offerLines(b, main)[0]?.text}</span>
+                  <span className="min-w-0 flex-1 text-muted-foreground">{changesOf(b, main)[0]?.text}</span>
                   <span className="text-muted-foreground">{b.verdict.says}</span>
                 </li>
               ))}
@@ -178,6 +177,8 @@ function Row({
   branch: b,
   lead,
   main,
+  alone,
+  newBranch,
   product,
   copy,
   waiting,
@@ -189,12 +190,17 @@ function Row({
   onFind,
   onDraft,
   onSaved,
+  onChanged,
 }: {
   branch: Branch;
   // It's the first row with something to do, so its action is the solid one.
   lead: boolean;
   // Main, whose offer this branch's one change is read against.
   main: Branch | null;
+  // No other branch is running, so main itself is the bet and shows its steps.
+  alone: boolean;
+  // Main's own action: a branch starts from it.
+  newBranch: ReactNode;
   product: string;
   copy: BranchCopy[];
   waiting: { id: string; text: string }[];
@@ -206,23 +212,28 @@ function Row({
   onFind: () => void;
   onDraft: () => void;
   onSaved: (branches: Branch[]) => void;
+  onChanged: () => void;
 }) {
   const { steps, now } = stepsOf(b, copy, looking);
   // The step to do now is open until you pick another; doing one moves the row on by itself.
   const [picked, setPicked] = useState<StepId | null>(null);
   const open = picked ?? now ?? "result";
+  const stepped = !b.main || alone || b.prediction !== null;
   return (
-    <section role="group" data-branch={b.id} aria-label={`${b.main ? "Main" : "Branch"}: ${b.name}`} className="@container rounded-panel bg-background shadow-card">
+    <section role="group" data-branch={b.id} aria-label={`${b.main ? "Main" : "Branch"}: ${b.name}`} className="@container scroll-mt-4 rounded-panel bg-background shadow-card">
       <div className="grid gap-x-4 gap-y-1 p-3 @3xl:grid-cols-[200px_minmax(0,1fr)]">
         <div className="space-y-0.5 px-1 pt-1.5 text-sm leading-snug">
           <OpenName branch={b} onOpen={onOpen} />
-          {offerLines(b, main).map((l) => (
-            <p key={l.text} className={cn("line-clamp-3", l.quiet && "text-muted-foreground")}>
-              {l.text}
-            </p>
-          ))}
+          {!b.main &&
+            changesOf(b, main).map((l) => (
+              <p key={l.field} className="line-clamp-3">
+                <span className="text-muted-foreground">{l.field}</span> {l.text}
+              </p>
+            ))}
         </div>
-        <Stepper label={`Steps for ${b.name}`} steps={steps.map((s) => ({ value: s.id, title: s.label, description: s.fact, done: s.done }))} value={open} current={now} onValueChange={(v) => setPicked(v === now ? null : v)}>
+        {b.main && <Proven branch={b} action={newBranch} />}
+        {stepped && (
+        <Stepper label={`Steps for ${b.name}`} steps={steps.map((s) => ({ value: s.id, title: s.label, description: s.fact, done: s.done }))} value={open} current={now} onValueChange={(v) => setPicked(v === now ? null : v)} className={cn(b.main && "@3xl:col-start-2")}>
           <StepperPanel value="predict">
             <Predict
               branch={b}
@@ -241,12 +252,13 @@ function Row({
             <Find branch={b} looking={looking} lead={lead && now === "find"} onFind={onFind} />
           </StepperPanel>
           <StepperPanel value="send">
-            <Send branch={b} copy={copy} drafting={drafting} lead={lead && now === "send"} onOpen={onOpenCopy} onDraft={onDraft} />
+            <Send product={product} branch={b} copy={copy} drafting={drafting} lead={lead && now === "send"} onOpen={onOpenCopy} onDraft={onDraft} onApproved={onChanged} />
           </StepperPanel>
           <StepperPanel value="result">
             <Result branch={b} lead={lead} waiting={waiting} onOpen={onOpenWaiting} />
           </StepperPanel>
         </Stepper>
+        )}
       </div>
     </section>
   );
@@ -312,12 +324,13 @@ function Find({ branch: b, looking, lead, onFind }: { branch: Branch; looking: A
       </Said>
       <Few items={people} label={`People on ${b.name}`}>
         {(p) => (
-          <li key={p.id} className="flex items-baseline gap-3 py-2 text-sm">
+          <li key={p.id} className="flex items-start gap-3 py-2.5 text-sm">
+            <Face name={p.name} />
             <div className="min-w-0 flex-1 leading-snug">
               <p className="font-medium">{p.name}</p>
               {p.said && <p className="text-muted-foreground">{`“${clean(p.said)}”`}</p>}
               {p.url && (
-                <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-selection underline-offset-2 hover:underline">
+                <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
                   Where they said it
                 </a>
               )}
@@ -330,39 +343,121 @@ function Find({ branch: b, looking, lead, onFind }: { branch: Branch; looking: A
   );
 }
 
-const COPY: Record<BranchCopy["state"], string> = { fix: "Fix it", read: "Read it", ready: "Send it", draft: "Draft", sent: "Out" };
+const DO: Record<"fix" | "ready" | "draft", string> = { fix: "Fix it", ready: "Send it", draft: "Finish it" };
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-function Send({ branch: b, copy, drafting, lead, onOpen, onDraft }: { branch: Branch; copy: BranchCopy[]; drafting: Asking | undefined; lead: boolean; onOpen: (id: string) => void; onDraft: () => void }) {
+function Send({ product, branch: b, copy, drafting, lead, onOpen, onDraft, onApproved }: { product: string; branch: Branch; copy: BranchCopy[]; drafting: Asking | undefined; lead: boolean; onOpen: (id: string) => void; onDraft: () => void; onApproved: () => void }) {
   const mine = copy.filter((c) => c.state === "fix" || c.state === "read" || c.state === "ready").length;
+  const half = copy.filter(unfinished).length;
   const out = copy.filter((c) => c.state === "sent").length;
   const people = Math.max(b.people, b.found);
-  const says = mine ? `${plural(mine, "draft")} need${mine === 1 ? "s" : ""} you.` : drafting === "running" ? "Your agent is writing now." : drafting ? "The drafts are waiting for an agent." : out ? `${out} out.` : copy.length ? "Drafts, nothing out yet." : "Nothing written yet.";
-  const more = drafting === "open" ? `${TELL}The drafts show here for you to read.` : !people && !copy.length ? "Find people first. Then your agent writes a first message to each." : "Your agent writes. You read each one, approve it and send it yourself.";
+  const personOf = (c: BranchCopy) => b.persons.find((p) => p.finds.some((f) => c.replies.includes(f))) ?? null;
+  // Found, not told, and nothing written to them yet: who a first message is still missing for.
+  const unwritten = b.persons.length ? b.persons.filter((p) => p.stage === "asked" && !copy.some((c) => personOf(c)?.id === p.id)).length : people;
+  const says = mine ? `${plural(mine, "draft")} need${mine === 1 ? "s" : ""} you.` : drafting === "running" ? "Your agent is writing now." : half ? `${plural(half, "draft")} to finish.` : drafting ? "The drafts are waiting for an agent." : out ? `${out} out.` : copy.length ? "Drafts, nothing out yet." : "Nothing written yet.";
+  const more = drafting === "open" ? `${TELL}The drafts show here for you to read.` : !people && !copy.length ? "Find people first. Then your agent writes a first message to each." : unwritten && copy.length ? `${plural(unwritten, "person has", "people have")} no message yet.` : copy.length ? null : "Your agent writes a first message to each. You approve every one and send it yourself.";
   return (
     <div className="space-y-2.5">
       <Said says={says} more={more}>
-        {people > 0 && !drafting && (
-          <Button size="sm" variant={lead && !mine ? "default" : "outline"} aria-label={`${DRAFT_FIRST} on ${b.name}`} onClick={onDraft}>
+        {unwritten > 0 && !drafting && (
+          <Button size="sm" variant={lead && !mine && !half ? "default" : "outline"} aria-label={`${DRAFT_FIRST} on ${b.name}`} onClick={onDraft}>
             {DRAFT_FIRST}
           </Button>
         )}
       </Said>
       <Few items={copy} label={`Copy on ${b.name}`}>
-        {(c) => (
-          <li key={c.id}>
-            <button type="button" onClick={() => onOpen(c.id)} className="flex w-full items-baseline gap-3 rounded-item py-2 text-left text-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-selection">
-              <span className="min-w-0 flex-1 leading-snug">
-                <span className="block truncate font-medium">{c.title}</span>
-                {c.state === "fix" && <span className="block text-warning">{`Can't go out: ${c.note}`}</span>}
-              </span>
-              <span className={cn("shrink-0 text-xs", c.state === "draft" || c.state === "sent" ? "text-muted-foreground" : "font-medium")}>{`${COPY[c.state]}${c.note && c.state !== "fix" ? ` · ${c.note}` : ""}`}</span>
-            </button>
-          </li>
-        )}
+        {(c, i) => <Message key={c.id} product={product} copy={c} person={personOf(c)} lead={lead && i === 0} onOpen={() => onOpen(c.id)} onApproved={onApproved} />}
       </Few>
     </div>
   );
 }
+
+// One message: who it's to, what they said, and the words that would go to them. What's already out is
+// one line. Approving takes these exact words and only when every check passes; anything else (an edit,
+// a check to vouch for, a missing address, one message to many) happens in its panel.
+function Message({ product, copy: c, person, lead, onOpen, onApproved }: { product: string; copy: BranchCopy; person: BranchPerson | null; lead: boolean; onOpen: () => void; onApproved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const who = person?.name ?? c.to ?? c.title;
+  const words = c.words.trim();
+  if (c.state === "sent")
+    return (
+      <li>
+        <button type="button" onClick={onOpen} aria-label={`${who}: ${c.title}, sent${c.note ? ` ${c.note}` : ""}`} className="group flex w-full items-center gap-3 rounded-item py-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection">
+          {person && <Face name={person.name} />}
+          <span className="shrink-0 font-medium group-hover:underline">{who}</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{words}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{c.note ? `Sent ${c.note}` : "Sent"}</span>
+        </button>
+      </li>
+    );
+  const approve = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const now = async () => (await api.assets(product)).find((a) => a.id === c.id);
+      let a = await now();
+      // The words changed since this was drawn, or it was already decided somewhere else: read it again.
+      if (!a?.suggested || (a.suggested.shown?.body ?? a.suggested.body) !== c.words || ((a.suggested.shown?.title ?? a.suggested.title).trim() || c.title) !== c.title) return onApproved();
+      await api.decideAsset(product, c.id, true);
+      a = await now();
+      if (!a || a.verdict.checks.some((k) => !k.ok) || (a.kind === "email" && !EMAIL.test(a.to ?? ""))) {
+        onApproved();
+        return onOpen();
+      }
+      await api.approveAsset(product, c.id, a.hash, undefined, a.reads);
+      onApproved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="flex items-start gap-3 py-3 text-sm">
+      {person && <Face name={person.name} />}
+      <div className="min-w-0 flex-1 space-y-2 leading-snug">
+        <div>
+          <p className="font-medium">{who}</p>
+          {person?.said && <p className="text-muted-foreground">{`“${clean(person.said)}”`}</p>}
+        </div>
+        {words && (
+          <div className="rounded-tile bg-background px-3 py-2.5">
+            {c.title && c.title !== who && <p className="font-medium">{c.title}</p>}
+            <p className="max-w-[65ch] whitespace-pre-wrap">{words}</p>
+          </div>
+        )}
+        {c.state === "fix" && <p className="text-warning">{`Can't go out: ${c.note}`}</p>}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex items-center gap-1.5">
+          {c.state === "read" && !c.many ? (
+            <>
+              <Button size="sm" variant={lead ? "default" : "outline"} disabled={busy} aria-label={`Approve the message to ${who}`} onClick={() => void approve()}>
+                Approve
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onOpen} aria-label={`Edit the message to ${who}`}>
+                Edit
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant={lead && (c.state !== "draft" || unfinished(c)) ? "default" : "outline"} onClick={onOpen} aria-label={`${c.state === "read" ? "Read it" : DO[c.state]}: ${who}`}>
+              {c.state === "read" ? "Read it" : DO[c.state]}
+            </Button>
+          )}
+          {c.state === "ready" && <span className="text-xs text-muted-foreground">Approved</span>}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+// Who got at least this far. Someone who left had got all the way.
+const ORDER: BranchPerson["stage"][] = ["asked", "told", "tried", "paid", "left"];
+const reached = (b: Branch, stage: BranchPerson["stage"]): BranchPerson[] => b.persons.filter((p) => ORDER.indexOf(p.stage) >= ORDER.indexOf(stage));
 
 const STAGES = [
   ["asked", "Found"],
@@ -385,11 +480,14 @@ function Result({ branch: b, lead, waiting, onOpen }: { branch: Branch; lead: bo
         ))}
       </Said>
       <div className="grid gap-x-6 gap-y-3 @xl:grid-cols-[auto_minmax(0,1fr)] @xl:items-end">
-        <dl className="flex gap-5">
+        <dl className="flex flex-wrap gap-x-6 gap-y-2">
           {STAGES.map(([k, label]) => (
             <div key={k} className="flex flex-col-reverse" aria-label={`${label}: ${b.stages[k]}`} role="group">
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="text-base font-medium tabular-nums">{b.stages[k]}</dd>
+              <dd className="flex h-6 items-center gap-1.5 text-base font-medium tabular-nums">
+                {b.stages[k]}
+                <Faces names={reached(b, k).map((x) => x.name)} max={3} />
+              </dd>
             </div>
           ))}
         </dl>
@@ -409,7 +507,7 @@ function Result({ branch: b, lead, waiting, onOpen }: { branch: Branch; lead: bo
 
 // The first few of a list, and the rest on request.
 const FEW = 3;
-function Few<T>({ items, label, children }: { items: T[]; label: string; children: (item: T) => ReactNode }) {
+function Few<T>({ items, label, children }: { items: T[]; label: string; children: (item: T, i: number) => ReactNode }) {
   const [every, setEvery] = useState(false);
   if (!items.length) return null;
   return (
@@ -426,23 +524,54 @@ function Few<T>({ items, label, children }: { items: T[]; label: string; childre
   );
 }
 
-// What a row sells: on main, who it's for and what it promises; on a branch, only what it changes, each
-// on its own line, then what stayed the same.
-const buyers = (b: Branch): string => {
-  const [first, ...rest] = b.offer.audiences;
-  return first ? `${first.who.trim().replace(/\.$/, "")}${rest.length ? ` and ${rest.length} more` : ""}` : "";
-};
-const offerLines = (b: Branch, main: Branch | null): { text: string; quiet?: boolean }[] => {
-  if (b.main || !main) return [{ text: buyers(b) ? `For ${buyers(b)}` : "No buyer yet" }, { text: b.offer.promise || "No promise yet", quiet: true }];
+// Main, read as what's proven so far: every branch changes one of these.
+function Proven({ branch: b, action }: { branch: Branch; action: ReactNode }) {
+  const paid = reached(b, "paid");
+  const [first, second, ...rest] = b.offer.audiences.map((a) => a.who.trim().replace(/\.$/, ""));
+  const facts: { label: string; value: ReactNode; wide?: boolean }[] = [
+    { label: "Buyer", value: first ? [first, second].filter(Boolean).join(", ") + (rest.length ? ` and ${rest.length} more` : "") : null, wide: true },
+    { label: "Promise", value: b.offer.promise, wide: true },
+    { label: "Price", value: b.offer.price },
+    {
+      label: "Paid",
+      value: b.stages.paid ? (
+        <span className="flex items-center gap-1.5">
+          {plural(b.stages.paid, "person", "people")}
+          <Faces names={paid.map((p) => p.name)} max={3} />
+        </span>
+      ) : null,
+    },
+  ];
+  return (
+    <div className="flex flex-wrap items-start gap-x-4 gap-y-3 px-1 pt-2 pb-1 @3xl:flex-nowrap @3xl:px-3">
+      <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-3 text-sm leading-snug @3xl:grid-cols-[1.3fr_1.6fr_.8fr_.7fr]">
+        {facts.map((f) => (
+          <div key={f.label} className={cn("min-w-0", f.wide && "col-span-2 @3xl:col-span-1")}>
+            <dt className="text-xs text-muted-foreground">{f.label}</dt>
+            <dd className={cn("mt-0.5 line-clamp-3", !f.value && "text-muted-foreground")}>{f.value || (f.label === "Paid" ? "Nobody yet" : "Not set")}</dd>
+          </div>
+        ))}
+      </dl>
+      {action}
+    </div>
+  );
+}
+
+// What a branch changes from main, one line each.
+const changesOf = (b: Branch, main: Branch | null): { field: string; text: string }[] => {
+  if (!main) return [];
   const own = ownVsMain(b.offer, main.offer);
-  if (!own.length) return [{ text: "Same offer as main so far", quiet: true }];
-  const kept = ([["audiences", "buyer"], ["promise", "promise"], ["price", "price"]] as const).flatMap(([f, word]) => (own.includes(f) ? [] : [word]));
+  if (!own.length) return [{ field: "", text: "Same offer as main so far" }];
+  const key = (who: string) => who.replace(/\s+/g, " ").trim().toLowerCase();
+  const known = new Set(main.offer.audiences.map((a) => key(a.who)));
+  // It keeps main's buyers beside its own, so only the ones main doesn't have are new.
+  const fresh = b.offer.audiences.filter((a) => !known.has(key(a.who)));
+  const names = (fresh.length ? fresh : b.offer.audiences).map((a) => a.who.trim().replace(/\.$/, "")).join(", ");
   return [
-    ...(own.includes("audiences") ? [{ text: `New buyer: ${buyers(b) || "none"}` }] : []),
-    ...(own.includes("promise") ? [{ text: `New promise: “${b.offer.promise}”` }] : []),
-    ...(own.includes("price") ? [{ text: `New price: ${b.offer.price || "none"}` }] : []),
-    ...(own.includes("offer") ? [{ text: "New offer line" }] : []),
-    ...(kept.length ? [{ text: `Same ${kept.join(" and ")} as main`, quiet: true }] : []),
+    ...(own.includes("audiences") ? [{ field: fresh.length ? "New buyer:" : "Only for:", text: names || "none" }] : []),
+    ...(own.includes("promise") ? [{ field: "New promise:", text: `“${b.offer.promise}”` }] : []),
+    ...(own.includes("price") ? [{ field: "New price:", text: b.offer.price || "none" }] : []),
+    ...(own.includes("offer") && !own.includes("price") && !own.includes("promise") ? [{ field: "New offer:", text: b.offer.offer }] : []),
   ];
 };
 
@@ -470,7 +599,7 @@ function NewBranch({ product, onStarted }: { product: string; onStarted: (r: { p
       <PopoverTrigger render={<Button size="sm" variant="outline" className="shrink-0" />}>
         <Plus className="size-3.5" aria-hidden="true" /> New branch
       </PopoverTrigger>
-      <PopoverContent title="New branch from main" align="start">
+      <PopoverContent title="New branch from main" align="end">
         <form
           aria-label="New branch from main"
           className="w-80 space-y-2.5 p-3"
@@ -491,7 +620,6 @@ function NewBranch({ product, onStarted }: { product: string; onStarted: (r: { p
             ).finally(() => setBusy(false));
           }}
         >
-          <p className="text-xs text-muted-foreground">Main stays as it is. A branch changes one thing, so the two compare.</p>
           <Field label="Name">
             <Input aria-label="Branch name" value={name} maxLength={60} placeholder="A short name for it" onChange={(e) => setName(e.target.value)} />
           </Field>

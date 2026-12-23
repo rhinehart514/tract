@@ -3,7 +3,7 @@
 // that has Claude fill it on a schedule. The rows open as a table in a sheet, however many there are.
 // Claude only finds and saves; the person drops what doesn't belong, and nothing is ever sent.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Search } from "lucide-react";
+import { ExternalLink, Search } from "@/components/ui/icons";
 import { useState } from "react";
 import { countShort, STAGE_WORDS, stageOf, type Every, type ListInfo } from "@core/lists.ts";
 import type { ArchNode } from "@core/types.ts";
@@ -144,7 +144,7 @@ export function ListSheet({ product, node, open, onOpenChange, running }: { prod
         />
         {running && (
           <span className="flex items-center gap-1.5 text-xs text-claude">
-            <span className="size-1.5 animate-pulse rounded-full bg-claude" aria-hidden="true" />
+            <span className="size-1.5 rounded-full bg-claude" aria-hidden="true" />
             Claude is adding to it
           </span>
         )}

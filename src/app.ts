@@ -13,7 +13,7 @@ import { betMissing, betWritten } from "./core/betsentence.ts";
 import { bindingOf, boundWords, countBet, countsItself, countsProducts, proposeBinding, type BoundCount, type CountProposal } from "./core/binding.ts";
 import { codeTools, codeToolsNow } from "./truth/codetools.ts";
 import { createCanvas, type StrategyCanvas } from "./canvas/index.ts";
-import { localDay } from "./core/dates.ts";
+import { dayOf, localDay } from "./core/dates.ts";
 import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, teamTouches, type Pause } from "./core/firsttouch.ts";
 import { createCommunities, type Communities } from "./signal/communities.ts";
 import { agentItems, branchItems, daysLeftOf, findDecisions, groupDecisions, isDecision, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
@@ -461,11 +461,6 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       team: await truth.touches(product, localDay()),
     };
   };
-  // A delivery's time as a local day, like relationships read it.
-  const localOf = (iso: string) => {
-    const t = iso.length > 10 ? Date.parse(iso) : Number.NaN;
-    return Number.isNaN(t) ? iso.slice(0, 10) : localDay(t);
-  };
   // The first-touch checks for a reply nobody it answers has been told anything yet; none for other copy.
   const touchChecks = (t: TouchInput, a: Parameters<Assets["verdict"]>[1], body: string, productNames: string[]): Check[] => {
     // Copy filled in for many is approved as a batch: a first touch among its items has its own yes.
@@ -476,7 +471,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (!isFirstTouch(me, [...t.copy.filter((x) => x.id !== me.id), me], t.signals, t.people)) return [];
     const community = communityOfCopy(me, t.signals);
     // Copy already out isn't held to today's count: it went.
-    const today = me.delivered ? {} : teamTouches(firstTouchesOn(t.today, localOf, t.copy, t.signals, t.people, me.id), t.team.lines, t.team.me);
+    const today = me.delivered ? {} : teamTouches(firstTouchesOn(t.today, dayOf, t.copy, t.signals, t.people, me.id), t.team.lines, t.team.me);
     const theirWords = me.replies.flatMap((id) => t.signals.find((s) => s.id === id)?.evidence ?? []);
     return firstTouchChecks({ body, theirWords, productNames, community, rules: t.rules, today, own: t.own, pauses: t.pauses, unpredicted: a.gtm ? (t.unpredicted.get(a.gtm) ?? null) : null });
   };
@@ -490,7 +485,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const people = (await signal.entities()).map((e) => ({ id: e.id, email: e.email }));
     if (!isFirstTouch(a, copy, sigs, people)) return;
     const at = communityOfCopy(a, sigs);
-    if (at) await truth.logTouch(product, localOf(a.delivered.on), at.id);
+    if (at) await truth.logTouch(product, dayOf(a.delivered.on), at.id);
   };
 
   const pausedCommunities: Gtm["pausedCommunities"] = async (product) => {
@@ -749,7 +744,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   // Asking Claude to announce what shipped, or a changelog it already wrote, settles the ask.
   const announcing = async (product: string, assets: Asset[]): Promise<boolean> =>
     (await requests.list(product)).some((r) => (r.status === "running" || r.status === "open") && r.instruction.startsWith("Announce what I shipped")) || assets.some((a) => a.kind === "changelog" && a.suggested !== null);
-  const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const day = (iso: string) => new Date(`${dayOf(iso)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   const PEOPLE_KINDS = new Set(["person", "inbound", "community", "search", "product"]);
   const firstSentence = (s: string): string => {
     const t = s.replace(/\s+/g, " ").trim();
@@ -1454,6 +1449,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const pace = b && b.stage === "testing" ? paceOf(paceInput(byRef ? { ...b, tally: byRef.tally.map(({ on, n: c }) => ({ on, n: c })) } : b, n, byRef?.weeks?.map((w) => w.n)), today) : null;
     const cp = b?.stage === "testing" ? nextCheckpoint(checkpointsOf(b, n, today, tally)) : null;
     const factsToCheck = o.claims.filter((c) => c.status !== "verified").length;
+    // Main stands with its branches once it predicts something of its own.
+    const running = (await truth.pages(p.id)).pages.length > 1 ? (await branchesFor(p.id, today)).filter((x) => x.status !== "killed" && x.status !== "merged") : [];
+    const branches = running.some((x) => !x.main) ? running.filter((x) => !x.main || x.prediction) : [];
     const due =
       b?.stage === "killed"
         ? null
@@ -1468,7 +1466,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         : factsToCheck
             ? `Check ${factsToCheck} fact${factsToCheck === 1 ? "" : "s"}`
             : !b?.says
-              ? "Write the prediction"
+              ? branches.length ? null : "Write the prediction"
               : !betWritten(b)
                 ? "Finish the prediction"
                 : null;
@@ -1488,7 +1486,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const pinnedTo = await truth.evidence(p.id);
     const measured = { n: steps.filter((x) => (numbered[x.id]?.length ?? 0) > 0 || (pinnedTo.get(x.id)?.length ?? 0) > 0).length, of: steps.length };
     return {
-      row: { promise: o.primaryPromise, people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: decisions.length, next: decisions[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due },
+      row: { promise: o.primaryPromise, people, measured, uncounted, results: shortLine(totalsOf(all)), pulled: pulled?.at ?? null, waiting: decisions.length, next: decisions[0]?.title ?? null, product: p.id, name: p.name, bet: b, daysLeft, primary: hit ? { label: hit.label, value: hit.value, before: hit.before, period: hit.period } : null, counted: byRef ? { n: byRef.n, says: byRef.says } : self ? { n: 0, says: "Counting itself" } : null, pace: pace ? { verdict: pace.verdict, says: paceWords(pace), chance: pace.chance } : null, checkpoint: cp && (cp.state === "later" || cp.state === "missed") ? { by: cp.by, atLeast: cp.atLeast, n: cp.n, state: cp.state, says: checkpointWords(cp) } : null, factsToCheck, due, ...(branches.length ? { branches: branches.map((x) => ({ id: x.id, name: x.name, pass: x.prediction?.pass ?? "", n: x.n, of: x.prediction?.of ?? null, by: x.prediction?.by ?? "", since: x.since, series: x.series })) } : {}) },
       source: { product: p.id, name: p.name, daysLeft: b?.stage === "testing" ? daysLeft : null, items },
       summary: { truthVersion: o.version, open: (await signal.signals({ product: p.id, status: "open" })).length, claims: claimCounts, waiting: decisions.length },
       watch: [...new Set(anchors.flatMap((a) => (a.kind === "url" ? [] : [a.path])))],

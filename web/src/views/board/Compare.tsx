@@ -334,7 +334,7 @@ function FindingLine({ branch: b }: { branch: Branch }) {
   const says = !b.finding ? "No one on it yet. Give a card a rule for who to find." : going ? (last?.status === "running" ? "Claude is reading posts" : "About to start") : last?.status === "failed" ? `Didn't finish: ${last.said || "no reason given"}` : `No one yet${last?.said ? `: ${last.said}` : "."}`;
   return (
     <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
-      {going && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-selection" aria-hidden="true" />}
+      {going && <span className="size-1.5 shrink-0 rounded-full bg-selection" aria-hidden="true" />}
       <span className="shrink-0 text-foreground">{going ? "Finding people…" : last?.status === "failed" ? "Finding stopped" : "Nobody found"}</span>
       <span className="min-w-0 truncate">{says}</span>
     </p>

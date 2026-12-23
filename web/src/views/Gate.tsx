@@ -165,6 +165,9 @@ export const mainOf = (t: GateItem, product: string, bet: Bet | null, noAgent = 
 export const vouches = (t: GateItem): boolean => (t.kind === "fact" && !t.id.startsWith("fact-lost-")) || (t.kind === "proposal" && !agentWork(t));
 export const fullOf = (t: GateItem): string => [t.title, t.sub].filter((x) => x?.trim()).join(" · ");
 
+// Who an item is about, when it's one person: they get their face instead of an icon.
+export const whoOf = (t: GateItem): string | null => (t.kind === "person" ? t.title.replace(/ is waiting on you$/, "") : null);
+
 // The item in a few words, for a widget row: the full title stays in the Inbox and its detail.
 export const shortOf = (t: GateItem): string => {
   const after = (prefix: string) => (t.title.startsWith(prefix) ? t.title.slice(prefix.length) : null);

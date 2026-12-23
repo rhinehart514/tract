@@ -2,7 +2,7 @@
 // forward. Bring it back from git (when git knows the commit that deleted it), draft it again
 // from the code, or stop tracking it. Your other products are untouched.
 
-import { FileX, GitCommitHorizontal, RotateCcw } from "lucide-react";
+import { FileX, GitCommitHorizontal, RotateCcw } from "@/components/ui/icons";
 import { useState } from "react";
 import type { ProductSummary } from "@core/types.ts";
 import { Button } from "@/components/ui/button";

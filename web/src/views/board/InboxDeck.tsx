@@ -3,7 +3,7 @@
 // swipeable Card Stack on 21st.dev. "See all" shows the plain list.
 
 import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "motion/react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "@/components/ui/icons";
 import { useState } from "react";
 import type { Bet, GateItem } from "@core/types.ts";
 import { Button } from "@/components/ui/button";

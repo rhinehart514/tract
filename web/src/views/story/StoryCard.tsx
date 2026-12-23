@@ -4,7 +4,7 @@
 // pastel dot, the only colour on the card. A card Claude just added is dashed, and one it
 // changed says so, until you keep the change. The selected card gets the selection blue.
 
-import { Building2, Handshake, Radio, Shield, User, Users } from "lucide-react";
+import { Building2, Handshake, Radio, Shield, User, Users } from "@/components/ui/icons";
 import type { ReactNode } from "react";
 import { areaOf, faceName, shapeOf } from "@core/shapes.ts";
 import type { Area, ArchNode, Claim, NodeKind, Workspace } from "@core/types.ts";

@@ -332,7 +332,7 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   }
   const first = decisions.getByRole("listitem").first();
   await expect(first).toHaveAttribute("aria-current", "true");
-  const name = (await first.getByRole("button").first().textContent()) ?? "";
+  const name = (await first.getByRole("button", { name: /^Open / }).textContent()) ?? "";
   const id = state.products.find((p) => p.id === name.toLowerCase())?.id ?? "";
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`#/p/${id || "[^/]+"}$`));

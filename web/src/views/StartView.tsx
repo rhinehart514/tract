@@ -6,7 +6,7 @@
 // command palette (21st.dev): one list, the highlight follows the keys.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Working } from "@/components/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -150,7 +150,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
 
       {running && run?.run && (
         <p className="flex items-center gap-2 rounded-panel bg-surface px-4 py-3 text-sm text-foreground ring-1 ring-border" aria-live="polite">
-          <Loader2 className="size-4 shrink-0 animate-spin" />
+          <Working className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">
             {run.run.step}… <span className="text-muted-foreground">{tildeDir(run.run.dir)}</span>
           </span>
@@ -227,7 +227,7 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
                         </span>
                         {i === at ? (
                           <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                            {busyDir === r.dir && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                            {busyDir === r.dir && <Working className="size-3.5" aria-hidden="true" />}
                             {label(r)} <kbd className="font-sans text-muted-foreground">↵</kbd>
                           </span>
                         ) : (

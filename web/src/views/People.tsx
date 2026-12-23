@@ -6,7 +6,7 @@
 // a result told in one sentence at the top (core/said.ts).
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronRight, CornerDownLeft } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CornerDownLeft } from "@/components/ui/icons";
 import { useState } from "react";
 import { RELATIONSHIP_STAGES, type Relationship, type RelationshipStage, type ThreadEntry } from "@core/relationships.ts";
 import { SAID_WORDS, type SaidAsk, type SaidChoice, type SaidKind } from "@core/said.ts";
@@ -14,6 +14,7 @@ import { peopleCount, type AskChain } from "@core/ship.ts";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
+import { Face } from "@/components/ui/face";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
@@ -53,7 +54,8 @@ function Person({ r }: { r: Relationship }) {
     <li>
       <details className="group">
         <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-2.5 outline-none hover:bg-muted/50 focus-visible:bg-muted md:px-5 [&::-webkit-details-marker]:hidden">
-          <ChevronRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90" />
+          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform duration-150 group-open:rotate-90" />
+          <Face name={r.entity.name} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-foreground">
               {r.entity.name}
@@ -63,7 +65,7 @@ function Person({ r }: { r: Relationship }) {
           </span>
           {flag ? <FlagChip f={flag} /> : <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{r.quiet ? `Quiet since ${monthDay(r.last)}` : monthDay(r.last)}</span>}
         </summary>
-        <ol aria-label={`What happened with ${r.entity.name}`} className="space-y-1 pt-0.5 pr-4 pb-3 pl-10.5 md:pr-5">
+        <ol aria-label={`What happened with ${r.entity.name}`} className="space-y-1 pt-0.5 pr-4 pb-3 pl-21.5 md:pr-5 md:pl-22.5">
           {r.entity.email && <li className="text-xs text-muted-foreground">{r.entity.email}</li>}
           {r.thread.map((t, i) => (
             <li key={i} className="flex gap-3 text-xs">

@@ -1,7 +1,7 @@
 // Base UI dialog as a sheet from the right: the board stays behind it, Escape or
 // the close button returns to it. Full width on a phone.
 import { Dialog } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
+import { X } from "@/components/ui/icons";
 import type * as React from "react";
 import { useEffect, useRef } from "react";
 import { nextStop, stillThere, tabbables, useOpener } from "@/lib/focus";
@@ -55,7 +55,7 @@ export function Sheet({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/20 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-overlay " />
         <Dialog.Popup
           ref={popup}
           finalFocus={() => stillThere(opener.current) ?? true}

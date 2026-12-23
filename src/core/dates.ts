@@ -7,6 +7,22 @@ const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).
 // evening west of Greenwich that's already tomorrow, and days left would disagree by one.
 export const localDay = (at: Date | number = new Date()): string => iso(new Date(at));
 
+// A stored time in milliseconds, or null when it can't be read. The database stamps UTC with no zone
+// ("2026-12-23 04:55:00"), which Date.parse reads as local: five hours late in Buffalo. A bare day is
+// that day's start where the person is.
+export const momentOf = (stored: string): number | null => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/.exec(stored.trim());
+  const t = !m ? Date.parse(stored) : m[4] ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}${m[5] ?? "Z"}`) : new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  return Number.isNaN(t) ? null : t;
+};
+
+// The day a stored time was where the person is: a bare day as it is, a full time in local days.
+export const dayOf = (stored: string): string => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(stored)) return stored;
+  const t = momentOf(stored);
+  return t === null ? stored.slice(0, 10) : localDay(t);
+};
+
 // Whole days from today (local) to `by` (YYYY-MM-DD); negative once it's passed; null with no date.
 // The one count of days left: "71d left" in the CLI is "71d left" in the app.
 export const daysLeft = (by: string | null | undefined, at: Date | number = new Date()): number | null => {
@@ -56,7 +72,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 // A stored day (YYYY-MM-DD, or a full timestamp) in plain words: "Dec 6", with the year when it isn't this one.
 export const shortDay = (day: string, now: Date = new Date()): string => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dayOf(day));
   if (!m) return day;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   return `${MONTHS[mo - 1] ?? ""} ${d}${y === now.getFullYear() ? "" : `, ${y}`}`;

@@ -41,8 +41,8 @@ describe("the branches view's read model", () => {
   it("lists each person at their furthest stage on the branch, furthest first, with their own words", () => {
     const land = branchesOf(input())[1];
     expect(land?.persons).toEqual([
-      { id: "1", name: "Ana", stage: "told", on: "2026-12-01", said: "Third time this winter", url: "https://reddit.com/x" },
-      { id: "2", name: "Bo", stage: "asked", on: "2026-11-30", said: "Sealed everything, still mice", url: null },
+      { id: "1", name: "Ana", stage: "told", on: "2026-12-01", said: "Third time this winter", url: "https://reddit.com/x", finds: [10] },
+      { id: "2", name: "Bo", stage: "asked", on: "2026-11-30", said: "Sealed everything, still mice", url: null, finds: [11] },
     ]);
     expect(branchesOf(input())[0]?.persons).toEqual([]);
   });

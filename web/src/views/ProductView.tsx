@@ -7,7 +7,7 @@
 // product, and what it's betting. Below 1024px it stacks into lists.
 
 import { AnimatePresence } from "motion/react";
-import { ArrowUp, ChevronDown, ChevronRight, Globe, History as HistoryIcon, Handshake, LayoutGrid, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronRight, Globe, History as HistoryIcon, Handshake, LayoutGrid, Layers, MessageCircle, MousePointerClick, Plus, Radio, Repeat, Search, Shield, Undo2, Users, X } from "@/components/ui/icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "@/hooks/useMedia";
 import { useKeys } from "@/hooks/useKeys";
@@ -539,8 +539,8 @@ export function ProductView({
       .finally(() => setAsking(false));
   };
   // What the toast says once an ask is filed: asked, when an agent here picks it up; waiting, when
-  // none is connected, with Show to open the Claude tab that says how to connect one.
-  const saidAsked = (asked: string) => (ws.runner ? toast.show(`Asked Claude: ${asked}`) : toast.show(`Waiting for an agent: ${asked}`, { label: "Show", run: () => setTab("claude") }));
+  // none is connected, with Show to open the Claude tab that says how to connect one. A phone has no such tab.
+  const saidAsked = (asked: string) => (ws.runner ? toast.show(`Asked Claude: ${asked}`) : toast.show(`Waiting for an agent: ${asked}`, wide ? { label: "Show", run: () => setTab("claude") } : undefined));
 
   // ---------------------------------------------------------------- copy
 
@@ -803,6 +803,7 @@ export function ProductView({
       threads={ws.threads}
       facts={offer?.claims ?? []}
       requests={ws.requests}
+      runner={ws.runner}
       onAsk={(i, asked) => void askAbout(a.card ? [a.card] : [], i, asked)}
       onChanged={onReload}
       onDeleted={() => {
@@ -904,12 +905,14 @@ export function ProductView({
       setInboxOpen(null);
       setTab("claude");
       void askAbout([], i, asked);
+      if (!wide) saidAsked(asked);
       setPop("talk");
     },
     ship: () => {
       setInboxOpen(null);
       setTab("claude");
       void askAbout([], shipAsk(ws.unshipped.commits), "Write up what I shipped");
+      if (!wide) saidAsked("Write up what I shipped");
       setPop("talk");
     },
     compare: () => {
@@ -2110,7 +2113,7 @@ export function ProductView({
         void onAsk(t);
       }}
     >
-      <div className="rounded-[16px] bg-background shadow-card ring-1 ring-border transition-shadow focus-within:ring-selection/60">
+      <div className="rounded-panel bg-muted focus-within:ring-1 focus-within:ring-selection/60">
         <textarea
           id={BAR_INPUT}
           value={ask}
@@ -2128,7 +2131,7 @@ export function ProductView({
         />
         <div className="flex items-center gap-2 px-2 pt-1 pb-2">
           {docked ? null : scoped.length === 0 ? (
-            <span className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] text-muted-foreground ring-1 ring-border">
+            <span className="flex h-6 items-center gap-1.5 px-1.5 text-[11px] text-muted-foreground">
               <LayoutGrid className="size-3" aria-hidden="true" />
               Whole board
             </span>
@@ -2243,14 +2246,14 @@ export function ProductView({
     if (busy || editingBet) return [];
     const out: Suggestion[] = [];
     // An empty board offers its draft on the canvas itself, so it isn't offered twice.
-    if (!betWritten(bet)) out.push({ id: "bet", label: bet?.says ? "Finish the prediction" : "Write the prediction" });
+    if (queue.some((t) => t.id === "bet")) out.push({ id: "bet", label: bet?.says ? "Finish the prediction" : "Write the prediction" });
     if (!empty) {
       out.push({ id: "next", label: NEXT_ASKED });
       out.push({ id: "think", label: THINK_ASKED });
       if (!Object.keys(ws.readings).length) out.push({ id: "catch-up", label: CATCH_UP_ASKED });
       if (!(prod.frames ?? []).length) out.push({ id: "tidy", label: "Tidy into sections" });
     }
-    const top = queue.find((t) => t.id !== "bet");
+    const top = queue.find((t) => t.kind !== "bet");
     if (top) out.push({ id: `wait:${top.id}`, label: top.title });
     return out;
   })();
@@ -2368,22 +2371,21 @@ export function ProductView({
                 </p>
               </PopoverContent>
             </Popover>
-            {!think && (
+            {!think && layout !== "branches" && (
               <>
-                <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
                 <NumbersStrip bare readings={ws.readings} nodes={ws.architecture.nodes} bet={bet} activity={ws.activity} onCard={(id) => showCards([id])} />
               </>
             )}
           </div>
-          {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
+          {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with; Branches has no notes on cards to bring forward). */}
           <div className="flex items-center gap-2">
             <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Ideas" }, { value: "run", label: "Numbers" }]} onValueChange={setMode} />}
+            {thinkable && layout !== "branches" && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Ideas" }, { value: "run", label: "Numbers" }]} onValueChange={setMode} />}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
               <button type="button" onClick={() => setTab("claude")} className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection">
-                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-selection" aria-hidden="true" />
+                <span className="size-1.5 shrink-0 rounded-full bg-selection" aria-hidden="true" />
                 <span className="truncate">Claude is working{running[0]?.selection.length ? ` on ${running[0].selection.length} card${running[0].selection.length === 1 ? "" : "s"}` : ""}</span>
               </button>
             )}
@@ -2424,7 +2426,7 @@ export function ProductView({
               />
             </ChecksPill>
             <Tooltip label="Find cards, branches and commands" keys="⌘K">
-              <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-selection">
+              <button type="button" aria-label="Find" onClick={() => setPalette(true)} className="flex h-7 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">
                 <Search className="size-3.5" aria-hidden="true" />
                 <kbd className="font-sans">⌘K</kbd>
               </button>
@@ -2765,9 +2767,8 @@ export function ProductView({
             <Gate product={ws.product} items={setup} label="Setup" bet={bet} onChanged={onReload} actions={gateActions} />
           </section>
         )}
-        <div className="border-b border-border px-4 py-3">
-          {betForm}
-        </div>
+        {/* Main with a branch running isn't asked for a prediction, so its empty form isn't here either. */}
+        {(betWritten(bet) || editingBet || queue.some((t) => t.id === "bet")) && <div className="border-b border-border px-4 py-3">{betForm}</div>}
         {/* A bet under test is counted on its card, on a phone too: "Count it" in the deck brings you here. */}
         {bet?.stage === "testing" && bet.says && (
           <div className="border-b border-border px-4 py-4">

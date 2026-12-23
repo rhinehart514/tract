@@ -15,12 +15,12 @@
   --note-ink: #3b3426;
   --frame-line: #b9bec6;
   --surface: #f7f8fa;
-  --foreground: #111214;
+  --foreground: #111111;
   --muted: #f0f1f4;
-  --muted-foreground: #6b6f76;
+  --muted-foreground: #6b6b6b;
   --border: #e3e5e9;
   --ring: #3a3d42;
-  --primary: #111214;
+  --primary: #111111;
   --primary-foreground: #ffffff;
   --selection: #3d7bf7;
   /* Claude's cursor on the canvas, so you always know which hand is moving. */
@@ -30,6 +30,23 @@
   --agent-2: #5b5bd6;
   --agent-3: #a15c9a;
   --agent-4: #8a6d1f;
+  /* People (Face): a deep colour dithered over its light one. Nothing else wears these. */
+  --face-1: #e4572e;
+  --face-1-light: #ffc46b;
+  --face-2: #2f6fed;
+  --face-2-light: #a9dcff;
+  --face-3: #0d8a6a;
+  --face-3-light: #b8ec9f;
+  --face-4: #c13a86;
+  --face-4-light: #ffc0cf;
+  --face-5: #6a48d7;
+  --face-5-light: #d3c4ff;
+  --face-6: #a8631a;
+  --face-6-light: #f7dd8c;
+  --face-7: #14798f;
+  --face-7-light: #9fe8e0;
+  --face-8: #3f4652;
+  --face-8-light: #d3d8e0;
   --destructive: oklch(0.55 0.18 25);
   --success: oklch(0.55 0.12 155);
   --warning: oklch(0.62 0.12 70);

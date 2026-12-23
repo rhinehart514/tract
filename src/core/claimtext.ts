@@ -78,6 +78,14 @@ const plainWords = (s: string): string => s.toLowerCase().replace(/[^a-z0-9$%]+/
 // A sentence about the same thing as a fact, where one says never/no/not and the other
 // doesn't. Words can't prove a contradiction; this only asks a person to look.
 const NEGATION = /\b(never|no|not|without|none|nobody|nothing|cannot|can't|don't|doesn't|won't|isn't|aren't)\b/i;
+// What someone told you, said back to them ("You said clients approve in Slack"), claims nothing about the
+// product. With a no, a but or a we in it, it may be answering them, so it still gets a look.
+const THEIR_WORDS = /^you (said|say|wrote|mentioned|asked)\b/i;
+const ANSWERS = /\b(but|we|we're|our|ours|i|i'm|my)\b/i;
+const saidBack = (s: string): boolean => {
+  const around = s.replace(/[“"][^”"]*[”"]/g, "");
+  return THEIR_WORDS.test(s) && !ANSWERS.test(around) && !NEGATION.test(around);
+};
 // `ignore`: words every sentence shares, like the product's name; they don't make two sentences about the same thing.
 // `own`: what the product already says it is (its promise, its offer); a sentence of it said again is yours, not a contradiction.
 export const mayContradict = (text: string, claims: Claim[], ignore: string[] = [], own: string[] = []): { claim: Claim; sentence: string }[] => {
@@ -86,7 +94,7 @@ export const mayContradict = (text: string, claims: Claim[], ignore: string[] = 
   // A sentence that states one of your facts word for word is that fact, not a contradiction; one that's
   // part of your own promise or offer is what you already stand behind.
   const stated = (s: string) => claims.some((c) => plainWords(c.text).length > 0 && plainWords(s).includes(plainWords(c.text))) || (plainWords(s).length > 0 && mine.some((m) => ` ${m} `.includes(` ${plainWords(s)} `)));
-  const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter((s) => s && !stated(s));
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter((s) => s && !stated(s) && !saidBack(s));
   return claims.flatMap((c) => {
     const want = new Set([...words(c.text)].filter((w) => !skip.has(w)));
     // The sentence that shares the most with the fact, so the warning names the right pair.
