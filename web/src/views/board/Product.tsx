@@ -33,7 +33,7 @@ const TAG: Partial<Record<Fate, string>> = { new: "New", grows: "Grows", splits:
 
 const THINK = {
   asked: "Think through what this product could become",
-  ask: "Think through what this product could become. Call get_product with how: true and follow it: read the code and what people said, then save what holds up with propose_product: a line for today and what it becomes when none is agreed or waiting, its areas, and the ideas worth keeping. Don't change the board or any copy.",
+  ask: "Think through what this product could become. Call get_product with how: true and follow it: read the code and what people said, then save what holds up with propose_product: a line for today and what it becomes when none is agreed or waiting, its areas, one area taken all the way down, and the ideas worth keeping. Don't change the board or any copy.",
 };
 const deeper = (a: ProductArea) => ({
   asked: `Look deeper into ${a.name}`,

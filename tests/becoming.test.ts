@@ -148,6 +148,13 @@ describe("what it says next", () => {
     expect(r.heard).toEqual({ since: "2026-12-01", people: 5, themes: [{ theme: "late yes", n: 5 }] });
     expect(r.next).toContain("still holds");
   });
+  it("refuses a first sorting where the parts only get bigger, saving nothing, and says so when a later one does", async () => {
+    const more = ["a", "b", "c"].map((id) => ({ id, name: id.toUpperCase(), today: "It does this", becomes: "It does more", fate: "grows" }));
+    await expect(propose({ line: LINE, areas: more })).rejects.toThrow(/more in it/);
+    expect((await gtm.truth.proposals(P)).filter((p) => p.kind === "line")).toEqual([]);
+    expect((await propose({ areas: more.map((a) => (a.id === "c" ? { ...a, fate: "fades" } : a)) })).next).not.toContain("more in it");
+    expect((await propose({ line: LINE, areas: [{ id: "c", fate: "grows" }] })).next).toContain("more in it");
+  });
   it("tells an agent nothing when nothing is agreed", () => {
     expect(productLine(NOTHING_YET)).toBeNull();
   });

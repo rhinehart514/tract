@@ -27,6 +27,9 @@ Decided 2026-12-23:
 4. **Agents write the rest without a yes**, like how buyers work (0031): the areas today and in what the
    product becomes, one area taken all the way down, ideas kept and turned down with the reason. Undoing it is
    git's job.
+   A first sorting where every part only grows or stays is refused: told so in the method, and again after
+   saving, a live agent still saved it (2026-12-23, two runs on Tract itself). Refused, one of the next two
+   came back with a different product and the other mostly didn't.
 5. **A branch can be a different version of the product.** It says what the product is there and makes its own
    promise; its buyer and price can change with it. That's still one change. A branch that only changes the
    buyer is told so.

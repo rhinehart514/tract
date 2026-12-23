@@ -146,11 +146,21 @@ const heardSince = (line: Line | undefined, signals: BecomingContext["signals"])
   return { since: line.on, people: said.length, themes: [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, THEMES_SHOWN).map(([theme, k]) => ({ theme, n: k })) };
 };
 
+// Parts that only get bigger are today's product with more in it. Told in the method, and again after saving,
+// agents still did it: so a first sorting like this is refused (src/truth/becoming.ts), and a later one is told.
+const TURNS = new Set<Fate>(["new", "fades", "splits"]);
+export const onlyMore = (areas: ProductArea[]): string | null =>
+  areas.length >= 3 && !areas.some((a) => TURNS.has(a.fate))
+    ? "Nothing here is new, fades or splits, so this reads as today's product with more in it. What could a person do that nobody can now, and what does that make pointless? Think of three futures that disagree about what the product is, take one, and work back from it: rewrite the line and the areas together."
+    : null;
+
 const nextOf = (b: Becoming, r: Pick<BecomingRead, "waiting" | "waitingMission" | "sameProduct" | "versions" | "heard">): string => {
   if (r.waitingMission) return "The mission waits for the person's yes in the app.";
   if (r.waiting) return "A new line waits for the person's yes in the app. Until then, work from the agreed one.";
   if (!b.line) return "No line yet. Say what the product is today and what it could turn into (propose_product, line).";
   if (!b.areas.length) return "The line has no areas yet: sort the product into the parts a user would name, today and in what it becomes.";
+  const more = onlyMore(b.areas);
+  if (more) return more;
   if (r.heard && r.heard.people >= HEARD_ENOUGH) return `${r.heard.people} people have said something since the line was agreed. Read their words (get_signals) and say whether it still holds.`;
   const undived = b.areas.filter((a) => a.fate !== "stays" && a.fate !== "fades" && !a.dive);
   if (undived[0]) return `Go deep on one area next. Not looked into yet: ${undived.map((a) => a.name).join(", ")}.`;
