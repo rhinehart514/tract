@@ -196,7 +196,7 @@ events in `runs/raw/` (not committed).
 ## Design: read before touching UI
 
 1. **`design/verdicts/log.md`.** Jacob's own accept and reject calls on rendered screens, newest first.
-   They override everything else. In short:
+   They are one input; weigh them against what serves the person using the screen. In short:
    - the look is pen.dev: a light gray canvas, white objects on a soft shadow, small quiet type, colour only
      as a small pastel dot or tag;
    - no dark tinted boards, no sparkle icons, no metric tiles without meaning;
@@ -206,8 +206,8 @@ events in `runs/raw/` (not committed).
    labels, semantic tokens from `web/src/styles.css` (no raw colours), plain words (adr 0004).
 3. **`COMPONENTS.md`.** Reuse or extend a pattern before you build a new one, and record new ones there.
 
-When Jacob reacts to a screen ("slop", "generic", "this is it"), record it in the verdicts log with a
-screenshot. The `design-verdicts` skill does this.
+Record a verdict in the log with a screenshot only when Jacob asks for that in the same message (the
+`design-verdicts` skill does it).
 
 ## Traps earlier sessions hit
 
@@ -260,7 +260,7 @@ screenshot. The `design-verdicts` skill does this.
   - decisions in the Inbox are held 6 seconds with Undo in the toast before they're sent: poll the file
     with a longer timeout, or check the toast's words ("Dropping…" then "Dropped", "Accepting…" then "Accepted").
 
-## Where to put new knowledge
+## Where new knowledge goes (when Jacob asks for it in the same message)
 
 - A decision with lasting consequences: a new ADR in `docs/adr/`.
 - A rule every agent must follow: one line in `AGENTS.md`.
