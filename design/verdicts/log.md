@@ -2,6 +2,10 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-23 · branches panel drawn inside the agent thread (Tract MCP) · reject
+> "Tract MCP is garbage. The visuals, everything sucks about it. Get rid of it" · then "the mcp is fine but images and visuals is ppointless - just fix it"
+What he reacted to: the HTML panel `get_branches` drew inline in T3 Code (MCP Apps). Removed. MCP tools return text; pictures live in the app.
+
 ## 2026-12-22 · each branch on its own steps (Tract) · direction
 ![](shots/2026-12-22-branch-steps.png)
 > "Yeah, the design, go find packages to be able to do this better. You need to make stuff extremely understandable. I think that having each branch on its own steps makes a lot of sense. Build around B."
