@@ -21,6 +21,7 @@ export const startGoal = (dir?: string): string =>
     "- propose_architecture puts the first board up (get_architecture first): who it's for, what they need in their words, where they'd find it (pages that exist as live with their real address, ideas as idea), the promise, how they sign up.",
     "- comment_on_board flags a landing-page claim the code doesn't back, on the card it's about: name the claim and say what the code does instead.",
     "- branch_from_main starts a branch that changes one thing (buyer, promise or price), only where the code, docs or notes make it plausible. Name it in two or three plain words; its find says who to look for in the words they'd write (\"landlords asking how to chase late rent\"), never the product's own words.",
+    "- propose_product with line says what the product does today and what it could turn into, once you've read the code. It waits for the person's yes.",
     "- If get_portfolio names a buyer, this product sells to that same buyer unless the code clearly says otherwise.",
     "Never write a branch's prediction, confirm a fact, approve, send or merge: those are the person's.",
     "When it's done, call open_board and give the person the link. Then, in at most three short lines: what you drafted (main and its branches), the landing claims you flagged, and what waits on them, starting with each branch's prediction (a number, of whom, by a date).",

@@ -25,6 +25,9 @@ drafting everything. If you can't run the prompt, do the same by hand:
 
 - Call `begin_run` first with what the person asked, in a few words, so they can keep or undo your work
   as one run.
+- `begin_run` returns the line the person agreed: what the product is today and what it's becoming. Build and
+  sell that one product, and say so when the job pulls another way.
+- When they ask what the product should be, or whether an idea is good, use the product-thinking skill.
 - Read before writing: `get_offer`, `get_architecture`, `get_checks`, `get_activity`.
 - After a batch of changes, call `get_checks` and fix the reds.
 - Before writing copy for a channel, call `get_channels` for its current limits and rules.

@@ -26,7 +26,9 @@ On the board, after a design file: the product's file holds **main** and its **b
 
 Each branch has its own **offer** (its promise, price, offer line and who it sells to, or the product's). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.
 
-Since adr 0023 the app's model is git for your market: **main** (what's proven), a **branch** (a bet on one change from main, buyer, promise or price, with a **prediction**: a number by a date), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a payment folds a branch into main). A first message to someone is a **first touch**.
+Since adr 0032 the center is the product: its **mission** (where the person says it's going), its **line** (what it is today and what it's **becoming**), its **areas** (parts a user would name) and a branch's **version** (what the product is there). In the code these are `becoming`.
+
+The market side is git for your market (adr 0023): **main** (what's proven), a **branch** (a bet on one change from main, buyer, promise or price, with a **prediction**: a number by a date), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a payment folds a branch into main). A first message to someone is a **first touch**.
 
 ## Retired words
 

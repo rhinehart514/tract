@@ -96,12 +96,17 @@ export interface BranchDraft {
   buyer?: string;
   promise?: string;
   price?: string;
+  // A different version of the product (docs/adr/0032): what it is on this branch.
+  version?: string;
   find: string;
 }
 export const BRANCH_FIELDS = ["buyer", "promise", "price"] as const;
-export const startBranch = (file: string, draft: BranchDraft): { page: string; card: string; changes: (typeof BRANCH_FIELDS)[number] } => {
+export const startBranch = (file: string, draft: BranchDraft): { page: string; card: string; changes: (typeof BRANCH_FIELDS)[number] | "version" } => {
   const changes = BRANCH_FIELDS.filter((f) => draft[f]?.trim());
-  if (changes.length !== 1) throw new GtmError("A branch changes one thing from main, so the two compare: give a buyer, a promise or a price, just one.", 422, "one_change");
+  const version = !!draft.version?.trim();
+  // A different product is one change that carries its own promise, and its buyer and price if they move too.
+  if (version && !draft.promise?.trim()) throw new GtmError("A different version of the product makes its own promise: give promise with version (and buyer or price if they change too).", 422, "version_promise");
+  if (!version && changes.length !== 1) throw new GtmError("A branch changes one thing from main, so the two compare: give a buyer, a promise or a price, just one.", 422, "one_change");
   if (!draft.find.trim()) throw new GtmError("Say who to look for on the branch, in the buyer's words.", 422, "no_find");
   let page = "";
   let card = "";
@@ -139,7 +144,7 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer }];
     if (back !== main) swap(d, back);
   });
-  return { page, card, changes: (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
+  return { page, card, changes: version ? "version" : (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
 };
 
 // A person writes a branch's prediction: its bet's words and the test that decides it, on that

@@ -34,6 +34,7 @@ export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hint
   get_in_flight: { primitive: "read", hints: read },
   get_branches: { primitive: "read", hints: read },
   get_offer: { primitive: "read", hints: read },
+  get_product: { primitive: "read", hints: read },
   get_subjects: { primitive: "read", hints: read },
   get_architecture: { primitive: "read", hints: read },
   get_signals: { primitive: "read", hints: read },
@@ -72,6 +73,8 @@ export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hint
   propose_same_subject: { primitive: "propose", hints: add },
   // Adds what was heard and keeps what was there; only `drop` takes a step out.
   propose_work: { primitive: "propose", hints: { ...add, destructiveHint: true } },
+  // Adds to the thinking; only `drop` takes an area out.
+  propose_product: { primitive: "propose", hints: { ...add, destructiveHint: true } },
   propose_code_change: { primitive: "propose", hints: add },
   record_outcome: { primitive: "propose", hints: set },
   record_reading: { primitive: "propose", hints: add },

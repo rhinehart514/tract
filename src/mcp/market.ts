@@ -46,13 +46,14 @@ export const registerMarketTools = (server: McpServer, gtm: Gtm, people: PeopleS
     {
       title: "Read main and its branches",
       description:
-        "Main and every branch (a bet on a buyer, promise or price). Leads with what waits on the person (decisions, first first) and how their predictions have done (calibration). Each branch has its people (how many reached asked, told, tried, paid, and who, with their words when this connection may read the product's people), what came back by its refs, its prediction against that and its count over time, drafts that can't go out, and what Tract would recommend: keep, kill or merge. Each branch's card is its own card on the board: pass it as add_signal's card to put a person you found on that branch, and as suggest_asset's card for its copy.",
+        "Main and every branch (a bet on a buyer, promise or price; one with version is a different version of the product). Leads with what waits on the person (decisions, first first) and how their predictions have done (calibration). Each branch has its people (how many reached asked, told, tried, paid, and who, with their words when this connection may read the product's people), what came back by its refs, its prediction against that and its count over time, drafts that can't go out, and what Tract would recommend: keep, kill or merge. Each branch's card is its own card on the board: pass it as add_signal's card to put a person you found on that branch, and as suggest_asset's card for its copy.",
       inputSchema: z.object({ product: z.string() }),
       _meta: { ui: { resourceUri: BRANCHES_VIEW }, "ui/resourceUri": BRANCHES_VIEW },
     },
     async ({ product }) => {
       const mine = await people.allows(product, true);
       const { result: r, branches: bs } = await branchesResult(gtm, product, mine);
+      const { versions } = await gtm.becoming.raw(product);
       // What an agent reads (and a terminal shows): what waits first, then every branch with the
       // fields it always had, plus its people and count over time.
       const forAgent = {
@@ -62,7 +63,7 @@ export const registerMarketTools = (server: McpServer, gtm: Gtm, people: PeopleS
         link: r.link,
         branches: bs.map((b) => {
           const lane = r.lanes.find((l) => l.id === b.id);
-          return { id: b.id, name: b.name, main: b.main, open: b.open, status: b.status, promise: b.offer.promise, price: b.offer.price, buyers: b.offer.audiences.map((a) => a.who), card: b.finding?.card ?? null, prediction: b.prediction, people: b.people, stages: b.stages, results: b.results, n: b.n, since: b.since, verdict: b.verdict.says, directional: b.verdict.directional, mergeable: b.mergeable, recommend: b.recommend, blocked: lane?.blocked ?? null, series: b.series, persons: lane?.persons ?? null, morePeople: lane?.morePeople ?? 0 };
+          return { id: b.id, name: b.name, main: b.main, open: b.open, status: b.status, promise: b.offer.promise, ...(versions.some((v) => v.id === b.id) ? { version: versions.find((v) => v.id === b.id)?.is } : {}), price: b.offer.price, buyers: b.offer.audiences.map((a) => a.who), card: b.finding?.card ?? null, prediction: b.prediction, people: b.people, stages: b.stages, results: b.results, n: b.n, since: b.since, verdict: b.verdict.says, directional: b.verdict.directional, mergeable: b.mergeable, recommend: b.recommend, blocked: lane?.blocked ?? null, series: b.series, persons: lane?.persons ?? null, morePeople: lane?.morePeople ?? 0 };
         }),
         ...(mine ? { untrusted: r.untrusted } : { personsNote: "This connection works on another product, so persons are left out." }),
       };

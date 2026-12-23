@@ -208,11 +208,7 @@ export function Proposed({ item }: { item: GateItem }) {
       {item.diff?.map((d) => (
         <dl key={d.label} className="space-y-0.5 text-[13px]">
           <dt className="text-xs text-muted-foreground">{d.label}</dt>
-          {d.was.trim() ? (
-            <dd className="break-words text-muted-foreground line-through decoration-muted-foreground/50">{d.was}</dd>
-          ) : (
-            <dd className="text-xs text-muted-foreground">Nothing yet</dd>
-          )}
+          {d.was.trim() ? <dd className="break-words text-muted-foreground line-through decoration-muted-foreground/50">{d.was}</dd> : null}
           <dd className="break-words text-foreground">{d.now}</dd>
         </dl>
       ))}

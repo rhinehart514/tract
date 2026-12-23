@@ -20,7 +20,7 @@ live, how to see a change running, and the traps earlier sessions fell into.
 - **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
   in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
 
-For the longer story read, in order: [intent.md](intent.md) (what Tract is: an agent environment whose first job is git for your market) and
+For the longer story read, in order: [intent.md](intent.md) (what Tract is: where a person works out what their product should become, and every agent builds and sells that same product) and
 [done.md](done.md) (what v1 needs, step by step), [README](../README.md), [architecture.md](architecture.md) (where
 it's going), [product-map.md](product-map.md) (the sections and their status), then
 [exploration.md](exploration.md) before proposing what Tract should become.
@@ -47,6 +47,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/core/layout.ts` | Tidy: the board as a bento of section regions, each a loose cluster of its groups ([adr 0022](adr/0022-sections-are-regions.md)). |
 | `src/core/sections.ts`, `web/src/views/board/SectionSheet.tsx` | How each section is doing (its band on the board) and the section's sheet: numbers, steps, blind spots, Explore / Observe / Measure ([adr 0021](adr/0021-sections-say-how-they-are-doing.md)). |
 | `src/core/work.ts`, `src/truth/work.ts`, `src/mcp/work.ts` | How buyers work: a job's steps, what each source said, which version leads, an agent's view of where to enter, and what to ask next ([adr 0031](adr/0031-how-buyers-work.md)). No screen yet; `tract work` prints it. |
+| `src/core/becoming.ts`, `src/core/productmethod.ts`, `src/truth/becoming.ts`, `src/mcp/product.ts` | What the product is and could become: the mission and the line every agent starts from, areas now and then, ideas kept and turned down, and which branches are a different version ([adr 0032](adr/0032-what-the-product-becomes.md)). The method agents follow has one copy, `productmethod.ts`. No screen yet; `tract product` prints it. |
 | `src/core/lists.ts`, `web/src/views/board/List.tsx` | A card's list: the finds pinned to it as a count and a table, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, popover, sheet, tooltip...). `patterns/` holds shared patterns. |
 | `web/src/views/dev/Gallery.tsx` | Every component in its states at `#/dev`, screenshotted by `e2e/gallery.spec.ts`. |

@@ -51,11 +51,11 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
 // names the run the agent's writes are grouped under.
-const TOOLS = ["begin_run", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
+const TOOLS = ["begin_run", "get_product", "propose_product", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
 // The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
 // Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
 // What a start may call: the reads it judges from, and the writes the goal needs. None says yes for the person.
-export const START_TOOLS = ["list_products", "get_portfolio", "start_product", "get_offer", "get_architecture", "propose_architecture", "propose_offer_change", "propose_claim_change", "comment_on_board", "draw_line", "branch_from_main", "get_branches", "get_checks"];
+export const START_TOOLS = ["list_products", "propose_product", "get_portfolio", "start_product", "get_offer", "get_architecture", "propose_architecture", "propose_offer_change", "propose_claim_change", "comment_on_board", "draw_line", "branch_from_main", "get_branches", "get_checks"];
 const READERS = ["Read", "Grep", "Glob"];
 // Board runs, research included, can look outside: search the web and read a page. Both only read,
 // and their output passes through the untrusted-content hook (outsideHook) before the model sees it.
@@ -92,6 +92,8 @@ const SAYS: Record<string, string> = {
   get_shipped: "Reading what shipped",
   begin_run: "Starting the run",
   propose_work: "Noting how buyers work",
+  get_product: "Reading what the product is becoming",
+  propose_product: "Thinking about what the product could be",
   get_openings: "Looking for openings",
   comment_on_board: "Leaving a comment",
   group_notes: "Grouping notes into an idea",

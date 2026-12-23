@@ -31,6 +31,9 @@ import { registerRelationshipTools } from "./relationships.ts";
 import { registerClaimTools } from "./claims.ts";
 import { registerWorkTools } from "./work.ts";
 import { workLine } from "../core/work.ts";
+import { registerProductTools } from "./product.ts";
+import { NOTHING_YET, productLine } from "../core/becoming.ts";
+import { PRODUCT_METHOD } from "../core/productmethod.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
@@ -46,7 +49,7 @@ const ARCH_LATEST = 8;
 import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
-const INSTRUCTIONS = `Tract holds a product's go-to-market in its .tract file, like git for your market: main is what's proven (the offer, facts tied to the code, the board) and each branch is a bet on a buyer, promise or price. Real people's replies, asks and payments by ?ref are the checks. The person watches every change live in the Tract app.
+const INSTRUCTIONS = `Tract is where a person works out what their product should become, and every agent they run builds and sells that same product. The .tract file in the repo holds it: the line (what the product is today and what it's becoming), main (what's proven: the offer, facts tied to the code, the board) and branches, each a bet on a different version of the product, or on a buyer, promise or price. Real people's replies, asks and payments by ?ref are the checks. The person watches every change live in the Tract app.
 
 Every tool works on the product of the repo you're in when you leave product out; name another by its id or name.
 
@@ -59,7 +62,8 @@ Every tool sits on one of four primitives; its title starts with it:
 Jobs, and the tools that do them:
 - Any task: get_in_flight, then begin_run (what was asked, and the branch). Do the work, get_checks, end_run.
 - Start a product (no .tract file yet, or an empty board): call start_product before any other tool, then the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
-- Try a different buyer, promise or price: branch_from_main, one change. Main stays as it is.
+- Think about what the product is or could be, what's missing, or whether an idea is good: get_product with how: true says how, then propose_product saves it. Before deciding what to build, get_product.
+- Try a different version of the product, or another buyer, promise or price: branch_from_main, one change. Main stays as it is.
 - Find people for a branch: one add_signal with signals (up to 25), each with their exact words and source_url, and card set to the branch's id.
 - Write copy (a post, the hero, an email, a first touch): get_channels for limits; before a community, get_communities and record_community_rule; then suggest_asset. A first touch answers their post: get_signals for it and their words, and pass its id in replies. It is their words or a pointer to them and one question: no link, pitch or ref.
 - Fix red copy: suggest_asset again under the same asset_id. Never edit the .tract file.
@@ -224,6 +228,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerClaimTools(server, gtm, { who, logRun: run });
   registerSubjectTools(server, gtm, { who, logRun: run });
   registerWorkTools(server, gtm, { who, runOf, logRun: run });
+  registerProductTools(server, gtm, { who, runOf, logRun: run });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
@@ -309,7 +314,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     },
   );
 
-  // Slash commands in Claude Code: /mcp__tract__start, /mcp__tract__status, /mcp__tract__ship and /mcp__tract__think.
+  // Slash commands in Claude Code: /mcp__tract__start, /mcp__tract__status, /mcp__tract__ship, /mcp__tract__think and /mcp__tract__product.
   server.registerPrompt("start", { title: "Start Tract for this repo", description: "The goal and the checks that say it's done: main drafted from what the code does (not a template README or the landing page's claims), the first board and a first branch. You pick the path; get_checks with started: true says what's missing." }, () => ({
     messages: [
       {
@@ -347,6 +352,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     { title: "Think on the board", description: "Openings first, then conflicts, then drift: Claude reads what people asked, what's true and what you've been building, and puts what it finds on the board for you to keep or undo." },
     () => ({
       messages: [{ role: "user" as const, content: { type: "text" as const, text: THINK_STEPS } }],
+    }),
+  );
+
+  server.registerPrompt(
+    "product",
+    { title: "Think about what the product could become", description: "What it is today and what it could turn into, its areas now and then, and one of them taken all the way down. Claude pushes the idea and tries to break it; the line waits for your yes." },
+    () => ({
+      messages: [{ role: "user" as const, content: { type: "text" as const, text: PRODUCT_METHOD } }],
     }),
   );
 
@@ -855,7 +868,8 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       current.set(product, id);
       // What's known of how the buyers work, so every job can add to it. A file that can't be read says so elsewhere.
       const learn = workLine(await gtm.work.read(product).catch(() => []));
-      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), ...(learn ? { learn } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
+      const line = productLine(await gtm.becoming.raw(product).catch(() => NOTHING_YET), branch);
+      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), ...(line ? { product: line } : {}), ...(learn ? { learn } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
     },
   );
 
@@ -984,13 +998,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Start a branch from main",
       description:
-        "Draft a branch from main: a new GTM that copies main's board and changes one thing, its buyer, its promise or its price (give exactly one), with one card of its own whose find says who to look for, in the buyer's own words. Main stays open and stays the product's offer. The branch has no prediction: the person writes it. Tract finds people for the new card right away; nothing is sent and no one is contacted.",
+        "Draft a branch from main: a new GTM that copies main's board and changes one thing, its buyer, its promise or its price (give exactly one), or tries a different version of the product (version, with the promise it makes, and its buyer and price if they change too), with one card of its own whose find says who to look for, in the buyer's own words. Main stays open and stays the product's offer. The branch has no prediction: the person writes it. Tract finds people for the new card right away; nothing is sent and no one is contacted.",
       inputSchema: z.object({
         product: z.string(),
         name: z.string().min(1).max(60).describe("A short name a person would say: who or what it bets on, like \"Landlords\" or \"At $19\"."),
         buyer: z.string().min(3).max(120).optional().describe("A different group of buyers, in plain words."),
         promise: z.string().min(10).max(200).optional().describe("A different promise to the same buyer."),
         price: z.string().min(1).max(80).optional().describe("A different price for the same offer."),
+        version: z.string().min(10).max(240).optional().describe("What the product is on this branch, in one plain sentence, when these buyers need something different from what main sells. Give promise with it."),
         find: z.string().min(10).max(300).describe("Who to look for: people who said they have the problem, in the words they'd use."),
         enters: z.object({ work: z.string().max(60), step: z.string().max(40) }).optional().describe("The step of the buyers' job this branch enters at (get_subjects, work): its results then tell you whether that's the place to enter."),
         agent: z.string().default("agent"),
@@ -1000,14 +1015,16 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       const as = who(agent);
       // Looked up first, so a wrong step stops the branch before it's made.
       if (enters && !(await gtm.work.read(product)).some((w) => w.id === enters.work && w.steps.some((s) => s.id === enters.step))) throw new GtmError(`No step “${enters.step}” in “${enters.work}”. get_subjects lists each job's steps under work. No branch was made.`, 400, "unknown_step");
+      if (draft.version) await gtm.becoming.checkVersion(product, draft.version);
       const b = await gtm.truth.startBranch(product, draft);
+      if (draft.version) await gtm.becoming.setVersion(product, b.page, draft.version, as);
       if (enters) await gtm.work.change(product, { work: enters.work, tries: { branch: b.page, step: enters.step } }, as);
-      await gtm.activity.record(product, { page: b.page, who: as, kind: "page", said: `Branched “${draft.name.trim()}” from main: its own ${b.changes}`, run: await runOf(product, as) });
+      await gtm.activity.record(product, { page: b.page, who: as, kind: "page", said: `Branched “${draft.name.trim()}” from main: ${b.changes === "version" ? "a different version of the product" : `its own ${b.changes}`}`, run: await runOf(product, as) });
       await gtm.observe(product, as);
       // Its card's list fills every day from now on: the half-hourly pass picks it up right away (it has
       // never run), and a day whose budget is spent just tries again the next.
       await gtm.setJob(product, b.card, { on: true, every: "day" });
-      return text({ page: b.page, card: b.card, changes: b.changes, next: "Main stays open. People for the card are found next; the person writes the branch's prediction." });
+      return text({ page: b.page, card: b.card, changes: b.changes, next: "Main stays open. People for the card are found next; the person writes the branch's prediction.", ...(b.changes === "buyer" ? { ask: "This sells main's product, and its promise, to someone new. If these buyers need a different product, start it as a version instead." } : {}) });
     },
   );
 
