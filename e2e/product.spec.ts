@@ -55,6 +55,11 @@ test("an agent proposes what the product becomes, and only the person's yes puts
   await expect(page.getByText(BECOMES).first()).toBeVisible();
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${RUN_DIR}product-line-phone.png` });
+  // From the phone's Product sheet, Decide brings that item up, whichever one was showing.
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "What it could become" }).click();
+  await page.getByRole("button", { name: "Decide" }).click();
+  await expect(page.getByRole("region", { name: "Waiting on you" }).getByText(BECOMES)).toBeInViewport();
   await page.setViewportSize({ width: 1440, height: 900 });
   await panel.getByRole("button", { name: /^(Yes|Accept|Approve|Agree|Keep)/ }).first().click();
 
@@ -144,6 +149,14 @@ test("the Product view: asks for the thinking, then shows it as a shape, a chang
   await expect(view.getByRole("region", { name: "Tenants" }).getByRole("heading")).toBeInViewport();
   await shot("open-phone");
   await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Only an idea turned down, with no line or parts: it still shows.
+  writeFileSync(FILE, before);
+  await call("propose_product", { ideas: [{ says: "A marketplace of landlords", does: "fights", why: "They don't want to meet other landlords.", is: "turned-down" }] });
+  await page.goto("/#/p/strelva");
+  await page.reload();
+  await view.getByRole("radio", { name: "Versions" }).click();
+  await expect(view.getByRole("region", { name: "Turned down" })).toBeVisible();
 
   // Nothing thought through yet: one button asks for it.
   writeFileSync(FILE, before);

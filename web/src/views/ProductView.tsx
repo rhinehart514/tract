@@ -229,6 +229,7 @@ export function ProductView({
   const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "branches"));
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
   const [productOpen, setProductOpen] = useState(false);
+  const [deckJump, setDeckJump] = useState<{ id: string } | null>(null);
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
   // Replaying the day: the board as it was after one write, read-only, until Esc.
@@ -2341,7 +2342,12 @@ export function ProductView({
         void askAbout([], ask, asked);
         saidAsked(asked);
       }}
-      onDecide={() => (setProductOpen(false), openInbox(lineWaits?.id ?? null))}
+      onDecide={() => {
+        setProductOpen(false);
+        openInbox(lineWaits?.id ?? null);
+        // On a phone what waits is a deck, at the top of the page.
+        if (lineWaits) setDeckJump({ id: lineWaits.id });
+      }}
       onOpenBranch={(id) => {
         if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
         setProductOpen(false);
@@ -2781,7 +2787,7 @@ export function ProductView({
         {/* Every item that waits, the bet too (its Write it goes to the sentence just below), so the
             deck's count is the one on the product's tab. */}
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
-          <InboxDeck product={ws.product} items={queue} cleared={cleared} bet={bet} onChanged={onReload} actions={gateActions} />
+          <InboxDeck jump={deckJump} product={ws.product} items={queue} cleared={cleared} bet={bet} onChanged={onReload} actions={gateActions} />
         </section>
         <div className="shrink-0 border-b border-border px-4 py-3">
           <button type="button" onClick={() => setProductOpen(true)} className="flex h-10 w-full items-center gap-2 rounded-item px-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-selection">

@@ -86,7 +86,7 @@ export function Product({
   const area = read.areas.find((a) => a.id === picked) ?? null;
   const pick = (id: string) => setPicked((was) => (was === id ? null : id));
   // The empty view asks for the thinking itself; a view with parts has them to click.
-  const none = !line && !read.areas.length;
+  const none = !line && !read.areas.length && !read.ideas.length && !read.versions.length;
 
   return (
     <div role="region" aria-label="Product" className="@container h-full overflow-y-auto overscroll-contain bg-canvas">
