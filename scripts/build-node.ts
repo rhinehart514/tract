@@ -3,7 +3,7 @@
 // dist/cli.js sits one folder under the root, like src/cli.ts, so every `new URL("../…", import.meta.url)`
 // still lands on the same file (bin/, dist/web/). The app itself is built by `pnpm build` into dist/web.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,9 +28,4 @@ for (const f of files(dist)) {
   });
   if (next !== text) writeFileSync(f, next);
 }
-// tsc copies only code: the pages the MCP server serves (MCP Apps views) go beside their module.
-const src = join(root, "src");
-const pages = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? pages(join(dir, e.name)) : e.name.endsWith(".html") ? [join(dir, e.name)] : []));
-for (const f of pages(src)) copyFileSync(f, join(dist, f.slice(src.length + 1)));
-
 process.stdout.write(`dist/: compiled, ${rewritten} file URL${rewritten === 1 ? "" : "s"} pointed at .js\n`);
