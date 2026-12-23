@@ -7,7 +7,7 @@
 // The look is an agent log in a design tool: your words in a soft block, Claude's work as quiet lines
 // on a thin rail, and the board change as one line of card names. No boxes inside boxes.
 
-import { Check, ChevronDown, ChevronRight, FileCode2, GitBranch, Globe, Hash, Inbox, LayoutGrid, Lightbulb, Loader2, Map as MapIcon, PenLine, Plug, Quote, ShieldCheck, Target, Undo2, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, FileCode2, GitBranch, Globe, Hash, Inbox, LayoutGrid, Lightbulb, Working, MapIcon, PenLine, Plug, Quote, ShieldCheck, Target, Undo2, type IconType } from "@/components/ui/icons";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRequest, AgentRun, Architecture, BoardChange } from "@core/types.ts";
@@ -43,8 +43,8 @@ export interface LocalLine {
   text: string;
 }
 
-const ICONS: Record<string, LucideIcon> = { draft: PenLine, bet: Target, next: ChevronRight, think: Lightbulb, "catch-up": Globe, tidy: LayoutGrid };
-const iconOf = (id: string): LucideIcon => ICONS[id] ?? (id.startsWith("wait:") ? Inbox : ChevronRight);
+const ICONS: Record<string, IconType> = { draft: PenLine, bet: Target, next: ChevronRight, think: Lightbulb, "catch-up": Globe, tidy: LayoutGrid };
+const iconOf = (id: string): IconType => ICONS[id] ?? (id.startsWith("wait:") ? Inbox : ChevronRight);
 
 const sqlMs = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
 const DAY = 24 * 60 * 60 * 1000;
@@ -131,12 +131,12 @@ function You({ text, on }: { text: string; on: string[] }) {
 
 // Claude's side of a turn: a dot on a thin rail, who and when, then its work.
 // `tract`: Tract itself speaking (an ask nothing has picked up yet), not an agent: a quiet dot, never live.
-function Agent({ who, at, live, meta, tract, children }: { who: string; at: string; live?: boolean; meta?: string | null; tract?: boolean; children: React.ReactNode }) {
+function Agent({ who, at, meta, tract, children }: { who: string; at: string; meta?: string | null; tract?: boolean; children: React.ReactNode }) {
   const when = at ? ago(at) : "";
   return (
     <div className="relative pl-4">
       <span className="absolute top-[17px] bottom-0 left-[3px] w-px bg-border" aria-hidden="true" />
-      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : "bg-claude", live && !tract && "animate-pulse")} aria-hidden="true" />
+      <span className={cn("absolute top-[5px] left-0 size-[7px] rounded-full", tract ? "bg-muted-foreground/50" : "bg-claude")} aria-hidden="true" />
       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>
         {when && <span className="tabular-nums">{when === "now" ? "just now" : when}</span>}
@@ -148,7 +148,7 @@ function Agent({ who, at, live, meta, tract, children }: { who: string; at: stri
 }
 
 // What a step was, as an icon: the board, the code, finds, a connected tool, a number, or writing.
-const stepIcon = (step: string): LucideIcon => {
+const stepIcon = (step: string): IconType => {
   if (/code|repo/i.test(step)) return FileCode2;
   if (/find|proof|quote/i.test(step)) return Quote;
   if (/number|count/i.test(step)) return Hash;
@@ -161,7 +161,7 @@ const stepIcon = (step: string): LucideIcon => {
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.round(ms / 60_000)}m`);
 
 // A small round mark on the rail, the shape every row in the timeline shares.
-function Mark({ icon: Icon, live }: { icon: LucideIcon; live?: boolean }) {
+function Mark({ icon: Icon, live }: { icon: IconType; live?: boolean }) {
   return (
     <span className={cn("relative z-raised grid size-5 shrink-0 place-items-center rounded-full bg-background ring-1", live ? "ring-claude/50" : "ring-border")}>
       <Icon className={cn("size-3", live ? "text-claude" : "text-muted-foreground")} aria-hidden="true" />
@@ -200,7 +200,7 @@ function Steps({ steps, live, ms }: { steps: string[]; live: boolean; ms: number
                   {s}
                   {now && "…"}
                 </span>
-                {now ? <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" /> : <Check className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
+                {now ? <Working className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : <Check className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
               </li>
             );
           })}
@@ -216,7 +216,7 @@ function Thinking({ label }: { label: string }) {
     <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
       <span className="flex gap-0.5" aria-hidden="true">
         {[0, 150, 300].map((d) => (
-          <span key={d} className="size-1 animate-pulse rounded-full bg-muted-foreground/60" style={{ animationDelay: `${d}ms` }} />
+          <span key={d} className="size-1 rounded-full bg-muted-foreground/60" />
         ))}
       </span>
       {label}
@@ -308,7 +308,7 @@ export function Thread({
   now: number;
   // Something you opened on purpose that sits above the thread (the bet while you write it).
   pinned?: React.ReactNode;
-  // What waits on you: it leads the thread, right above the conversation, never across an empty gap.
+  // What waits on you: it leads the thread at the top of the rail, the conversation right under it.
   waiting?: React.ReactNode;
   busy: boolean;
   onCard: (ids: string[]) => void;
@@ -342,7 +342,8 @@ export function Thread({
 
   // A thread reads from the bottom: open there, and follow what's new while you're near it.
   const box = useRef<HTMLDivElement>(null);
-  const near = useRef(true);
+  // What waits on you leads the thread, so with something waiting it opens at the top.
+  const near = useRef(!waiting);
   const last = entries.at(-1);
   const tail = last?.kind === "ask" ? `${last.r.status}-${last.r.steps.length}-${last.run?.changes.length ?? 0}` : last?.key;
   useLayoutEffect(() => {
@@ -368,7 +369,7 @@ export function Thread({
     return (
       <>
         <You text={r.asked || r.instruction} on={labels(r.selection)} />
-        <Agent who={unheard ? "Tract" : whoOf(r.agent || (runner ?? ""))} tract={unheard} at={r.createdAt} live={live || r.status === "open"} meta={r.status === "done" || r.status === "failed" ? costOf(r)?.replace(/^Cost /, "") : null}>
+        <Agent who={unheard ? "Tract" : whoOf(r.agent || (runner ?? ""))} tract={unheard} at={r.createdAt} meta={r.status === "done" || r.status === "failed" ? costOf(r)?.replace(/^Cost /, "") : null}>
           {r.status === "open" &&
             (r.id !== newestOpen ? (
               <p className="flex items-center gap-2.5 text-xs text-muted-foreground">
@@ -418,7 +419,7 @@ export function Thread({
 
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="flex min-h-full flex-col justify-end gap-6 px-4 pt-4 pb-3">
+      <div className={cn("flex min-h-full flex-col gap-6 px-4 pb-3", waiting ? "pt-0" : "justify-end pt-4")}>
         {waiting && <div className="-mx-4 -mb-2">{waiting}</div>}
         {pinned}
         {entries.length + sending.length > 0 && (
@@ -448,7 +449,7 @@ export function Thread({
             {sending.map((x) => (
               <motion.li key={`sending-${x.id}`} initial={calm ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }} className="space-y-2.5">
                 <You text={x.text} on={labels(x.on)} />
-                <Agent who="Claude" at="" live>
+                <Agent who="Claude" at="">
                   <Thinking label="Sending to Claude" />
                 </Agent>
               </motion.li>
@@ -502,7 +503,7 @@ export function Thread({
               {suggestions.slice(0, 3).map((s) => {
                 const Icon = iconOf(s.id);
                 return (
-                  <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex h-7 max-w-[24ch] shrink-0 items-center gap-1.5 rounded-full bg-background px-2.5 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
+                  <button key={s.id} type="button" onClick={() => onSuggest(s)} className="flex h-7 max-w-full shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs text-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-selection">
                     <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate">{s.label}</span>
                   </button>

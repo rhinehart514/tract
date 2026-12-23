@@ -7,7 +7,7 @@
 // Claude sits below (AgentThread).
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, CornerDownLeft, Plus, Route, X } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CornerDownLeft, Plus, Route, X } from "@/components/ui/icons";
 import type { ActivityEntry, Area, Claim, NodeStatus, Quote, Workspace } from "@core/types.ts";
 import { Tooltip } from "@/components/ui/tooltip";
 import { agentColor } from "@/lib/faces";
@@ -113,7 +113,7 @@ export function CardPanel({
         aside={
           working ? (
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-claude">
-              <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-claude" aria-hidden="true" />
+              <span className="size-1.5 shrink-0 rounded-full bg-claude" aria-hidden="true" />
               <span className="truncate">{working}</span>
             </span>
           ) : null

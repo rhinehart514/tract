@@ -1,7 +1,7 @@
 // The small pieces of a product's view: writing a note in place, the add buttons, the
 // empty board, and the loading shape.
 
-import { Plus } from "lucide-react";
+import { Plus } from "@/components/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, AssetKind } from "@core/types.ts";
 import { ConnectAgent } from "@/components/patterns/ConnectAgent";

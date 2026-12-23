@@ -3,7 +3,7 @@
 // ← goes back, Esc finishes. When it's done (or skipped), you're on the board.
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, X } from "@/components/ui/icons";
 import { useEffect, useState, type ReactNode } from "react";
 import { useKeys } from "@/hooks/useKeys";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";

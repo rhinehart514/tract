@@ -27,11 +27,21 @@ export interface BranchCopy {
   state: "fix" | "read" | "ready" | "draft" | "sent";
   // Why it can't go out, for `fix`; the day it went out, for `sent`.
   note: string;
+  // The words as they'd read, the newest version waiting for you first, and who they go to: the finds
+  // it answers, and an email's address.
+  words: string;
+  replies: number[];
+  to: string | null;
+  // One message filled in for many people: read and approved in its own panel, not here.
+  many: boolean;
 }
 const NEEDS: BranchCopy["state"][] = ["fix", "read", "ready", "draft", "sent"];
 const needsYou = (c: BranchCopy): boolean => c.state === "fix" || c.state === "read" || c.state === "ready";
+// Words written to someone that nobody approved yet: a check you have to read past stopped the yes, or
+// you're still writing. Not counted as waiting on you, but the branch stays on Send until it's settled.
+export const unfinished = (c: BranchCopy): boolean => c.state === "draft" && c.replies.length > 0 && c.words.trim() !== "";
 
-type CopyIn = Pick<Asset, "id" | "gtm" | "title" | "suggested" | "approved" | "delivered" | "published" | "hash"> & { items: Pick<Asset["items"][number], "delivered">[] };
+type CopyIn = Pick<Asset, "id" | "gtm" | "title" | "suggested" | "approved" | "delivered" | "published" | "hash" | "shown" | "replies" | "to"> & { items: Pick<Asset["items"][number], "delivered">[] };
 
 // Every branch's copy, by branch id, what needs you first.
 export const copyByBranch = (checks: Pick<GtmCheck, "level" | "asset" | "detail">[], assets: CopyIn[], pages: { id: string }[]): Record<string, BranchCopy[]> => {
@@ -48,7 +58,7 @@ export const copyByBranch = (checks: Pick<GtmCheck, "level" | "asset" | "detail"
     // New words for a page already published wait for your yes, so they come before "sent".
     const state: BranchCopy["state"] = why !== undefined ? "fix" : a.delivered || allGone ? "sent" : a.suggested && !a.suggested.stale ? "read" : sentOn ? "sent" : a.approved ? "ready" : "draft";
     const note = state === "fix" ? (why ?? "") : state === "sent" && sentOn ? shortDay(sentOn) : a.items.length ? `${gone} of ${a.items.length} sent` : "";
-    (out[page] ??= []).push({ id: a.id, title: a.title.trim() || a.suggested?.title.trim() || "Untitled", state, note });
+    (out[page] ??= []).push({ id: a.id, title: (state === "read" && (a.suggested?.shown?.title ?? a.suggested?.title)?.trim()) || a.title.trim() || a.suggested?.title.trim() || "Untitled", state, note, words: (state === "read" || !a.shown.body.trim() ? (a.suggested?.shown?.body ?? a.suggested?.body) : null) ?? a.shown.body, replies: a.replies, to: a.to, many: a.items.length > 0 });
   }
   for (const list of Object.values(out)) list.sort((a, b) => NEEDS.indexOf(a.state) - NEEDS.indexOf(b.state));
   return out;
@@ -63,13 +73,14 @@ export const stepsOf = (b: Branch, copy: BranchCopy[] = [], looking?: "open" | "
   const people = Math.max(b.people, b.found);
   const sent = b.since !== null || copy.some((c) => c.state === "sent");
   const mine = copy.filter(needsYou);
+  const half = copy.filter(unfinished).length;
   const settled = b.status === "killed" || b.status === "merged";
   const steps: BranchStep[] = [
     { id: "predict", label: "Predict", done: written, fact: written && p ? `${p.pass} by ${shortDay(p.by)}` : p ? "Half written" : "You say what you expect" },
     { id: "find", label: "Find people", done: people > 0, fact: looking === "running" ? "Looking now" : people ? `${count(people, "person", "people")} found` : looking ? "Waiting for an agent" : "Your agent finds them" },
-    { id: "send", label: "Send", done: sent, fact: mine.length ? `${count(mine.length, "draft needs", "drafts need")} you` : b.stages.told ? `${count(b.stages.told, "person", "people")} told` : sent ? `${copy.filter((c) => c.state === "sent").length || 1} out` : "You approve each one" },
+    { id: "send", label: "Send", done: sent, fact: mine.length ? `${count(mine.length, "draft needs", "drafts need")} you` : half ? `${count(half, "draft", "drafts")} to finish` : b.stages.told ? `${count(b.stages.told, "person", "people")} told` : sent ? `${copy.filter((c) => c.state === "sent").length || 1} out` : "You approve each one" },
     { id: "result", label: "Result", done: b.verdict.tone === "ahead" || settled, fact: sent || b.n > 0 ? (p?.of ? `${b.n} of ${p.of}` : count(b.n, "result", "results")) : written && p ? `Scored ${shortDay(p.by)}` : "Scored on its date" },
   ];
-  const now: StepId | null = settled ? null : b.recommend ? "result" : !written ? "predict" : !people && !sent ? "find" : mine.length || !sent ? "send" : "result";
+  const now: StepId | null = settled ? null : b.recommend ? "result" : !written ? "predict" : !people && !sent ? "find" : mine.length || half || !sent ? "send" : "result";
   return { steps, now };
 };

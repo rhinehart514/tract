@@ -4,7 +4,7 @@
 // server are wired to no-ops, except the ones a component owns (Gate's buttons), so don't
 // press those against a real board.
 
-import { Plus, Settings } from "lucide-react";
+import { Plus, Settings } from "@/components/ui/icons";
 import { useState, type ReactNode } from "react";
 import type { ArchNode, GateItem } from "@core/types.ts";
 import { Blur } from "@/components/patterns/BlurField";

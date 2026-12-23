@@ -44,6 +44,10 @@ const RowSchema = z.object({
   people: z.string().nullable().describe("Where people stand with it, counts only: \"3 asked · 1 paid\". get_relationships has who."),
   measured: z.object({ n: z.number(), of: z.number() }).optional().describe("Steps on the board something measures, of all its steps."),
   promise: z.string().optional().describe("What it promises buyers."),
+  branches: z
+    .array(z.object({ id: z.string(), name: z.string(), pass: z.string(), n: z.number(), of: z.number().nullable(), by: z.string(), since: z.string().nullable(), series: z.array(z.object({ on: day, n: z.number() })) }))
+    .optional()
+    .describe("The branches running, main too once it predicts something: what each predicts (pass, by) and where it stands (n of `of`)."),
 }) satisfies z.ZodType<PortfolioRow>;
 
 const RefSchema = z

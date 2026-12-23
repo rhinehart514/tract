@@ -15,7 +15,7 @@
  */
 
 import { Tabs } from "@base-ui/react/tabs";
-import { Check } from "lucide-react";
+import { Check } from "@/components/ui/icons";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -28,9 +28,9 @@ export interface Step<T extends string = string> {
 }
 
 // Steps you can open in any order. `current` is the one to do now; `value` is the one open.
-export function Stepper<T extends string>({ label, steps, value, current, onValueChange, children }: { label: string; steps: Step<T>[]; value: T; current: T | null; onValueChange: (value: T) => void; children: ReactNode }) {
+export function Stepper<T extends string>({ label, steps, value, current, onValueChange, className, children }: { label: string; steps: Step<T>[]; value: T; current: T | null; onValueChange: (value: T) => void; className?: string; children: ReactNode }) {
   return (
-    <Tabs.Root value={value} onValueChange={(v) => onValueChange(v as T)} data-slot="stepper" data-open={value === steps[0]?.value ? "first" : value === steps.at(-1)?.value ? "last" : "middle"} className="min-w-0">
+    <Tabs.Root value={value} onValueChange={(v) => onValueChange(v as T)} data-slot="stepper" data-open={value === steps[0]?.value ? "first" : value === steps.at(-1)?.value ? "last" : "middle"} className={cn("min-w-0", className)}>
       <Tabs.List aria-label={label} className="flex">
         {steps.map((s, i) => (
           <Tabs.Tab
@@ -48,9 +48,9 @@ export function Stepper<T extends string>({ label, steps, value, current, onValu
                   s.value === current ? "bg-primary text-primary-foreground" : s.done ? "bg-success/15 text-success" : "text-muted-foreground ring-1 ring-border ring-inset",
                 )}
               >
-                {s.done && s.value !== current ? <Check className="size-3" strokeWidth={3} aria-hidden="true" /> : i + 1}
+                {s.done && s.value !== current ? <Check className="size-3" weight="bold" aria-hidden="true" /> : i + 1}
               </span>
-              {i < steps.length - 1 && <span className={cn("h-px flex-1", s.done ? "bg-success/50" : "bg-border")} aria-hidden="true" />}
+              {i < steps.length - 1 && <span className="h-px flex-1 bg-border" aria-hidden="true" />}
             </span>
             <span className={cn("mt-2 block text-sm font-medium", s.value !== current && !s.done && "text-muted-foreground")}>
               {s.title}

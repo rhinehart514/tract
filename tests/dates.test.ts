@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { daysLeft, localDay, readDate, suggestBet } from "../src/core/dates.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dayOf, daysLeft, localDay, momentOf, readDate, shortDay, suggestBet } from "../src/core/dates.ts";
+import { after } from "../src/core/thread.ts";
 import { daysLeftOf } from "../src/core/decide.ts";
 
 describe("Typed dates", () => {
@@ -56,5 +57,30 @@ describe("Today and days left", () => {
     expect(daysLeft("2026-12-01", new Date(2026, 11, 6))).toBe(-5);
     expect(daysLeft("", new Date())).toBeNull();
     expect(daysLeft("not a date", new Date())).toBeNull();
+  });
+});
+
+// The database stamps UTC with no zone. Read as local, someone found minutes before you wrote to them
+// looked like they had answered since, and what went out in the evening was dated tomorrow.
+describe("a stored time", () => {
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "America/New_York";
+  });
+  afterAll(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it("is read as UTC and shown as the person's own day", () => {
+    expect(momentOf("2026-12-23 04:55:00")).toBe(Date.UTC(2026, 11, 23, 4, 55));
+    expect(dayOf("2026-12-23 04:55:00")).toBe("2026-12-22");
+    expect(shortDay("2026-12-23 04:55:00", new Date("2026-12-23T04:56:00Z"))).toBe("Dec 22");
+    expect(dayOf("2026-12-23")).toBe("2026-12-23");
+    expect(momentOf("soon")).toBeNull();
+  });
+
+  it("orders a find in database time against a message in ISO time", () => {
+    expect(after({ side: "said", on: "2026-12-23 04:55:00" }, { side: "sent", on: "2026-12-23T04:56:00.000Z" })).toBe(false);
   });
 });

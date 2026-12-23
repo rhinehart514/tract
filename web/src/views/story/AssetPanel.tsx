@@ -4,7 +4,7 @@
 // The words live in the .tract file, so every change is a git diff. A swap or cut you make
 // by hand can become a rule, so the next draft makes it too.
 
-import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, FileText, GitPullRequest, Trash2 } from "@/components/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { factsToConfirm, fixFirst, type Verdict } from "@core/checks.ts";
 import type { ReplyBatch } from "@core/replies.ts";
@@ -111,6 +111,7 @@ export function AssetPanel({
   threads = {},
   facts = [],
   requests,
+  runner,
   onAsk,
   onChanged,
   onDeleted,
@@ -134,6 +135,8 @@ export function AssetPanel({
   facts?: Claim[];
   // This product's requests to Claude: its meaning check and the Gmail draft show from these.
   requests: AgentRequest[];
+  // The agent that would put an email in Gmail drafts. With none, opening Gmail yourself comes first.
+  runner: string | null;
   onAsk: (instruction: string, asked: string) => void;
   onChanged: () => void;
   onDeleted: () => void;
@@ -741,7 +744,7 @@ export function AssetPanel({
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
               {asset.kind === "email" && (
-                <Button disabled={!approved || Boolean(gmail)} onClick={() => void toGmail()}>
+                <Button variant={runner ? "default" : "outline"} disabled={!approved || Boolean(gmail)} onClick={() => void toGmail()}>
                   {gmail ? "Putting it in Gmail…" : failed ? "Try Gmail again" : "Put it in Gmail drafts"}
                 </Button>
               )}
@@ -749,7 +752,7 @@ export function AssetPanel({
                 <Copy /> {copied ? "Copied" : "Copy text"}
               </Button>
               {asset.kind === "email" && approved && (
-                <Button variant="ghost" render={<a href={gmailComposeUrl(to, reads.title, out(reads.body))} target="_blank" rel="noreferrer" />}>
+                <Button variant={runner ? "ghost" : "default"} className={cn(!runner && "-order-1")} render={<a href={gmailComposeUrl(to, reads.title, out(reads.body))} target="_blank" rel="noreferrer" />}>
                   <ExternalLink /> Open in Gmail
                 </Button>
               )}

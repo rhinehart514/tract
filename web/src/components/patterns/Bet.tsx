@@ -284,7 +284,7 @@ export function BetCard({ product, bet: typed, gtm, onChanged, onEdit, counters 
           </div>
           {!dead && !picking && (
             <div className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-              {auto && <span className="mt-[7px] size-1.5 shrink-0 animate-pulse rounded-full bg-success" aria-hidden="true" />}
+              {auto && <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />}
               <span className="min-w-0 flex-1 pt-1">{sourceWords}</span>
               {auto ? (
                 <button type="button" disabled={busy} onClick={() => save({ ...typed, primary: "" })} className="shrink-0 pt-1 outline-none hover:text-foreground focus-visible:underline">

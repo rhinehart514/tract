@@ -18,7 +18,7 @@
 import { bento } from "@core/layout.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { animate, AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
-import { MousePointer2, Plus, StickyNote, X } from "lucide-react";
+import { MousePointer2, Plus, StickyNote, X } from "@/components/ui/icons";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { faceName, frameOf } from "@core/shapes.ts";
 import type { Area, ArchEdge, BoardFrame, NodeKind } from "@core/types.ts";
@@ -1613,7 +1613,7 @@ function CompactFace({ label, figure, face, k, h, room, on, working = null }: { 
             <Icon className="size-3.5" />
           </span>
         ) : null}
-        {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-claude" />}
+        {face?.running && <span title="Claude fills it" className="absolute top-1 right-1 size-1.5 rounded-full bg-claude" />}
         <span className="flex min-w-0 flex-col justify-center">
           <span className={cn("block text-xs leading-4 text-foreground", shape === "statement" ? "font-semibold" : shape === "bubble" ? "italic" : "font-medium", nameLines >= 3 ? "line-clamp-3" : nameLines === 2 ? "line-clamp-2" : "truncate")}>{shape === "bubble" ? `“${unquote(faceName(label))}”` : faceName(label)}</span>
           {line && lines >= 2 && (

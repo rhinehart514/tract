@@ -4,7 +4,7 @@
 // its groups and its lines stay as they are.
 
 import { EMPTY_CANVAS, noteId, type CanvasNode, type JsonCanvas } from "@core/scratch.ts";
-import { X } from "lucide-react";
+import { X } from "@/components/ui/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";

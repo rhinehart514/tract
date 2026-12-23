@@ -198,6 +198,15 @@ describe("Approving words that go out", () => {
     expect(quoted.checks.find((c) => c.id === "claims_reworded")?.ok).toBe(true);
   });
 
+  it("never calls a person's own words, said back to them, a claim of yours", () => {
+    const claims = [{ id: "by-email", text: "Owners approve by email and never need an account", status: "verified" }] as never;
+    const ctx = { channel: "email" as const, audience: "default", claims, rules: [], evidence: [], firstTouch: true };
+    const ok = (body: string) => checkCopy({ to: "", subject: "", title: "", body }, ctx).checks.find((c) => c.id === "claims_contradict")?.ok;
+    expect(ok("You said clients approve in Slack, in email and in calls. Which one bites you most?")).toBe(true);
+    // Answering them is a claim again.
+    expect(ok("You said clients approve by email, but we do it in Slack.")).toBe(false);
+  });
+
   it("never calls the product's own promise a contradiction of its facts", () => {
     const claims = [{ id: "no-creds", text: "The agent never handles a client's credentials.", status: "verified" }] as never;
     const promise = "Your agent can build each client exactly what they need. Strelva lets you sell it to the next fifty, safely.";

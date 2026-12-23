@@ -1,7 +1,7 @@
 // One thing to type somewhere else (a slash command, a terminal command, a line to say to an agent),
 // in mono because it's typed exactly, with Copy beside it. Copy says "Copied" for a moment.
 
-import { Check, Copy } from "lucide-react";
+import { Check, Copy } from "@/components/ui/icons";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ export function CopyLine({ text, label, className }: { text: string; label?: str
     return () => window.clearTimeout(t);
   }, [copied]);
   return (
-    <div className={cn("flex min-w-0 items-center gap-1 rounded-tile bg-surface py-1 pr-1 pl-3 ring-1 ring-border", className)}>
+    <div className={cn("flex min-w-0 items-center gap-1 rounded-tile bg-muted py-1 pr-1 pl-3", className)}>
       <code className="min-w-0 flex-1 text-left font-mono text-xs break-words text-foreground" aria-label={label}>
         {text}
       </code>

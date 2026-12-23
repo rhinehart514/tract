@@ -5,7 +5,7 @@
 // optional /s/settings|start), so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
+import { ChevronDown, FileX, LayoutList, Plus, Settings } from "@/components/ui/icons";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDecision } from "@core/decide.ts";
 import { useLiveEvents } from "@/hooks/useLiveEvents";

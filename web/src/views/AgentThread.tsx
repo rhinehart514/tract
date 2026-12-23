@@ -3,7 +3,7 @@
 // selection's rundown, whose buttons ask through the same composer. Follow-ups carry
 // the conversation.
 
-import { ArrowUp, Check, ChevronDown, FileCode2, GitBranch, Hash, Loader2, Map as MapIcon, Plug, Quote, RotateCw, ShieldCheck, CircleStop, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, FileCode2, GitBranch, Hash, Working, MapIcon, Plug, Quote, RotateCw, ShieldCheck, CircleStop, X } from "@/components/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRequest, Architecture } from "@core/types.ts";
 import { ConnectAgent } from "@/components/patterns/ConnectAgent";
@@ -87,7 +87,7 @@ function Steps({ steps, live }: { steps: string[]; live: boolean }) {
                   <StepIcon step={s} />
                 </span>
                 <span className={cn("min-w-0 flex-1 truncate", now ? "text-foreground" : "text-muted-foreground")}>{s}</span>
-                {now ? <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : <Check className="size-3.5 shrink-0 text-foreground" />}
+                {now ? <Working className="size-3.5 shrink-0 text-muted-foreground" /> : <Check className="size-3.5 shrink-0 text-foreground" />}
               </li>
             );
           })}

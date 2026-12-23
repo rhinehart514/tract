@@ -76,10 +76,11 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   await page.reload();
   const lane = page.getByRole("group", { name: "Branch: Landlords" });
   await expect(lane.getByText("New buyer: Landlords with 5 to 20 units")).toBeVisible();
-  await expect(lane.getByText("Same promise and price as main")).toBeVisible();
+  // Only what it changes: what it shares is on main, right above.
+  await expect(lane.getByText(/^New (promise|price):/)).toHaveCount(0);
   await lane.getByRole("tab", { name: /^Result/ }).click();
   await expect(lane.getByText("Nothing has gone out yet.")).toBeVisible();
-  await expect(page.getByRole("group", { name: /^Main: / }).getByText(/^For /)).toBeVisible();
+  await expect(page.getByRole("group", { name: /^Main: / }).getByText("Buyer", { exact: true })).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-branches.png` });
 
   // The prediction: the number and what it counts are what gets scored, and Save saves it.

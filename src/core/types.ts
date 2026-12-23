@@ -213,6 +213,9 @@ export interface PortfolioRow {
   measured?: { n: number; of: number };
   // What it promises buyers, for a product with no prediction to read yet.
   promise?: string;
+  // The branches running, each with its prediction and where it stands; main among them once it predicts
+  // something. Absent while main is the only one.
+  branches?: { id: string; name: string; pass: string; n: number; of: number | null; by: string; since: string | null; series: { on: string; n: number }[] }[];
 }
 
 export interface Offer {

@@ -167,4 +167,9 @@ describe("what each branch waits on", () => {
       ["call", "Keep or kill ended?"],
     ]);
   });
+
+  it("asks main for a prediction only when nothing else is running", () => {
+    expect(branchItems([page("main", null)], "main", [], TODAY).map((t) => t.id)).toEqual(["bet"]);
+    expect(branchItems([page("main", null), page("new", null)], "main", [], TODAY).map((t) => t.id)).toEqual(["bet-new"]);
+  });
 });

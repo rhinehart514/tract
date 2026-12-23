@@ -1,6 +1,6 @@
 // How a connected tool's numbers show: the amount, which way it moved, its recent shape.
 
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "@/components/ui/icons";
 import type { Reading } from "@core/types.ts";
 import { cn } from "@/lib/utils";
 

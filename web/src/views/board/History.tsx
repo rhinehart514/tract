@@ -2,7 +2,7 @@
 // point: your own edits step back in order; a change of Claude's goes with every change it made
 // after it, and your cards stay as you left them.
 
-import { Bot, Undo2, User } from "lucide-react";
+import { Bot, Undo2, User } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { cn, sinceShort } from "@/lib/utils";
 

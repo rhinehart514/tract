@@ -26,6 +26,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | area pastels | One dot or tag per card or frame, never a fill on a card. A section's region is the one exception: a faint tint (16%) so the board reads as areas (adr 0022) |
 | primary = foreground | The one solid pill per screen |
 | success / warning / destructive | Desaturated; dots and short labels only |
+| `--face-*` pairs | People only: the dithered tile made from a name (`Face`) |
 
 Radius by role, one rule (tokens in `styles.css`): what you can pick up or that floats is `panel`
 (18px: a card on the board, the bar, the editor, a panel above the bar); what sits inside one is `tile`

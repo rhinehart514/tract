@@ -7,7 +7,7 @@
 // Pure: no Node imports (docs/adr/0017).
 
 import { targetOf } from "./bet.ts";
-import { suggestBet } from "./dates.ts";
+import { dayOf as day, suggestBet } from "./dates.ts";
 import type { JobRun } from "./lists.ts";
 import { countOf, measureOf, type OutcomeKind } from "./outcomes.ts";
 import { stageOf, type Relationship, type RelationshipStage } from "./relationships.ts";
@@ -67,6 +67,8 @@ export interface BranchPerson {
   // What they said and where, from the first find of theirs on this branch.
   said: string | null;
   url: string | null;
+  // Every find of theirs on this branch: a draft that answers one is written to them.
+  finds: number[];
 }
 
 // How many quotes a branch shows, newest first.
@@ -114,7 +116,6 @@ export interface Branch {
 }
 
 const RANK: Record<RelationshipStage, number> = { asked: 0, told: 1, tried: 2, paid: 3, left: 4 };
-const day = (s: string): string => s.slice(0, 10);
 // "2027-02-01" as "Feb 1".
 const shortDay = (s: string): string => new Date(`${day(s)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const daysBetween = (from: string, to: string): number => Math.round((Date.parse(day(to)) - Date.parse(day(from))) / 86_400_000);
@@ -226,10 +227,11 @@ export const branchesOf = (input: BranchInput): Branch[] => {
       const steps = r.steps.filter(here);
       const stage = stageOf(steps);
       if (!stage) return [];
-      const sig = steps.find((st) => st.ref.signal !== undefined)?.ref.signal;
+      const finds = [...new Set(steps.flatMap((st) => (st.ref.signal !== undefined ? [st.ref.signal] : [])))];
+      const sig = finds[0];
       const f = sig !== undefined ? input.finds?.get(sig) : undefined;
       const reached = steps.filter((st) => st.stage === stage).map((st) => day(st.on)).sort()[0] ?? day(steps[0]?.on ?? input.today);
-      return [{ id: r.entity?.id !== undefined ? String(r.entity.id) : `p${i}`, name: r.entity?.name || f?.source || "Someone", stage, on: reached, said: f && !f.dropped ? f.quote || f.title : null, url: f?.url ?? r.entity?.url ?? null }];
+      return [{ id: r.entity?.id !== undefined ? String(r.entity.id) : `p${i}`, name: r.entity?.name || f?.source || "Someone", stage, on: reached, said: f && !f.dropped ? f.quote || f.title : null, url: f?.url ?? r.entity?.url ?? null, finds }];
     });
     persons.sort((a, b) => RANK[b.stage] - RANK[a.stage] || b.on.localeCompare(a.on));
 
