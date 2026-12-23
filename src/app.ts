@@ -64,6 +64,8 @@ import { INDEX, placesNamed } from "./core/distribution.ts";
 import { fillInstruction, fillPrefix, jobKey, listCounts, parseJob, type Job, type JobRun, type ListInfo, type ListRow } from "./core/lists.ts";
 import { isWebUrl } from "./core/ref.ts";
 import { createWork, type WorkBook } from "./truth/work.ts";
+import { becomingIn, changeProduct, checkLine, checkMission, checkVersion, LineIn, MissionIn, setVersion, type ProductChange } from "./truth/becoming.ts";
+import { lineChanges, readBecoming, type Becoming, type BecomingRead, type LineChange, type MissionChange } from "./core/becoming.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
@@ -197,6 +199,15 @@ export interface Gtm {
   setThingsLayout(product: string, moves: Record<string, [number, number]>): Promise<Things["layout"]>;
   // How each group of buyers works, as agents have learned it (docs/adr/0031).
   work: WorkBook;
+  // What the product is and could become (docs/adr/0032). A mission or line given to `change` waits for the person's yes.
+  becoming: {
+    raw(product: string): Promise<Becoming>;
+    read(product: string): Promise<BecomingRead>;
+    change(product: string, c: ProductChange & { line?: LineChange; mission?: MissionChange }, why: string, by: string): Promise<{ proposals: number[]; now: BecomingRead }>;
+    // A branch is this version of the product. `checkVersion` refuses one before its branch is made.
+    checkVersion(product: string, is: string): Promise<void>;
+    setVersion(product: string, branch: string, is: string, by: string): Promise<void>;
+  };
   // The product's subjects, each with what references it and the company record it matches by domain.
   subjects(product: string): Promise<SubjectView[]>;
   // Every product as the weekly review sees it: its bet, its test, its number, what's due.
@@ -336,6 +347,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const { from = "", into = "" } = p.payload as { from?: string; into?: string };
       return `“${named.get(from) ?? from}” and “${named.get(into) ?? into}” are the same`;
     }
+    if (p.kind === "mission") return `the mission: ${(p.payload as { says?: string }).says ?? ""}`;
+    if (p.kind === "line") return `what the product is becoming: ${(p.payload as { becomes?: string }).becomes ?? ""}`;
     const offer = await truth.offer(p.product);
     if (p.kind === "offer") {
       const named = new Map((await truth.subjects(p.product)).map((x) => [x.id, x.name]));
@@ -1216,6 +1229,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         const { from = "", into = "" } = pr.payload as { from?: string; into?: string };
         return `“${named.get(from) ?? from}” and “${named.get(into) ?? into}” are the same: keep “${named.get(into) ?? into}”`;
       }
+      if (pr.kind === "mission") return `The mission: ${(pr.payload as { says?: string }).says ?? ""}`;
+      if (pr.kind === "line") return thought.line ? "Change what your product is becoming?" : "Is this what your product is becoming?";
       return offerTitle(offerDiff(pr), offerGtm(pr));
     };
     // An offer proposal's lines as they read now and as accepting it would make them, on the GTM it names.
@@ -1223,7 +1238,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const g = (pr.payload as { gtm?: string }).gtm;
       return g ? (offer.gtms.find((x) => x.id === g)?.name ?? g) : null;
     };
-    const offerDiff = (pr: Proposal): NonNullable<GateItem["diff"]> => (pr.kind === "offer" ? offerLines(pr.payload, offer, named) : []);
+    const thought = becomingIn(await truth.fileOf(product));
+    const offerDiff = (pr: Proposal): NonNullable<GateItem["diff"]> => (pr.kind === "offer" ? offerLines(pr.payload, offer, named) : pr.kind === "line" ? lineChanges(LineIn.parse(pr.payload), thought.line) : pr.kind === "mission" && thought.mission ? [{ label: "Mission", was: thought.mission.says, now: MissionIn.parse(pr.payload).says }] : []);
     for (const pr of open.filter((x) => x.kind !== "fact" && x.kind !== "claim")) {
       const diff = offerDiff(pr);
       items.push({ id: `proposal-${pr.id}`, kind: "proposal", title: title(pr), sub: [agentWord(pr.proposedBy), pr.rationale].filter((x) => x.trim()).join(": "), ref: { proposal: pr.id }, ...(diff.length ? { diff } : {}) });
@@ -1340,6 +1356,33 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       return { hash: said.hash, product: s.product, person: ["person", "inbound", "community"].includes(s.kind) || who?.kind === "person", name: who?.kind === "person" ? who.name : null };
     },
   });
+  const readProduct = async (product: string): Promise<BecomingRead> => {
+    const [file, pages, bs, proposals, signals] = await Promise.all([truth.fileOf(product), truth.pages(product), branchesFor(product, localDay()), truth.proposals(product), signal.signals({ product })]);
+    const open = (kind: Proposal["kind"]) => proposals.find((p) => p.kind === kind && p.status === "open")?.payload;
+    const [waiting, mission] = [open("line"), open("mission")];
+    return readBecoming(becomingIn(file), { main: mainOf(pages.pages), branches: bs.map((b) => ({ id: b.id, name: b.name, status: b.status })), waiting: waiting ? LineIn.parse(waiting) : null, waitingMission: mission ? MissionIn.parse(mission) : null, signals });
+  };
+  const becoming: Gtm["becoming"] = {
+    raw: async (product) => becomingIn(await truth.fileOf(product)),
+    read: readProduct,
+    async change(product, { line, mission, ...c }, why, by) {
+      const file = await truth.fileOf(product);
+      const saves = c.areas?.length || c.drop?.length || c.dive || c.ideas?.length;
+      if (!line && !mission && !saves) throw new GtmError("Nothing to save: give a mission, a line, areas, a dive or ideas.", 400, "invalid");
+      // These first: one that's refused saves nothing.
+      if (mission) checkMission(file, mission);
+      if (line) checkLine(file, line);
+      if (saves)
+        await changeProduct(file, c, by, async (id) => {
+          const s = await signal.signal(id).catch(() => null);
+          return s?.product === product && s.evidenceId ? ((await evidence.find(s.evidenceId))?.hash ?? null) : null;
+        });
+      const proposed = [...(mission ? [await truth.propose(product, "mission", { ...mission }, why, by)] : []), ...(line ? [await truth.propose(product, "line", { ...line }, why, by)] : [])];
+      return { proposals: proposed.map((p) => p.id), now: await readProduct(product) };
+    },
+    checkVersion: async (product, is) => checkVersion(await truth.fileOf(product), is),
+    setVersion: async (product, branch, is, by) => setVersion(await truth.fileOf(product), branch, is, by),
+  };
   // A template's items still to go out that leave one of its {item.…} names empty. The verdict reads
   // the first item; this reads the rest.
   const itemLines = (title: string, body: string, items: Asset["items"]): string[] =>
@@ -1639,9 +1682,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     async started(product) {
       const [offer, board] = await Promise.all([truth.offer(product), truth.architecture(product)]);
       await Promise.all([links.settle(board.nodes.flatMap((n) => (n.url ? [n.url] : []))), previews.settle(await pageProofs(product))]);
-      const [c, bs] = await Promise.all([checks(product), branchesFor(product)]);
+      const [c, bs, thought] = await Promise.all([checks(product), branchesFor(product), readProduct(product)]);
       const branches = bs.map((b) => ({ main: b.main, name: b.name, card: b.finding?.card ?? null, prediction: b.prediction }));
-      return judgeStart(startInputOf({ offer, board, branches, checks: c.checks, files: startFiles(await truth.repoOf(product)) }));
+      return judgeStart(startInputOf({ offer, board, branches, checks: c.checks, becoming: thought, files: startFiles(await truth.repoOf(product)) }));
     },
     async offerNow(product) {
       await previews.settle(await pageProofs(product));
@@ -1767,6 +1810,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
     subjects: (product) => subjects(product),
     work,
+    becoming,
 
     async workspace(product) {
       const architecture = await truth.architecture(product);

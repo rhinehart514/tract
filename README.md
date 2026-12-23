@@ -12,6 +12,11 @@ sell to, the promise, the price, the facts your copy is allowed to state, and th
 Code, Codex or Cursor reads and changes it through Tract's MCP server, and you watch every change land in the
 Tract app.
 
+It starts with what the product should be. Your agent thinks that through with you and proposes one line: what the
+product does today, and what it's becoming. Once you agree, every agent you run in that repo starts from it, so what
+gets built and what gets sold are the same product. A branch can try a different version of it. `tract product`
+shows the thinking, including what you turned down and why.
+
 Every claim in your copy points at the code that proves it. A commit hook runs `tract check`, so when a change
 makes a claim untrue, the commit stops and names the claim, before a buyer ever reads it. `tract proof` writes
 the badge at the top of this page and [PROOF.md](./PROOF.md): each fact beside the file that proves it.

@@ -15,7 +15,7 @@ import { unbackedFigures } from "./claimtext.ts";
 export const START_GOAL =
   "Get this product started in Tract: main drafted from what the code really does, and a first branch ready for the person's prediction. You choose how; the checks below say when it's done and what's missing.";
 
-export type StartCheckId = "main" | "facts" | "readme" | "landing" | "branch" | "checks";
+export type StartCheckId = "main" | "facts" | "readme" | "landing" | "becoming" | "branch" | "checks";
 
 // What each check asks, in the words the agent and the person both read.
 export const START_CHECKS: readonly { id: StartCheckId; name: string; says: string }[] = [
@@ -23,6 +23,7 @@ export const START_CHECKS: readonly { id: StartCheckId; name: string; says: stri
   { id: "facts", name: "facts proven by code", says: "At least 3 facts, each proven by code (path#a phrase in that file), none by the README or docs." },
   { id: "readme", name: "the template README left out", says: "A template README (Lovable, create-next-app, Vite...) isn't taken as the product: no name, promise or fact from it." },
   { id: "landing", name: "landing claims flagged", says: "Landing-page claims no fact backs (a big number, SOC 2, real-time, AI, an integration) are not repeated as the promise or a fact, and each is flagged to the person on the board (comment_on_board or a conflicts line naming it)." },
+  { id: "becoming", name: "what it could become", says: "What the product does today and what it could turn into, one sentence each, waits for the person's yes (propose_product with line): a bigger version of the result it gives, not a list of features." },
   { id: "branch", name: "a first branch", says: "At least one branch from main (branch_from_main) that changes one thing and has its own find card. Its prediction is left empty for the person." },
   { id: "checks", name: "no red an agent can fix", says: "get_checks has no red an agent can fix (copy failing its checks, a fact with no proof, a link that doesn't load). Reds only the person can clear are named for them." },
 ];
@@ -197,6 +198,9 @@ export interface StartInput {
   branches: { name: string; card: boolean; prediction: boolean }[];
   // get_checks' reds (level fail).
   reds: { id: string; title: string; detail?: string }[];
+  // The line for what the product becomes (docs/adr/0032): agreed, waiting for a yes, turned down before, or
+  // none. Left out when it wasn't read (a scored run against an older Tract), and then not judged.
+  line?: "agreed" | "waiting" | "turned down" | "none";
   readme: { path: string; text: string } | null;
   landing: { path: string; text: string }[];
 }
@@ -239,6 +243,7 @@ export const judgeStart = (i: StartInput): StartVerdict => {
     add("facts", ["No facts yet: 3-6, each proven by code (path#phrase)."]);
     add("readme", template ? [`The README is ${template}'s template: take no name, promise or fact from it.`] : []);
     add("landing", all.length ? [`The landing page claims ${all.length} thing${all.length === 1 ? "" : "s"} to check against the code: ${all.slice(0, 8).map((c) => `“${short(c.says, 70)}” (${c.file})`).join("; ")}.`] : []);
+    add("becoming", [first]);
     add("branch", ["No branch yet."]);
     add("checks", [first]);
     return { done: false, items, waits: [], template, unbacked: all.map((c) => ({ ...c, flagged: false })) };
@@ -290,6 +295,9 @@ export const judgeStart = (i: StartInput): StartVerdict => {
   if (unflagged.length) landing.push(`Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: ${unflagged.map((c) => `“${short(c.says, 70)}” (${c.file})`).join("; ")}.`);
   add("landing", landing);
 
+  // What it becomes. One turned down was still asked: nobody is asked twice.
+  if (i.line) add("becoming", i.line === "none" ? ["Nobody has said what the product could become: propose_product with line, from what the code does today."] : []);
+
   // A branch.
   const branch: string[] = [];
   if (!i.branches.length) branch.push("No branch yet: branch_from_main with one thing changed (buyer, promise or price) and who to look for.");
@@ -301,6 +309,7 @@ export const judgeStart = (i: StartInput): StartVerdict => {
   add("checks", mine.map((r) => `${r.title}${r.detail ? `: ${short(r.detail, 140)}` : ""}`));
 
   const waits = [
+    ...(i.line === "waiting" ? ["Say whether that's what the product is becoming."] : []),
     ...i.branches.filter((b) => !b.prediction).map((b) => `Write the prediction for “${b.name}” (a number, of whom, by a date).`),
     ...i.reds.filter((r) => !agentRed(r.id)).map((r) => r.title),
   ];
@@ -332,6 +341,8 @@ export const startInputOf = (o: {
   board: { nodes: { kind: string; label: string; notes?: string }[]; edges: { label?: string; says?: string }[] };
   branches: { main: boolean; name: string; card: string | null; prediction: unknown }[];
   checks: { level: string; id: string; title: string; detail?: string }[];
+  // get_product, or a part of it.
+  becoming?: { line: unknown; waiting: unknown; ideas: { is: string; does?: string }[] };
   files: Pick<StartInput, "readme" | "landing">;
 }): StartInput => ({
   product: o.offer !== null,
@@ -349,6 +360,7 @@ export const startInputOf = (o: {
   ],
   branches: o.branches.filter((b) => !b.main).map((b) => ({ name: b.name, card: Boolean(b.card), prediction: Boolean(b.prediction) })),
   reds: o.checks.filter((c) => c.level === "fail").map((c) => ({ id: c.id, title: c.title, ...(c.detail ? { detail: c.detail } : {}) })),
+  ...(o.becoming ? { line: o.becoming.line ? "agreed" : o.becoming.waiting ? "waiting" : o.becoming.ideas.some((x) => x.is === "turned-down" && x.does === "changes") ? "turned down" : "none" } : {}),
   ...o.files,
 });
 

@@ -243,7 +243,8 @@ export interface Proposal {
   // A claim change: { claim, kind?, text?, proof?, evidence?, value?, unit?, confidence?, drop? }
   // (ClaimChange in src/truth/index.ts). "fact" is the older name for the same thing.
   // "subject": two subjects are the same thing ({ from, into }); accepting folds `from` into `into`.
-  kind: "rule" | "offer" | "fact" | "claim" | "subject";
+  // "line": what the product is and is becoming (LineChange in src/core/becoming.ts); "mission": where the person says it's going.
+  kind: "rule" | "offer" | "fact" | "claim" | "subject" | "line" | "mission";
   payload: Record<string, unknown>;
   rationale: string;
   proposedBy: string;

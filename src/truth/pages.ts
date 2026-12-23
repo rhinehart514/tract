@@ -96,12 +96,17 @@ export interface BranchDraft {
   buyer?: string;
   promise?: string;
   price?: string;
+  // A different version of the product (docs/adr/0032): what it is on this branch.
+  version?: string;
   find: string;
 }
 export const BRANCH_FIELDS = ["buyer", "promise", "price"] as const;
-export const startBranch = (file: string, draft: BranchDraft): { page: string; card: string; changes: (typeof BRANCH_FIELDS)[number] } => {
+export const startBranch = (file: string, draft: BranchDraft): { page: string; card: string; changes: (typeof BRANCH_FIELDS)[number] | "version" } => {
   const changes = BRANCH_FIELDS.filter((f) => draft[f]?.trim());
-  if (changes.length !== 1) throw new GtmError("A branch changes one thing from main, so the two compare: give a buyer, a promise or a price, just one.", 422, "one_change");
+  const version = !!draft.version?.trim();
+  // A different product is one change that carries its own promise, and its buyer and price if they move too.
+  if (version && !draft.promise?.trim()) throw new GtmError("A different version of the product makes its own promise: give promise with version (and buyer or price if they change too).", 422, "version_promise");
+  if (!version && changes.length !== 1) throw new GtmError("A branch changes one thing from main, so the two compare: give a buyer, a promise or a price, just one.", 422, "one_change");
   if (!draft.find.trim()) throw new GtmError("Say who to look for on the branch, in the buyer's words.", 422, "no_find");
   let page = "";
   let card = "";
@@ -139,7 +144,7 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer }];
     if (back !== main) swap(d, back);
   });
-  return { page, card, changes: (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
+  return { page, card, changes: version ? "version" : (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
 };
 
 // A person writes a branch's prediction: its bet's words and the test that decides it, on that
@@ -206,4 +211,6 @@ export const removePage = (file: string, id: string): void =>
     if (i < 0) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
     if (d.page === id) swap(d, (pages[i + 1] ?? pages[i - 1])?.id ?? MAIN_PAGE);
     d.pages = withPages(d).filter((p) => p.id !== id);
+    // Ids come from names: a later branch of the same name must not become this one's version of the product.
+    if (d.becoming) d.becoming.versions = d.becoming.versions.filter((v) => v.id !== id);
   });

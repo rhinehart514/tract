@@ -19,6 +19,10 @@ _Avoid_: variable, placeholder, token
 **Work**:
 One job a group of buyers does, step by step, as agents have learned it: the steps, the roles in it, and an agent's **view** of the step to enter at. Each detail keeps every version it has heard and how (`did`, `usually`, `told`, `written`, `guess`); the best supported one leads. In the `.tract` file's `work` (docs/adr/0031). Never a claim: copy can't state it. The app will call it "how they work".
 
+**Becoming**:
+What the product is and could become (docs/adr/0032), in the `.tract` file's `becoming`: the **mission** (where the person says it's going), the **line** (what it does today, what it's becoming), its **areas** today and then, a **dive** (one area taken all the way down), **ideas** open or turned down, and **versions** (branches where the product is something else). The mission and the line change only on a person's yes. Never a claim: copy can't state it.
+_Avoid_: roadmap, vision, backlog, gap
+
 **Subject**:
 A real thing the go-to-market is about that isn't a person: a group of buyers (audience), a rival, a partner, a channel or a market. Kept once in the `.tract` file's `subjects`, with a stable id, a name, one line about it, external ids where known (a rival's or partner's domain, a channel's id in the distribution index) and `mergedFrom`, the subjects folded into it. Cards, a surface's `audience`, rule scopes (`audience:<id>`) and claims reference it by id; none of them owns it. Editing a card that shows it edits it; deleting the card leaves it. Two that turn out to be one are merged: every reference moves and the old id still resolves. People are never subjects in the file (docs/adr/0002, 0011).
 _Avoid_: entity (that's Live Signal's record of a person or company), object, node

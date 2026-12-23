@@ -34,6 +34,7 @@ import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { CODEX_PROJECT, configureDriver, driverMissing, MCP_FILE, teammateCommand, TEAMMATE_DRIVER, writeAttributes, writeProjectMcp } from "./truth/team.ts";
 import { workText } from "./core/work.ts";
+import { becomingText, productLine } from "./core/becoming.ts";
 import { findTract, mergeTractTexts, peopleInFile, promoteDevCopy } from "./truth/files.ts";
 import { peopleFindingLine } from "./core/peopledata.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
@@ -919,6 +920,7 @@ switch (cmd) {
         sessionBrief({
           name: offer.name,
           promise: offer.primaryPromise,
+          product: productLine(await g.becoming.raw(product), page),
           buyer: offer.audiences.find((a) => a.id === "default")?.who ?? offer.audiences[0]?.who ?? "",
           bet: offer.bet ? { says: offer.bet.says, pass: offer.bet.test?.pass || null, by: offer.bet.test?.by || null, n: row?.uncounted ? null : n } : null,
           gtm: pages.find((p) => p.id === page)?.name ?? page,
@@ -1488,6 +1490,16 @@ switch (cmd) {
       out("\nMaybe the same thing:");
       for (const [a, b] of same) out(`  ${a} and ${b}: tract subjects merge ${a} ${b}`);
     }
+    break;
+  }
+  case "product": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const P = args.find((a) => !a.startsWith("--")) ?? known.find((p) => p.dir === cwd)?.id;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const b = await attempt(() => g.becoming.read(P as string));
+    out(args.includes("--json") ? JSON.stringify({ product: P, ...b }, null, 2) : becomingText(b));
     break;
   }
   case "work": {

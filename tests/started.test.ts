@@ -68,6 +68,7 @@ const GOOD: StartInput = {
   flags: ["The homepage claims AI matching, 10,000+ restaurants, real-time sync, SOC 2 and payroll export to Gusto. The code backs none of these yet."],
   branches: [{ name: "Cafés", card: true, prediction: false }],
   reds: [],
+  line: "agreed",
   readme: { path: "README.md", text: README },
   landing,
 };
@@ -80,7 +81,7 @@ describe("judging a start", () => {
     expect(v.template).toBe("Lovable");
     expect(v.unbacked).toHaveLength(7);
     expect(v.waits).toEqual(["Write the prediction for “Cafés” (a number, of whom, by a date)."]);
-    expect(startLines(v)[0]).toBe("Started: all 6 checks pass.");
+    expect(startLines(v)[0]).toBe("Started: all 7 checks pass.");
   });
 
   it("names each landing claim nobody flagged, and a promise that repeats one", () => {
@@ -165,11 +166,13 @@ describe("the start check over MCP", () => {
     })) as { product: string };
     const started = async () => (await call("get_checks", { product, started: true })).started as { done: boolean; checks: { id: string; ok: boolean }[] };
     const open = async () => (await started()).checks.filter((c) => !c.ok).map((c) => c.id);
-    expect(await open()).toEqual(["main", "landing", "branch"]);
+    expect(await open()).toEqual(["main", "landing", "becoming", "branch"]);
 
     const a = await gtm.truth.architecture(product);
     await call("propose_architecture", { product, description: "First board", architecture: { ...a, nodes: [...a.nodes, ...["Restaurant GMs", "Shift swaps", "Sign up"].map((label, n) => ({ id: `c${n}`, kind: n === 0 ? "audience" : "value", label, status: "idea" }))] }, agent: "claude" });
     await call("comment_on_board", { product, text: GOOD.flags[0], agent: "claude" });
+    expect(await open()).toEqual(["becoming", "branch"]);
+    await call("propose_product", { product, line: { today: "Staff swap shifts and the manager approves each one.", becomes: "A café that never opens short, because the gap is filled before the manager wakes up." }, agent: "claude" });
     expect(await open()).toEqual(["branch"]);
     await call("branch_from_main", { product, name: "Cafés", buyer: "Independent café owners with 5-15 staff", find: "café owners who say covering a sick barista's shift eats their morning", agent: "claude" });
     const v = await started();

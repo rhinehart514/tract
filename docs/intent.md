@@ -1,6 +1,12 @@
 # What Tract is for
 
-Tract is a generative agent environment: a small set of composable primitives (read the market, propose a
+**Tract is where you work out what your product should become, and every agent you run builds and sells that
+same product.** The person says where it's going and agrees one line: what the product is today and what it's
+becoming. Agents think it through with them, start every job from that line, build and sell different versions
+of it as branches, and bring back what real people said, which changes the thinking. The decision is
+[adr 0032](adr/0032-what-the-product-becomes.md).
+
+Underneath, Tract is a generative agent environment: a small set of composable primitives (read the market, propose a
 change, check it, ask the person) exposed through a well-designed agent-computer interface that any agent
 can work in, Claude Code, Codex, Cursor or T3. It is an environment in the full sense: agents observe the
 board and branches, act through MCP tools, and are rewarded by real results by `?ref`, so capabilities are
@@ -9,16 +15,18 @@ capability can approve or send, so people's and agents' surprising uses are safe
 show the desire paths, exaptations get noticed, and we pave the paths people actually walk. Distribution
 for vibe coders is the first job that brings walkers in, not the ceiling.
 
-That first job is git for your market. Main is what you've proven about who buys and why. A branch is a
-bet on a buyer, a promise and a path, with a written prediction. Real people are the test suite: their
+The market side works like git. Main is what you've proven about who buys and why. A branch is a
+bet on a different version of the product, or on a buyer, a promise and a path, with a written prediction. Real people are the test suite: their
 replies, asks and payments are the checks. A payment is the merge.
 
-Read this before proposing what Tract should do next. Every piece of work passes one of two tests, or it
+Read this before proposing what Tract should do next. Every piece of work passes one of three tests, or it
 waits:
 
 > 1. Which branch does this create, check or merge, and which real person's response is the check?
 > 2. Which agent job does this make agents finish more often, faster or more safely, measured on scored
 >    runs before and after?
+> 3. How does this help someone see what their product could become, or keep every agent building and selling
+>    that same product?
 
 The second test never loosens the first job's guardrails: nothing new may approve, send, kill or merge.
 The decision is [adr 0027](adr/0027-agent-environment.md).
@@ -32,7 +40,7 @@ What "done" means against it is [docs/done.md](done.md).
 | Part | What it is | In the code today |
 |---|---|---|
 | What agents see | The `.tract` file, the board and branches, people, checks, activity | MCP read tools, `get_branches` drawn inline (MCP Apps), `get_activity`, `get_in_flight` |
-| What agents can do | Propose, find, draft, record what came back, arrange the board | 53 MCP tools and 4 prompts, and the CLI. Each tool sits on one of the four primitives (`src/mcp/primitives.ts`): its title and annotations say which |
+| What agents can do | Propose, find, draft, record what came back, arrange the board | 55 MCP tools and 5 prompts, and the CLI. Each tool sits on one of the four primitives (`src/mcp/primitives.ts`): its title and annotations say which |
 | What counts as a result | A real person's reply, ask or payment by `?ref`; for an agent's run, the job finished without breaking a guardrail | Outcomes by ref. Agent-only test runs are scored outside the repo, not as a suite Tract runs |
 | The invariant | No capability approves, confirms, sends, kills or merges (adr 0001) | The MCP test enforces tool names. The CLI an agent can run in its own shell isn't held to it yet |
 | Traces | Which tools ran, in what order, toward which job, with no people data | Runs grouped by thread and branch (adr 0025) and the local activity feed. Nothing is opt-in or leaves the machine |
@@ -59,7 +67,9 @@ Tract builds those four. Everything else it borrows or leaves to the agent.
 |---|---|---|
 | Product | A repo with a `.tract` file | The product and its file (adr 0007) |
 | Main | What's proven: the buyer, the promise in their words, the price, the paths that work, who paid. Facts backed by code | The file's base offer, facts, rules |
-| Branch | A bet: buyer × promise × path, with its people, first messages, price and a written prediction ("6 of 20 reply, 1 pays, by Jan 10") | A GTM page with its own offer and bet (adr 0008, 0013) |
+| Mission | Where the person says the product is going, in their words. Optional, and only they change it | The file's `becoming` (adr 0032) |
+| Line | What the product does today and what it's becoming. Every agent starts from it | The file's `becoming` |
+| Branch | A bet: a different version of the product, or a buyer × promise × path, with its people, first messages, price and a written prediction ("6 of 20 reply, 1 pays, by Jan 10") | A GTM page with its own offer and bet (adr 0008, 0013) |
 | Person | Someone who said they have the problem. The unit everything hangs off | A signal's entity, relationships derived on read |
 | Ask | A person asking for something, like an issue | A signal with an ask, grouped by theme |
 | Check | A real person's response against a branch: replied, asked, booked, tried, paid, or said no | Outcomes by ref and relationship stages |

@@ -15,6 +15,7 @@ import { writtenOnly } from "../core/claimtext.ts";
 import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRead } from "./anchors.ts";
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { teammateName } from "./team.ts";
+import { checkLine, checkMission, LineIn, MissionIn, setLine, setMission, turnDownLine } from "./becoming.ts";
 import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, startBranch, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
 import { logTouch, touchesOn, type TouchLine } from "./files.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
@@ -152,7 +153,7 @@ export interface ProductTruth {
   openPage(product: string, id: string): Promise<void>;
   addPage(product: string, name: string, copy: boolean): Promise<string>;
   // A branch drafted from main with one change and one card of its own to find people for; main stays open.
-  startBranch(product: string, draft: BranchDraft): Promise<{ page: string; card: string; changes: "buyer" | "promise" | "price" }>;
+  startBranch(product: string, draft: BranchDraft): Promise<{ page: string; card: string; changes: "buyer" | "promise" | "price" | "version" }>;
   // The person writes a branch's prediction, open or not.
   writePrediction(product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<void>;
   renamePage(product: string, id: string, name: string): Promise<void>;
@@ -649,7 +650,11 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       const offerChange = kind === "offer" ? OfferChange.parse(payload) : null;
       // A GTM or group of buyers that isn't there is refused now, not when a person accepts it.
       if (offerChange?.gtm) applyOfferFields(structuredClone(readDoc(findTract(repo))), offerChange);
-      const body = claimChange ?? merge ?? offerChange ?? RuleChange.parse(payload);
+      const line = kind === "line" ? LineIn.parse(payload) : null;
+      if (line) checkLine(findTract(repo), line);
+      const mission = kind === "mission" ? MissionIn.parse(payload) : null;
+      if (mission) checkMission(findTract(repo), mission);
+      const body = claimChange ?? merge ?? offerChange ?? line ?? mission ?? RuleChange.parse(payload);
       // The same proposal again (an agent's retry, a second pass) replaces the one still open: one
       // decision, with the newest reason, never two of the same.
       const same = await db.one("select id from truth_proposals where product = ? and kind = ? and status = 'open' and payload::jsonb = ?::jsonb order by id limit 1", product, kind, JSON.stringify(body));
@@ -657,6 +662,8 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         const again = await db.one("update truth_proposals set rationale = ?, proposed_by = ? where id = ? returning *", rationale, by, Number(same.id));
         return toProposal(again as Record<string, unknown>);
       }
+      // Only one line, and one mission, waits at a time: a better one takes the place of the last.
+      if (line || mission) await db.run("delete from truth_proposals where product = ? and kind = ? and status = 'open'", product, kind);
       const made = toProposal((await db.one("insert into truth_proposals (product, kind, payload, rationale, proposed_by) values (?, ?, ?, ?, ?) returning *", product, kind, JSON.stringify(body), rationale, by)) as Record<string, unknown>);
       await events.emit({ type: "ProposalMade", product, proposal: made.id });
       return made;
@@ -726,9 +733,23 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
         } else if (p.kind === "subject") {
           const m = SubjectMerge.parse(p.payload);
           await mergeSubjects(p.product, m.from, m.into, p.id);
+        } else if (p.kind === "mission") {
+          const repo = await repoOf(p.product);
+          const mission = MissionIn.parse(p.payload);
+          checkMission(findTract(repo), mission);
+          setMission(findTract(repo), mission, teammateName(repo));
+        } else if (p.kind === "line") {
+          const repo = await repoOf(p.product);
+          const line = LineIn.parse(p.payload);
+          checkLine(findTract(repo), line);
+          setLine(findTract(repo), line, teammateName(repo));
         } else {
           writeOfferFields(readTruth(await repoOf(p.product)), OfferChange.parse(p.payload));
         }
+      }
+      if (decision === "rejected" && p.kind === "line") {
+        const repo = await repoOf(p.product);
+        turnDownLine(findTract(repo), LineIn.parse(p.payload), teammateName(repo));
       }
       await db.run("update truth_proposals set status = ?, decided_at = tract_now() where id = ?", decision, id);
       await events.emit({ type: "ProposalDecided", product: p.product, proposal: p.id, decision, ...(was !== undefined ? { was } : {}) });

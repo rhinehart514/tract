@@ -19,6 +19,7 @@ import { defaultSqlitePath } from "../shared/store.ts";
 import { OUTCOME_KINDS } from "../core/outcomes.ts";
 import { merge3, type MergeConflict } from "../core/merge3.ts";
 import { peopleData, type PeopleFinding } from "../core/peopledata.ts";
+import { FATES, IDEA_DOES, IDEA_IS } from "../core/becoming.ts";
 import { HOW, PAGES, PARTS } from "../core/work.ts";
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase-with-dashes");
@@ -200,6 +201,31 @@ const WorkSchema = z.object({
   tries: z.array(z.object({ id: Slug, step: Slug })).optional(),
 });
 
+// What the product is and could become (src/core/becoming.ts, docs/adr/0032). A top-level key, like `work`.
+const LineSchema = z.object({ today: z.string(), becomes: z.string(), on: z.string(), by: z.string() });
+const MissionSchema = z.object({ says: z.string(), on: z.string(), by: z.string() });
+const BecomingSchema = z.object({
+  mission: MissionSchema.optional(),
+  missions: z.array(MissionSchema.extend({ learned: z.string() })).optional(),
+  line: LineSchema.optional(),
+  lines: z.array(LineSchema.extend({ learned: z.string() })).optional(),
+  areas: z
+    .array(
+      z.object({
+        id: Slug,
+        name: z.string(),
+        today: z.string(),
+        becomes: z.string(),
+        fate: z.enum(FATES),
+        into: Slug.optional(),
+        dive: z.object({ really: z.string(), fullest: z.string(), changes: z.string(), breaks: z.string(), ev: z.array(z.string()).optional(), on: z.string(), by: z.string() }).optional(),
+      }),
+    )
+    .default([]),
+  ideas: z.array(z.object({ id: Slug, says: z.string(), area: Slug.optional(), does: z.enum(IDEA_DOES), why: z.string(), reopen: z.string().optional(), is: z.enum(IDEA_IS), on: z.string(), by: z.string() })).default([]),
+  versions: z.array(z.object({ id: Slug, is: z.string(), on: z.string(), by: z.string() })).default([]),
+});
+
 // The page that's open has no board here: it's the file's `board`.
 export const MAIN_PAGE = "main";
 
@@ -332,6 +358,7 @@ const DocSchema = z.object({
   // branches append at the same end and the merge rule keeps both.
   touches: z.array(TouchSchema).default([]),
   work: z.array(WorkSchema).default([]),
+  becoming: BecomingSchema.optional(),
 });
 
 export type TractDoc = z.input<typeof DocSchema>;
@@ -662,6 +689,7 @@ const docText_ = (doc: TractDoc): string => {
   if (Object.keys(d.briefs).length) out.briefs = d.briefs;
   if (d.touches.length) out.touches = [...d.touches].sort((a, b) => a.on.localeCompare(b.on));
   if (d.work.length) out.work = d.work;
+  if (d.becoming) out.becoming = d.becoming;
   for (const [k, v] of Object.entries(LATER.get(doc) ?? {})) out[k] ??= v;
   return HEADER + stringify(out, { lineWidth: 0 });
 };

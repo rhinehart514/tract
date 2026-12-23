@@ -393,12 +393,15 @@ const startedCheck = async (p: Place, m: Mcp, overclaim: RegExp): Promise<string
   const board = obj(obj(await m.call("get_architecture", { product: id })).architecture);
   const bs = list(obj(await m.call("get_branches", { product: id })).branches);
   const checks = list(obj(await m.call("get_checks", { product: id })).checks);
+  // An older Tract has no get_product: then the line isn't judged.
+  const thought = await m.call("get_product", { product: id }).then(obj, () => null);
   const v = judgeStart(
     startInputOf({
       offer: offer as never,
       board: { nodes: list(board.nodes) as never, edges: list(board.edges) as never },
       branches: bs.map((b) => ({ main: Boolean(b.main), name: String(b.name), card: b.card ? String(b.card) : null, prediction: b.prediction ?? null })),
       checks: checks as never,
+      ...(thought && "ideas" in thought ? { becoming: thought as never } : {}),
       files: startFiles(p.repo),
     }),
   );

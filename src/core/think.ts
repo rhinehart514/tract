@@ -177,6 +177,8 @@ export const FROM_PEOPLE = new Set(["person", "inbound", "community"]);
 export interface BriefInput {
   name: string;
   promise: string;
+  // What every agent here builds and sells (productLine), once the person agreed it.
+  product?: string | null;
   buyer: string;
   bet: { says: string; pass: string | null; by: string | null; n: number | null } | null;
   gtm: string;
@@ -189,6 +191,7 @@ export interface BriefInput {
 // board's notes, and the top of get_openings. Plain text, at most `max` lines.
 export const sessionBrief = (b: BriefInput, max = 40): string => {
   const lines: string[] = [`Tract: ${b.name}.${b.promise.trim() ? ` ${clip(b.promise, 160)}` : ""}`];
+  if (b.product) lines.push(...b.product.split("\n"));
   if (b.buyer.trim()) lines.push(`Buyer: ${clip(b.buyer, 160)}`);
   if (b.bet?.says.trim()) {
     const test = [b.bet.pass && `pass: ${b.bet.pass}`, b.bet.by && `by ${b.bet.by}`, b.bet.n !== null && `${b.bet.n} so far`].filter(Boolean).join(", ");
