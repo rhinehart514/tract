@@ -3,7 +3,7 @@
 // steer every agent, so they change only when the person accepts the proposal that carries them (src/truth/index.ts).
 
 import { z } from "zod";
-import { NOTHING_YET, type Becoming, type Dive, type Fate, type IdeaDoes, type LineChange, type MissionChange } from "../core/becoming.ts";
+import { NOTHING_YET, onlyMore, type Becoming, type Dive, type Fate, type IdeaDoes, type LineChange, type MissionChange } from "../core/becoming.ts";
 import { localDay } from "../core/dates.ts";
 import { peopleData, peopleFindingLine } from "../core/peopledata.ts";
 import { foldAccents, slugify } from "../core/text.ts";
@@ -101,6 +101,7 @@ export const changeProduct = async (file: string, c: ProductChange, by: string, 
   updateDoc(file, (d) => {
     noPeople(d, c);
     const b = mine(d);
+    const first = b.areas.length === 0;
     const on = localDay();
     const known = () => b.areas.map((a) => a.id).join(", ") || "none yet";
     for (const id of c.drop ?? []) {
@@ -120,6 +121,8 @@ export const changeProduct = async (file: string, c: ProductChange, by: string, 
       else b.areas.push(whole);
     }
     need(b.areas.length <= AREAS_MAX, `That makes ${b.areas.length} areas; the most is ${AREAS_MAX}. Merge the ones a user wouldn't tell apart.`);
+    const more = first ? onlyMore(b.areas) : null;
+    need(!more, more ?? "", "only_more");
     // Checked once all of them are in, so an area can join one sent beside it.
     for (const a of b.areas) if (a.fate === "merges") need(a.into && a.into !== a.id && b.areas.some((x) => x.id === a.into), `“${a.name}” joins another area: say which (into). Areas: ${known()}.`, "unknown_area");
     if (c.dive) {

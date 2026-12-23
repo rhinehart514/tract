@@ -8,6 +8,7 @@ import type { Verdict } from "@core/checks.ts";
 import type { Decision, DecisionSource } from "@core/decide.ts";
 import type { Relationship } from "@core/relationships.ts";
 import type { AskChain } from "@core/ship.ts";
+import type { BecomingRead } from "@core/becoming.ts";
 import type { Branch, Calibration } from "@core/branches.ts";
 import type { JsonCanvas } from "@core/scratch.ts";
 import type { SaidChoice } from "@core/said.ts";
@@ -123,6 +124,8 @@ export const api = {
   openPage: (product: string, page: string): Promise<Workspace> => call(r.products[":product"].pages[":page"].open.$post({ param: { product, page } })),
   // A GTM's own offer. An empty value takes that field back to the product's.
   // Main and its branches (adr 0023); merging one someone paid on is a person's call.
+  // What the product is and could become: the line, its areas, ideas and versions.
+  product: (product: string): Promise<BecomingRead> => call(r.products[":product"].becoming.$get({ param: { product } })),
   branches: (product: string): Promise<{ branches: Branch[]; calibration: Calibration; cards: Record<string, string> }> => call(r.products[":product"].branches.$get({ param: { product } })),
   // The scratch layer: your notes over the branches view, a JSON Canvas file beside the .tract file.
   scratch: (product: string): Promise<{ canvas: JsonCanvas; version: string }> => call(r.products[":product"].scratch.$get({ param: { product } })),

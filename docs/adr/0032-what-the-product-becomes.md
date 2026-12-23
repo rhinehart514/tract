@@ -27,6 +27,9 @@ Decided 2026-12-23:
 4. **Agents write the rest without a yes**, like how buyers work (0031): the areas today and in what the
    product becomes, one area taken all the way down, ideas kept and turned down with the reason. Undoing it is
    git's job.
+   A first sorting where every part only grows or stays is refused: told so in the method, and again after
+   saving, a live agent still saved it (2026-12-23, two runs on Tract itself). Refused, one of the next two
+   came back with a different product and the other mostly didn't.
 5. **A branch can be a different version of the product.** It says what the product is there and makes its own
    promise; its buyer and price can change with it. That's still one change. A branch that only changes the
    buyer is told so.
@@ -45,6 +48,8 @@ Limits:
   no yes is recorded for it.
 - What it's becoming isn't true yet. Agents are told copy states only facts, and an unbacked claim still can't
   ship, but nothing checks plain words for a future said as if it were now.
-- No screen yet beyond the yes itself. `tract product` prints it.
+- The Product view shows it three ways: Shape, Change and Versions. Jacob, 2026-12-23: "there's nothing wrong
+  with building multiple of them. Um, so I can be able to choose over time". One that nobody picks goes. A
+  part's size there comes only from what happens to it (grows, fades), not from a measurement.
 - Whether agents that start from the line do better work than agents that don't is unproven. If they don't,
   this decision reopens.

@@ -564,6 +564,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.board.adopt(c.req.param("product"), c.req.valid("query").node);
       return c.json({ ok: true as const });
     })
+    // What the product is and could become (adr 0032).
+    .get("/api/products/:product/becoming", async (c) => c.json(await gtm.becoming.read(c.req.param("product"))))
     // Main and its branches: each GTM page with its people, its prediction against what came back,
     // and what Tract would do (adr 0023).
     .get("/api/products/:product/branches", async (c) => {

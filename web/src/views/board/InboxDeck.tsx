@@ -10,11 +10,21 @@ import { Button } from "@/components/ui/button";
 import { Gate, type GateActions } from "../Gate";
 import { Cleared } from "./Panels";
 
-export function InboxDeck({ product, items, cleared, bet, actions, onChanged }: { cleared: GateItem | null; product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void }) {
+export function InboxDeck({ product, items, cleared, bet, actions, onChanged, jump }: { cleared: GateItem | null; product: string; items: GateItem[]; bet: Bet | null; actions: GateActions; onChanged: () => void; jump: { id: string } | null }) {
   const [at, setAt] = useState(0);
   const [dir, setDir] = useState(1);
   const [list, setList] = useState(false);
   const reduce = useReducedMotion();
+  // Something else on the page asked for one item (the Product view's Decide): bring it to the front.
+  const [jumped, setJumped] = useState(jump);
+  if (jump !== jumped) {
+    setJumped(jump);
+    const to = items.findIndex((t) => t.id === jump?.id);
+    if (to >= 0) {
+      setList(false);
+      setAt(to);
+    }
+  }
   if (items.length === 0)
     return (
       <>

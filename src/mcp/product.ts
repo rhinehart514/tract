@@ -4,7 +4,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import { FATES, IDEA_DOES, IDEA_IS } from "../core/becoming.ts";
+import { FATES, IDEA_DOES, IDEA_IS, onlyMore } from "../core/becoming.ts";
 import { PRODUCT_METHOD } from "../core/productmethod.ts";
 import { LineIn, MissionIn } from "../truth/becoming.ts";
 
@@ -67,7 +67,7 @@ export const registerProductTools = (server: McpServer, gtm: Gtm, d: { who: (age
       const { proposals, now } = await gtm.becoming.change(product, { ...change, ...(line ? { line } : {}), ...(mission ? { mission } : {}) }, why ?? "", by);
       if (saved) await gtm.activity.record(product, { who: by, kind: "proposal", said: `Thought about what the product could be: ${saved}`, run: await d.runOf(product, by) });
       await d.logRun(product, agent, (change.dive?.signals ?? []).map((s) => `signal:${s}`), [...(saved ? ["product:becoming"] : []), ...proposals.map((p) => `proposal:${p}`)]);
-      return text({ product: now, next: proposals.length ? `The ${[mission && "mission", line && "line"].filter(Boolean).join(" and the ")} ${proposals.length > 1 ? "wait" : "waits"} for the person's yes in the app. Nothing starts from it until then.` : now.next });
+      return text({ product: now, next: proposals.length ? `The ${[mission && "mission", line && "line"].filter(Boolean).join(" and the ")} ${proposals.length > 1 ? "wait" : "waits"} for the person's yes in the app. Nothing starts from it until then.${change.areas?.length ? ` ${onlyMore(now.areas) ?? ""}`.trimEnd() : ""}` : now.next });
     },
   );
 };
