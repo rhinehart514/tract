@@ -486,6 +486,8 @@ test("replay steps through the day read-only; checks list what to fix; the trust
   // The missing bet is said once, as what waits on you in the rail, not again as a check.
   await expect(checks.getByText("No bet written")).toBeHidden();
   await page.keyboard.press("Escape");
+  // It lists the same items while it closes.
+  await expect(checks).toBeHidden();
   await page.getByRole("button", { name: "Back to Claude" }).click();
   await expect(page.getByRole("region", { name: "Waiting on you" }).getByText("Write the prediction")).toBeVisible();
   await page.getByRole("button", { name: /^Activity/ }).click();

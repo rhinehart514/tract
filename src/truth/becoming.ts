@@ -76,8 +76,11 @@ export const setMission = (file: string, to: MissionChange, by: string): void =>
 export const turnDownLine = (file: string, to: LineChange, by: string): void =>
   void updateDoc(file, (d) => {
     const b = mine(d);
-    if (b.ideas.some((i) => i.says === to.becomes)) return;
-    b.ideas.push({ id: freeId(to.becomes, b.ideas), says: to.becomes, does: "changes", why: "Turned down as the line; no reason given.", is: "turned-down", on: localDay(), by });
+    const no = { does: "changes", why: "Turned down as the line; no reason given.", is: "turned-down", on: localDay(), by } as const;
+    // It may already be here as an open idea.
+    const was = b.ideas.find((i) => i.says.toLowerCase() === to.becomes.toLowerCase());
+    if (!was) b.ideas.push({ id: freeId(to.becomes, b.ideas), says: to.becomes, ...no });
+    else if (was.is !== "turned-down") Object.assign(was, no);
   });
 
 export const setVersion = (file: string, branch: string, is: string, by: string): void =>

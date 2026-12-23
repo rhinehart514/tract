@@ -163,7 +163,7 @@ export const HEARD_ENOUGH = 5;
 const LIVE = new Set(["draft", "live"]);
 export const readBecoming = (b: Becoming, c: BecomingContext): BecomingRead => {
   const branches = c.branches.filter((x) => x.id !== c.main);
-  // A branch that was removed takes its version off the list; git keeps it.
+  // A branch taken out by hand leaves its version behind: it isn't one any more.
   const versions = b.versions.flatMap((v) => {
     const on = branches.find((x) => x.id === v.id);
     return on ? [{ ...v, branch: on.name, status: on.status }] : [];

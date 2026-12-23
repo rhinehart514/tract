@@ -71,8 +71,8 @@ describe("the mission and the line", () => {
     expect((await gtm.becoming.read(P)).lines).toMatchObject([{ becomes: LINE.becomes, learned: "Six asked to never see a site again" }]);
   });
 
-  it("remembers a line the person turned down", async () => {
-    await propose({ line: LINE });
+  it("remembers a line the person turned down, even one already kept as an open idea", async () => {
+    await propose({ line: LINE, ideas: [{ says: LINE.becomes, does: "changes", why: "Worth a look" }] });
     await decide("line", "rejected");
     const { product } = await propose({ areas: AREAS });
     expect(product.line).toBeNull();
@@ -124,6 +124,9 @@ describe("a branch that is a different version of the product", () => {
     expect(await gtm.becoming.read(P)).toMatchObject({ versions: [{ branch: "Studios" }], sameProduct: [] });
     // The branch goes, and its version with it.
     await gtm.truth.removePage(P, b.page);
+    expect((await gtm.becoming.read(P)).versions).toEqual([]);
+    // A later branch of the same name sells the product as it is.
+    await said("branch_from_main", { name: "Studios", buyer: "Small studios", find: FIND });
     expect((await gtm.becoming.read(P)).versions).toEqual([]);
   });
 

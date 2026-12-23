@@ -211,4 +211,6 @@ export const removePage = (file: string, id: string): void =>
     if (i < 0) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
     if (d.page === id) swap(d, (pages[i + 1] ?? pages[i - 1])?.id ?? MAIN_PAGE);
     d.pages = withPages(d).filter((p) => p.id !== id);
+    // Ids come from names: a later branch of the same name must not become this one's version of the product.
+    if (d.becoming) d.becoming.versions = d.becoming.versions.filter((v) => v.id !== id);
   });
