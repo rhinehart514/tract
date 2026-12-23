@@ -46,10 +46,10 @@ export function ChecksPill({ checks, waiting = 0, open, onOpenChange, children }
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         aria-label={lookName(waiting, checks)}
-        className={cn("flex h-7 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
+        className={cn("flex h-7 min-w-0 items-center gap-2 rounded-full px-2.5 text-xs ring-1 outline-none focus-visible:ring-selection data-popup-open:bg-muted", fail ? "text-destructive ring-destructive/40 hover:bg-destructive/5" : "text-muted-foreground ring-border hover:text-foreground")}
       >
-        <span className={cn("size-1.5 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
-        {lookWords(waiting, checks.checks.length)}
+        <span className={cn("size-1.5 shrink-0 rounded-full", fail ? "bg-destructive" : total ? "bg-warning" : "bg-success")} aria-hidden="true" />
+        <span className="truncate">{lookWords(waiting, checks.checks.length)}</span>
       </PopoverTrigger>
       <PopoverContent title="Waiting on you and checks" hideTitle>
         {children}

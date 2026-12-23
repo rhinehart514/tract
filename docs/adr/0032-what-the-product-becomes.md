@@ -45,6 +45,8 @@ Limits:
   no yes is recorded for it.
 - What it's becoming isn't true yet. Agents are told copy states only facts, and an unbacked claim still can't
   ship, but nothing checks plain words for a future said as if it were now.
-- No screen yet beyond the yes itself. `tract product` prints it.
+- The Product view shows it three ways: Shape, Change and Versions. Jacob, 2026-12-23: "there's nothing wrong
+  with building multiple of them. Um, so I can be able to choose over time". One that nobody picks goes. A
+  part's size there comes only from what happens to it (grows, fades), not from a measurement.
 - Whether agents that start from the line do better work than agents that don't is unproven. If they don't,
   this decision reopens.

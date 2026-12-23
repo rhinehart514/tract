@@ -14,6 +14,7 @@ import { useKeys } from "@/hooks/useKeys";
 import { ContextMenu, type MenuAction } from "@/components/patterns/ContextMenu";
 import { hintLearned, hintUsed } from "@/lib/hints";
 import { Branches } from "./board/Branches";
+import { Product } from "./board/Product";
 import { mainOf as mainPageOf } from "@core/branches.ts";
 import { branchOf, isDecision } from "@core/decide.ts";
 import { BOARD_LAYOUTS, BOARD_MODES, flowLayout, LAYOUT_LABEL, readPref, treeLayout, writePref, type BoardLayout, type BoardMode } from "@/lib/boardview";
@@ -227,6 +228,7 @@ export function ProductView({
   // The branches view first: it opens on what waits on you (docs/intent.md).
   const [layout, setLayoutState] = useState<BoardLayout>(() => readPref("tract:layout", BOARD_LAYOUTS, "branches"));
   const [mode, setModeState] = useState<BoardMode>(() => readPref("tract:mode", BOARD_MODES, "run"));
+  const [productOpen, setProductOpen] = useState(false);
   const setLayout = (l: BoardLayout) => (setLayoutState(l), writePref("tract:layout", l));
   const setMode = (m: BoardMode) => (setModeState(m), writePref("tract:mode", m));
   // Replaying the day: the board as it was after one write, read-only, until Esc.
@@ -1008,7 +1010,7 @@ export function ProductView({
     if (!here.length) return;
     select(here);
     // Cards live on the board's layouts, not the branches view: go to the Map to show them.
-    if (layout === "branches" || layout === "list") {
+    if (layout === "product" || layout === "branches" || layout === "list") {
       setLayout("map");
       setTimeout(() => canvas.current?.focus(here[0] ?? ""), 80);
     } else canvas.current?.focus(here[0] ?? "");
@@ -1135,7 +1137,7 @@ export function ProductView({
   const runCommand = (c: BoardCommand) => {
     let said = boardCommandDone(c);
     const onCanvas = (f: () => void) => {
-      if (layout === "list" || layout === "branches" || (c.kind === "tidy" && layout !== "map")) {
+      if (layout === "product" || layout === "list" || layout === "branches" || (c.kind === "tidy" && layout !== "map")) {
         setLayout("map");
         setTimeout(f, 80);
       } else f();
@@ -2329,6 +2331,25 @@ export function ProductView({
     </Sheet>
   );
 
+  // What the product is and could become: a view of its own on a wide screen, a sheet on a phone.
+  const lineWaits = ws.waiting.find((t) => t.kind === "proposal" && t.diff?.some((d) => d.label === "Becoming"));
+  const becoming = (
+    <Product
+      product={ws.product}
+      changed={ws}
+      onAsk={({ ask, asked }) => {
+        void askAbout([], ask, asked);
+        saidAsked(asked);
+      }}
+      onDecide={() => (setProductOpen(false), openInbox(lineWaits?.id ?? null))}
+      onOpenBranch={(id) => {
+        if (id !== ws.page) void api.openPage(ws.product, id).then(onReload, (e: Error) => setError(e.message));
+        setProductOpen(false);
+        setLayout("map");
+      }}
+    />
+  );
+
   if (wide)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -2378,7 +2399,8 @@ export function ProductView({
           {/* The same board four ways, and whether you're thinking on it or running it (once there's an idea or note to think with). */}
           <div className="flex items-center gap-2">
             <SegmentedControl label="Layout" value={layout} options={BOARD_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} onValueChange={setLayout} />
-            {thinkable && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Ideas" }, { value: "run", label: "Numbers" }]} onValueChange={setMode} />}
+            {/* Ideas and Numbers are about the board's cards, which the Product view has none of. */}
+            {thinkable && layout !== "product" && <SegmentedControl<BoardMode> label="Mode" value={think ? "think" : "run"} options={[{ value: "think", label: "Ideas" }, { value: "run", label: "Numbers" }]} onValueChange={setMode} />}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {running.length > 0 && (
@@ -2434,7 +2456,9 @@ export function ProductView({
         <div className="flex min-h-0 min-w-0 flex-1">
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="absolute inset-0">
-              {empty ? (
+              {layout === "product" ? (
+                becoming
+              ) : empty ? (
                 <div className="canvas-fill grid h-full place-items-center p-6">
                   <EmptyBoard product={ws.product} runner={ws.runner} requests={ws.requests} onReload={onReload} onAdd={(st) => (st ? addNamed(st.kind, st.label, st.at) : add("audience", [0, 0]))} />
                 </div>
@@ -2759,6 +2783,12 @@ export function ProductView({
         <section aria-label="Waiting on you" className="shrink-0 space-y-2 border-b border-border px-4 py-4">
           <InboxDeck product={ws.product} items={queue} cleared={cleared} bet={bet} onChanged={onReload} actions={gateActions} />
         </section>
+        <div className="shrink-0 border-b border-border px-4 py-3">
+          <button type="button" onClick={() => setProductOpen(true)} className="flex h-10 w-full items-center gap-2 rounded-item px-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-selection">
+            <span className="flex-1">What it could become</span>
+            <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
+          </button>
+        </div>
         {setup.length > 0 && (
           <section aria-label="Setup" className="space-y-2 border-b border-border px-4 py-4">
             <h2 className="px-1 text-sm font-medium text-muted-foreground">Optional setup</h2>
@@ -2797,6 +2827,9 @@ export function ProductView({
       </Sheet>
       <Sheet open={Boolean(asset) && !current} onOpenChange={(o) => !o && showAsset(null)} title={asset ? asset.title || KIND_LABEL[asset.kind] : ""} className="max-w-md">
         {asset && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">{assetBody(asset)}</div>}
+      </Sheet>
+      <Sheet open={productOpen} onOpenChange={setProductOpen} title="What it could become">
+        {becoming}
       </Sheet>
       {compareSheet}
       {undoDialog}
