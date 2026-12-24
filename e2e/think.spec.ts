@@ -11,7 +11,8 @@ import { connectStore } from "../src/shared/storehost.ts";
 const FILE = `${RUN_DIR}strelva/strelva.tract`;
 let before = "";
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ request }) => {
+  expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   before = readFileSync(FILE, "utf8");
   const gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   type Tool = { handler: (a: unknown) => Promise<unknown> };

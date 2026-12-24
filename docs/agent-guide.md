@@ -127,7 +127,10 @@ open http://127.0.0.1:4791/#/p/strelva      # or drive it with Playwright and sc
   `gtm.readings.record({...})`. For MCP tools, call `buildServer(gtm)._registeredTools[name].handler(args)`:
   for example `begin_run` and then `propose_architecture` with `agent: "Codex"`.
   The phone layout is any viewport under 1024px.
-- **Stop your preview server before running `pnpm e2e`.** Both use `e2e/.run/` and the second one wipes it.
+- **`pnpm e2e` runs the spec files side by side** (`scripts/e2e.ts`), each with its own server, store and
+  repo copy in `e2e/.run/<spec>/`, so a spec can't lean on what another left behind. With arguments
+  (`pnpm e2e e2e/board.spec.ts`, `-g`, `--update-snapshots`) it is plain `playwright test`: one server in `e2e/.run/`.
+- **Stop your preview server before running the browser tests.** They clear `e2e/.run/`, which it uses.
 - **After a visual change you meant:** run `pnpm exec playwright test e2e/gallery.spec.ts --update-snapshots`,
   then look at the new PNGs before committing them.
 - **Measuring "less UI":** count visible controls and text runs per screen with Playwright. Leave out the

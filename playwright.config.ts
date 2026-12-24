@@ -9,10 +9,14 @@ export const PORT = Number(process.env.E2E_PORT ?? portOf(new URL(".", import.me
 // The server's launch key (src/server/guard.ts), made here so the test server and the specs' own
 // requests agree on it. Workers and the web server inherit it from this process.
 export const KEY = (process.env.E2E_LAUNCH_KEY ??= randomBytes(24).toString("base64url"));
-export const RUN_DIR = new URL("./e2e/.run/", import.meta.url).pathname;
+// `pnpm e2e` runs the spec files side by side, each as its own slot: its own server, store, repo copy
+// and results folder, so no file sees another's changes (scripts/e2e.ts).
+const SLOT = process.env.E2E_SLOT ? `${process.env.E2E_SLOT}/` : "";
+export const RUN_DIR = new URL(`./e2e/.run/${SLOT}`, import.meta.url).pathname;
 
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: `./test-results/${SLOT}`,
   workers: 1,
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}{ext}",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" } },
