@@ -28,6 +28,7 @@
     "tract": "./bin/tract.mjs"
   },
   "files": [
+    "app/",
     "bin/",
     "dist/",
     "!dist/web/**/*.map",
