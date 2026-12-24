@@ -4,11 +4,10 @@
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { KEY, PORT } from "../playwright.config.ts";
+import { KEY, PORT, RUN_DIR as run } from "../playwright.config.ts";
 import { stopHost } from "../src/shared/storehost.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const run = fileURLToPath(new URL("./.run/", import.meta.url));
 // The last run's store host may still hold its folder for a moment: stop it before the folder goes.
 await stopHost(`${run}tract.pg`);
 rmSync(run, { recursive: true, force: true });
