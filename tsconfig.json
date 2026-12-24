@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "bin", "e2e", "playwright.config.ts", "scripts/e2e.ts", "scripts/runs.ts", "scripts/runs"]
+  "include": ["src", "tests", "bin", "e2e", "playwright.config.ts", "scripts/check.ts", "scripts/e2e.ts", "scripts/runs.ts", "scripts/runs"]
 }
