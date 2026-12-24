@@ -101,7 +101,8 @@ As of PR #43, December 2026 ([adr 0019](adr/0019-one-board-five-sections.md)):
 
 ## Seeing a change running
 
-`pnpm check` is the gate: typecheck, lint, unit tests, build, then the browser tests. A UI change also needs
+`pnpm check` is the gate: typecheck, lint, unit tests, build, then the browser tests. For types alone run
+`pnpm typecheck` (TypeScript 7, about a second); `typescript` 6 stays for ESLint and the published build. A UI change also needs
 you to look at it. The browser tests and a manual preview both run the **built** app (`pnpm build`) against
 a throwaway copy of the Strelva fixture (`tests/fixtures/strelva`):
 

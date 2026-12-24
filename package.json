@@ -44,7 +44,7 @@
     "loop-speed": "node scripts/loop-speed.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "node src/cli.ts open",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "typecheck": "node node_modules/typescript-7/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript-7/bin/tsc -p web/tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm e2e",
@@ -90,6 +90,7 @@
     "tailwind-merge": "3.7.2",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
+    "typescript-7": "npm:typescript@7.1.2",
     "typescript-eslint": "8.74.0",
     "vite": "8.4.0",
     "vitest": "5.1.2"
