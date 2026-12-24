@@ -1,7 +1,7 @@
 # Done
 
-What "done" means for Tract until v1 ships, against [docs/intent.md](intent.md). Anything an agent builds
-traces to a step here or to a row of [the environment](#the-environment), or it waits.
+What "done" means for Tract until v1 ships, against [docs/intent.md](intent.md). Check what an agent
+builds against a step here or a row of [the environment](#the-environment); a miss means look again, not stop.
 
 ## Complete
 

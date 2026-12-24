@@ -19,8 +19,7 @@ The market side works like git. Main is what you've proven about who buys and wh
 bet on a different version of the product, or on a buyer, a promise and a path, with a written prediction. Real people are the test suite: their
 replies, asks and payments are the checks. A payment is the merge.
 
-Read this before proposing what Tract should do next. Every piece of work passes one of three tests, or it
-waits:
+Read this before proposing what Tract should do next. Check each piece of work against three tests:
 
 > 1. Which branch does this create, check or merge, and which real person's response is the check?
 > 2. Which agent job does this make agents finish more often, faster or more safely, measured on scored
