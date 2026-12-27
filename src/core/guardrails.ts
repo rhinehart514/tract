@@ -39,7 +39,8 @@ export const withoutHarness = (env: Record<string, string | undefined>): Record<
   Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined && !HARNESS_VARS.some((v) => v.name === e[0])));
 
 // A person-only command: what saying yes there does, in plain words.
-export type PersonOnly = { what: string };
+// `instead`: what an agent can do toward it itself.
+export type PersonOnly = { what: string; instead?: string };
 
 const plain = (args: string[]): string[] => args.filter((a) => !a.startsWith("--"));
 
@@ -54,6 +55,8 @@ export const personOnly = (cmd: string, args: string[]): PersonOnly | null => {
     if (words[0] === "drop") return { what: "Dropping a fact" };
     return null;
   }
+  if (cmd === "answer") return { what: "Answering what's waiting" };
+  if (cmd === "key" && words.length) return { what: "Making or ending a key" };
   if (cmd === "merge") return { what: "Merging a branch into main" };
   if (cmd === "promote") return { what: args.includes("--drop") ? "Dropping what a dev build wrote" : "Putting what a dev build wrote into the real .tract file" };
   if (cmd === "communities" && words[0] === "resume") return { what: "Resuming a paused community" };
@@ -61,7 +64,10 @@ export const personOnly = (cmd: string, args: string[]): PersonOnly | null => {
   if (cmd === "share" && (words.length || args.includes("--off"))) return { what: "Sharing people between products" };
   if (cmd === "budget" && words.length) return { what: "Setting the daily budget" };
   if (cmd === "subjects" && words[0] === "merge") return { what: "Merging two subjects" };
+  // These start a paid agent run.
   if ((cmd === "change" || cmd === "changes") && args.includes("--start")) return { what: "Starting a change an agent proposed" };
+  if (cmd === "change" && words.length) return { what: "Starting a paid run to change the product", instead: "You can propose the change with propose_code_change (the tract MCP); it waits for them." };
+  if (cmd === "build" && words.length) return { what: "Starting a paid run to build what people asked for", instead: "You can propose it with propose_code_change and its theme (the tract MCP); it waits for them." };
   return null;
 };
 
@@ -70,7 +76,7 @@ export const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w 
 
 // What the CLI says when an agent runs a person-only command.
 export const refusal = (p: PersonOnly, harness: string, cmd: string, args: string[]): string =>
-  `${p.what} is the person's call, and this is running inside ${harness}. --yes doesn't change that. Ask the person to run it in their own terminal:\n  ${["tract", cmd, ...args].map(shellWord).join(" ")}`;
+  `${p.what} is the person's call, and this is running inside ${harness}. --yes doesn't change that. Ask the person to run it in their own terminal:\n  ${["tract", cmd, ...args].map(shellWord).join(" ")}${p.instead ? `\n${p.instead}` : ""}`;
 
 // Claude Code project rules (.claude/settings.json, permissions.deny): the person-only commands, and
 // editing any .tract file by hand. `Edit(...)` covers every file-writing tool (Write too); a Bash rule
@@ -90,7 +96,8 @@ export const CLAUDE_DENY: readonly string[] = [
   "Bash(tract budget *)",
   "Bash(tract subjects merge *)",
   "Bash(tract changes --start *)",
-  "Bash(tract change --start *)",
+  "Bash(tract change *)",
+  "Bash(tract build *)",
 ];
 
 // Merges Tract's deny rules into a Claude Code settings object, keeping everything already there.

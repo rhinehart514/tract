@@ -10,7 +10,7 @@ import { addDays } from "../src/core/dates.ts";
 import { overheard, pathOf, siteOf } from "../src/core/overhear.ts";
 import { effectOf, happenedText, pagesOf, shiftsIn, together, whereIn, type Judged, type Reading } from "../src/core/record.ts";
 import { isShared, routeOf, routesOf } from "../src/core/routes.ts";
-import { createRecord, type RecordStore } from "../src/record/index.ts";
+import { createRecord, NOTHING_SAID, type RecordStore } from "../src/record/index.ts";
 import { heardBefore, heardFromHook, heardIn } from "../src/record/past.ts";
 import type { WorkspaceStore } from "../src/core/store.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -192,7 +192,7 @@ describe("the record", () => {
     commit("a.php", "Say the price first", day(30));
     commit("b.php", "docs: words", day(31));
     db = await memoryStore();
-    rec = createRecord(db, { repoOf: async () => repo, sitesOf: async (p) => (p === "nosite" ? [] : ["example.com"]), today: () => day(60) });
+    rec = createRecord(db, { repoOf: async () => repo, sitesOf: async (p) => (p === "nosite" ? [] : ["example.com"]), said: async () => NOTHING_SAID, today: () => day(60) });
   });
   afterAll(() => db.close());
 
@@ -207,7 +207,7 @@ describe("the record", () => {
 
   it("says what isn't being read before anything is, then what each change did", async () => {
     expect((await rec.happened({ product: "x" })).blind[0]).toMatch(/Nobody has read any numbers for example.com/);
-    expect((await rec.happened({ product: "nosite" })).blind[0]).toMatch(/names no site/);
+    expect((await rec.happened({ product: "nosite" })).blind[0]).toMatch(/doesn't know its website/);
     await rec.read([...series("/rest", 60, () => 200), ...series("/a.php", 60, (n) => (n < 30 ? 50 : 130))]);
     await rec.did("x", { day: day(35), says: "Raised the price", source: "you" });
     await rec.did("x", { day: day(35), says: "Raised the price", source: "you" });

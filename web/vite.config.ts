@@ -33,7 +33,7 @@ export default defineConfig({
   root: r("."),
   define: { __TRACT_COMMIT__: JSON.stringify(COMMIT) },
   plugins: [react(), tailwindcss(), launchKey()],
-  resolve: { alias: { "@": r("./src"), "@core": r("../src/core") } },
+  resolve: { alias: { "@": r("./src"), "@core": r("../src/core"), "@protocol": r("../src/protocol") } },
   build: {
     outDir: r("../dist/web"),
     emptyOutDir: true,

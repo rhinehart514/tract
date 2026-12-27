@@ -7,6 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, wri
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Gtm } from "../app.ts";
 import { GtmError } from "../shared/errors.ts";
 
 const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
@@ -70,6 +71,13 @@ export const ensureApp = async (): Promise<string> => {
   }
   throw new GtmError(`The board didn't start on ${appUrl()}. See why in ${log}, or run \`tract --no-open\` in a terminal.`, 503, "no_app");
 };
+
+// ---- Work asked for by a command that's about to end ----
+
+// The app's server watches for this and finds the product's branches their people (src/server/http.ts,
+// watchFills), now or when it next starts. It only says which product, so there's no key to hold.
+export const FILL_ASKED = "fill:asked";
+export const askForPeople = (gtm: Gtm, product: string): Promise<void> => gtm.activity.setSetting(product, FILL_ASKED, new Date().toISOString());
 
 // ---- Finding node when the app launches ----
 

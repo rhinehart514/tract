@@ -359,6 +359,34 @@ create table record_changes (
 create unique index record_changes_once on record_changes (product, day, says);
 `;
 
+// The protocol (src/env, docs/adr/0036): what anyone said, word for word and in order; the keys they
+// said it with; and what became of what they wanted. Statements are only ever added: taking one back
+// is another statement. `at_ref`: the thing it's about, answers or takes back.
+const SAID = `
+create table env_statements (
+  seq ${ID}, space text not null, id text not null, key text not null, name text not null, speaks text not null,
+  is_a text not null, at_ref text not null default '', body text not null, day text not null, said_at text not null default ${NOW}
+);
+create unique index env_statements_once on env_statements (key, id);
+create index env_statements_by_space on env_statements (space, seq desc);
+create index env_statements_by_ref on env_statements (at_ref) where at_ref <> '';
+create function env_statements_stay() returns trigger language plpgsql as $f$ begin raise exception 'What was said stays as it was said.'; end $f$;
+create trigger env_statements_stay before update or delete on env_statements for each row execute function env_statements_stay();
+create table env_keys (
+  id ${ID}, name text not null, speaks text not null, token_hash text not null unique, public_key text not null default '',
+  spaces text not null default '', made_at text not null default ${NOW}, ended_at text
+);
+create table env_settled (
+  want bigint primary key, yes integer not null, by_name text not null, digest text not null, state text not null,
+  says text not null default '', at text not null default ${NOW}
+);
+do $$ declare t text; begin
+  foreach t in array array['env_statements', 'env_settled', 'record_readings', 'record_changes'] loop
+    execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', t || '_changed', t);
+  end loop;
+end $$;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -376,4 +404,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 14, name: "yeses", sql: YESES },
   { version: 15, name: "traces", sql: TRACES },
   { version: 16, name: "record", sql: RECORD },
+  { version: 17, name: "said", sql: SAID },
 ];

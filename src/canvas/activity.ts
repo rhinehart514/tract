@@ -126,6 +126,7 @@ export interface Activity {
   baseline(product: string, page: string, board: Architecture): Promise<void>;
   // A board write: compares it with the last board seen for that page and records what changed, if anything.
   observe(product: string, page: string, who: string, board: Architecture, o?: { run?: string | null; lead?: string }): Promise<ActivityEntry | null>;
+  // Newest first. With `since`, the first `limit` lines after it, so the next page starts at the newest one here.
   list(product: string, o?: { since?: number; limit?: number }): Promise<ActivityEntry[]>;
   snapshots(product: string, page: string, sinceIso: string): Promise<Snapshot[]>;
   // How many writes touched each card since then.
@@ -226,7 +227,10 @@ export const createActivity = (db: Sql): Activity => {
         const said = before ? sayDiff(d, before, board) : `Started following ${cards(board.nodes.length)}`;
         return record(product, { page, who, kind: "board", said: o.lead ? `${o.lead}: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : said, cards: before ? touched(d) : [], run: o.run ?? null, board });
       }),
-    list: async (product, o = {}) => (await db.all("select * from activity where product = ? and id > ? order by id desc limit ?", product, o.since ?? 0, o.limit ?? 100)).map(toEntry),
+    list: async (product, o = {}) => {
+      const rows = await db.all(`select * from activity where product = ? and id > ? order by id ${o.since ? "asc" : "desc"} limit ?`, product, o.since ?? 0, o.limit ?? 100);
+      return (o.since ? rows.reverse() : rows).map(toEntry);
+    },
     snapshots: async (product, page, sinceIso) =>
       (await db.all("select id, at, who, said, board from activity where product = ? and page = ? and board is not null and at >= ? order by id", product, page, sinceIso)).map((r) => ({
         id: num(r.id),

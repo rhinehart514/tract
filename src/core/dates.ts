@@ -9,6 +9,8 @@ export const localDay = (at: Date | number = new Date()): string => iso(new Date
 
 // Calendar days between and beside stored days (YYYY-MM-DD): no clock, no timezone.
 export const addDays = (day: string, n: number): string => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+// A day there is: Date.parse alone rolls February 30 into March.
+export const realDay = (day: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day)) && addDays(day, 0) === day;
 export const daysFrom = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 // Whole days from today (local) to `by` (YYYY-MM-DD); negative once it's passed; null with no date.

@@ -3,7 +3,7 @@
 
 import { addDays, daysFrom, localDay } from "../core/dates.ts";
 import { overheard, siteOf, type Heard } from "../core/overhear.ts";
-import { effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
+import { effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, toldLate, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type OnDay, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { changesIn, shippedAt } from "./git.ts";
@@ -33,8 +33,24 @@ export interface RecordPorts {
   // Where a product's code is, and the sites it says are its own.
   repoOf(product: string): Promise<string>;
   sitesOf(product: string): Promise<string[]>;
+  // What was said through the protocol (src/env): changes, and the numbers a person trusted. `mark`
+  // moves whenever either does.
+  said(product: string): Promise<{ mark: string; read: string; changes: Change[]; readings: Reading[] }>;
   today?: () => string;
 }
+export const NOTHING_SAID = { mark: "", read: "", changes: [], readings: [] };
+
+const coverOf = (rs: readonly Reading[], read: string): Coverage[] => {
+  const by = new Map<string, Coverage & { on: Set<string> }>();
+  for (const r of rs) {
+    const c = by.get(keyOf(r)) ?? { site: r.site, source: r.source, metric: r.metric, from: r.day, through: r.day, read, pages: 0, on: new Set<string>() };
+    if (r.day < c.from) c.from = r.day;
+    if (r.day > c.through) c.through = r.day;
+    if (r.about) c.on.add(r.about);
+    by.set(keyOf(r), c);
+  }
+  return [...by.values()].map(({ on, ...c }) => ({ ...c, pages: on.size }));
+};
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const keyOf = (r: Pick<Reading, "site" | "source" | "metric">) => `${r.site}\x1f${r.source}\x1f${r.metric}`;
@@ -75,6 +91,15 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       )
     ).map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), about: str(r.about), day: str(r.day), value: num(r.value) }));
 
+  // Every day from the first read to the last, the ones nobody read as null.
+  const everyDay = (rs: readonly Reading[], since: string): OnDay[] => {
+    const on = new Map(rs.filter((r) => r.day >= since).map((r) => [r.day, r.value]));
+    const last = rs.at(-1)?.day ?? "";
+    const out: OnDay[] = [];
+    for (let d = [...on.keys()].sort()[0] ?? "9999"; d <= last; d = addDays(d, 1)) out.push({ day: d, value: on.get(d) ?? null });
+    return out;
+  };
+
   // The whole site by day. Where only pages were read, their sum stands in for it.
   const wholeOf = (rs: readonly Reading[]): Reading[] => {
     const whole = rs.filter((r) => !r.about);
@@ -93,12 +118,13 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
   const kept = new Map<string, { of: string; h: Happened }>();
   const happened = async (o: { product: string; days?: number; pages?: string[] }): Promise<Happened> => {
     const key = JSON.stringify([o.product, o.days ?? null, o.pages ?? null]);
-    const [n, head, sites] = await Promise.all([
+    const [n, head, sites, said] = await Promise.all([
       db.one("select (select coalesce(max(id), 0) from record_readings) as r, (select coalesce(max(id), 0) from record_changes) as c"),
       ports.repoOf(o.product).then(shippedAt),
       ports.sitesOf(o.product),
+      ports.said(o.product),
     ]);
-    const of = JSON.stringify([n, head, sites, today()]);
+    const of = JSON.stringify([n, head, sites, said.mark, today()]);
     const had = kept.get(key);
     if (had?.of === of) return had.h;
     const h = await work(o, of);
@@ -116,7 +142,8 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       latest(from),
       sites.length ? db.all("select site, source, metric, min(day) as first, max(day) as last, max(seen_at) as seen, count(distinct about) filter (where about <> '') as pages from record_readings where site in (select json_array_elements_text(?::json)) group by site, source, metric", JSON.stringify(sites)) : [],
       ports.repoOf(product).then((r) => changesIn(r, since)),
-      db.all("select id, day, says, about, source from record_changes where product = ? and day >= ?", product, since),
+      db.all("select id, day, says, about, source, substr(seen_at, 1, 10) as told from record_changes where product = ? and day >= ?", product, since),
+      ports.said(product),
     ]);
 
   const work = async (o: { product: string; days?: number; pages?: string[] }, of: string): Promise<Happened> => {
@@ -130,8 +157,10 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     if (had?.of !== of) loaded.set(key, (had = { of, rows: load(o.product, sites, since, from) }));
     // A read that failed is asked for again, not remembered.
     had.rows.catch(() => loaded.delete(key));
-    const [mine, others, seen, commits, told] = await had.rows;
-    const changes: Change[] = [...(commits ?? []), ...told.map((r) => ({ id: `r${str(r.id)}`, day: str(r.day), says: str(r.says), about: json<string[]>(r.about, []), source: str(r.source) }))]
+    const [stored, others, readSites, commits, told, said] = await had.rows;
+    // Numbers a person trusted a pack to file count like any other, for the site they're about.
+    const mine = said.readings.length ? [...stored, ...said.readings.filter((r) => r.day >= from)] : stored;
+    const changes: Change[] = [...(commits ?? []), ...told.map((r) => ({ id: `r${str(r.id)}`, day: str(r.day), says: str(r.says), about: json<string[]>(r.about, []), source: str(r.source), told: str(r.told) })), ...said.changes.filter((c) => c.day >= since)]
       .filter((c) => !o.pages?.length || c.about.some((a) => touches(o.pages ?? [], a) || o.pages?.some((p) => touches([a], p))))
       .sort((a, b) => (a.day < b.day ? 1 : -1));
 
@@ -162,11 +191,11 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       const p = pagesOf(rs);
       // Asked about some pages, their own line is the one that breaks or holds.
       const asked = o.pages?.length ? o.pages : null;
-      const whole = asked ? daysOf(p, asked, from).map((d) => ({ ...first, about: "", ...d })) : wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1));
+      const whole = asked ? daysOf(p, asked, from).flatMap((d) => (d.value === null ? [] : [{ ...first, about: "", day: d.day, value: d.value }])) : wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1));
       const broke = shiftsIn(whole);
       // A change is judged against days the whole site broke. These pages moving on their own is the answer, not a break.
       const site = asked ? shiftsIn(wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1))) : broke;
-      lines.push({ source: first.source, metric: first.metric, days: whole.filter((r) => r.day >= since).map((r) => ({ day: r.day, value: r.value })) });
+      lines.push({ source: first.source, metric: first.metric, days: everyDay(whole, since) });
       if (p.first) {
         // "Now" starts at a recent break, so what it did shows; else two weeks against the two before.
         const recent = broke.find((s) => daysFrom(s.day, p.last) < 14)?.day ?? addDays(p.last, -13);
@@ -193,7 +222,8 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     // The same break seen in clicks and in views is one break: the bigger number says it.
     const main = shifts.sort((a, b) => (a.day === b.day ? b.before + b.after - a.before - a.after : a.day < b.day ? 1 : -1)).filter((s, i, all) => !all.slice(0, i).some((x) => x.source === s.source && x.site === s.site && Math.abs(daysFrom(x.day, s.day)) <= 3));
 
-    const judged: Judged[] = changes.filter((c) => c.about.length).map((c) => ({ ...c, effects: pages.map((p): Effect => effectOf(c, p.pages, p.metric, breaks(p.source))), with: [] }));
+    // Someone said it was done, on no page: listed with that for its answer. Code that touches no page isn't.
+    const judged: Judged[] = changes.filter((c) => c.about.length || c.told).map((c) => ({ ...c, effects: pages.map((p): Effect => effectOf(c, p.pages, p.metric, breaks(p.source))), with: [] }));
     const has = (j: Judged, ...v: Effect["verdict"][]) => j.effects.some((e) => v.includes(e.verdict));
     const size = (j: Judged) => Math.max(...j.effects.filter((e) => e.verdict !== "too-few").map((e) => Math.abs((e.after ?? 0) - (e.before ?? 0))));
     const big = (a: Judged, b: Judged) => size(b) - size(a);
@@ -211,12 +241,13 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       answers.set(j.id, { answer });
       for (const w of j.with) answers.set(w.id, { answer, under: j.id });
     }
-    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
+    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), judged: has(j, "up", "down", "new-pages", "no-clear-change"), late: toldLate(j), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, moved: j.effects.flatMap((e) => (e.before === null || e.after === null || !(e.before || e.after) ? [] : [{ metric: e.metric, before: e.before, after: e.after, ...(e.over ? { over: e.over } : {}) }])), size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
 
-    const coverage: Coverage[] = seen.map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), from: str(r.first), through: str(r.last), read: str(r.seen).slice(0, 10), pages: num(r.pages) }));
+    const coverage: Coverage[] = readSites.map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), from: str(r.first), through: str(r.last), read: str(r.seen).slice(0, 10), pages: num(r.pages) }));
+    coverage.push(...coverOf(said.readings, said.read));
     const blind: string[] = [];
     if (commits === null) blind.push("Its git history can't be read, so changes are missing.");
-    if (!sites.length) blind.push("The .tract file names no site, so no numbers can be matched to it.");
+    if (!sites.length) blind.push("Tract doesn't know its website yet, so it has no numbers for it.");
     else if (!coverage.length) blind.push(`Nobody has read any numbers for ${sites.join(" or ")}. Reading Search Console by date and page is enough to start.`);
     if (coverage.length && !pages.length) blind.push(`${sites.join(" and ")} was only read as a whole, never page by page, so no single change can be judged. One Search Console read by date and page fixes that.`);
     for (const source of new Set(coverage.map((c) => c.source))) {

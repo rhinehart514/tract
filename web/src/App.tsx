@@ -1,7 +1,7 @@
 // The Tract shell. It opens on the portfolio home (#/): what to decide first across every product,
 // then the products. Each product, with how many things wait on you (tabs on narrow screens, a menu
 // over the canvas on wide ones), has its one view. Settings (tools, you, rules) and starting a
-// product open as sheets. Everything has an address (#/, #/p/<product>[/b/<card>], each with an
+// product open as sheets. Everything has an address (#/, #/waiting, #/p/<product>[/b/<card>], each with an
 // optional /s/settings|start), so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
@@ -22,7 +22,7 @@ import { useWorkspace } from "@/hooks/useWorkspace";
 import { api, detailOf } from "@/lib/api";
 import { heldDecisions, heldIn, isHeld, settled, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
-import { addressOf, historyStep, isHome, linkOf, NO_VIEW, placeAddress, placeOf, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type Place, type SheetId } from "@/lib/route";
+import { addressOf, historyStep, isHome, linkOf, NO_VIEW, placeAddress, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type Place, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
 import { Now } from "@/now/Now";
 import { PortfolioHome } from "@/views/PortfolioHome";
@@ -34,6 +34,8 @@ import { BuildNotice } from "@/views/BuildNotice";
 
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
+
+const ALL_BOARDS = "#/waiting/boards";
 
 export function App() {
   // What Claude and the person change shows as it happens: no polling.
@@ -47,10 +49,10 @@ export function App() {
   const [sheet, setSheet] = useState<SheetId | null>(() => sheetOf(window.location.hash));
   const sheetPushed = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
-  // Where you stand on the home: everything, a product, some of its pages; or the list of what needs a yes.
+  // Where you stand on the home: everything, a product, some of its pages, what waits on you; or every
+  // board at once, for what the protocol doesn't have yet.
   const [homeAt, setHomeAt] = useState(() => (isHome(window.location.hash) ? window.location.hash : "#/"));
-  const place = useMemo(() => placeOf(homeAt), [homeAt]);
-  const waiting = homeAt.startsWith("#/waiting");
+  const allBoards = homeAt.startsWith(ALL_BOARDS);
   // What the product's panels show (its tab, the open waiting item, the look list): in the address too.
   const [view, setView] = useState<PanelView>(() => viewOf(window.location.hash));
   const onView = useCallback((v: PanelView) => setView((was) => (sameView(was, v) ? was : v)), []);
@@ -99,6 +101,13 @@ export function App() {
     else if (step.action === "push") window.history.pushState(null, "", address);
   }, [address, state]);
 
+  // Every screen says where you are in its title; the home writes its own.
+  const onHome = product === null && !allBoards;
+  const titled = state?.products.find((p) => p.id === product)?.name ?? "Every board";
+  useEffect(() => {
+    if (!onHome) document.title = `${titled} · Tract`;
+  }, [onHome, titled]);
+
   const { refetch: refetchState } = stateQuery;
   const refresh = useCallback(() => {
     void refetchState();
@@ -122,6 +131,17 @@ export function App() {
     setSheet(null);
     setView(NO_VIEW);
   }, []);
+  // From the home to a product's board, with one waiting item open in its panel when that's what for.
+  const onBoard = useCallback(
+    (id: string, waiting?: string) => {
+      if (waiting) window.location.hash = addressOf(id, null, null, { ...NO_VIEW, inbox: waiting });
+      else goProduct(id);
+    },
+    [goProduct],
+  );
+  const onAll = useCallback(() => {
+    window.location.hash = ALL_BOARDS;
+  }, []);
   const opened = useCallback(
     (id: string) => {
       refresh();
@@ -144,6 +164,12 @@ export function App() {
   const waitingOf = (p: (typeof products)[number]) => (ws && p.id === ws.product ? ws.waiting.filter(isDecision).length : Math.max(0, p.waiting - heldDecisions(held, p.id)));
   // Everything waiting on you, across every product: the home's count, and the sum of the menu's.
   const waitingAll = products.reduce((n, p) => n + waitingOf(p), 0);
+  // All the home takes from here: the way to every board, and products whose file can't be read.
+  const boards = {
+    onAll,
+    broken: products.filter((p) => p.missing || p.problem).map((p) => ({ id: p.id, name: p.name })),
+    others: products.filter((p) => !p.missing && !p.problem).map((p) => ({ id: p.id, name: p.name })),
+  };
   // A product whose file is gone gets the recovery screen; one whose file is only unreadable keeps its board and says why.
   const broken = state?.products.find((p) => p.id === product && p.missing) ?? null;
   const closeSheet = (open: boolean) => {
@@ -252,10 +278,10 @@ export function App() {
           <StartView first onStarted={opened} />
         </main>
       ) : product === null ? (
-        waiting ? (
+        allBoards ? (
           <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
         ) : (
-          <Now products={state.products} place={place} onPlace={go} onBoard={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
+          <Now hash={homeAt} boards={boards} onBoard={onBoard} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
         )
       ) : broken ? (
         <Recovery

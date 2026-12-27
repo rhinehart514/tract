@@ -384,7 +384,7 @@ test("the right panel's tab and the open waiting item are in the address: a relo
 });
 
 test("Settings opens from the portfolio home, with a product's tools to pick", async ({ page }) => {
-  await page.goto("/#/waiting");
+  await page.goto("/#/waiting/boards");
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page).toHaveURL(/#\/s\/settings$/);
   const sheet = page.getByRole("dialog", { name: "Settings" });

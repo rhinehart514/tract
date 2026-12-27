@@ -43,7 +43,7 @@ test("the portfolio row says where people stand, and opens the list with each on
     git("add", "EXPORT.md");
     git("commit", "-q", "-m", "Export reports to CSV");
 
-    await page.goto("/#/waiting");
+    await page.goto("/#/waiting/boards");
     // Three asks a commit's words name: one question, not three finds, and never "it shipped" on words alone.
     const decisions = page.getByRole("list", { name: "Decisions, first things first" });
     await expect(decisions.getByText("Looks like csv export may have shipped: say so?")).toBeVisible();
@@ -124,7 +124,7 @@ test("an ask is built from the People list, and its merge drafts 'it shipped' to
     await page.screenshot({ path: "e2e/.run/ask-inbox.png" });
 
     // And the People list, with the theme, their words and Build it.
-    await page.goto("/#/waiting");
+    await page.goto("/#/waiting/boards");
     const sheet = async () => {
       await page.getByRole("table").getByRole("button", { name: /asked/ }).click();
       const s = page.getByRole("dialog", { name: "People · Strelva" });
