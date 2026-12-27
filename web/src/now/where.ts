@@ -24,4 +24,8 @@ export const addressIn = (hash: string): Address => {
   return cut < 0 ? addressOf(s) : addressOf(s, rest.slice(0, cut), rest.slice(cut + 1));
 };
 
+// All there is of one kind, wherever it is: #/waiting is what waits on you, across every product.
+export const WAITING = "#/waiting";
+export const kindIn = (hash: string): string => (/^#\/waiting\/?$/.test(hash.split("?")[0] ?? "") ? "waiting" : "");
+
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;

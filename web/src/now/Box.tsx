@@ -12,12 +12,12 @@ import type { Address, Can, Thing } from "@protocol/types.ts";
 import { dayWords } from "@protocol/words.ts";
 import { Say } from "@/components/patterns/Say";
 import { Button } from "@/components/ui/button";
-import { askFor, askId, find, nameOf, placeQuery, prefetch, useOnce, type Ask, type Hit } from "@/lib/protocol";
+import { askFor, askId, find, nameOf, placeQuery, prefetch, useOnce, type Ask, type Hit, type Outcome } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
-import { Go, LINK } from "./Detail";
+import { Answer, type Settled } from "./Answer";
 import { Field } from "./Fields";
 import type { Span } from "./Line";
-import { drawn, fields, readForm, start, wordsField, type Raw } from "./schema";
+import { carry, drawn, fields, readForm, start, wordsField, type Raw } from "./schema";
 import { Receipt } from "./Things";
 import { spaceOf } from "./where";
 
@@ -57,7 +57,7 @@ const names = (text: string, t: Thing): boolean => {
 };
 const undoWords = (undo: string | null) => (undo ? `To undo: ${undo}` : "It can't be undone.");
 
-export function Box({ at, name, offered, chosen, span, products, commands, onGo, onUnchoose, onUnspan, ref }: { at: Address; name: string; offered: Can[]; chosen: Thing | null; span: Span | null; products: Thing[]; commands: Command[]; onGo: (to: Address) => void; onUnchoose: () => void; onUnspan: () => void; ref: Ref<BoxHandle> }) {
+export function Box({ at, name, version, offered, chosen, span, products, commands, onGo, onUnchoose, onUnspan, ref }: { at: Address; name: string; version: string | undefined; offered: Can[]; chosen: Thing | null; span: Span | null; products: Thing[]; commands: Command[]; onGo: (to: Address) => void; onUnchoose: () => void; onUnspan: () => void; ref: Ref<BoxHandle> }) {
   const [text, setText] = useState("");
   const [on, setOn] = useState(false);
   const [shut, setShut] = useState(false);
@@ -65,7 +65,11 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
   const [picked, setPicked] = useState<Thing | null>(null);
   const [form, setForm] = useState<{ on: Address; can: Can } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ says: string; bad?: boolean; space?: string; undo?: string | null; to?: Address } | null>(null);
+  const [note, setNote] = useState<{ says: string; bad?: boolean; space?: string; undo?: string | null; then?: string } | null>(null);
+  // An act whose words changed after it was read here, as it is now.
+  const [moved, setMoved] = useState<{ space: string; can: Can } | null>(null);
+  // Asked for, and there's more to read before a yes.
+  const [asked, setAsked] = useState<Thing | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -73,6 +77,7 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
     focus: () => input.current?.focus(),
     ask: (target, can) => {
       setNote(null);
+      setAsked(null);
       setForm({ on: target, can });
     },
   }));
@@ -83,7 +88,7 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
   const space = spaceOf(about);
   // The product's own offers cover the things in it that offer nothing themselves.
   const product = useOnce(space ? placeQuery(space) : null).seen?.thing;
-  const cans = [...(chosen?.can ?? []), ...(at && spaceOf(at) === space ? offered : []), ...(product?.can ?? [])].filter((c, i, all) => all.findIndex((x) => x.act === c.act) === i);
+  const cans = [...(chosen?.can ?? []), ...(at && spaceOf(at) === space ? offered : []), ...(product?.can ?? [])].filter((c, i, all) => all.findIndex((x) => x.act === c.act) === i).map((c) => (moved?.space === space && moved.can.act === c.act ? moved.can : c));
   const plain = cans.find((c) => wordsField(c.input));
 
   const words = text.trim();
@@ -92,36 +97,38 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
   const settled = words.length >= NAME || done;
   const does: "nothing" | "wait" | "go" | "choose" | "ask" = !words ? "nothing" : top ? "go" : !settled ? "wait" : !about ? "choose" : plain ? "ask" : "wait";
 
-  // Sent again with the same words, it's the same ask; with others, a new one.
-  const sent = useRef({ key: "", id: "" });
-  const send = async (a: Omit<Ask, "id">): Promise<"sent" | Thing | null> => {
+  // Sent again because nobody heard back, it's the same ask, word for word. Anything that was answered,
+  // a failure too, is over: sending the same words after that is a new one.
+  const sent = useRef<{ key: string; ask: Ask } | null>(null);
+  const send = async (a: Omit<Ask, "id">): Promise<Outcome | null> => {
     const key = JSON.stringify([a.space, a.can.act, a.on, a.input, a.why]);
-    if (sent.current.key !== key) sent.current = { key, id: askId() };
+    if (sent.current?.key !== key) sent.current = { key, ask: { ...a, id: askId() } };
     setBusy(true);
     setNote(null);
     try {
-      const r = await askFor({ ...a, id: sent.current.id });
-      if (r.was === "done" || r.was === "waiting") {
-        // The same words said later are a new ask.
-        sent.current = { key: "", id: "" };
-        setNote(r.was === "done" ? { says: r.says, space: a.space, undo: r.undo } : { says: r.says, to: r.at });
-        return "sent";
-      }
-      setNote({ says: r.was === "stale" ? `${r.says} ${r.now.says}` : r.says, bad: true });
-      return r.was === "stale" ? r.now : null;
+      const r = await askFor({ ...sent.current.ask, can: a.can });
+      sent.current = null;
+      if (r.was === "changed") setMoved({ space: a.space, can: r.can });
+      if (r.was === "done") setNote({ says: r.says, space: a.space, undo: r.undo });
+      else if (r.was === "waiting") setAsked({ at: r.at, kind: "want", name: a.can.label, says: a.can.then, version: r.waits.digest, waits: r.waits });
+      else if (r.was === "changed") setNote({ says: "This has changed since you read it, so nothing was sent. Read what it does now.", then: `${r.can.then} ${undoWords(r.can.undo)}`, bad: true });
+      else setNote({ says: r.was === "stale" ? `${r.says} ${r.now.says}` : r.says, bad: true });
+      return r;
     } catch (e) {
       // What was typed stays: a failure never costs the words.
       setNote({ says: `${(e as Error).message} It may not have been sent. Your words are still here.`, bad: true });
+      return null;
     } finally {
       setBusy(false);
     }
-    return null;
   };
+  const landed = (r: Outcome | null) => r?.was === "done" || r?.was === "waiting";
   const days = span ? `${dayWords(span.from)} to ${dayWords(span.to)}` : "";
   const ask = async () => {
     const field = plain && wordsField(plain.input);
     if (!plain || !field || busy) return;
-    if ((await send({ space, can: plain, on: about, input: { [field]: days ? `${words}\n\nAbout these days: ${days}.` : words } })) === "sent") {
+    const r = await send({ space, can: plain, on: about, input: { [field]: days ? `${words}\n\nAbout these days: ${days}.` : words }, ...(about === at && version ? { read: version } : {}) });
+    if (landed(r)) {
       setText("");
       setPicked(null);
     }
@@ -165,7 +172,7 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
   const forms = cans.filter((c) => c !== plain);
   const short = words.length > 0 && words.length < NAME;
   const listed = choosing || hits.length > 0 || local.length > 0 || (short && about !== "" && (does === "go" || forms.length > 0));
-  const open = on && !shut && !form && !busy && listed && (short || choosing);
+  const open = on && !shut && !form && !asked && !busy && listed && (short || choosing);
   // The product they've already named leads.
   const byName = [...products].sort((a, b) => Number(words.toLowerCase().includes(b.name.toLowerCase())) - Number(words.toLowerCase().includes(a.name.toLowerCase())));
   const keys = (e: KeyboardEvent<HTMLElement>) => {
@@ -179,8 +186,9 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
         setShut(true);
         setChoosing(false);
         el?.focus();
-      } else if (form) {
+      } else if (form || asked) {
         setForm(null);
+        setAsked(null);
         requestAnimationFrame(() => input.current?.focus());
       } else if (typing) el?.blur();
       else return;
@@ -202,7 +210,7 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
   const aboutName = about && about === chosen?.at ? chosen.name : about && about === at ? name : about ? (picked?.name ?? "") : "";
   const button = does === "go" ? "Go there" : does === "choose" ? "Choose a product" : (plain?.label ?? "Ask an agent");
   const hint = does === "go" && top ? `Goes to ${top.name}.` : does === "choose" ? "An agent works on one product. Say which." : does === "ask" && plain ? `${plain.then} ${undoWords(plain.undo)}` : words && !settled ? "Looking for it…" : "";
-  const heard = note ? `${note.says}${note.undo ? ` To undo: ${note.undo}` : ""}` : words && settled ? `${hits.length ? `${hits.length} found. ` : short ? "Nothing by that name. " : ""}${hint}` : "";
+  const heard = note ? `${note.says}${note.then ? ` ${note.then}` : ""}${note.undo ? ` To undo: ${note.undo}` : ""}` : words && settled ? `${hits.length ? `${hits.length} found. ` : short ? "Nothing by that name. " : ""}${hint}` : "";
 
   return (
     <div
@@ -247,12 +255,15 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
       {form ? (
         <ActForm key={`${form.can.act} ${form.on}`} can={form.can} on={form.on} words={words} days={days} busy={busy} error={note?.bad ? note.says : ""} onClose={() => { setForm(null); setNote(null); requestAnimationFrame(() => input.current?.focus()); }} onSend={async (a) => {
           const r = await send(a);
-          if (r !== "sent") return r;
+          if (r?.was === "changed") setForm({ ...form, can: r.can });
+          if (!landed(r)) return r;
           setForm(null);
           setText("");
-          requestAnimationFrame(() => input.current?.focus());
+          if (r?.was === "done") requestAnimationFrame(() => input.current?.focus());
           return null;
         }} />
+      ) : asked ? (
+        <Asked key={`${asked.at} ${asked.version}`} thing={asked} onClose={() => { setAsked(null); setNote({ says: "It waits with the rest of what waits on you." }); requestAnimationFrame(() => input.current?.focus()); }} onSettled={(s) => { setAsked(null); setNote({ says: `${s.yes ? "You said yes." : "You said no."} ${s.says}`, space: spaceOf(s.at), undo: s.undo }); requestAnimationFrame(() => input.current?.focus()); }} />
       ) : (
         <form
           aria-label="Find or ask"
@@ -302,7 +313,6 @@ export function Box({ at, name, offered, chosen, span, products, commands, onGo,
             <p className={cn("pt-0.5 pr-2 pb-1 text-xs wrap-anywhere", note.bad ? "text-destructive" : "text-foreground")}>
               <Receipt says={note.says} space={note.space ?? ""} />
               {note.undo && ` To undo: ${note.undo}`}
-              {note.to && <> <Go to={note.to} className={LINK}>Read it</Go></>}
             </p>
           )}
         </form>
@@ -327,7 +337,23 @@ const Choice = ({ says, meta, below = false, near, onPick }: { says: string; met
   </li>
 );
 
-function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: Can; on: Address; words: string; days: string; busy: boolean; error: string; onClose: () => void; onSend: (a: Omit<Ask, "id">) => Promise<Thing | null> }) {
+// The whole of what a yes covers, when the line under the box wasn't all of it.
+function Asked({ thing, onClose, onSettled }: { thing: Thing; onClose: () => void; onSettled: (s: Settled) => void }) {
+  const root = useRef<HTMLElement>(null);
+  const id = useId();
+  useEffect(() => root.current?.querySelector<HTMLElement>("[role=group]")?.focus(), []);
+  return (
+    <section ref={root} aria-labelledby={id} className="max-h-[70dvh] space-y-3 overflow-y-auto overscroll-contain rounded-panel bg-background p-4 shadow-float ring-1 ring-border">
+      <div className="flex items-start gap-3">
+        <h2 id={id} className="min-w-0 flex-1 text-sm font-medium text-foreground">Read this before you say yes</h2>
+        <Button size="sm" variant="ghost" className="-mt-1.5 -mr-1.5 pointer-coarse:min-h-11" onClick={onClose}>Later</Button>
+      </div>
+      <Answer thing={thing} onSettled={onSettled} />
+    </section>
+  );
+}
+
+function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: Can; on: Address; words: string; days: string; busy: boolean; error: string; onClose: () => void; onSend: (a: Omit<Ask, "id">) => Promise<Outcome | null> }) {
   const schema = useMemo(() => can.input ?? {}, [can]);
   // What was typed already goes where words go.
   const [raw, setRaw] = useState<Raw>(() => {
@@ -336,15 +362,21 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
     return words && first && typeof s === "object" ? { ...s, [first]: words } : s;
   });
   const [wrong, setWrong] = useState(new Map<string, string>());
+  const [drew, setDrew] = useState(schema);
+  if (drew !== schema) {
+    setDrew(schema);
+    setRaw(carry(raw, start(schema, schema)));
+  }
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
   const none = !fields(schema).length && (!can.input || schema.additionalProperties === false);
   // Everything answers for the space all packs live in.
   const space = spaceOf(on) || "~";
-  // The version that was read goes with it, so an ask about something that has moved on is caught.
+  // The version that was read when this opened goes with it, whatever has come in since, so an ask about
+  // something that has moved on is caught.
   const seen = useOnce(on && space !== "~" ? placeQuery(on) : null).seen?.thing?.version;
-  const [now, setNow] = useState("");
-  const read = now || seen;
+  const [read, setRead] = useState(seen);
+  if (!read && seen) setRead(seen);
   useEffect(() => form.current?.querySelector<HTMLElement>("input,textarea,select,button[type=submit]")?.focus(), []);
   return (
     <form
@@ -356,7 +388,12 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
         const r = none ? { value: {}, wrong: new Map<string, string>() } : readForm(schema, schema, raw, true);
         setWrong(r.wrong);
         if (r.wrong.size) return void requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
-        void onSend({ space, can, input: (r.value ?? {}) as Record<string, unknown>, ...(on && on !== "~" ? { on } : {}), ...(read && on !== "~" ? { read } : {}), ...(days ? { why: `Looking at ${days}.` } : {}) }).then((changed) => changed && setNow(changed.version));
+        void onSend({ space, can, input: (r.value ?? {}) as Record<string, unknown>, ...(on && on !== "~" ? { on } : {}), ...(read && on !== "~" ? { read } : {}), ...(days ? { why: `Looking at ${days}.` } : {}) }).then((r) => {
+          if (r?.was === "stale") setRead(r.now.version);
+          if (r?.was === "changed") setRead(r.version);
+          // The button is described by what it does, so coming back to it reads the new words.
+          if (r) requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("button[type=submit]")?.focus());
+        });
       }}
       className="max-h-[70dvh] space-y-4 overflow-y-auto overscroll-contain rounded-panel bg-background p-4 shadow-float ring-1 ring-border"
     >
@@ -365,10 +402,10 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
         <p className="text-xs text-muted-foreground">{on && on !== "~" ? `About ${nameOf(on)}${days ? `, ${days}` : ""}` : "For everything here"}</p>
       </div>
       {!none && <Field name="" given={{ ...schema, title: "" }} root={schema} required raw={raw} onRaw={setRaw} wrong={wrong} at="" />}
-      <p className="text-xs text-muted-foreground">{can.then} {undoWords(can.undo)}</p>
+      <p id={`${id}t`} className="text-xs text-muted-foreground">{can.then} {undoWords(can.undo)}</p>
       <div role="alert" className="text-xs text-destructive empty:hidden">{error}</div>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy} className="pointer-coarse:min-h-11">{busy ? "Sending…" : can.label}</Button>
+        <Button type="submit" size="sm" disabled={busy} aria-describedby={`${id}t`} className="pointer-coarse:min-h-11">{busy ? "Sending…" : can.label}</Button>
         <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={onClose}>Cancel</Button>
       </div>
     </form>

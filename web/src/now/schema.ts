@@ -58,6 +58,12 @@ export const start = (given: Schema, root: Schema): Raw => {
   return s.default === undefined || s.default === null ? "" : typeof s.default === "string" || typeof s.default === "number" ? String(s.default) : JSON.stringify(s.default);
 };
 
+// What was typed, in the fields of a form that has changed: whatever still has a place of the same kind stays.
+export const carry = (typed: Raw, fresh: Raw): Raw => {
+  if (typeof typed === "object" && typeof fresh === "object") return Object.fromEntries(Object.entries(fresh).map(([k, v]) => [k, typed[k] === undefined ? v : carry(typed[k], v)]));
+  return typeof typed === typeof fresh ? typed : fresh;
+};
+
 // The input, or what's wrong and where ("pack.name"). Left empty and not needed, a field isn't sent.
 export const readForm = (given: Schema, root: Schema, raw: Raw, required: boolean, at = ""): { value?: unknown; wrong: Map<string, string> } => {
   const s = settle(given, root);

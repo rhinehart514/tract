@@ -32,6 +32,8 @@ export function Line({ s, time, marks = [], height = 160, big = false, className
   const svg = useRef<SVGSVGElement>(null);
   const [W, setW] = useState(720);
   const drag = useRef<Day | null>(null);
+  const { from, to, point, span, onPoint, onSpan } = time;
+  const drawn = from !== "";
   useLayoutEffect(() => {
     const el = svg.current;
     if (!el) return;
@@ -40,8 +42,8 @@ export function Line({ s, time, marks = [], height = 160, big = false, className
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  const { from, to, point, span, onPoint, onSpan } = time;
+    // Nothing is drawn, so there's nothing to measure, until the days on screen are known.
+  }, [drawn]);
   const pad = { t: 10, r: 8, b: big ? 22 : 6, l: big ? 40 : 0 };
   const total = Math.max(1, daysFrom(from, to));
   // With numbers beside it the top is a round one; a small line uses all the height it has.
@@ -63,7 +65,7 @@ export function Line({ s, time, marks = [], height = 160, big = false, className
   const told = (d: Day) => (byDay.has(d) ? numberWords(byDay.get(d) ?? 0) : "not read");
   const now = point && point >= from && point <= to ? point : null;
   const words = seriesWords(s);
-  if (!from) return null;
+  if (!drawn) return null;
   return (
     <svg
       ref={svg}

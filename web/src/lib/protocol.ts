@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createClient, newId, partsOfAddress, Refused, type Client } from "@protocol/client.ts";
-import { digestOf, makeKey } from "@protocol/sign.ts";
+import { canonical, digestOf, makeKey } from "@protocol/sign.ts";
 import type { Address, Can, Group, Look, Plan, Receipt, Seen, Statement, Thing } from "@protocol/types.ts";
 
 export const DOOR = "/tract/v0";
@@ -243,8 +243,9 @@ const once = (q: Look): Promise<void> => {
 
 // ---- a place, and one kind of thing in it
 
-// Every product comes with Everything; deeper, enough of each kind to fill the screen.
-export const placeQuery = (at: Address): Look => (at ? { at, limit: 24 } : { limit: 200 });
+// Every product comes with Everything; deeper, enough of each kind to fill the screen. With a kind, the
+// place is all there is of that kind, wherever it is.
+export const placeQuery = (at: Address, kind = ""): Look => (kind ? { kind, limit: 200 } : at ? { at, limit: 24 } : { limit: 200 });
 const PAGE = 50;
 const kindQuery = (at: Address, kind: string): Look => ({ ...(at ? { at } : {}), kind, limit: PAGE });
 
@@ -301,7 +302,8 @@ export const useList = (at: Address, kind: string, pages: number, tick: number):
 // How many kinds are read whole when a place opens; the rest wait to be asked for.
 export const OPEN_KINDS = 4;
 // What's behind a link, read while the pointer is still on its way.
-export const prefetch = (at: Address): void => {
+export const prefetch = (at: Address, kind = ""): void => {
+  if (kind) return void once(placeQuery(at, kind));
   void once(placeQuery(at)).then(() =>
     Promise.all((at ? (cellOf(placeQuery(at)).at.seen?.groups ?? []).slice(0, OPEN_KINDS) : []).filter((g) => !lists.has(listKey(at, g.kind))).map((g) => read(at, g.kind, 1))),
   ).catch(() => undefined);
@@ -350,7 +352,11 @@ export const find = async (text: string, space: string, signal: AbortSignal, fou
 
 export type Outcome =
   | { was: "done"; says: string; at: Address; undo: string | null }
-  | { was: "waiting"; says: string; at: Address }
+  // It was asked for, and a yes to it covers more than was on screen: this is the whole of it.
+  | { was: "waiting"; at: Address; waits: NonNullable<Thing["waits"]> }
+  // What asking for it does isn't what was on screen any more. Nothing was asked for.
+  // `version`: of what it's about, as it is now.
+  | { was: "changed"; can: Can; version: string | undefined }
   | { was: "stale"; now: Thing; says: string }
   | { was: "refused"; says: string };
 
@@ -358,6 +364,7 @@ export interface Ask {
   // Kept by whoever is asking, so sending the same words again after a dropped line is one ask, not two.
   id: string;
   space: string;
+  // As it was on screen when the button was pressed.
   can: Can;
   on?: Address;
   input: Record<string, unknown>;
@@ -366,23 +373,68 @@ export interface Ask {
 }
 export const askId = newId;
 
+// What an act does now, where it was offered: on the thing itself, or on what it's in. Read from the
+// server, and what's on screen of either follows.
+const offerOf = async (c: Client, a: Ask): Promise<{ can: Can | undefined; version: string | undefined }> => {
+  const seen = await Promise.all(
+    [...new Set([a.on ?? a.space, a.space])].map(async (at) => {
+      const q = placeQuery(at);
+      try {
+        const s = await c.look(q);
+        good(cellOf(q), s);
+        return s;
+      } catch (e) {
+        // A thing that has gone can't offer anything; what it was in still can.
+        if (e instanceof Refused && e.status === 404) return null;
+        throw e;
+      }
+    }),
+  );
+  return { can: seen.flatMap((s) => s?.thing?.can ?? []).find((x) => x.act === a.can.act), version: seen[0]?.thing?.version };
+};
+const plainly = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+// Whether a plan is what the person had in front of them: it says the sentence they read, or it's
+// nothing but their own words back. Anything else in it they haven't read, so it isn't agreed to yet.
+const wasRead = (p: Plan, a: Ask): boolean => {
+  const all = plainly(p.shows);
+  if (` ${all} `.includes(` ${plainly(a.can.then)} `)) return true;
+  const theirs = [...Object.values(a.input), a.why].filter((v) => typeof v === "string");
+  return p.shows.split("\n\n").every((part) => theirs.some((t) => t.includes(part.replace(/^Why: /, "").trim())));
+};
+
 // The ask and the person's yes in one gesture: they've read what will happen and pressed the button
-// that does it. The yes is signed only over a plan that is what they read.
+// that does it. The yes is signed only over a plan that is what they read: the offer is looked at again
+// before anything is said, and the plan that comes back is held against it.
 export const askFor = async (a: Ask): Promise<Outcome> => {
   const c = await client();
+  const now = await offerOf(c, a);
+  const other = (x: Can | undefined): x is Can => x !== undefined && canonical(x) !== canonical(a.can);
+  if (!now.can) return { was: "refused", says: "This can't be asked for here any more." };
+  if (other(now.can)) return { was: "changed", can: now.can, version: now.version };
   const want: Statement = { id: a.id, space: a.space, is: "want", act: a.can.act, input: a.input, ...(a.on ? { on: a.on } : {}), ...(a.why ? { why: a.why } : {}), ...(a.read ? { read: a.read } : {}) };
   const [r] = await c.say(want);
   if (!r) throw new Refused("Tract gave no receipt.", 502);
   if (r.was === "refused") return { was: "refused", says: r.says };
-  if (r.was === "stale") return { was: "stale", now: r.now, says: r.says };
+  if (r.was === "stale") {
+    // It may be what this act does that changed: then that's what has to be read.
+    const can = r.now.can?.find((x) => x.act === a.can.act);
+    return other(can) ? { was: "changed", can, version: r.now.version } : { was: "stale", now: r.now, says: r.says };
+  }
   if (r.was === "done") return { was: "done", says: r.says, at: r.at, undo: a.can.undo };
-  if (r.was !== "waiting") return { was: "done", says: r.was === "had" ? "That was already asked for." : "Said.", at: r.at, undo: a.can.undo };
+  if (r.was === "had") {
+    // Asked and answered before, and the receipt never reached here. What came of it isn't known until it's looked at.
+    const t = (await c.look({ at: r.at })).thing;
+    const says = [t?.state ? `${t.state.label}.` : "", t?.says ?? ""].filter(Boolean).join(" ");
+    return t?.state?.tone === "bad" ? { was: "refused", says } : { was: "done", says: `That was already asked for. ${says}`.trim(), at: r.at, undo: t?.state?.tone === "quiet" ? null : a.can.undo };
+  }
+  if (r.was !== "waiting") return { was: "done", says: "Said.", at: r.at, undo: a.can.undo };
   const p: Plan = r.plan;
+  const waiting: Outcome = { was: "waiting", at: r.at, waits: { plan: p, digest: r.digest } };
   const same = p.want === r.at && p.act === a.can.act && p.on === (a.on ?? null) && p.undo === a.can.undo && Object.entries(a.input).every(([k, v]) => JSON.stringify(p.input[k]) === JSON.stringify(v));
-  if (!same || r.digest !== (await digestOf(p))) return { was: "waiting", says: "It isn't quite what you were shown, so it waits for you to read it.", at: r.at };
+  if (!same || !wasRead(p, a) || r.digest !== (await digestOf(p))) return waiting;
   const y = await c.answer({ space: a.space, at: r.at, digest: r.digest }, true);
   if (y.was === "done") return { was: "done", says: y.says, at: r.at, undo: p.undo };
-  if (y.was === "stale" || y.was === "waiting") return { was: "waiting", says: "It has changed since you asked, so it waits for you to read it.", at: r.at };
+  if (y.was === "stale") return y.now.waits ? { was: "waiting", at: r.at, waits: y.now.waits } : { was: "stale", now: y.now, says: y.says };
   return { was: "refused", says: y.was === "refused" ? y.says : "It wasn't taken." };
 };
 

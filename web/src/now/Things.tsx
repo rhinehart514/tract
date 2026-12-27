@@ -3,9 +3,9 @@
 // a new one needs nothing here.
 
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { partsOfAddress } from "@protocol/client.ts";
-import type { Address, Can, Group, Thing } from "@protocol/types.ts";
+import type { Address, Can, Day, Group, Thing } from "@protocol/types.ts";
 import { dayWords } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -21,6 +21,12 @@ import { hashOf, spaceOf } from "./where";
 const FIRST = 5;
 // What was open and how far it was paged, so coming back finds a place as it was left.
 const left = new Map<string, { open: boolean; pages: number }>();
+// The first and last day of the lines a list is showing; null when it shows none.
+export type Ends = [Day, Day] | null;
+export const endsOf = (things: Thing[]): Ends => {
+  const days = things.flatMap((t) => (t.series ?? []).flatMap((s) => (s.days.length ? [s.days[0]?.[0] ?? "", s.days.at(-1)?.[0] ?? ""] : []))).sort();
+  return days.length ? [days[0] ?? "", days.at(-1) ?? ""] : null;
+};
 // Kinds that have come with lines before: room is kept for them, so nothing moves when they land.
 const lined = new Set<string>();
 
@@ -33,7 +39,7 @@ export interface Doing {
   onLeave: (from: Address) => void;
 }
 
-export function Things({ at, kind, label, group, first, tick, time, doing }: { at: Address; kind: string; label: string; group?: Group | undefined; first: boolean; tick: number; time: Time; doing: Doing }) {
+export function Things({ at, kind, label, group, first, tick, time, doing, onEnds }: { at: Address; kind: string; label: string; group?: Group | undefined; first: boolean; tick: number; time: Time; doing: Doing; onEnds: (kind: string, e: Ends) => void }) {
   const key = `${kind} ${at}`;
   const was = left.get(key);
   const [open, setOpen] = useState(was?.open ?? first);
@@ -63,6 +69,12 @@ export function Things({ at, kind, label, group, first, tick, time, doing }: { a
   const rows: (Thing | Settled)[] = live.slice(0, most);
   for (const s of [...settled].sort((a, b) => a.i - b.i)) rows.splice(Math.min(s.i, rows.length), 0, s);
   const hidden = live.length - Math.min(live.length, most);
+  // Lines come with the list, after the place itself: the time they all share has to hold these days too.
+  const [from, to] = (open && endsOf(rows.flatMap((r) => ("yes" in r ? [] : [r])))) || [];
+  useLayoutEffect(() => {
+    onEnds(kind, from && to ? [from, to] : null);
+    return () => onEnds(kind, null);
+  }, [kind, from, to, onEnds]);
   const rest = (total ?? things.length) - things.length + hidden;
 
   // The first of the ones just asked for gets the focus, so the list carries on from there.
@@ -86,7 +98,7 @@ export function Things({ at, kind, label, group, first, tick, time, doing }: { a
   const heading = (
     <>
       {label}
-      {total !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{span && dated ? `${inDays.length} on these days` : total}</span>}
+      {total !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{span && dated ? `${inDays.length} on these days` : (group?.total ?? total)}</span>}
     </>
   );
   return (

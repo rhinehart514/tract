@@ -1,7 +1,7 @@
 // The Tract shell. It opens on the portfolio home (#/): what to decide first across every product,
 // then the products. Each product, with how many things wait on you (tabs on narrow screens, a menu
 // over the canvas on wide ones), has its one view. Settings (tools, you, rules) and starting a
-// product open as sheets. Everything has an address (#/, #/p/<product>[/b/<card>], each with an
+// product open as sheets. Everything has an address (#/, #/waiting, #/p/<product>[/b/<card>], each with an
 // optional /s/settings|start), so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
@@ -35,6 +35,8 @@ import { BuildNotice } from "@/views/BuildNotice";
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
 
+const ALL_BOARDS = "#/waiting/boards";
+
 export function App() {
   // What Claude and the person change shows as it happens: no polling.
   useLiveEvents();
@@ -47,9 +49,10 @@ export function App() {
   const [sheet, setSheet] = useState<SheetId | null>(() => sheetOf(window.location.hash));
   const sheetPushed = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
-  // Where you stand on the home: everything, a product, some of its pages; or the list of what needs a yes.
+  // Where you stand on the home: everything, a product, some of its pages, what waits on you; or every
+  // board at once, for what the protocol doesn't have yet.
   const [homeAt, setHomeAt] = useState(() => (isHome(window.location.hash) ? window.location.hash : "#/"));
-  const waiting = homeAt.startsWith("#/waiting");
+  const allBoards = homeAt.startsWith(ALL_BOARDS);
   // What the product's panels show (its tab, the open waiting item, the look list): in the address too.
   const [view, setView] = useState<PanelView>(() => viewOf(window.location.hash));
   const onView = useCallback((v: PanelView) => setView((was) => (sameView(was, v) ? was : v)), []);
@@ -99,8 +102,8 @@ export function App() {
   }, [address, state]);
 
   // Every screen says where you are in its title; the home writes its own.
-  const onHome = product === null && !waiting;
-  const titled = state?.products.find((p) => p.id === product)?.name ?? "Waiting on you";
+  const onHome = product === null && !allBoards;
+  const titled = state?.products.find((p) => p.id === product)?.name ?? "Every board";
   useEffect(() => {
     if (!onHome) document.title = `${titled} · Tract`;
   }, [onHome, titled]);
@@ -136,6 +139,9 @@ export function App() {
     },
     [goProduct],
   );
+  const onAll = useCallback(() => {
+    window.location.hash = ALL_BOARDS;
+  }, []);
   const opened = useCallback(
     (id: string) => {
       refresh();
@@ -158,9 +164,9 @@ export function App() {
   const waitingOf = (p: (typeof products)[number]) => (ws && p.id === ws.product ? ws.waiting.filter(isDecision).length : Math.max(0, p.waiting - heldDecisions(held, p.id)));
   // Everything waiting on you, across every product: the home's count, and the sum of the menu's.
   const waitingAll = products.reduce((n, p) => n + waitingOf(p), 0);
-  // All the home takes from here: what the boards' own list counts, and products whose file can't be read.
+  // All the home takes from here: the way to every board, and products whose file can't be read.
   const boards = {
-    waiting: (space: string) => products.reduce((n, p) => n + (space && p.id !== space ? 0 : waitingOf(p)), 0),
+    onAll,
     broken: products.filter((p) => p.missing || p.problem).map((p) => ({ id: p.id, name: p.name })),
     others: products.filter((p) => !p.missing && !p.problem).map((p) => ({ id: p.id, name: p.name })),
   };
@@ -272,7 +278,7 @@ export function App() {
           <StartView first onStarted={opened} />
         </main>
       ) : product === null ? (
-        waiting ? (
+        allBoards ? (
           <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
         ) : (
           <Now hash={homeAt} boards={boards} onBoard={onBoard} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />

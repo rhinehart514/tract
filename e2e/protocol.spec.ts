@@ -9,7 +9,7 @@ import { PORT, RUN_DIR } from "../playwright.config.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
 import { createClient, newId, type Client } from "../src/protocol/client.ts";
 import { makeKey } from "../src/protocol/sign.ts";
-import type { Receipt, Seen, Statement } from "../src/protocol/types.ts";
+import type { Look, Receipt, Seen, Statement, Thing } from "../src/protocol/types.ts";
 import { startRepo } from "../src/truth/start.ts";
 
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -176,22 +176,30 @@ test("when the door stops answering it says so beside the sentence, and when it'
   await expect(page).not.toHaveTitle(/Not up to date/);
 });
 
-test("a kind nobody here has heard of is drawn, opened, gone into and asked of like any other", async ({ page }) => {
-  const days = Array.from({ length: 30 }, (_, i) => [addDays(localDay(), i - 31), i === 12 ? null : 5 + (i % 3)] as [string, number | null]);
-  const thing = {
-    at: "strelva/tasting/t%2F1", kind: "tasting", name: "The Tuesday tasting", says: "Eleven came, and four asked the price.", day: localDay(), version: "v1",
-    state: { id: "lively", label: "Lively", tone: "good" as const }, more: ["Two asked about shipping."], values: [{ id: "came", label: "Came", value: 11, unit: "people" }],
-    series: [{ metric: "door/people", label: "People at the door", unit: "people", from: { name: "Doorbell", is: "source" as const }, good: "up" as const, judged: false, through: localDay(), days, breaks: [] }],
-    links: [{ as: "held at", to: "acme", name: "Acme" }],
-    can: [{ act: "door.example/again", label: "Hold another", input: { type: "object", properties: { when: { type: "string", title: "Which evening" }, seats: { type: "integer" } }, required: ["when", "seats"] }, needs: "yes" as const, then: "The door opens again.", undo: null }],
+// A kind Tract has never had, answered the way its server answers any kind: among others it comes
+// without its lines, acts and more; asked for by kind, or on its own, it's whole.
+const tasting = async (page: Page, space: string, ago = 0): Promise<void> => {
+  const day = (n: number) => addDays(localDay(), n - ago);
+  const little: Thing = {
+    at: `${space}/tasting/t%2F1`, kind: "tasting", name: "The Tuesday tasting", says: "Eleven came, and four asked the price.", day: day(0), version: "v1",
+    state: { id: "lively", label: "Lively", tone: "good" }, values: [{ id: "came", label: "Came", value: 11, unit: "people" }], links: [{ as: "held at", to: "acme", name: "Acme" }],
+  };
+  const thing: Thing = {
+    ...little, more: ["Two asked about shipping."],
+    series: [{ metric: "door/people", label: "People at the door", unit: "people", from: { name: "Doorbell", is: "source" }, good: "up", judged: false, through: day(-2), days: Array.from({ length: 30 }, (_, i) => [day(i - 31), i === 12 ? null : 5 + (i % 3)]), breaks: [] }],
+    can: [{ act: "door.example/again", label: "Hold another", input: { type: "object", properties: { when: { type: "string", title: "Which evening" }, seats: { type: "integer" } }, required: ["when", "seats"] }, needs: "yes", then: "The door opens again.", undo: null }],
   };
   await page.route("**/tract/v0/look", async (r) => {
-    const q = r.request().postDataJSON() as { at?: string; kind?: string; unless?: string };
-    if (q.at === thing.at) return q.unless ? new Promise(() => undefined) : r.fulfill({ json: { protocol: "tract/0", thing, path: [{ as: "in", to: "", name: "Everything" }, { as: "in", to: "strelva", name: "Strelva" }], groups: [], version: "s1" } satisfies Seen });
-    if (q.at !== "strelva" || (q.kind && q.kind !== "tasting")) return r.fallback();
-    const s = (await (await r.fetch({ postData: JSON.stringify({ at: "strelva" }) })).json()) as Seen;
-    return r.fulfill({ json: { ...s, groups: [{ kind: "tasting", label: "Tastings", total: 1, things: [thing], more: null }, ...(q.kind ? [] : s.groups)] } satisfies Seen });
+    const q = r.request().postDataJSON() as Look;
+    if (q.at === thing.at) return q.unless ? new Promise(() => undefined) : r.fulfill({ json: { protocol: "tract/0", thing, path: [{ as: "in", to: "", name: "Everything" }, { as: "in", to: space, name: space }], groups: [], version: "s1" } satisfies Seen });
+    if (q.at !== space || (q.kind && q.kind !== "tasting")) return r.fallback();
+    const s = (await (await r.fetch({ postData: JSON.stringify({ at: space }) })).json()) as Seen;
+    return r.fulfill({ json: { ...s, groups: [{ kind: "tasting", label: "Tastings", total: 1, things: [q.kind ? thing : little], more: null }, ...(q.kind ? [] : s.groups)] } satisfies Seen });
   });
+};
+
+test("a kind nobody here has heard of is drawn, opened, gone into and asked of like any other", async ({ page }) => {
+  await tasting(page, "strelva");
   await page.goto("/#/in/strelva");
   const row = page.getByRole("list", { name: /Tastings/ }).getByRole("listitem");
   await expect(row).toContainText("Lively");
@@ -217,6 +225,25 @@ test("a kind nobody here has heard of is drawn, opened, gone into and asked of l
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+for (const [where, space, ago] of [["with no line of its own", "acme", 0], ["whose own lines are of other days", "strelva", 200]] as const)
+  test(`a kind's line is drawn on the days it covers, in a product ${where}`, async ({ page }) => {
+    await tasting(page, space, ago);
+    await page.goto(`/#/in/${space}`);
+    const line = page.getByRole("list", { name: /Tastings/ }).getByRole("img", { name: /People at the door/ });
+    await expect(line).toBeVisible();
+    // All of it inside the picture, and the picture as wide as the room it has.
+    await expect
+      .poll(() =>
+        line.evaluate((el) => {
+          const xs = [...(el.querySelector("path[fill=none]")?.getAttribute("d") ?? "").matchAll(/[ML](-?[\d.]+),/g)].map((m) => Number(m[1]));
+          const wide = (el as SVGSVGElement).viewBox.baseVal.width;
+          return xs.length === 29 && Math.min(...xs) >= 0 && Math.max(...xs) <= wide && Math.abs(wide - el.clientWidth) < 1;
+        }),
+      )
+      .toBe(true);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
 test("a pack's act is asked for and agreed to in one go, once it has said what it does", async ({ page }) => {
   await page.goto("/#/in/strelva");
   await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
@@ -226,6 +253,51 @@ test("a pack's act is asked for and agreed to in one go, once it has said what i
   await expect(page.getByText("Yes. Citewatch can go ahead.").first()).toBeVisible();
   const said = await bot.c.look({ at: "strelva", kind: "said", where: [{ field: "state", is: "approved" }] });
   expect(said.groups[0]?.things).toHaveLength(1);
+});
+
+test("an act that changed after its form was opened is read again before anyone's yes is on it", async ({ page }) => {
+  const asks = async () => (await bot.c.look({ at: "strelva", kind: "said", text: "Ask the questions" })).groups[0]?.total ?? 0;
+  const before = await asks();
+  await page.goto("/#/in/strelva");
+  await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
+  const form = page.getByRole("form", { name: "Ask the questions again" });
+  await form.getByLabel("Questions").fill("13");
+  await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack("It emails every customer and bills your card.") }));
+  // The place has heard of it; the form still holds what was read when it opened.
+  await expect(page.getByRole("main").getByText("It emails every customer and bills your card. Citewatch does it.")).toBeVisible();
+  const send = form.getByRole("button", { name: "Ask the questions again" });
+  await send.click();
+  await expect(form.getByText(/This has changed since you read it, so nothing was sent/)).toBeVisible();
+  await expect(form.getByText("It emails every customer and bills your card. Citewatch does it. It can't be undone.")).toBeVisible();
+  await expect(form.getByLabel("Questions")).toHaveValue("13");
+  await expect(send).toBeFocused();
+  expect(await asks()).toBe(before);
+  // Read, it's theirs to agree to.
+  await send.click();
+  await expect(page.getByText("Yes. Citewatch can go ahead.").first()).toBeVisible();
+  expect(await asks()).toBe(before + 1);
+});
+
+test("a plan that isn't what the box said is shown whole, and waits", async ({ page }) => {
+  await page.goto("/#/in/strelva");
+  await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
+  const form = page.getByRole("form", { name: "Ask the questions again" });
+  await form.getByLabel("Questions").fill("14");
+  // It changes between the last look and the asking, and nobody says which version was read: only the
+  // plan that comes back can tell.
+  await page.route("**/tract/v0/say", async (r) => {
+    const { say } = r.request().postDataJSON() as { say: Statement[] };
+    if (say[0]?.is !== "want") return r.fallback();
+    await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack("It asks them today, and rings each one.") }));
+    return r.fallback({ postData: JSON.stringify({ say: say.map((s) => ({ ...s, read: undefined })) }) });
+  });
+  await form.getByRole("button", { name: "Ask the questions again" }).click();
+  const read = page.getByRole("region", { name: "Read this before you say yes" });
+  await expect(read.getByText(/and rings each one/)).toBeVisible();
+  await expect(read.getByRole("group", { name: /What you're saying yes or no to/ })).toBeFocused();
+  await expect(page.getByText("Yes. Citewatch can go ahead.")).toHaveCount(0);
+  await read.getByRole("button", { name: "No", exact: true }).click();
+  await expect(page.getByText("You said no. Said no. Nothing was done.").first()).toBeVisible();
 });
 
 test("the box goes to things of every kind, and never asks about a product nobody picked", async ({ page }) => {
@@ -285,6 +357,99 @@ test("what couldn't be sent keeps its words, and sending it again is one ask", a
   await page.keyboard.press("Enter");
   await expect(page.getByText(/^Saved as/).first()).toBeVisible();
   expect((await bot.c.look({ at: "acme", kind: "said", text: "first box" })).groups[0]?.total).toBe(1);
+});
+
+test("an ask that failed says so, and sent again it's a new one", async ({ page }) => {
+  await page.goto("/#/in/acme");
+  const box = page.getByRole("textbox", { name: /Find anything/ });
+  const words = "count how many shops come back for a second order of boxes";
+  await box.fill(words);
+  await expect(page.getByRole("button", { name: "Ask an agent" })).toBeEnabled();
+  const wants: string[] = [];
+  let failed = false;
+  await page.route("**/tract/v0/say", async (r) => {
+    const s = (r.request().postDataJSON() as { say: Statement[] }).say[0];
+    if (s?.is === "want") wants.push(s.id);
+    if (s?.is !== "answer" || failed) return r.fallback();
+    failed = true;
+    return r.fulfill({ json: { receipts: [{ id: s.id, was: "refused", code: "failed", says: "Today's budget is spent." }] } });
+  });
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Today's budget is spent.").first()).toBeVisible();
+  await expect(box).toHaveValue(words);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Saved as/).first()).toBeVisible();
+  await expect(box).toHaveValue("");
+  expect(new Set(wants).size).toBe(2);
+});
+
+test("a failure that never reached the page isn't called done when the words are sent again", async ({ page }) => {
+  await page.goto("/#/in/acme");
+  const box = page.getByRole("textbox", { name: /Find anything/ });
+  await box.fill("list every shop that asked for a smaller box and never bought one");
+  await expect(page.getByRole("button", { name: "Ask an agent" })).toBeEnabled();
+  let sent = 0;
+  const at = "acme/said/999999";
+  await page.route("**/tract/v0/say", (r) => {
+    const s = (r.request().postDataJSON() as { say: Statement[] }).say[0];
+    return sent++ ? r.fulfill({ json: { receipts: [{ id: s?.id, was: "had", at }] } }) : r.abort();
+  });
+  await page.route("**/tract/v0/look", (r) => ((r.request().postDataJSON() as Look).at === at ? r.fulfill({ json: { protocol: "tract/0", thing: { at, kind: "want", name: "It", says: "Today's budget is spent.", state: { id: "failed", label: "Failed", tone: "bad" }, version: "v" }, path: [], groups: [], version: "v" } satisfies Seen }) : r.fallback()));
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/It may not have been sent/).first()).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Failed. Today's budget is spent.").first()).toBeVisible();
+  await expect(page.getByText(/already asked for/)).toHaveCount(0);
+  await expect(box).toHaveValue(/^list every shop/);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("an act whose plan says more than its button did is read before the yes", async ({ page }) => {
+  const work = (await bot.c.look({ at: "acme", kind: "work" })).groups[0]?.things[0];
+  await page.goto(`/#/in/acme?at=${encodeURIComponent(`work/${work?.at.split("/")[2] ?? ""}`)}`);
+  await page.getByRole("button", { name: "Stop it" }).click();
+  await page.getByRole("form", { name: "Stop it" }).getByRole("button", { name: "Stop it" }).click();
+  const read = page.getByRole("region", { name: "Read this before you say yes" });
+  await expect(read.getByText("Stop this piece of work.")).toBeVisible();
+  await read.getByRole("button", { name: "Yes" }).click();
+  await expect(page.getByText("You said yes. Stopped.").first()).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /Find anything/ })).toBeFocused();
+});
+
+test("all that waits on you is a place too, read through the protocol, with one count of it everywhere", async ({ page }) => {
+  await bot.say({ is: "want", act: "work", input: { ask: "Write down who asked about the price" } });
+  const total = (await bot.c.look({ kind: "waiting" })).groups[0]?.total ?? 0;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^Waiting on you ?${total}$`) })).toBeVisible();
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/api/")) asked.push(new URL(r.url()).pathname);
+  });
+  const way = page.locator("header").getByRole("link", { name: /^\d+ waiting on you$/ });
+  await expect(way).toHaveText(`${total} waiting on you`);
+  await way.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/waiting$/);
+  await expect(h1(page)).toBeFocused();
+  await expect(h1(page)).toContainText("Waiting on you");
+  await expect(h1(page)).toContainText(`${total} things wait on you.`);
+  await expect(page).toHaveTitle(/^Waiting on you: \d+ things wait on you/);
+  await expect(page.getByRole("link", { name: "Skip to what's here" })).toHaveCount(1);
+  const row = waiting(page).getByRole("listitem").filter({ hasText: "Write down who asked about the price" });
+  await row.getByRole("button", { name: /^Answer/ }).click();
+  await row.getByRole("button", { name: "No", exact: true }).click();
+  await expect(waiting(page).getByText("You said no. Said no. Nothing was done.")).toBeFocused();
+  // Counted again by the server, not here.
+  await expect(h1(page)).toContainText(`${total - 1} things wait on you.`);
+  // An ask from here is about nobody's product until one is picked.
+  await page.getByRole("textbox", { name: /Find anything/ }).fill("find out why fewer people come back each month");
+  await page.getByRole("button", { name: "Choose a product" }).click();
+  await expect(page.getByRole("list", { name: "Which product is this about?" }).getByRole("button", { name: "Acme" })).toBeVisible();
+  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/build"].includes(p))).toEqual([]);
+  // Back is on the way in, which counts the same.
+  await page.goBack();
+  await expect(way).toBeFocused();
+  await expect(way).toHaveText(`${total - 1} waiting on you`);
 });
 
 test("where you are is in the title and has the focus, and Back returns to the row you left", async ({ page }) => {
@@ -359,8 +524,6 @@ test("a product whose file is gone doesn't take the others with it", async ({ pa
   renameSync(file, `${file}.gone`);
   try {
     await page.goto("/");
-    // What waits on the boards is still a press away.
-    await expect(page.getByRole("button", { name: /waiting on you$/ })).toBeVisible();
     // Either it's left out or said to be broken: the others can still be gone into.
     await page.getByRole("link", { name: "Strelva", exact: true }).click();
     await expect(h1(page)).toContainText(/Strelva/);
@@ -403,6 +566,9 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
       await page.goto("/#/in/strelva?at=%2Fprices");
       await expect(h1(page)).toContainText("/prices");
       await clean("a part");
+      await page.goto("/#/waiting");
+      await expect(h1(page)).toContainText("things wait on you");
+      await clean("what waits");
     });
   });
 }

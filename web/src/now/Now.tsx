@@ -8,7 +8,7 @@
 import { Plus, Settings } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
-import type { Address, Can, Seen, Thing } from "@protocol/types.ts";
+import type { Address, Can, Group, Seen, Thing } from "@protocol/types.ts";
 import { addDays } from "@core/dates.ts";
 import { valueWords } from "@protocol/words.ts";
 import { modalOpen } from "@/components/patterns/FloatPanel";
@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useKeys } from "@/hooks/useKeys";
-import { nameOf, OPEN_KINDS, placeQuery, useLook, useOnce } from "@/lib/protocol";
+import { nameOf, OPEN_KINDS, placeQuery, prefetch, useLook, useOnce } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "./Answer";
 import { Box, type BoxHandle, type Command } from "./Box";
@@ -26,20 +26,22 @@ import { Chart, Days } from "./Chart";
 import { Go, Links } from "./Detail";
 import type { Dated, Span, Time } from "./Line";
 import { wordsField } from "./schema";
-import { Receipt, Things, type Doing } from "./Things";
+import { endsOf, Receipt, Things, type Doing, type Ends } from "./Things";
 import { Shape } from "./Tone";
-import { addressIn, hashOf, spaceOf } from "./where";
+import { addressIn, hashOf, kindIn, spaceOf, WAITING } from "./where";
 
 // Where you went in from each place, and how far down it you were.
-const from = new Map<Address, { to: Address; scroll: number }>();
+const from = new Map<string, { to: string; scroll: number }>();
 let shownBefore = false;
+
+const FRESH = { span: null, point: null, chosen: null, settled: null, ends: {} };
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 export interface OnBoards {
-  // How many decisions the boards' own list has.
-  waiting: (space: string) => number;
+  // To every board at once: their bets, their setup and the day's budget, which the protocol doesn't have yet.
+  onAll: () => void;
   // For when Everything can't be read at all: ones whose file only the app can put right, and the
   // rest, which may still be readable on their own.
   broken: { id: string; name: string }[];
@@ -48,37 +50,40 @@ export interface OnBoards {
 
 export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: string; boards: OnBoards; onBoard: (product: string, waiting?: string) => void; onStart: () => void; onSettings: () => void }) {
   const at = useMemo(() => addressIn(hash), [hash]);
-  const looked = useLook(placeQuery(at));
-  const { seen, error, old, tick, retry } = looked;
-  const t = seen?.thing ?? null;
-  const name = t?.name ?? nameOf(at);
+  // All there is of one kind is a place too, with a name of its own: no address starts with "?".
+  const kind = kindIn(hash);
+  const place = kind ? `?${kind}` : at;
+  const { seen, error, old, tick, retry } = useLook(placeQuery(at, kind));
+  const t = useMemo(() => (kind && seen ? allOf(seen, kind) : (seen?.thing ?? null)), [kind, seen]);
+  const name = t?.name ?? (kind ? KINDS[kind] ?? kind : nameOf(at));
   const space = spaceOf(at);
   const box = useRef<BoxHandle>(null);
   const main = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
   // Picked days, the open row and the day pointed at belong to the place they were picked in.
-  const [here, setHere] = useState<{ at: Address; span: Span | null; point: string | null; chosen: Thing | null; settled: Settled | null }>({ at, span: null, point: null, chosen: null, settled: null });
-  const mine = here.at === at ? here : { at, span: null, point: null, chosen: null, settled: null };
-  const set = useCallback((next: Partial<typeof here>) => setHere((h) => ({ ...(h.at === at ? h : { span: null, point: null, chosen: null, settled: null }), at, ...next })), [at]);
+  const [here, setHere] = useState<{ place: string; span: Span | null; point: string | null; chosen: Thing | null; settled: Settled | null; ends: Record<string, Ends> }>({ place, ...FRESH });
+  const mine = here.place === place ? here : { place, ...FRESH };
+  const set = useCallback((next: Partial<typeof here>) => setHere((h) => ({ ...(h.place === place ? h : FRESH), place, ...next })), [place]);
+  const onEnds = useCallback((k: string, e: Ends) => setHere((h) => ((was) => ({ ...was, place, ends: { ...was.ends, [k]: e } }))(h.place === place ? h : { ...h, ...FRESH })), [place]);
 
   // ---- moving between places
 
-  const was = useRef<Address | null>(null);
+  const was = useRef<string | null>(null);
   useLayoutEffect(() => {
     const prev = was.current;
-    was.current = at;
-    if (prev === at || (prev === null && !shownBefore)) {
+    was.current = place;
+    if (prev === place || (prev === null && !shownBefore)) {
       shownBefore = true;
       return;
     }
     // Back, or up, to where you went in from: the row you left. Anywhere else: its name.
-    const back = prev === null ? undefined : from.get(at);
-    const row = back?.to === prev ? main.current?.querySelector<HTMLElement>(`[data-at="${CSS.escape(back.to)}"] [data-row="name"]`) : null;
+    const back = prev === null ? undefined : from.get(place);
+    const row = back?.to === prev ? main.current?.parentElement?.querySelector<HTMLElement>(`[data-at="${CSS.escape(back.to)}"] [data-row="name"]`) : null;
     if (main.current) main.current.scrollTop = row ? (back?.scroll ?? 0) : 0;
     (row ?? title.current)?.focus({ preventScroll: true });
-  }, [at]);
-  const leave = useCallback((to: Address) => void from.set(at, { to, scroll: main.current?.scrollTop ?? 0 }), [at]);
+  }, [place]);
+  const leave = useCallback((to: string) => void from.set(place, { to, scroll: main.current?.scrollTop ?? 0 }), [place]);
   const go = useCallback((to: Address) => void (window.location.hash = hashOf(to)), []);
 
   const stale = old !== null && t !== null;
@@ -97,14 +102,17 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
   // ---- one time for every line on screen
 
   const groups = useMemo(() => seen?.groups ?? [], [seen]);
+  // The place's own lines, the ones that came with it, and the ones its lists have read since.
+  const own = useMemo(() => endsOf([...(t ? [t] : []), ...groups.flatMap((g) => g.things)]), [t, groups]);
+  const read = mine.ends;
   const [ends, dated] = useMemo(() => {
-    const all = [...(t?.series ?? []), ...groups.flatMap((g) => g.things.flatMap((x) => x.series ?? []))].flatMap((s) => (s.days.length ? [[s.days[0]?.[0] ?? "", s.days.at(-1)?.[0] ?? ""]] : []));
-    const first = all.map((x) => x[0] ?? "").sort()[0] ?? "";
-    const last = all.map((x) => x[1] ?? "").sort().at(-1) ?? "";
+    const all = [own, ...Object.values(read)].flatMap((e) => e ?? []).sort();
+    const first = all[0] ?? "";
+    const last = all.at(-1) ?? "";
     // Anything in here with a day and a clear answer is marked on the line it happened under.
     const marks = groups.slice(0, OPEN_KINDS).flatMap((g) => g.things.flatMap((x): Dated[] => (x.day && x.state ? [{ at: x.at, day: x.day, name: x.name, tone: x.state.tone }] : [])));
     return [{ first, last: last > first ? last : first && addDays(first, 1) }, marks];
-  }, [t, groups]);
+  }, [own, read, groups]);
   const { point, span, chosen } = mine;
   const time: Time = useMemo(() => ({ from: ends.first, to: ends.last, point, span, onPoint: (d) => set({ point: d }), onSpan: (s) => set({ span: s }) }), [ends, point, span, set]);
 
@@ -125,27 +133,25 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
     { id: "start", label: "Start another product", run: onStart },
     { id: "settings", label: "Settings", run: onSettings },
   ];
-  // What can be answered here, however far down it is.
-  const waits = groups.find((g) => g.things.some((x) => x.waits));
-  const answers = new Set(groups.flatMap((g) => g.things.flatMap((x) => (x.waits ? [x.at] : [])))).size;
+  // What waits here, however far down it is. One count of it, the server's, wherever it's said.
+  const waits = kind ? undefined : groups.find((g) => g.things.some((x) => x.waits ?? x.kind === "waiting"));
   const toWaits = () => {
     const h = main.current?.querySelector<HTMLElement>(`[data-kind="${CSS.escape(waits?.kind ?? "")}"] h2`);
     h?.focus();
     h?.scrollIntoView({ block: "start" });
   };
-  const root = useOnce(space === "~" ? placeQuery("") : null).seen;
-  const holding = space === "~" ? (root?.groups ?? []) : at ? [] : groups;
+  const outside = space === "~" || kind !== "";
+  const root = useOnce(outside ? placeQuery("") : null).seen;
+  const holding = outside ? (root?.groups ?? []) : at ? [] : groups;
   const products = holding.flatMap((g) => g.things).filter((x) => x.at && !partsOfAddress(x.at).kind);
-  const onBoards = space === "~" ? 0 : boards.waiting(space);
-
-  const toBoards = onBoards > 0 && (
-    <Button size="sm" variant="ghost" className="-ml-3.5 pointer-coarse:min-h-11" onClick={() => (at ? onBoard(space) : (window.location.hash = "#/waiting"))}>
-      Open the {at ? "board" : "boards' list"}: {onBoards} waiting on you
+  const toBoards = !at && (
+    <Button size="sm" variant="ghost" className="-ml-3.5 pointer-coarse:min-h-11" onClick={boards.onAll}>
+      Open every board's bets and budget
     </Button>
   );
 
   const loading = !t && !error;
-  const unread = t && ends.first === "" && !partsOfAddress(at).kind && space !== "~" && (at !== "" || products.length > 0);
+  const unread = t && !kind && !own && !partsOfAddress(at).kind && space !== "~" && (at !== "" || products.length > 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <a href="#main" onClick={(e) => { e.preventDefault(); title.current?.focus(); }} className="sr-only z-popover focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground">
@@ -157,7 +163,7 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
       <header className="flex h-12 shrink-0 items-center gap-1 px-4 sm:px-6 pointer-coarse:h-14">
         <nav aria-label="Where you are" className="min-w-0 flex-1 text-sm">
           <ol className="flex min-w-0 items-center">
-            {pathTo(at, seen).map((p, i) => (
+            {pathTo(at, kind, seen).map((p, i) => (
               <li key={p.to} className={cn("flex items-center", i > 0 && "min-w-0")}>
                 {i > 0 && <span aria-hidden="true" className="px-1.5 text-muted-foreground">/</span>}
                 <Go to={p.to} className="truncate rounded-item text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">{p.name}</Go>
@@ -165,13 +171,20 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
             ))}
           </ol>
         </nav>
-        {waits && (
-          <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={toWaits}>
-            <Shape tone="wait" /> <span className="tabular-nums">{answers} to answer</span>
-          </Button>
-        )}
+        {waits &&
+          (at ? (
+            <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={toWaits}>
+              <Waits n={waits.total} />
+            </Button>
+          ) : (
+            <span data-at={`?${waits.kind}`}>
+              <a href={WAITING} data-row="name" onPointerEnter={() => prefetch("", waits.kind)} onFocus={() => prefetch("", waits.kind)} onClick={() => leave(`?${waits.kind}`)} className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
+                <Waits n={waits.total} />
+              </a>
+            </span>
+          ))}
         {inProduct && <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => onBoard(space)}>Board</Button>}
-        {!at && (
+        {!at && !kind && (
           <Tooltip label="Start another product">
             <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Start another product" onClick={onStart}><Plus /></Button>
           </Tooltip>
@@ -224,11 +237,11 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
                   <Button size="sm" variant="secondary" className="pointer-coarse:min-h-11" onClick={retry}>Try again</Button>
                   {boards.broken.map((b) => <Button key={b.id} size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => onBoard(b.id)}>Put {b.name} right</Button>)}
                 </div>
-                {!at && boards.others.length > 0 && <Links links={boards.others.map((p) => ({ as: "go into one on its own", to: addressOf(p.id), name: p.name }))} />}
+                {!at && !kind && boards.others.length > 0 && <Links links={boards.others.map((p) => ({ as: "go into one on its own", to: addressOf(p.id), name: p.name }))} />}
                 {toBoards}
               </div>
             )}
-            {t && <More key={at} lines={t.waits ? [] : (t.more ?? [])} />}
+            {t && <More key={place} lines={t.waits ? [] : (t.more ?? [])} />}
             {t && <Links links={t.links ?? []} />}
             {t?.open && <p className="text-sm"><a href={t.open.url} target="_blank" rel="noreferrer" className="text-foreground underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/60">{t.open.label}<span className="sr-only">, in a new tab</span></a></p>}
             {unread && (
@@ -252,21 +265,17 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
 
           {t && ends.first && (
             <div className={t.series?.length ? "" : "mb-2"}>
-              <Days key={at} time={time} seen={dated} />
-              <Chart key={`${at}c`} thing={t} time={time} marks={dated.filter((d) => d.tone === "good" || d.tone === "bad")} />
+              <Days key={place} time={time} seen={dated} />
+              <Chart key={`${place}c`} thing={t} time={time} marks={dated.filter((d) => d.tone === "good" || d.tone === "bad")} />
             </div>
           )}
           {t && !t.series?.length && (t.values?.length ?? 0) > 0 && <Values t={t} />}
 
-          {t && groups.length + (at ? 0 : 1) > 0 && (
+          {t && groups.length + (at || kind ? 0 : 1) > 0 && (
             <div className="space-y-1">
-              {groups.map((g, i) => (
-                <div key={`${at} ${g.kind}`}>
-                  <Things at={at} kind={g.kind} label={g.label} group={g} first={i < OPEN_KINDS} tick={tick} time={time} doing={doing} />
-                  {g === (waits ?? groups.find((x) => x.things.some((y) => y.kind === "waiting"))) && toBoards}
-                </div>
-              ))}
-              {!at && <OtherKinds had={groups.map((g) => g.kind)} tick={tick} time={time} doing={doing} />}
+              {groups.map((g, i) => g.total > 0 && <Things key={`${place} ${g.kind}`} at={at} kind={g.kind} label={g.label} group={g} first={i < OPEN_KINDS} tick={tick} time={time} doing={doing} onEnds={onEnds} />)}
+              {!at && !kind && <OtherKinds had={groups.map((g) => g.kind)} tick={tick} time={time} doing={doing} onEnds={onEnds} />}
+              {kind && toBoards}
             </div>
           )}
 
@@ -288,20 +297,45 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
 
       <section aria-label="Find or ask" id="box" className="pointer-events-none fixed inset-x-0 bottom-0 z-bar bg-linear-to-t from-background via-background/90 to-transparent px-4 pt-8 pb-4 sm:pb-6">
         <div className="pointer-events-auto mx-auto max-w-2xl">
-          <Box ref={box} at={at} name={name} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
+          <Box ref={box} at={at} name={name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
         </div>
       </section>
-      <Heard key={at} t={t} stale={stale} failed={!t && error ? error.message : ""} />
+      <Heard key={place} t={t} stale={stale} failed={!t && error ? error.message : ""} />
     </div>
   );
 }
 
 // Known from the address before the answer's here, so the way up never blinks.
-const pathTo = (at: Address, seen: Seen | null): { to: Address; name: string }[] => {
+const pathTo = (at: Address, kind: string, seen: Seen | null): { to: Address; name: string }[] => {
+  if (kind) return [{ to: "", name: "Everything" }];
   if (seen?.thing) return seen.path;
-  const { space, kind } = partsOfAddress(at);
-  return space ? [{ to: "", name: "Everything" }, ...(kind ? [{ to: at.split("/")[0] ?? "", name: nameOf(at.split("/")[0] ?? "") }] : [])] : [];
+  const { space, kind: inside } = partsOfAddress(at);
+  return space ? [{ to: "", name: "Everything" }, ...(inside ? [{ to: at.split("/")[0] ?? "", name: nameOf(at.split("/")[0] ?? "") }] : [])] : [];
 };
+
+// What there is of one kind, as a place: called what the server calls it, and how many there are.
+const KINDS: Record<string, string> = { waiting: "Waiting on you" };
+const allOf = (seen: Seen, kind: string): Thing | null => {
+  const g = seen.groups.find((x) => x.kind === kind);
+  return g && seen.thing ? { at: "", kind: "list", name: g.label, says: waitWords(g), version: seen.version } : null;
+};
+const waitWords = (g: Group): string => {
+  if (!g.total) return "Nothing waits on you.";
+  const all = `${g.total} ${g.total === 1 ? "thing waits" : "things wait"} on you.`;
+  const here = g.things.filter((x) => x.waits).length;
+  const rest = g.total - here;
+  if (g.more) return all;
+  if (!here) return `${all} ${rest === 1 ? "It's" : "They're"} finished on ${rest === 1 ? "its board" : "their boards"}.`;
+  return rest ? `${all} You can answer ${here} here, and ${rest} on ${rest === 1 ? "its board" : "their boards"}.` : `${all} You can answer ${g.total === 1 ? "it" : "them all"} here.`;
+};
+const Waits = ({ n }: { n: number }) => (
+  <>
+    <Shape tone="wait" className="size-3!" />
+    <span className="whitespace-nowrap tabular-nums">
+      {n} waiting<span className="max-sm:sr-only"> on you</span>
+    </span>
+  </>
+);
 
 // The first few lines, and the rest when asked for.
 const LINES = 3;
@@ -330,14 +364,14 @@ function Values({ t }: { t: Thing }) {
 
 // Everything answers with products and what waits. Every other kind there is can be opened across all
 // of them, by the names the environment gives them.
-function OtherKinds({ had, tick, time, doing }: { had: string[]; tick: number; time: Time; doing: Doing }) {
+function OtherKinds({ had, tick, time, doing, onEnds }: { had: string[]; tick: number; time: Time; doing: Doing; onEnds: (kind: string, e: Ends) => void }) {
   const { seen: about, error } = useOnce({ at: "~", kind: "kind" });
   const kinds = about?.groups.flatMap((g) => g.things).filter((k) => !had.includes(partsOfAddress(k.at).id)) ?? [];
   if (!about && error) return <p className="text-sm text-muted-foreground">What else there is couldn't be read. {error.message}</p>;
   if (!kinds.length) return null;
   return (
     <div className="space-y-1 border-t border-border pt-4">
-      {kinds.map((k) => <Things key={k.at} at="" kind={partsOfAddress(k.at).id} label={k.name} first={false} tick={tick} time={time} doing={doing} />)}
+      {kinds.map((k) => <Things key={k.at} at="" kind={partsOfAddress(k.at).id} label={k.name} first={false} tick={tick} time={time} doing={doing} onEnds={onEnds} />)}
     </div>
   );
 }
