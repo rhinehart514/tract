@@ -164,13 +164,15 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       const asked = o.pages?.length ? o.pages : null;
       const whole = asked ? daysOf(p, asked, from).map((d) => ({ ...first, about: "", ...d })) : wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1));
       const broke = shiftsIn(whole);
+      // A change is judged against days the whole site broke. These pages moving on their own is the answer, not a break.
+      const site = asked ? shiftsIn(wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1))) : broke;
       lines.push({ source: first.source, metric: first.metric, days: whole.filter((r) => r.day >= since).map((r) => ({ day: r.day, value: r.value })) });
       if (p.first) {
         // "Now" starts at a recent break, so what it did shows; else two weeks against the two before.
         const recent = broke.find((s) => daysFrom(s.day, p.last) < 14)?.day ?? addDays(p.last, -13);
         parts.push({ source: first.source, metric: first.metric, since: recent, parts: partsOf(p, recent, asked ?? [], since).slice(0, 60) });
       }
-      if (p.first) pages.push({ source: first.source, breaks: broke.map((s) => s.day), metric: first.source === "Google search" ? first.metric : `${first.metric} (${first.source})`, pages: p });
+      if (p.first) pages.push({ source: first.source, breaks: site.map((s) => s.day), metric: first.source === "Google search" ? first.metric : `${first.metric} (${first.source})`, pages: p });
       for (const s of broke.filter((x) => x.day >= since)) {
         const beside = [...elsewhere.values()].filter((x) => x[0]?.source === s.source && x[0].metric === s.metric);
         const where = whereIn(s, p);

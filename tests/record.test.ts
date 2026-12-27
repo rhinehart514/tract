@@ -11,7 +11,7 @@ import { overheard, pathOf, siteOf } from "../src/core/overhear.ts";
 import { effectOf, happenedText, pagesOf, shiftsIn, together, whereIn, type Judged, type Reading } from "../src/core/record.ts";
 import { isShared, routeOf, routesOf } from "../src/core/routes.ts";
 import { createRecord, type RecordStore } from "../src/record/index.ts";
-import { heardFromHook, heardIn } from "../src/record/past.ts";
+import { heardBefore, heardFromHook, heardIn } from "../src/record/past.ts";
 import type { WorkspaceStore } from "../src/core/store.ts";
 import { memoryStore } from "../src/shared/store.ts";
 
@@ -165,6 +165,16 @@ describe("overhearing", () => {
     );
     expect((await heardIn(session, root)).map((h) => overheard(h).length)).toEqual([2, 0]);
   });
+
+  it("puts what sessions read on one day in the order it was read, whichever file comes first", async () => {
+    const root = mkdtempSync(join(tmpdir(), "tract-order-"));
+    const say = (file: string, at: string, reply: string) =>
+      writeFileSync(join(root, file), [{ type: "tool_use", id: file, name: "mcp__gsc__query", input: {} }, { type: "tool_result", tool_use_id: file, content: reply }].map((b) => JSON.stringify({ timestamp: at, message: { content: [b] } })).join("\n"));
+    say("a.jsonl", "2026-12-20T18:00:00Z", "third");
+    say("b.jsonl", "2026-12-20T15:00:00Z", "first");
+    say("c.jsonl", "2026-12-20T16:00:00Z", "second");
+    expect((await heardBefore(root, 365)).heard.map((h) => h.reply)).toEqual(["first", "second", "third"]);
+  });
 });
 
 describe("the record", () => {
@@ -208,6 +218,9 @@ describe("the record", () => {
     expect([h.changes, h.judged, h.hurt.length]).toEqual([2, 1, 0]);
     expect(happenedText(h)).toContain("Say the price first");
     expect((await rec.happened({ product: "x", pages: ["/rest"] })).seen).toEqual([]);
+    // Looking at only its pages, their own rise shows as a break and the answer stays the same.
+    const near = await rec.happened({ product: "x", pages: ["/a.php"] });
+    expect([near.shifts.length, near.seen.map((w) => w.says)]).toEqual([1, ["Say the price first"]]);
     await rec.read([...series("/rest", 60, () => 60, { metric: "clicks" }), ...series("/a.php", 60, (n) => (n < 30 ? 10 : 40), { metric: "clicks" })]);
     expect((await rec.happened({ product: "x" })).worked.map((w) => w.says)).toEqual(["Say the price first"]);
     expect((await rec.happened({ product: "x", pages: ["/a.php"] })).weeks[0]?.weeks.length).toBeGreaterThan(5);

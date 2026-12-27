@@ -28,9 +28,12 @@ const whole = async (text: string, root: string): Promise<string> => {
   return readFile(path, "utf8").catch(() => text);
 };
 
-export const heardIn = async (file: string, root: string): Promise<Heard[]> => {
+// `at`: the moment it was read, so two readings on one day keep their order.
+type Past = Heard & { at: string };
+
+export const heardIn = async (file: string, root: string): Promise<Past[]> => {
   const asked = new Map<string, { tool: string; input: Record<string, unknown> }>();
-  const out: Heard[] = [];
+  const out: Past[] = [];
   for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
     // Parsing every line of every session would take minutes; most mention no such tool.
     const answers = asked.size > 0 && line.includes('"tool_result"') && [...asked.keys()].some((id) => line.includes(id));
@@ -49,7 +52,7 @@ export const heardIn = async (file: string, root: string): Promise<Heard[]> => {
         const q = asked.get(b.tool_use_id);
         if (!q || !entry.timestamp) continue;
         asked.delete(b.tool_use_id);
-        out.push({ ...q, reply: await whole(textOf(b.content), root), on: localDay(new Date(entry.timestamp)) });
+        out.push({ ...q, reply: await whole(textOf(b.content), root), on: localDay(new Date(entry.timestamp)), at: new Date(entry.timestamp).toISOString() });
       }
     }
   }
@@ -66,7 +69,7 @@ const sessions = async (dir: string): Promise<string[]> => {
 export const heardBefore = async (root: string, sinceDays: number): Promise<{ sessions: number; heard: Heard[] }> => {
   const cutoff = Date.now() - sinceDays * 86_400_000;
   const files = await sessions(root);
-  const heard: Heard[] = [];
+  const heard: Past[] = [];
   let read = 0;
   let next = 0;
   const worker = async () => {
@@ -78,7 +81,7 @@ export const heardBefore = async (root: string, sinceDays: number): Promise<{ se
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
-  return { sessions: read, heard: heard.sort((a, b) => (a.on < b.on ? -1 : 1)) };
+  return { sessions: read, heard: heard.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)) };
 };
 
 // One reply, as Claude Code's PostToolUse hook hands it over: JSON with the tool's name, what it was

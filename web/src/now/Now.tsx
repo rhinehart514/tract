@@ -68,8 +68,9 @@ export function Now({ products, place, onPlace, onBoard, onStart, onSettings }: 
   const nameOf = (id: string) => products.find((p) => p.id === id)?.name ?? id;
   const whole = place ? read.get(place.product) : undefined;
   const h = place?.at ? deep.data : whole;
-  const loading = place ? !h : all.some((q) => q.isPending) && !all.some((q) => q.data);
-  const failed = place ? (place.at ? deep.error : all[live.findIndex((p) => p.id === place.product)]?.error) : null;
+  // Numbers already here stay on screen when reading them again fails.
+  const failed = h ? null : place ? (place.at ? deep.error : all[live.findIndex((p) => p.id === place.product)]?.error) : all.length > 0 && all.every((q) => q.isError && !q.data) ? all[0]?.error : null;
+  const loading = !failed && (place ? !h : all.some((q) => q.isPending) && !all.some((q) => q.data));
 
   // One time for every line on screen.
   const seenIn = place ? [h] : [...read.values()];
@@ -88,7 +89,7 @@ export function Now({ products, place, onPlace, onBoard, onStart, onSettings }: 
     // What broke is shown on the line it broke in, whichever that is.
     const l = (s?.metric === metric && x?.lines.find((c) => c.source === s.source && c.metric === metric)) || lineOf(x, metric);
     const now = l ? l.days.slice(-7).reduce((n, d) => n + d.value, 0) / Math.max(1, Math.min(7, l.days.length)) : 0;
-    return { id: p.id, name: p.name, sub: !x ? "Reading…" : !l ? "" : s && s.metric === metric ? breakShort(s) : `${many(now)} ${metric} a day`, tone: s && s.metric === metric ? (fell(s) ? "down" : "up") : undefined, days: l?.days ?? [], breaks: x?.shifts.filter((b) => b.source === l?.source).map((b) => b.day) ?? [], marks: x ? marksOf(x) : [], open: () => onPlace({ product: p.id, at: null }), near: near(p.id, null) };
+    return { id: p.id, name: p.name, sub: !x ? (all[live.indexOf(p)]?.isError ? "Couldn't be read" : "Reading…") : !l ? "" : s && s.metric === metric ? breakShort(s) : `${many(now)} ${metric} a day`, tone: s && s.metric === metric ? (fell(s) ? "down" : "up") : undefined, days: l?.days ?? [], breaks: x?.shifts.filter((b) => b.source === l?.source).map((b) => b.day) ?? [], marks: x ? marksOf(x) : [], open: () => onPlace({ product: p.id, at: null }), near: near(p.id, null) };
   };
   const partThing = (product: string) => (p: ReturnType<typeof partsIn>[number]): Thing => ({
     id: p.about,
@@ -205,7 +206,7 @@ export function Now({ products, place, onPlace, onBoard, onStart, onSettings }: 
               <Skeleton className="h-8 w-2/3" />
             ) : failed ? (
               <>
-                <h1 className="text-2xl font-medium tracking-tight text-foreground">Couldn't read {title}</h1>
+                <h1 className="text-2xl font-medium tracking-tight text-foreground">Couldn't read {place ? title : "your products"}</h1>
                 <p className="text-sm text-muted-foreground">{failed.message}</p>
                 <Button size="sm" variant="secondary" onClick={() => void qc.invalidateQueries({ queryKey: ["happened"] })}>Try again</Button>
               </>

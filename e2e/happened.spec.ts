@@ -59,3 +59,15 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await page.getByRole("option", { name: "Leave it for your agent" }).click();
   await expect(page.getByRole("region", { name: "Being worked on" })).toContainText("price page went quiet, find out why");
 });
+
+test("numbers that can't be read say so and offer another try, never a screen that loads forever", async ({ page, request }) => {
+  expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
+  await page.route("**/api/products/*/happened*", (r) => r.fulfill({ status: 500, json: { error: "The store is busy." } }));
+  await page.goto("/#/in/strelva");
+  await expect(page.getByRole("heading", { level: 1, name: "Couldn't read Strelva" })).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/");
+  await expect(page.getByRole("heading", { level: 1, name: "Couldn't read your products" })).toBeVisible({ timeout: 20_000 });
+  await page.unroute("**/api/products/*/happened*");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+});
