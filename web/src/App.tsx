@@ -22,7 +22,7 @@ import { useWorkspace } from "@/hooks/useWorkspace";
 import { api, detailOf } from "@/lib/api";
 import { heldDecisions, heldIn, isHeld, settled, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
-import { addressOf, historyStep, isHome, linkOf, NO_VIEW, placeAddress, placeOf, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type Place, type SheetId } from "@/lib/route";
+import { addressOf, historyStep, isHome, linkOf, NO_VIEW, placeAddress, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type Place, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
 import { Now } from "@/now/Now";
 import { PortfolioHome } from "@/views/PortfolioHome";
@@ -49,7 +49,6 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
   // Where you stand on the home: everything, a product, some of its pages; or the list of what needs a yes.
   const [homeAt, setHomeAt] = useState(() => (isHome(window.location.hash) ? window.location.hash : "#/"));
-  const place = useMemo(() => placeOf(homeAt), [homeAt]);
   const waiting = homeAt.startsWith("#/waiting");
   // What the product's panels show (its tab, the open waiting item, the look list): in the address too.
   const [view, setView] = useState<PanelView>(() => viewOf(window.location.hash));
@@ -99,6 +98,13 @@ export function App() {
     else if (step.action === "push") window.history.pushState(null, "", address);
   }, [address, state]);
 
+  // Every screen says where you are in its title; the home writes its own.
+  const onHome = product === null && !waiting;
+  const titled = state?.products.find((p) => p.id === product)?.name ?? "Waiting on you";
+  useEffect(() => {
+    if (!onHome) document.title = `${titled} · Tract`;
+  }, [onHome, titled]);
+
   const { refetch: refetchState } = stateQuery;
   const refresh = useCallback(() => {
     void refetchState();
@@ -122,6 +128,14 @@ export function App() {
     setSheet(null);
     setView(NO_VIEW);
   }, []);
+  // From the home to a product's board, with one waiting item open in its panel when that's what for.
+  const onBoard = useCallback(
+    (id: string, waiting?: string) => {
+      if (waiting) window.location.hash = addressOf(id, null, null, { ...NO_VIEW, inbox: waiting });
+      else goProduct(id);
+    },
+    [goProduct],
+  );
   const opened = useCallback(
     (id: string) => {
       refresh();
@@ -144,6 +158,12 @@ export function App() {
   const waitingOf = (p: (typeof products)[number]) => (ws && p.id === ws.product ? ws.waiting.filter(isDecision).length : Math.max(0, p.waiting - heldDecisions(held, p.id)));
   // Everything waiting on you, across every product: the home's count, and the sum of the menu's.
   const waitingAll = products.reduce((n, p) => n + waitingOf(p), 0);
+  // All the home takes from here: what the boards' own list counts, and products whose file can't be read.
+  const boards = {
+    waiting: (space: string) => products.reduce((n, p) => n + (space && p.id !== space ? 0 : waitingOf(p)), 0),
+    broken: products.filter((p) => p.missing || p.problem).map((p) => ({ id: p.id, name: p.name })),
+    others: products.filter((p) => !p.missing && !p.problem).map((p) => ({ id: p.id, name: p.name })),
+  };
   // A product whose file is gone gets the recovery screen; one whose file is only unreadable keeps its board and says why.
   const broken = state?.products.find((p) => p.id === product && p.missing) ?? null;
   const closeSheet = (open: boolean) => {
@@ -255,7 +275,7 @@ export function App() {
         waiting ? (
           <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
         ) : (
-          <Now products={state.products} place={place} onPlace={go} onBoard={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
+          <Now hash={homeAt} boards={boards} onBoard={onBoard} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
         )
       ) : broken ? (
         <Recovery
