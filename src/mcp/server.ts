@@ -41,7 +41,7 @@ import { registerThinkTools } from "./think.ts";
 import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 import { argKeys, errorCode, registerTraceTools, toolShapes, type ToolShape } from "./traces.ts";
-import { onPrimitive } from "./primitives.ts";
+import { onPrimitive, TOOL_PRIMITIVES } from "./primitives.ts";
 import { harnessOf } from "../core/guardrails.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
@@ -52,7 +52,7 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects.
 const INSTRUCTIONS = `Tract is where a person works out what their product should become, and every agent they run builds and sells that same product. The .tract file in the repo holds it: the line (what the product is today and what it's becoming), main (what's proven: the offer, facts tied to the code, the board) and branches, each a bet on a different version of the product, or on a buyer, promise or price. Real people's replies, asks and payments by ?ref are the checks. The person watches every change live in the Tract app.
 
-Every tool works on the product of the repo you're in when you leave product out; name another by its id or name.
+Every tool works on the product of the repo you're in when you leave product out; name another by its id or name to read it. You change only your own repo's product, and any the person grouped with it.
 
 Every tool sits on one of four primitives; its title starts with it:
 - Read: the market, main and branches, the board, people's words, copy, results. Changes nothing.
@@ -159,11 +159,16 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     const product: unknown = schema instanceof z.ZodObject ? schema.shape.product : undefined;
     const named = schema instanceof z.ZodObject && product instanceof z.ZodString;
     const input = named ? schema.safeExtend({ product: product.description ? product.optional().describe(product.description) : product.optional() }) : schema;
+    // open_board only makes a link; every other tool that isn't a read changes something.
+    const writes = !TOOL_PRIMITIVES[name]?.hints.readOnlyHint && name !== "open_board";
     // The parsed arguments are filled in place, so the call's trace step names the product it resolved to.
     const filled = named
       ? async (...a: unknown[]) => {
-          const args = a[0] as { product?: string };
+          const args = a[0] as { product?: string; request_id?: number };
           args.product = await resolveProduct(args.product);
+          // A write stays with the product this agent works on, and answers only that product's requests.
+          if (writes) await people.checkWrite(args.product);
+          if (args.request_id !== undefined && (await gtm.requests.get(args.request_id)).product !== args.product) throw new GtmError(`Request ${args.request_id} belongs to another product. Nothing was written.`, 400, "other_product");
           return handler(...a);
         }
       : handler;
@@ -600,11 +605,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Change the board",
       description:
-        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas). Node ids are lowercase-with-dashes; every surface card needs surface: owned (your site or app), external (a community or directory) or another type listed there; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
+        "Change the product's board: send the whole board as you want it (start from get_architecture and change it: add surfaces, loops, partners; mark ideas), or only new cards to add them. Node ids are lowercase-with-dashes; every surface card needs surface: owned (your site or app), external (a community or directory) or another type listed there; edges must join existing cards. To show a group of buyers, rival or partner that's already a subject, give the card subject: <id> (no label needed) instead of writing it again; set a surface's audience to a subject id. A new audience, competitor or partner card with no subject becomes a new subject. To add a channel or market subject, pass it in subjects. It changes the GTM that's open (the page the person is looking at). Send some of the cards and leave out others and the call is refused, since another agent may have added it after you read the board. Name what you mean to take away in remove. Cards a person wrote or edited (by: you) are never changed or removed: if you'd change one, say how in your answer instead. Keep the frames you got unless the person asked you to change them; to group new cards, place them inside a frame or add one. Say in description what you changed and why, in one plain sentence.",
       inputSchema: z.object({
         product: z.string(),
         description: z.string().max(300),
         architecture: ArchitectureSchema,
+        remove: z.array(z.string().max(80)).max(200).optional().describe("Ids of cards to take off the board, and of frames that go in the same change (arrange_board removes a frame on its own)."),
         subjects: z
           .array(
             z.object({
@@ -623,14 +629,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         request_id: z.number().int().optional(),
       }),
     },
-    async ({ product, description, architecture, subjects, agent: named, request_id }) => {
+    async ({ product, description, architecture, remove, subjects, agent: named, request_id }) => {
       const agent = who(named);
       const runId = await runOf(product, agent, request_id);
       await gtm.baseline(product);
       const addedSubjects = subjects?.length ? await gtm.truth.addSubjects(product, subjects) : [];
       // The file's history keeps the agent's own name for itself, as it always has; the feed shows who it is.
       const settled = await gtm.trusted(product);
-      const change = await gtm.truth.applyByAgent(product, architecture, named, description, { run: runId, settled });
+      const change = await gtm.truth.applyByAgent(product, architecture, named, description, { run: runId, settled, remove: remove ?? [] });
       await gtm.observe(product, agent, { run: runId });
       const did = [change.added.length && `added ${change.added.length}`, change.changed.length && `changed ${change.changed.length}`, change.removed.length && `removed ${change.removed.length}`].filter(Boolean).join(", ") || "changed nothing";
       const left = change.kept.length ? ` Left ${change.kept.length} of the person's cards as they are: ${change.kept.join(", ")}.` : "";
@@ -648,7 +654,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       inputSchema: z.object({ product: z.string(), node_id: z.string(), signal_id: z.number().int() }),
     },
     async ({ product, node_id, signal_id }) => {
-      await gtm.signal.signal(signal_id);
+      if ((await gtm.signal.signal(signal_id)).product !== product) throw new GtmError(`Signal ${signal_id} belongs to another product.`, 400, "other_product");
       await gtm.truth.linkEvidence(product, await cardOf(product, node_id), signal_id);
       return text({ ok: true });
     },
@@ -716,7 +722,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   server.registerTool(
     "resolve_agent_request",
     { title: "Answer a request", description: "Answer something the person asked you in the app (a request id from get_architecture's requests, or one you were given): a short reply they see in the thread, and the request is marked answered.", inputSchema: z.object({ request_id: z.number().int(), response: z.string().min(1).max(2000) }) },
-    async ({ request_id, response }) => text(await gtm.requests.answer(request_id, response)),
+    async ({ request_id, response }) => {
+      await people.checkWrite((await gtm.requests.get(request_id)).product);
+      return text(await gtm.requests.answer(request_id, response));
+    },
   );
 
   server.registerTool(
@@ -896,12 +905,14 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "What changed",
       description:
-        "Every write to the product, newest first, in plain words: the person's edits, your runs and other agents' (Claude Code, Codex, Cursor), numbers from tools, the bet, and the .tract file changed outside Tract (a git checkout, a hand edit). Pass since (the last id you saw) to get only what's new. Read it before you change a board someone else may have touched.",
+        "Every write to the product, newest first, in plain words: the person's edits, your runs and other agents' (Claude Code, Codex, Cursor), numbers from tools, the bet, and the .tract file changed outside Tract (a git checkout, a hand edit). Pass since (the last id you saw) to get only what's new, oldest page first: when more is true, call again with since set to last. Read it before you change a board someone else may have touched.",
       inputSchema: z.object({ product: z.string(), since: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(200).default(40) }),
     },
     async ({ product, since, limit }) => {
       const lines = await gtm.activity.list(product, { since, limit });
-      return text({ last: lines[0]?.id ?? since, lines: lines.map((l) => ({ id: l.id, at: l.at, who: l.who, said: l.said, cards: l.cards, run: l.run })) });
+      const last = lines[0]?.id ?? since;
+      const more = since > 0 && (await gtm.activity.list(product, { since: last, limit: 1 })).length > 0;
+      return text({ last, ...(more ? { more } : {}), lines: lines.map((l) => ({ id: l.id, at: l.at, who: l.who, said: l.said, cards: l.cards, run: l.run })) });
     },
   );
 

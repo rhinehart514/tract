@@ -7,6 +7,9 @@
 // People of any other product are refused, unless the person put both products in one group that
 // shares people (`tract share`), like three shops run as one business. Everything that isn't
 // people (boards, facts, copy's words, results by ref, the portfolio's counts) stays readable.
+//
+// Writing follows the same line: an agent started for one product, or in its repo, changes only that
+// one (and any the person grouped with it). One that runs in no product's repo works across all of them.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
@@ -55,11 +58,15 @@ export interface PeopleScope {
   allows(product: string, bind?: boolean): Promise<boolean>;
   // Throws a refusal the agent can read when it may not.
   check(product: string): Promise<void>;
+  // Throws when this agent was started for, or in the repo of, another product than the one it would change.
+  checkWrite(product: string): Promise<void>;
 }
 
 export const peopleScope = (gtm: Gtm, o: { product?: string; cwd?: string } = {}): PeopleScope => {
-  let bound: string | null = o.product?.trim() || null;
-  let looked = Boolean(bound);
+  // Its own product: the run's or the repo's. Looked for again until found, so an agent that starts a
+  // product here is on it from then on. `read`: the first whose people it read, when it has none.
+  let own: string | null = o.product?.trim() || null;
+  let read: string | null = null;
   const fromCwd = async (): Promise<string | null> => {
     if (!o.cwd) return null;
     const list = await gtm.truth.list();
@@ -71,29 +78,30 @@ export const peopleScope = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     }
     return null;
   };
-  const known = async (): Promise<string | null> => {
-    if (!looked) {
-      looked = true;
-      bound = await fromCwd();
-    }
-    return bound;
-  };
+  const home = async (): Promise<string | null> => (own ??= await fromCwd());
+  const known = async (): Promise<string | null> => (await home()) ?? read;
+  const grouped = async (a: string, b: string): Promise<boolean> => a === b || (await peopleGroups(gtm)).some((g) => g.includes(a) && g.includes(b));
   const allows = async (product: string, bind = false): Promise<boolean> => {
     const b = await known();
     if (!b) {
       if (!bind) return false;
-      bound = product;
+      read = product;
       return true;
     }
-    if (b === product) return true;
-    return (await peopleGroups(gtm)).some((g) => g.includes(b) && g.includes(product));
+    return grouped(b, product);
   };
   return {
     bound: known,
     allows,
     async check(product) {
       if (await allows(product, true)) return;
+      const bound = await known();
       throw new GtmError(`This agent works on "${bound}", so it can't read the people of "${product}": who said what, where each person stands and who copy goes to stay with their own business. Work on "${product}" from its own run or repo. If the two are one business, the person can let them share people: tract share ${bound} ${product}.`, 403, "other_product");
+    },
+    async checkWrite(product) {
+      const mine = await home();
+      if (!mine || (await grouped(mine, product))) return;
+      throw new GtmError(`This agent works on "${mine}", so it can't change "${product}". Nothing was written. Work on "${product}" from its own run or repo. If the two are one business, the person can group them: tract share ${mine} ${product}.`, 403, "other_product");
     },
   };
 };

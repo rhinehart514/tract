@@ -9,9 +9,12 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { createGtm, type Gtm } from "./app.ts";
-import { peopleGroups, setPeopleGroup } from "./mcp/scope.ts";
+import type { Asset } from "./core/types.ts";
+import { peopleGroups, peopleScope, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
 import { createAgentRunner } from "./canvas/runner.ts";
+import { SMALLEST_RUN_USD } from "./canvas/budget.ts";
+import { withoutPeople } from "./mcp/portfolio.ts";
 import { startFront } from "./mcp/front.ts";
 import { mcpToolNames, mcpToolShapes, startMcp } from "./mcp/server.ts";
 import { announce } from "./shared/build.ts";
@@ -19,7 +22,7 @@ import { pathsView, tracesView } from "./mcp/traces.ts";
 import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
-import { appUrl, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
+import { appUrl, askForPeople, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
 import { defaultSqlitePath, defaultStorePath, memoryStore, stage0Dir } from "./shared/store.ts";
@@ -46,7 +49,7 @@ import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResult
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
 import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.ts";
-import { SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
+import { readSaid, SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
@@ -152,8 +155,6 @@ const mcpAdded = (name = "tract"): boolean | "stale" | null => {
 // The app's own server also takes pictures of pages (Playwright's Chromium, when it's installed).
 const gtm = async (o: { shoot?: Shoot | null } = {}): Promise<Gtm> => createGtm(await attempt(() => connectStore()), undefined, o);
 const hasTract = (dir: string): boolean => existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".tract"));
-// The local agent for a command that runs one (null without Claude Code).
-const localRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
 
 const lstat = (path: string): Stats | null => {
   try {
@@ -190,21 +191,47 @@ const writeApp = (): void => {
 
 // The local agent with the portfolio's daily budget, as the app's server runs it (null without Claude Code).
 const budgetedRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+
+// Inside an agent harness a command is the agent's: what it records carries the harness's name, and it
+// reads and changes only the product it's in (src/mcp/scope.ts). Null in the person's own terminal.
+const agent = harnessOf(process.env);
+const recorder = agent ?? "you";
+const agentScope = (g: Gtm) => (agent ? peopleScope(g, { product: process.env.TRACT_PRODUCT, cwd }) : null);
+const mayReadPeople = async (g: Gtm, product: string): Promise<boolean> => (await agentScope(g)?.allows(product)) ?? true;
+const peopleOnly = async (g: Gtm, product: string): Promise<void> => {
+  if (!(await mayReadPeople(g, product))) fail(`This is running inside ${agent}, outside ${product}'s repo, so it can't read who ${product}'s people are or what they said. Run it from ${product}'s repo, or ask the person.`);
+};
+// The portfolio as this command may read it.
+const homeHere = async (g: Gtm) => {
+  const home = await g.home();
+  const outside = new Set<string>();
+  for (const r of home.products) if (!(await mayReadPeople(g, r.product))) outside.add(r.product);
+  return withoutPeople(home, (p) => outside.has(p));
+};
+// The person's sentence goes through g.said, which records it as theirs. An agent's is read the same
+// way and recorded under its own name, so it never passes for the person's word or their own count.
+const saidHere = async (g: Gtm, product: string, sentence: string, choice: SaidChoice): ReturnType<Gtm["said"]> => {
+  if (!agent) return g.said(product, sentence, choice);
+  const sentOn = (a: Asset) => [a.delivered?.on ?? "", ...a.items.map((i) => i.delivered?.on ?? "")].sort().at(-1) ?? "";
+  const copy = await g.assets.list(product);
+  const out = copy.filter((a) => sentOn(a)).sort((a, b) => sentOn(b).localeCompare(sentOn(a)));
+  const people = (await g.relationships(product)).map((r) => ({ id: r.entity.id, name: r.entity.name, email: r.entity.email, last: r.thread.filter((t) => t.side === "sent").at(-1)?.ref.asset ?? null }));
+  const read = readSaid(sentence, { people, copy: out.map((a) => ({ id: a.id, title: a.title })), refs: copy.map((a) => a.id), today: localDay(), now: new Date().toISOString() }, choice);
+  if (!read.ok) return { ask: read.ask };
+  const r = await g.recordOutcome({ product, ref: read.ref, kind: read.kind === "no" ? "reply" : read.kind, value: read.value, currency: read.currency, observedAt: read.on, source: agent, sourceRef: null, event: read.kind === "no" ? "no" : null, createdBy: agent });
+  await g.outcomes.tie(r.outcome.id, read.who.id);
+  return { recorded: { outcome: r.outcome, kind: read.kind, who: { id: read.who.id, name: read.who.name } } };
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// A start's branches find their people on the app's server, which outlives this command. One line
-// for what happened: people arriving, or why not yet.
-const fillOnServer = async (product: string, n: number): Promise<string> => {
-  const many = `${n} ${n === 1 ? "branch" : "branches"}`;
+// A start's branches find their people on the app's server, which outlives this command. It's asked
+// through the store: the app's API wants a key only its own page holds. One line for what happened.
+const fillOnServer = async (g: Gtm, product: string, n: number): Promise<string> => {
   try {
-    const url = await ensureApp();
-    const r = await fetch(`${url}/api/products/${encodeURIComponent(product)}/branches/fill`, { method: "POST" });
-    const body = (await r.json().catch(() => null)) as { fills?: { did: string }[]; error?: string } | null;
-    if (!r.ok) return `! Couldn't start finding people: ${body?.error ?? r.statusText}`;
-    const going = (body?.fills ?? []).filter((f) => f.did === "filling").length;
-    const waiting = (body?.fills ?? []).length - going;
-    if (!going && waiting) return "! Today's budget for agent work is spent, so finding people waits until tomorrow.";
-    return `… People arriving on ${going === n ? many : `${going} of ${many}`}: real posts, quoted and linked, in about 10 minutes. Nobody is contacted.`;
+    if ((await g.budget.today()).left < SMALLEST_RUN_USD) return "! Today's budget for agent work is spent, so finding people waits until tomorrow.";
+    await askForPeople(g, product);
+    await ensureApp();
+    return `… Finding people for ${n} ${n === 1 ? "branch" : "branches"}: real posts, quoted and linked, in about 10 minutes. Nobody is contacted.`;
   } catch (e) {
     return `! Couldn't start finding people: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -246,8 +273,7 @@ const openWindow = (url: string): void => {
 // (src/core/guardrails.ts says what this can and can't stop).
 {
   const only = personOnly(cmd, args);
-  const harness = harnessOf(process.env);
-  if (only && harness) fail(refusal(only, harness, cmd, args));
+  if (only && agent) fail(refusal(only, agent, cmd, args));
   setYesSource({ via: "terminal", flagged: false });
 }
 // Sharing the product through its repo: the MCP for every clone's agent, and the merge rule for the
@@ -507,7 +533,7 @@ switch (cmd) {
       out("checked" in r ? `${r.error ? "!" : "✓"} ${proveLine(r)}` : `! Couldn't prove the facts: ${r.error}`);
     }
     // People for each branch, found by the app's server so they keep arriving after this exits.
-    if (branches.length) say(await fillOnServer(product, branches.length));
+    if (branches.length) say(await fillOnServer(g, product, branches.length));
     const v = await g.started(product);
     out(startLine(v));
     for (const x of v.items.filter((i) => !i.ok)) for (const m of x.missing.slice(0, 2)) out(`  ${m}`);
@@ -550,7 +576,7 @@ switch (cmd) {
     // Mondays, the week's desire path across every product: a proposal, never a change.
     const now = new Date();
     const paths = now.getDay() === PATHS_DAY ? weeklyPaths(await pathsView(g, mcpToolShapes(g), { days: 7 }).catch(() => desirePaths([], [])), now) : null;
-    const s = digestSummary((await g.home()).decisions, morningCheck(tallies, seen), paths);
+    const s = digestSummary((await homeHere(g)).decisions, morningCheck(tallies, seen), paths);
     writeSeen(seenOf(tallies));
     const how = s && !args.includes("--quiet") ? notify(s) : null;
     out(s ? s.text : "Nothing waits on you.");
@@ -628,7 +654,7 @@ switch (cmd) {
   case "status": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
-    const { products: rows, decisions } = await g.home();
+    const { products: rows, decisions } = await homeHere(g);
     if (!rows.length) fail("No products yet. In a product's repo, run `tract start`.");
     // What to decide first across every product, in the app home's order (core/decide.ts).
     if (decisions.length) {
@@ -810,7 +836,7 @@ switch (cmd) {
       break;
     }
     if (args[0] === "prove") {
-      const runner = localRunner(g);
+      const runner = budgetedRunner(g);
       if (!runner) fail("Proving facts needs Claude Code on this computer.");
       out(`… Looking in the code for proof of ${product}'s facts`);
       const r = await attempt(() => g.proveFacts(product, runner, { force: args.includes("--force") }));
@@ -1055,7 +1081,7 @@ switch (cmd) {
     out(`Registered ${o.product}.`);
     // Facts only the docs back are looked for in the code once (again only when the code moves).
     if (!args.includes("--no-prove") && process.env.TRACT_PROVE !== "off") {
-      const runner = localRunner(g);
+      const runner = budgetedRunner(g);
       if (runner) {
         const r = await g.proveFacts(o.product, runner);
         if (r.checked) out(`${r.error ? "!" : "✓"} Facts: ${proveLine(r)}`);
@@ -1072,7 +1098,7 @@ switch (cmd) {
       const asks = await g.asks(product);
       fail(asks.length ? `Say which: ${asks.slice(0, 5).map((t) => `tract build "${t.theme}"`).join(", ")}.` : "Nobody has asked for anything yet. tract people shows what they asked.");
     }
-    const runner = localRunner(g);
+    const runner = budgetedRunner(g);
     const c = await attempt(() => g.buildAsk(product, theme, runner));
     if (c.status === "waiting") {
       out(`✓ Already built. Waiting on your merge: ${c.pr?.url ?? ""}`);
@@ -1118,7 +1144,7 @@ switch (cmd) {
     const start = flag("start");
     // Asking for one (or saying yes to one an agent proposed) runs it here and waits for the pull request.
     if (cmd === "change" || start) {
-      const runner = localRunner(g);
+      const runner = budgetedRunner(g);
       const title = (words.split(/[.\n]/)[0] ?? words).slice(0, 120);
       const c = start ? await attempt(() => g.changes.get(Number(start))) : words ? await attempt(() => g.changes.propose(product, { title, change: words, why: flag("why") ?? "", card: flag("card") ?? "", by: "you" })) : fail('Say what to change: tract change "carry ?ref= through checkout".');
       out(`… Claude is preparing “${c.title}” in a fresh copy of the repo (cap $2)`);
@@ -1213,10 +1239,11 @@ switch (cmd) {
     const P = product as string;
     await attempt(() => g.truth.repoOf(P));
     if (sub === "add") {
+      await attempt(async () => agentScope(g)?.checkWrite(P));
       const [ref, kind, value] = plain;
       if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
       const r = await attempt(() =>
-        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? "you", sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: "you" }),
+        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? recorder, sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: recorder }),
       );
       if (r.duplicate) out(`Already recorded (${r.outcome.source} ${r.outcome.sourceRef}).`);
       else out(`Recorded ${r.outcome.currency ? moneyWords(r.outcome.currency, r.outcome.value) : kindWords(r.outcome.kind, r.outcome.value)} for ${r.outcome.ref}${r.outcome.asset ? "" : ` (no copy is called "${r.outcome.ref}" yet)`}.`);
@@ -1282,7 +1309,9 @@ switch (cmd) {
     }
     const bs = await g.branches(product);
     if (args.includes("--json")) {
-      out(JSON.stringify(bs, null, 2));
+      // Counts for anyone; who they are and what they said only where this may read them.
+      const people = await mayReadPeople(g, product);
+      out(JSON.stringify(people ? bs : bs.map((b) => ({ ...b, persons: [], quotes: [] })), null, 2));
       break;
     }
     for (const b of bs) {
@@ -1301,6 +1330,7 @@ switch (cmd) {
     if (!product) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const P = product as string;
     await attempt(() => g.truth.repoOf(P));
+    await peopleOnly(g, P);
     const rels = await g.relationships(P);
     // People data: printed here, on this machine, and never written to a file.
     if (args.includes("--json")) {
@@ -1367,11 +1397,12 @@ switch (cmd) {
     if (!product) fail(`Run this in a product's repo, or name one with --product: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const P = product as string;
     await attempt(() => g.truth.repoOf(P));
+    await peopleOnly(g, P);
     const kind = flag("kind");
     if (kind && !(SAID_KINDS as readonly string[]).includes(kind)) fail(`--kind is one of ${SAID_KINDS.join(", ")}.`);
     const choice: SaidChoice = { ...(flag("who") ? { who: Number(flag("who")) } : {}), ...(kind ? { kind: kind as SaidKind } : {}), ...(flag("ref") ? { ref: flag("ref") } : {}) };
     for (;;) {
-      const r = await attempt(() => g.said(P, sentence, choice));
+      const r = await attempt(() => saidHere(g, P, sentence, choice));
       if ("recorded" in r) {
         const o = r.recorded.outcome;
         const what = r.recorded.kind === "no" ? "a no" : o.currency ? moneyWords(o.currency, o.value) : kindWords(o.kind, o.value);

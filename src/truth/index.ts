@@ -99,6 +99,23 @@ export const briefClaimId = (nodeId: string): string => (nodeId ? `brief.${nodeI
 // The words a person locked a decision on.
 const wordsPrint = (text: string): string => createHash("sha256").update(text.trim()).digest("hex").slice(0, 16);
 
+// The board an agent sent, without what it named in `remove`. Sent with none of the cards already there,
+// it only adds to them. Otherwise it's the whole board, and a card (not the person's, which stay anyway)
+// or a frame that's missing and wasn't named stops it, with the ids, before the board is written.
+const leavingOut = (now: Architecture, sent: Architecture, remove: string[]): Architecture => {
+  const gone = new Set(remove);
+  const cards = new Set(sent.nodes.map((n) => n.id));
+  const held = sent.frames ?? now.frames ?? [];
+  const lostCards = now.nodes.filter((n) => n.by === "claude" && !cards.has(n.id) && !gone.has(n.id));
+  const lostFrames = (now.frames ?? []).filter((f) => !held.some((h) => h.id === f.id) && !gone.has(f.id));
+  const missing = [...lostCards, ...lostFrames];
+  const adds = !now.nodes.some((n) => cards.has(n.id));
+  if (missing.length && !adds)
+    throw new GtmError(`The board has ${missing.map((x) => `${x.id} (${x.label})`).join(", ")}, which you left out. Someone may have added ${missing.length === 1 ? "it" : "them"} since you read the board. The board is as it was. Call get_architecture and send ${missing.length === 1 ? "it" : "them"} back too, or name what you mean to take away in remove.`, 409, "left_out");
+  const frames = [...held, ...lostFrames].filter((f) => !gone.has(f.id));
+  return { ...sent, nodes: [...sent.nodes, ...lostCards].filter((n) => !gone.has(n.id)), edges: sent.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)), ...(sent.frames || now.frames ? { frames } : {}) };
+};
+
 export interface ProductTruth {
   register(repo: string): Promise<Offer>;
   // Read-only: the offer as the repo's .tract file says, with nothing written anywhere. Facts proven
@@ -137,7 +154,9 @@ export interface ProductTruth {
   // person's cards, and each one can be undone.
   architecture(product: string): Promise<Architecture>;
   saveProduction(product: string, a: Architecture, base?: Architecture): Promise<Architecture>;
-  applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean }): Promise<BoardChange>;
+  // `remove`: the ids it means to take away. Given, a card or frame it leaves out without naming is refused:
+  // it may be one another agent added since this one read the board.
+  applyByAgent(product: string, a: Architecture, by: string, why: string, o?: { run?: string; settled?: boolean; remove?: string[] }): Promise<BoardChange>;
   // Claude moving cards and frames because the person asked; any card, words untouched.
   arrangeByAgent(product: string, a: Arrangement, by: string, why: string, o?: { run?: string }): Promise<BoardChange>;
   history(product: string): Promise<BoardChange[]>;
@@ -676,7 +695,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       writeProduction(await fileOf(product), a, base);
       return architecture(product);
     },
-    applyByAgent: async (product, a, by, why, o) => applyByAgent(await fileOf(product), a, by, why, o),
+    async applyByAgent(product, a, by, why, { remove, ...o } = {}) {
+      const file = await fileOf(product);
+      return applyByAgent(file, remove ? leavingOut(readProduction(file), a, remove) : a, by, why, o);
+    },
     arrangeByAgent: async (product, a, by, why, o) => arrangeByAgent(await fileOf(product), a, by, why, o),
     history: async (product) => listHistory(await fileOf(product)),
     histories: async (product) => listAllHistory(await fileOf(product)),

@@ -19,7 +19,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
-import { fillBranches, pullNow } from "../canvas/schedule.ts";
+import { fillBranches, noteJob, pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { BindingSchema, devCopyOf, findTract } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
@@ -32,6 +32,7 @@ import { checkStartable, expandHome, hookInstalled, installHook, startRepo } fro
 import { findRepos } from "./repos.ts";
 import { createDoor, DOOR } from "../env/door.ts";
 import { createEnv } from "../env/index.ts";
+import { FILL_ASKED } from "./launch.ts";
 import { createLive } from "./live.ts";
 import { guard, launchKey, withKey, type Guard } from "./guard.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
@@ -39,23 +40,83 @@ import { EVERY } from "../core/lists.ts";
 import { GtmError } from "../shared/errors.ts";
 import { build, buildLabel, running, skewOf } from "../shared/build.ts";
 import { serial } from "../shared/serial.ts";
+import { str } from "../shared/sql.ts";
 import { withYesSource } from "../shared/yes.ts";
 import type { ActivityKind } from "../core/types.ts";
 import type { WorkspaceStore } from "../core/store.ts";
 
-// Writes that are a person's yes, by product: approving, confirming, merging, resuming, marking sent.
-const YES_PATH = /^\/api\/products\/([^/]+)\/(assets\/[^/]+\/(?:approve|approve-template|delivered|publish|pull-request|gmail|items\/[^/]+\/approve)|replies\/approve|claims\/[^/]+\/confirm|communities\/resume|branches\/[^/]+\/merge|asks\/shipped|trust|runs\/[^/]+\/keep|history\/keep)$/;
-const yesWords = (rest: string): { kind: ActivityKind; said: string } => {
-  if (rest.startsWith("claims/")) return { kind: "fact", said: "A fact was confirmed" };
-  if (rest.startsWith("branches/")) return { kind: "page", said: "A branch was merged" };
-  if (rest.startsWith("communities/")) return { kind: "page", said: "A paused community was resumed" };
-  if (rest === "asks/shipped") return { kind: "page", said: "Something was said to have shipped" };
-  if (rest.endsWith("/delivered")) return { kind: "copy", said: "Copy was marked sent" };
-  if (rest.endsWith("/publish") || rest.endsWith("/pull-request")) return { kind: "copy", said: "Copy was published" };
-  if (rest.endsWith("/gmail")) return { kind: "copy", said: "Copy was put in Gmail drafts" };
-  if (rest.startsWith("assets/") || rest === "replies/approve") return { kind: "copy", said: "Copy was approved" };
-  if (rest === "trust") return { kind: "keep", said: "Trust for agent changes was set" };
-  return { kind: "keep", said: "Changes were kept" };
+// Writes that are a person's yes: they decide what an agent asked for, let something out, spend, grant,
+// or say what's true. Each says what a yes from outside the app's page is called in Activity. A write
+// route is here or in NOT_A_YES (tests/holes.test.ts), so a new one has to say which it is.
+export const YESES: Record<string, { kind: ActivityKind; said: string }> = {
+  "POST /api/products/:product/claims/:claim/confirm": { kind: "fact", said: "A fact was confirmed" },
+  "DELETE /api/products/:product/claims/:claim": { kind: "fact", said: "A fact was dropped" },
+  "POST /api/products/:product/rules": { kind: "page", said: "A rule was added" },
+  "POST /api/proposals/:id": { kind: "proposal", said: "A suggestion was decided" },
+  "POST /api/products/:product/assets/:asset/suggestion": { kind: "copy", said: "Suggested words were decided" },
+  "POST /api/products/:product/assets/:asset/approve": { kind: "copy", said: "Copy was approved" },
+  "POST /api/products/:product/assets/:asset/approve-template": { kind: "copy", said: "Copy was approved" },
+  "POST /api/products/:product/assets/:asset/items/:item/approve": { kind: "copy", said: "Copy was approved" },
+  "POST /api/products/:product/replies/approve": { kind: "copy", said: "Copy was approved" },
+  "POST /api/products/:product/assets/:asset/delivered": { kind: "copy", said: "Copy was marked sent" },
+  "POST /api/products/:product/assets/:asset/publish": { kind: "copy", said: "Copy was published" },
+  "POST /api/products/:product/assets/:asset/pull-request": { kind: "copy", said: "Copy was published" },
+  "POST /api/products/:product/assets/:asset/gmail": { kind: "copy", said: "Copy was put in Gmail drafts" },
+  "POST /api/products/:product/communities/resume": { kind: "page", said: "A paused community was resumed" },
+  "PUT /api/products/:product/pages/:page/offer": { kind: "page", said: "The offer was changed" },
+  "PUT /api/products/:product/branches/:page/prediction": { kind: "bet", said: "A prediction was written" },
+  "POST /api/products/:product/branches/:page/merge": { kind: "page", said: "A branch was merged" },
+  "PUT /api/products/:product/bet": { kind: "bet", said: "The bet was changed" },
+  "POST /api/products/:product/advice/adopt": { kind: "advice", said: "An agent's advice was taken" },
+  "POST /api/products/:product/changes": { kind: "proposal", said: "A change to the code was started" },
+  "POST /api/products/:product/asks/build": { kind: "proposal", said: "A change to the code was started" },
+  "POST /api/changes/:id/start": { kind: "proposal", said: "A change to the code was started" },
+  "DELETE /api/changes/:id": { kind: "proposal", said: "A change to the code was turned down" },
+  "POST /api/products/:product/asks/shipped": { kind: "page", said: "Something was said to have shipped" },
+  "PUT /api/products/:product/trust": { kind: "keep", said: "Trust for agent changes was set" },
+  "POST /api/products/:product/runs/:run/keep": { kind: "keep", said: "Changes were kept" },
+  "POST /api/products/:product/history/keep": { kind: "keep", said: "Changes were kept" },
+  "POST /api/products/:product/connectors": { kind: "keep", said: "What agents may read was changed" },
+  "POST /api/portfolio/connectors": { kind: "keep", said: "What agents may read was changed" },
+  "PUT /api/portfolio/budget": { kind: "keep", said: "The daily budget for agent work was changed" },
+  "POST /api/key": { kind: "keep", said: "A key that can say yes for you was made" },
+};
+const YES_ROUTES = Object.entries(YESES).map(([route, what]) => {
+  const [method = "", path = ""] = route.split(" ");
+  return { method, path: new RegExp(`^${path.replace(/:[a-z]+/g, "([^/]+)")}$`), route, what };
+});
+
+// Every other write, and why it isn't a yes.
+export const NOT_A_YES: Record<string, string[]> = {
+  "a person's own edit, which nothing goes out on": [
+    "PUT /api/products/:product/architecture",
+    "PUT /api/products/:product/things/layout",
+    "PUT /api/products/:product/scratch",
+    "PUT /api/products/:product/assets/:asset",
+    "DELETE /api/products/:product/assets/:asset",
+    "POST /api/products/:product/pages",
+    "POST /api/products/:product/pages/:page/open",
+    "PATCH /api/products/:product/pages/:page",
+    "DELETE /api/products/:product/pages/:page",
+    "POST /api/products/:product/branches",
+    "POST /api/products/:product/checkpoints",
+    "DELETE /api/products/:product/advice",
+    "PUT /api/you",
+  ],
+  "puts something back as it was": ["POST /api/products/:product/restore", "POST /api/products/:product/history/undo", "POST /api/products/:product/runs/:run/undo", "POST /api/products/:product/checkpoints/:id/restore"],
+  "writes down what was heard or came back": ["POST /api/products/:product/said", "DELETE /api/products/:product/said/:id", "POST /api/products/:product/results/said", "POST /api/signals/dismiss", "POST /api/signals/:id/reopen"],
+  "asks an agent for work: it shows as asked, within the day's budget": [
+    "POST /api/products/:product/requests",
+    "POST /api/requests/:id/run",
+    "DELETE /api/requests/:id",
+    "POST /api/products/:product/lists/:card/job",
+    "POST /api/products/:product/lists/:card/fill",
+    "POST /api/products/:product/branches/fill",
+    "POST /api/products/:product/results/pull",
+    "POST /api/start",
+  ],
+  "sets a product up, or reads a page": ["POST /api/start/blank", "POST /api/register", "DELETE /api/products/:product", "POST /api/products/:product/commit-check", "POST /api/portfolio/commit-check", "POST /api/previews"],
+  "the protocol's own door, where a yes is a signature": ["POST /tract/v0/look", "POST /tract/v0/say"],
 };
 
 // Writes that wait on the outside world, so they don't queue behind each other or hold others up.
@@ -118,6 +179,15 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
   const ws = async (product: string) => ({ ...(await gtm.workspace(product)), runner: runner?.name ?? null });
   const pageOf = async (product: string) => (await gtm.truth.pages(product)).page;
+  // The products a yes was about: the one it names, the one its suggestion or change belongs to, or
+  // every one when it reaches them all (the budget, a key).
+  const touchedBy = async (route: string, first: string, body: () => Promise<{ products: string[] }>): Promise<string[]> => {
+    if (route.includes("/:product/")) return [first];
+    if (route.includes("/proposals/")) return (await gtm.truth.proposals()).filter((p) => p.id === Number(first)).map((p) => p.product);
+    if (route.includes("/changes/")) return [(await gtm.changes.get(Number(first))).product];
+    if (route.endsWith("/connectors")) return (await body()).products;
+    return (await gtm.truth.list()).map((p) => p.id);
+  };
   // A .tract file that changed and nobody here wrote it (a git checkout, a hand edit, an agent
   // editing the YAML): once writes settle, the feed says what changed. Writers that record their
   // own line (this server, tract mcp) leave nothing new to say.
@@ -174,14 +244,14 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     // way to see an agent's environment, so a yes without the marks still goes through (the browser tests
     // drive the API this way) but is recorded as "api" and flagged in Activity for the person to check.
     .use("/api/*", async (c, next) => {
-      const m = YES_PATH.exec(c.req.path);
-      if (!m || c.req.method === "GET" || c.req.method === "HEAD") return next();
+      const yes = YES_ROUTES.find((r) => r.method === c.req.method && r.path.test(c.req.path));
+      if (!yes) return next();
       const browser = c.req.header("sec-fetch-site") === "same-origin" && c.req.header("sec-fetch-mode") !== undefined;
       await withYesSource({ via: browser ? "app" : "api", flagged: !browser }, () => next());
       if (browser || c.res.status >= 400) return;
-      const product = decodeURIComponent(m[1] ?? "");
-      const what = yesWords(m[2] ?? "");
-      await gtm.activity.record(product, { page: await pageOf(product).catch(() => undefined), who: "Not the app", kind: what.kind, said: `${what.said} through Tract's API, not from the app's page. If that wasn't you, undo it and look at what can reach Tract on this computer.` }).catch(() => undefined);
+      const products = await touchedBy(yes.route, decodeURIComponent(yes.path.exec(c.req.path)?.[1] ?? ""), () => c.req.json<{ products: string[] }>()).catch(() => []);
+      for (const product of products)
+        await gtm.activity.record(product, { page: await pageOf(product).catch(() => undefined), who: "Not the app", kind: yes.what.kind, said: `${yes.what.said} through Tract's API, not from the app's page. If that wasn't you, undo it and look at what can reach Tract on this computer.` }).catch(() => undefined);
     })
 
     // lean=1: the menu only (what the app reads); without it, every find and person too, as before.
@@ -790,6 +860,25 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
 export type AppType = ReturnType<typeof createApp>;
 
+// `tract start` asks for each branch's people as it ends (askForPeople, ./launch.ts). Whichever server
+// takes the ask off the store runs it, so two never both do. Returns what stops the watching.
+export const watchFills = async (gtm: Gtm, runner: AgentRunner): Promise<() => Promise<void>> => {
+  const once = serial();
+  const look = () =>
+    once(async () => {
+      for (const { product: p } of await gtm.store.all("select product from product_settings where key = ?", FILL_ASKED)) {
+        const product = str(p);
+        if (!(await gtm.store.one("delete from product_settings where product = ? and key = ? returning product", product, FILL_ASKED))) continue;
+        await fillBranches(gtm, runner, product).catch((e: unknown) => noteJob(gtm, product, "fill", `Couldn't start finding people: ${e instanceof Error ? e.message : String(e)}`));
+      }
+    });
+  const off = await gtm.store.changes((table) => {
+    if (table === "product_settings" || table === "*") look().catch(() => undefined);
+  });
+  await look().catch(() => undefined);
+  return off;
+};
+
 // Rejects when the port can't be had (EADDRINUSE: another program, or Tract already running there).
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -797,6 +886,9 @@ export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null =
     void gtm.truth.list().then(async (ps) => {
       for (const p of ps) await gtm.record.happened({ product: p.id }).catch(() => undefined);
     }, () => undefined);
-    const server = serve({ fetch: createApp(gtm, runner, gtm.store, { key: launchKey(), port }).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
+    const server = serve({ fetch: createApp(gtm, runner, gtm.store, { key: launchKey(), port }).fetch, hostname: "127.0.0.1", port }, (info) => {
+      if (runner) watchFills(gtm, runner).catch(() => undefined);
+      resolve(`http://127.0.0.1:${info.port}`);
+    });
     server.once("error", reject);
   });

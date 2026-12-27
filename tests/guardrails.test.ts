@@ -53,9 +53,9 @@ describe("an agent harness, from its environment", () => {
   });
 
   it("knows which commands say yes, and that reading never does", () => {
-    for (const [cmd, args] of [["facts", ["confirm", "x", "--yes"]], ["facts", ["confirm", "--all", "--yes"]], ["claims", ["confirm", "x"]], ["facts", ["drop", "x"]], ["facts", ["add", "x", "a#b"]], ["facts", ["move", "x", "a"]], ["merge", ["b"]], ["communities", ["resume", "r/x"]], ["shipped", ["dark mode"]], ["share", ["a", "b"]], ["share", ["--off", "a"]], ["budget", ["5"]], ["subjects", ["merge", "a", "b"]], ["changes", ["--start", "3"]]] as const)
+    for (const [cmd, args] of [["facts", ["confirm", "x", "--yes"]], ["facts", ["confirm", "--all", "--yes"]], ["claims", ["confirm", "x"]], ["facts", ["drop", "x"]], ["facts", ["add", "x", "a#b"]], ["facts", ["move", "x", "a"]], ["merge", ["b"]], ["communities", ["resume", "r/x"]], ["shipped", ["dark mode"]], ["share", ["a", "b"]], ["share", ["--off", "a"]], ["budget", ["5"]], ["subjects", ["merge", "a", "b"]], ["changes", ["--start", "3"]], ["change", ["carry the ref"]], ["build", ["dark mode"]]] as const)
       expect(personOnly(cmd, [...args]), `${cmd} ${args.join(" ")}`).not.toBeNull();
-    for (const [cmd, args] of [["facts", []], ["facts", ["--history", "x"]], ["facts", ["prove"]], ["branches", []], ["communities", []], ["shipped", []], ["share", []], ["budget", []], ["subjects", []], ["changes", []], ["status", []], ["said", ["Sam paid $49"]]] as const)
+    for (const [cmd, args] of [["facts", []], ["facts", ["--history", "x"]], ["facts", ["prove"]], ["branches", []], ["communities", []], ["shipped", []], ["share", []], ["budget", []], ["subjects", []], ["changes", []], ["build", []], ["status", []], ["said", ["Sam paid $49"]]] as const)
       expect(personOnly(cmd, [...args]), `${cmd} ${args.join(" ")}`).toBeNull();
   });
 });

@@ -105,17 +105,24 @@ export const PortfolioOut = z.object({
 const linkOf = (d: Decision): string => (d.product ? boardLink(d.product) : `${appUrl()}/#/`);
 const MEMBERS = 3;
 
-export const decisionsOut = (decisions: Decision[], o: { detail?: boolean; offset?: number; hide?: (product: string) => boolean } = {}) =>
+// A decision that names or quotes a person, with neither: for an agent that works on another product.
+const unnamed = (d: Decision): Decision => (d.kind === "find" || d.kind === "asked" || d.kind === "person" ? { ...d, title: d.kind === "find" ? "Someone said something that waits for an answer" : d.kind === "person" ? "Someone is waiting on your answer" : "People asked for what shipped", sub: "" } : d);
+// The portfolio with nobody's name or words from the products `hide` says; a row's next is its first decision's title.
+export const withoutPeople = (home: { products: PortfolioRow[]; decisions: Decision[] }, hide: (product: string) => boolean): { products: PortfolioRow[]; decisions: Decision[] } => {
+  const clean = (d: Decision): Decision => ({ ...(hide(d.product) ? unnamed(d) : d), ...(d.group ? { group: d.group.map(clean) } : {}) });
+  const titles = new Map(flatDecisions(home.decisions).map((d) => [`${d.product}\n${d.title}`, clean(d).title]));
+  return { decisions: home.decisions.map(clean), products: home.products.map((r) => (r.next && hide(r.product) ? { ...r, next: titles.get(`${r.product}\n${r.next}`) ?? r.next } : r)) };
+};
+
+export const decisionsOut = (decisions: Decision[], o: { detail?: boolean; offset?: number } = {}) =>
   decisions.map((d, i) => {
-    const { group, ...rest } = d;
-    const clean = (x: Decision) => (o.hide?.(x.product) && (x.kind === "find" || x.kind === "asked" || x.kind === "person") ? { ...x, title: x.kind === "find" ? "Someone said something that waits for an answer" : x.kind === "person" ? "Someone is waiting on your answer" : "People asked for what shipped", sub: "" } : x);
-    const { score, ...one } = clean(rest);
+    const { group, score, ...one } = d;
     return {
       rank: (o.offset ?? 0) + i + 1,
       ...one,
       ...(o.detail ? { score } : {}),
       link: linkOf(d),
-      ...(group ? { size: group.length, members: (o.detail ? group : group.slice(0, MEMBERS)).map((m) => clean(m)).map((m) => ({ product: m.product, id: m.id, title: m.title })) } : {}),
+      ...(group ? { size: group.length, members: (o.detail ? group : group.slice(0, MEMBERS)).map((m) => ({ product: m.product, id: m.id, title: m.title })) } : {}),
     };
   });
 
@@ -153,20 +160,21 @@ export const registerPortfolioTools = (server: McpServer, gtm: Gtm, scope?: Peop
       outputSchema: PortfolioOut,
     },
     async ({ limit = 25, offset = 0, product, kind, detail = false }) => {
-      const { products, decisions } = await gtm.home();
+      const all = await gtm.home();
+      // Words people said, in another business's decisions, stay out of this agent's reach (src/mcp/scope.ts).
+      const outside = new Set<string>();
+      for (const r of all.products) if (scope && !(await scope.allows(r.product))) outside.add(r.product);
+      const { products, decisions } = withoutPeople(all, (p) => outside.has(p));
       const only = product === undefined ? null : new Set(Array.isArray(product) ? product : [product]);
       // Narrowed to products, groups open into their own decisions.
       let list = only ? flatDecisions(decisions).filter((d) => only.has(d.product)) : decisions;
       if (kind) list = list.filter((d) => d.kind === kind);
       const page = list.slice(offset, offset + limit);
       const rows = only ? products.filter((r) => only.has(r.product)) : products;
-      // Words people said, in another business's decisions, stay out of this agent's reach (src/mcp/scope.ts).
-      const outside = new Set<string>();
-      for (const r of products) if (!(await scope?.allows(r.product))) outside.add(r.product);
       const next = offset + page.length < list.length ? `${list.length - offset - page.length} more: call again with offset ${offset + page.length}.` : undefined;
       return structured({
         you: readYou(),
-        decisions: decisionsOut(page, { detail, offset, hide: scope ? (p) => outside.has(p) : undefined }),
+        decisions: decisionsOut(page, { detail, offset }),
         products: detail ? rows : rows.map(lineOf),
         total: { decisions: flatDecisions(decisions).length, shown: page.length, products: products.length },
         ...(next ? { more: next } : {}),
