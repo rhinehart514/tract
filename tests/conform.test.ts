@@ -74,8 +74,9 @@ describe("a server written from README.md", () => {
     }) as typeof fetch;
     await conform({ url: URL_, space: "acme", token: s.addKey("Mine", "agent"), otherToken: s.addKey("Theirs", "agent"), person: { token: s.addKey("You", "person", { publicKey: k.public }), key: k.key.privateKey }, fetch: listen });
     expect([yeses[0], yeses.at(-1)]).toEqual(["pack", "drop-pack"]);
-    expect(new Set(yeses.slice(1, -1))).toEqual(new Set(["its own act"]));
-    expect(WRITES).toMatch(/yes to adding the pack, yes to the pack's own act once or more, and yes to dropping the pack/);
+    expect(yeses.at(-2)).toBe("pack");
+    expect(new Set(yeses.slice(1, -2))).toEqual(new Set(["its own act"]));
+    expect(WRITES).toMatch(/yes to adding the pack, yes to the pack's own act once or more, yes to the pack again without its numbers judging, and yes to dropping the pack/);
     expect(Math.abs(wrote - Number(/about (\d+) statements/.exec(WRITES)?.[1]))).toBeLessThanOrEqual(10);
   });
   // The last two are words its own sentences use.
@@ -92,19 +93,6 @@ describe("a server written from README.md", () => {
 });
 
 describe("Tract", () => {
-  // What it gets wrong today, and how it says so: failing in any other way is news. Take the line out
-  // once it's right; its test says when by failing.
-  const NOT_YET = new Map<string, [string, RegExp]>([
-    ["control", ["a zero byte in an id reaches Postgres, and the whole batch answers 500", /say broke with 500.*0x00/]],
-    ["long", ["a pack too deep to write back out answers 500 instead of a receipt", /say broke with 500.*call stack/]],
-    ["prototype", ["ACTS[act] finds Object.prototype's own names", /"constructor" is treated as if it were there/]],
-    ["real-days", ["Date.parse rolls February 30 over, so it's kept", /2026-02-30 should be refused/]],
-    ["three-parts", ["partsOfAddress drops a fourth part, so one thing has many addresses", /answered 200/]],
-    ["again-want", ["a want sent again gets `waiting`", /says `waiting`/]],
-    ["again-answer", ["an answer sent again is refused", /already_answered/]],
-    ["hidden-asks", ["a key for some products can read an ask in ~ by its address", /answered 200, not 404/]],
-    ["says-itself", ["a want for an act whose pack is gone has no name", /^\d missing: (want “kitshop\/said\/\d+” has no `name`\. ?)+$/]],
-  ]);
   let gtm: Gtm;
   let rs: Checked[];
   beforeAll(async () => {
@@ -117,11 +105,8 @@ describe("Tract", () => {
   }, 90_000);
   afterAll(() => gtm.close());
 
-  it("keeps every rule but the ones named below", () => {
-    expect(failed(rs.filter((r) => !NOT_YET.get(r.id)?.[1].test(r.why)))).toEqual([]);
-  });
-  it.fails.each([...NOT_YET].map(([id, [why]]) => [id, why]))("%s (not yet: %s)", (id) => {
-    expect(failed(rs.filter((r) => r.id === id))).toEqual([]);
+  it("keeps every rule", () => {
+    expect(failed(rs)).toEqual([]);
   });
 
   // What the suite can't show without harm to a real server, or on a product set up like the one above.
@@ -140,21 +125,27 @@ describe("Tract", () => {
     return { key: k.key.privateKey, token: (await gtm.statements.addKey({ name: "You", is: "person", publicKey: k.public })).token };
   };
   const yes = async (p: { key: CryptoKey }, to: string, digest: string) => ({ is: "answer", space: to.split("/")[0], to, yes: true, digest, signed: await signAnswer(p.key, { to, yes: true, digest }) });
-  // Kept, then planOf throws on it in every look after.
-  it.fails("can still be looked at after someone asks for the act “constructor”", () => alone({ site: true }, async (t) => {
+  it("marks what was written down late, on a product with no live page too", () => alone({ site: false }, async (t) => {
+    const says = async (n: number, p: string) => {
+      const r = await t.say(t.token, { is: "did", says: `Changed ${p}`, day: addDays(localDay(), -n), about: [`kitshop/page/${encodeURIComponent(p)}`] });
+      if (!("at" in r)) throw new Error(JSON.stringify(r));
+      return ((await (await t.look(`kitshop/change/s${r.at.split("/")[2] ?? ""}`)).json()) as Seen).thing?.state?.label;
+    };
+    expect(await says(30, "/a")).toMatch(/late/);
+    expect(await says(1, "/b")).not.toMatch(/late/);
+  }));
+  it("can still be looked at after someone asks for the act “constructor”", () => alone({ site: true }, async (t) => {
     await t.say(t.token, { is: "want", act: "constructor" }).catch(() => undefined);
     expect((await t.look("kitshop")).status).toBe(200);
   }));
-  // said.unsaid() is asked about the address as it was sent, not the thing it leads to.
-  it.fails("can't be told yes to something taken back, by writing its address another way", () => alone({ site: true }, async (t) => {
+  it("can't be told yes to something taken back, by writing its address another way", () => alone({ site: true }, async (t) => {
     const p = await person(t.gtm);
     const w = await t.say(t.token, { is: "want", act: "work", input: { ask: "Look into it" } });
     if (w.was !== "waiting") return;
     await t.say(t.token, { is: "unsay", of: w.at });
     expect((await t.say(p.token, await yes(p, w.at.replace("/said/", "/said/0"), w.digest))).was).toBe("refused");
   }));
-  // unjudged() leaves trusted numbers to the record, which has nowhere to put them without a site.
-  it.fails("still shows a pack's numbers after a yes, on a product with no live page", () => alone({ site: false }, async (t) => {
+  it("still shows a pack's numbers after a yes, on a product with no live page", () => alone({ site: false }, async (t) => {
     const p = await person(t.gtm);
     const metric = "conform.example/checks";
     const pack = { id: "conform.example", version: "1", name: "Conform", says: "Counts checks.", metrics: [{ id: metric, one: "check", many: "checks", good: "up", adds: "sum" }] };

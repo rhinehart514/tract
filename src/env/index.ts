@@ -6,17 +6,17 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
-import { localDay } from "../core/dates.ts";
+import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical, digestOf, verifyAnswer } from "../protocol/sign.ts";
 import { PROTOCOL, type Group, type Look, type Receipt, type Refusal, type Seen, type Statement, type Thing } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { ACTS, canDo, checkInput } from "./acts.ts";
+import { ACTS, actOf, canDo, checkInput } from "./acts.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
-import { allows, pathOfPage, saidAt, type GrantedPack, type Speaker } from "./said.ts";
+import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Speaker } from "./said.ts";
 
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day is YYYY-MM-DD").refine((d) => !Number.isNaN(Date.parse(d)), "not a real day");
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day is YYYY-MM-DD").refine(realDay, "not a real day");
 const At = z.string().min(1).max(600);
 export const LookIn = z.strictObject({
   at: z.string().max(600).optional(),
@@ -58,6 +58,19 @@ class No extends Error {
 const REFUSED = new Set<string>(["not_allowed", "not_found", "invalid", "same_id", "already_answered", "failed"]);
 const hash = (v: unknown): string => createHash("sha256").update(canonical(v)).digest("base64url").slice(0, 16);
 const versioned = (d: Draft): Thing => ({ ...d, version: hash(d) });
+// What can't be kept as it was said: a zero byte, which Postgres has no place for, and nesting too
+// deep to be written back out.
+const DEEP = 60;
+const unfit = (v: unknown, depth = 0): string | null => {
+  if (typeof v === "string") return v.includes("\0") ? "There's a zero byte in it. Take it out." : null;
+  if (typeof v !== "object" || v === null) return null;
+  if (depth > DEEP) return `It's nested more than ${DEEP} deep.`;
+  for (const [k, x] of Object.entries(v)) {
+    const why = unfit(k) ?? unfit(x, depth + 1);
+    if (why) return why;
+  }
+  return null;
+};
 const brief = (t: Thing): Thing => Object.fromEntries(Object.entries(t).filter(([k]) => !["series", "can", "more", "waits"].includes(k))) as unknown as Thing;
 const issues = (e: z.ZodError): string => e.issues.map((i) => `${i.path.join(".") || "it"}: ${i.message}`).join("; ");
 
@@ -89,6 +102,13 @@ const pageOf = (ds: Draft[], after: string | undefined, limit: number): { things
   const last = things.at(-1);
   return { things, more: last && from + limit < ds.length ? cursor(last.at, from + limit - 1) : null };
 };
+
+// One product whose repo or file has gone doesn't take the others with it: it's shown as that.
+const lost = <T>(instead: () => T) => (e: unknown): T => {
+  if (e instanceof GtmError) return instead();
+  throw e;
+};
+const unreadable = (id: string, name = id): Draft => ({ at: addressOf(id), kind: "product", name, says: "Its .tract file can't be read, so nothing here knows how it's doing.", state: { id: "unreadable", label: "Can't be read", tone: "wait" } });
 
 export interface Env {
   look(q: Look, from: Speaker, signal?: AbortSignal): Promise<Seen>;
@@ -124,7 +144,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const kindsHere = (ks: Kind[]) => ks.map((k) => k.id).join(", ");
 
   const saidOne = async (c: Ctx, id: string): Promise<Draft> => {
-    const k = /^\d+$/.test(id) ? await said.one(c.product, Number(id)) : null;
+    const seq = seqOf(id);
+    const k = seq ? await said.one(c.product, seq) : null;
     if (!k) throw new GtmError("Nothing was said there.", 404, "not_found");
     const t = await saidThing(c, k, await said.packs(), await said.settledBy([k.seq]));
     if (!(await said.unsaid(saidAt(c.product, k.seq)))) return t;
@@ -142,9 +163,13 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const packs = await said.packs();
     const ks = kinds.map((k): Draft => ({ at: addressOf("~", "kind", k.id), kind: "kind", name: k.many, says: k.says }));
     const ps = packs.map((g): Draft => ({ at: addressOf("~", "pack", g.pack.id), kind: "pack", name: g.pack.name, says: g.pack.says, state: g.judge ? { id: "trusted", label: "Its numbers can say if a change worked", tone: "good" } : { id: "shown", label: "Its numbers are only shown", tone: "quiet" }, more: [`${g.pack.id}, version ${g.pack.version}`, ...(g.pack.metrics ?? []).map((m) => `${m.id}: ${m.many}, better when it goes ${m.good === "neither" ? "either way" : m.good}`)], can: packActs([g]) }));
-    const { kind, id } = partsOfAddress(q.at ?? "");
+    const { kind, id } = partsOfAddress(plainAddress(q.at ?? ""));
     const c = context(from, "~");
-    if (kind === "said" && id) return { thing: await saidOne(c, id), groups: [] };
+    if (kind === "said" && id) {
+      // What's asked for here is about every product, so a key for some of them doesn't see it.
+      if (from.reads !== null) throw new GtmError("Nothing was said there.", 404, "not_found");
+      return { thing: await saidOne(c, id), groups: [] };
+    }
     const wants = from.reads === null ? await asked(c) : [];
     const all = kind === "kind" ? ks : kind === "pack" ? ps : [];
     if (id) {
@@ -169,7 +194,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   };
 
   const once = async (q: Look, from: Speaker): Promise<Seen> => {
-    const at = q.at ?? "";
+    const at = plainAddress(q.at ?? "");
     const { space, kind: atKind } = partsOfAddress(at);
     let thing: Draft;
     let groups: [{ id: string; many: string }, Draft[]][] = [];
@@ -182,11 +207,11 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (q.kind && q.kind !== "product") {
         const k = kindOf(q.kind);
         if (!k) throw new GtmError(`There's no kind called ${q.kind}. There's product, ${kindsHere(kinds)}.`, 404, "not_found");
-        const all = [...(k.id === "waiting" && from.reads === null ? await asked(context(from, "~")) : []), ...(await Promise.all(cs.map((c) => k.list(c)))).flat()];
+        const all = [...(k.id === "waiting" && from.reads === null ? await asked(context(from, "~")) : []), ...(await Promise.all(cs.map((c) => k.list(c).catch(lost<Draft[]>(() => []))))).flat()];
         groups = [[k, all.sort((a, b) => ((b.day ?? "") < (a.day ?? "") ? -1 : (b.day ?? "") > (a.day ?? "") ? 1 : 0))]];
       } else {
         const wait = q.kind ? undefined : kindOf("waiting");
-        const [here, waits, packWants] = await Promise.all([Promise.all(cs.map((c) => productThing(c, addressOf(c.product)))), wait ? Promise.all(cs.map((c) => wait.list(c))) : [], from.reads === null ? asked(context(from, "~")) : []]);
+        const [here, waits, packWants] = await Promise.all([Promise.all(cs.map((c, i) => productThing(c, addressOf(c.product)).catch(lost(() => unreadable(c.product, ps[i]?.name))))), wait ? Promise.all(cs.map((c) => wait.list(c).catch(lost<Draft[]>(() => [])))) : [], from.reads === null ? asked(context(from, "~")) : []]);
         // What fell first, then what rose, then the steady ones.
         const rank = (d: Draft) => ({ bad: 0, good: 1, quiet: 2, wait: 3 })[d.state?.tone ?? "wait"];
         groups = [[{ id: "product", many: "Products" }, here.sort((a, b) => rank(a) - rank(b))], ...(wait ? [[wait, [...packWants, ...waits.flat()]] as [Kind, Draft[]]] : [])];
@@ -255,6 +280,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
 
   const pageIn = (space: string, at: string | undefined) => {
     if (at === undefined) return;
+    plainAddress(at);
     if (partsOfAddress(at).space !== space) throw new No("invalid", `${at} isn't in ${space}. An address starts with its product: ${addressOf(space, "page", at.startsWith("/") ? at : "/prices")}`);
   };
   const finish = async (seq: number, how: () => Promise<{ state: "done" | "approved"; says: string }>): Promise<string> => {
@@ -290,14 +316,15 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         throw new No("failed", (e as Error).message);
       }
     }
-    const k = p.kind === "said" && /^\d+$/.test(p.id) ? await said.one(s.space, Number(p.id)) : null;
-    if (k?.s.is !== "want" || (await said.unsaid(s.to))) throw new No("not_found", "Nothing waits there.");
+    const n = p.kind === "said" ? seqOf(p.id) : null;
+    const k = n ? await said.one(s.space, n) : null;
+    if (k?.s.is !== "want" || (await said.unsaid(saidAt(s.space, k.seq)))) throw new No("not_found", "Nothing waits there.");
     const want = k.s;
     const packs = await said.packs();
     const plan = planOf(s.space, k, packs);
     if (!plan) throw new No("not_found", "Nothing waits there.");
     if ((await digestOf(plan)) !== s.digest) return stale(await saidThing(c, k, packs, new Map()));
-    const own = ACTS[want.act];
+    const own = actOf(want.act);
     const g = packs.find((x) => x.pack.acts?.some((a) => a.id === want.act));
     if (!own && !g && s.yes) throw new No("not_allowed", "The pack it belongs to is gone.");
     if (!(await said.settle(k.seq, { yes: s.yes, by: from.who.name, digest: s.digest, state: s.yes ? "started" : "no" }))) throw new No("already_answered", "Someone already answered this.");
@@ -314,6 +341,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const given = z.object({ id: z.string() }).safeParse(raw);
     const id = given.success ? given.data.id : "";
     try {
+      const why = unfit(raw);
+      if (why) throw new No("invalid", why);
       const r = StatementIn.safeParse(raw);
       if (!r.success) throw new No("invalid", issues(r.error));
       const s = r.data;
@@ -321,9 +350,11 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (forPack && s.is !== "want" && s.is !== "answer" && s.is !== "unsay") throw new No("invalid", "Only packs are asked for in ~.");
       if (!allows(from.speaks, s.space)) throw new No(allows(from.reads, s.space) ? "not_allowed" : "not_found", allows(from.reads, s.space) ? `You can read ${s.space}, not speak in it.` : `There's no ${s.space} here.`);
       if (!forPack) await inSpace(from, s.space);
+      // Sent again: it was already taken, whatever has happened to what it was about since.
+      const before = await said.had(from, s);
+      if (before) return { id: s.id, was: "had", at: saidAt(s.space, before) };
       if (s.is === "answer") return await answer(s, from);
       let doing: { seq: number; g: GrantedPack } | null = null;
-      let kept: Statement = s;
       switch (s.is) {
         case "saw":
           if (!s.numbers === !s.words) throw new No("invalid", "Say numbers or words, one of the two.");
@@ -339,9 +370,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           for (const a of s.about ?? []) pageIn(s.space, a);
           if (s.for === undefined) break;
           pageIn(s.space, s.for);
-          const seq = Number(partsOfAddress(s.for).id);
-          const w = Number.isInteger(seq) ? await said.one(s.space, seq) : null;
-          if (w?.s.is !== "want") throw new No("not_found", "`for` has to be the address of something wanted.");
+          const seq = seqOf(partsOfAddress(s.for).id);
+          const w = seq ? await said.one(s.space, seq) : null;
+          if (!seq || w?.s.is !== "want") throw new No("not_found", "`for` has to be the address of something wanted.");
           const act = w.s.act;
           const g = (await said.packs()).find((x) => x.pack.acts?.some((a) => a.id === act));
           if (!g || g.key !== from.key) throw new No("not_allowed", "Only whoever added that act can say it's done.");
@@ -359,7 +390,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           const packs = s.act === "pack" || s.act === "drop-pack";
           if (packs !== forPack && (packs || forPack)) throw new No("invalid", packs ? 'A pack is for everything here: ask in the space "~".' : 'Only "pack" and "drop-pack" are asked for in ~.');
           if (packs && from.speaks !== null) throw new No("not_allowed", "A pack is for every product here, and you speak for only some.");
-          if (!ACTS[s.act] && !g) throw new No("not_found", `Nothing here does ${s.act}. There's ${Object.keys(ACTS).join(", ")}${s.act.includes("/") ? ", and what added packs bring" : ""}.`);
+          if (!actOf(s.act) && !g) throw new No("not_found", `Nothing here does ${s.act}. There's ${Object.keys(ACTS).join(", ")}${s.act.includes("/") ? ", and what added packs bring" : ""}.`);
           const ok = checkInput(s.act, g?.pack.acts?.find((a) => a.id === s.act)?.input, s.input);
           if ("why" in ok) throw new No("invalid", ok.why);
           if (s.on !== undefined) {
@@ -367,24 +398,23 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
             const on = versioned((await find(from, s.on)).thing);
             if (s.read !== undefined && s.read !== on.version) return { id: s.id, was: "stale", now: on, says: "It has changed since you read it. This is how it stands." };
           }
-          kept = { ...s, input: ok.ok };
           break;
         }
         case "unsay": {
           pageIn(s.space, s.of);
           const p = partsOfAddress(s.of);
-          const k = p.kind === "said" && /^\d+$/.test(p.id) ? await said.one(s.space, Number(p.id)) : null;
+          const n = p.kind === "said" ? seqOf(p.id) : null;
+          const k = n ? await said.one(s.space, n) : null;
           if (!k) throw new No("not_found", "Nothing was said there.");
           if (k.key !== from.key) throw new No("not_allowed", "Only whoever said it can take it back.");
           if (k.s.is === "answer" || k.s.is === "unsay" || (await said.settledBy([k.seq])).get(k.seq)?.yes) throw new No("not_allowed", "It has been acted on, so it can't be taken back. Say what should happen instead.");
-          kept = { ...s, of: saidAt(s.space, k.seq) };
           break;
         }
       }
-      const { seq, had } = await said.keep(from, kept, today());
+      const { seq, had } = await said.keep(from, s, today());
       const at = saidAt(s.space, seq);
-      if (doing && kept.is === "did") await said.became(doing.seq, "done", kept.says);
-      if (kept.is === "want" && !(await said.settledBy([seq])).has(seq)) {
+      if (doing && s.is === "did") await said.became(doing.seq, "done", s.says);
+      if (s.is === "want" && !had) {
         const k = await said.one(s.space, seq);
         const plan = k ? planOf(s.space, k, await said.packs()) : null;
         if (plan) return { id: s.id, was: "waiting", at, plan, digest: await digestOf(plan) };

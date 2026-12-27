@@ -35,7 +35,7 @@ export interface Checked {
 
 // Said before it starts, by anything that runs it on a server with real work in it.
 export const WRITES = `This writes about 130 statements, each with an id that starts with “conform-”: thoughts, made-up numbers, things said to be done, and asks for one pack that does nothing.
-With a person's key it also asks and signs answers as that person, and only answers what it asked for itself. It says yes to adding the pack, yes to the pack's own act once or more, and yes to dropping the pack. It says no to that act a few times. While the pack is in, the made-up numbers filed with the first key can say whether a change worked.
+With a person's key it also asks and signs answers as that person, and only answers what it asked for itself. It says yes to adding the pack, yes to the pack's own act once or more, yes to the pack again without its numbers judging, and yes to dropping the pack. It says no to that act a few times. While the pack is in, the made-up numbers filed with the first key can say whether a change worked.
 At the end it takes back what it can: that stays on record and stops counting. What was answered stays as it is, and so does what was said to be done for it. If it's stopped part way, take the pack out yourself: its id starts with “conform-” too.`;
 
 class Cant extends Error {}
@@ -640,6 +640,13 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must(ls.length, "It isn't shown.");
     for (const t of [...ls, ...(claim.was === "refused" ? [] : await shown(`claimed ${run}`))]) must(t.state?.tone !== "good" && t.state?.tone !== "bad", `${t.at} is judged: ${t.state?.label ?? ""}.`);
     must(ls.some((t) => fs.some((f) => f.kind === t.kind && f.state?.label !== t.state?.label)), "Nothing marks it out from one written down in time.");
+  });
+  await check("pack-unjudged", "Without `judge`, a pack's numbers are shown and never judge anything.", "Added the same pack again without `judge`, as the person, and looked at its numbers.", async () => {
+    needsPack();
+    const w = await waiting(token, { is: "want", space: "~", act: "pack", input: { judge: false, pack } });
+    must((await say(aPerson().token, await answerTo(w, true)))[0]?.was === "done", "The yes wasn't taken.");
+    const ss = await lines();
+    must(ss.length && ss.every((s) => !s.judged), `They're still judged by: ${cut(ss.map((s) => [s.label, s.judged]))}`);
   });
   await check("pack-dropped", "Dropped, a pack's numbers stop counting.", "Dropped the pack as the person, and looked for its numbers and its act.", async () => {
     needsPack();

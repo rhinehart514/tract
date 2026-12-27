@@ -7,7 +7,7 @@
 // schema.
 
 import { X } from "lucide-react";
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { Address, Can, Thing } from "@protocol/types.ts";
 import { dayWords } from "@protocol/words.ts";
 import { Say } from "@/components/patterns/Say";
@@ -26,29 +26,31 @@ export type BoxHandle = { focus: () => void; ask: (on: Address, can: Can) => voi
 
 // Words short enough to be a name are looked for as one.
 const NAME = 60;
-const useFind = (text: string, space: string): { hits: Hit[]; done: boolean } => {
+const useFind = (text: string, space: string): { hits: Hit[]; done: boolean; failed: boolean; retry: () => void } => {
   const words = text.trim().toLowerCase();
   const key = words && words.length < NAME ? `${space} ${words}` : "";
-  const [got, setGot] = useState<{ key: string; hits: Hit[]; done: boolean }>({ key: "", hits: [], done: true });
+  const [got, setGot] = useState<{ key: string; hits: Hit[]; done: boolean; failed?: boolean }>({ key: "", hits: [], done: true });
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
   useEffect(() => {
     if (!key) return;
     const stop = new AbortController();
     const t = window.setTimeout(() => {
-      find(words, space, stop.signal, (hits, done) => setGot({ key, hits, done })).catch(() => !stop.signal.aborted && setGot({ key, hits: [], done: true }));
+      find(words, space, stop.signal, (hits, done) => setGot({ key, hits, done })).catch(() => !stop.signal.aborted && setGot({ key, hits: [], done: true, failed: true }));
     }, 120);
     return () => {
       window.clearTimeout(t);
       stop.abort();
     };
-  }, [key, words, space]);
+  }, [key, words, space, tries]);
   return useMemo(() => {
-    if (!key) return { hits: [], done: true };
+    if (!key) return { hits: [], done: true, failed: false, retry };
     // The ones named for it first: what starts with the words, then what has them, then what mentions them.
     const near = ({ thing: { name } }: Hit) => ((n) => (n === words || n === `/${words}` ? 0 : n.replace(/^\W+/, "").startsWith(words) ? 1 : words.split(/\s+/).every((w) => n.includes(w)) ? 2 : 3))(name.toLowerCase());
     // What was found for the words before these stays until these are answered, less what no longer fits.
     const fits = got.key === key ? got.hits : got.hits.filter((h) => near(h) < 3);
-    return { hits: [...fits].sort((a, b) => near(a) - near(b)), done: got.key === key && got.done };
-  }, [key, got, words]);
+    return { hits: [...fits].sort((a, b) => near(a) - near(b)), done: got.key === key && got.done, failed: got.key === key && got.failed === true, retry };
+  }, [key, got, words, retry]);
 };
 // A few words that are in a thing's name are taken as its name.
 const names = (text: string, t: Thing): boolean => {
@@ -92,10 +94,11 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
   const plain = cans.find((c) => wordsField(c.input));
 
   const words = text.trim();
-  const { hits, done } = useFind(text, spaceOf(at));
+  const { hits, done, failed, retry } = useFind(text, spaceOf(at));
   const top = words && hits[0] && names(words, hits[0].thing) ? hits[0].thing : null;
   const settled = words.length >= NAME || done;
-  const does: "nothing" | "wait" | "go" | "choose" | "ask" = !words ? "nothing" : top ? "go" : !settled ? "wait" : !about ? "choose" : plain ? "ask" : "wait";
+  // Not found because nobody could look isn't the same as not there: it's never taken for an ask.
+  const does: "nothing" | "again" | "wait" | "go" | "choose" | "ask" = !words ? "nothing" : top ? "go" : !settled ? "wait" : failed ? "again" : !about ? "choose" : plain ? "ask" : "wait";
 
   // Sent again because nobody heard back, it's the same ask, word for word. Anything that was answered,
   // a failure too, is over: sending the same words after that is a new one.
@@ -154,6 +157,7 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
   }, [does, top, words, onGo]);
   const act = () => {
     if (does === "wait") eager.current = words;
+    else if (does === "again") retry();
     else if (does === "go" && top) go(top.at);
     else if (does === "choose") {
       setChoosing(true);
@@ -171,7 +175,7 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
   const local = words && words.length < NAME ? commands.filter((c) => words.toLowerCase().split(/\s+/).every((w) => c.label.toLowerCase().includes(w))) : [];
   const forms = cans.filter((c) => c !== plain);
   const short = words.length > 0 && words.length < NAME;
-  const listed = choosing || hits.length > 0 || local.length > 0 || (short && about !== "" && (does === "go" || forms.length > 0));
+  const listed = choosing || hits.length > 0 || local.length > 0 || (short && about !== "" && (does === "go" || does === "again" || forms.length > 0));
   const open = on && !shut && !form && !asked && !busy && listed && (short || choosing);
   // The product they've already named leads.
   const byName = [...products].sort((a, b) => Number(words.toLowerCase().includes(b.name.toLowerCase())) - Number(words.toLowerCase().includes(a.name.toLowerCase())));
@@ -208,9 +212,9 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
     ...(picked && about === picked.at ? [{ id: "product", says: picked.name, off: () => setPicked(null) }] : []),
   ];
   const aboutName = about && about === chosen?.at ? chosen.name : about && about === at ? name : about ? (picked?.name ?? "") : "";
-  const button = does === "go" ? "Go there" : does === "choose" ? "Choose a product" : (plain?.label ?? "Ask an agent");
-  const hint = does === "go" && top ? `Goes to ${top.name}.` : does === "choose" ? "An agent works on one product. Say which." : does === "ask" && plain ? `${plain.then} ${undoWords(plain.undo)}` : words && !settled ? "Looking for it…" : "";
-  const heard = note ? `${note.says}${note.then ? ` ${note.then}` : ""}${note.undo ? ` To undo: ${note.undo}` : ""}` : words && settled ? `${hits.length ? `${hits.length} found. ` : short ? "Nothing by that name. " : ""}${hint}` : "";
+  const button = does === "go" ? "Go there" : does === "again" ? "Look again" : does === "choose" ? "Choose a product" : (plain?.label ?? "Ask an agent");
+  const hint = does === "go" && top ? `Goes to ${top.name}.` : does === "again" ? "Tract couldn't look that up just now." : does === "choose" ? "An agent works on one product. Say which." : does === "ask" && plain ? `${plain.then} ${undoWords(plain.undo)}` : words && !settled ? "Looking for it…" : "";
+  const heard = note ? `${note.says}${note.then ? ` ${note.then}` : ""}${note.undo ? ` To undo: ${note.undo}` : ""}` : words && settled ? `${hits.length ? `${hits.length} found. ` : short && !failed ? "Nothing by that name. " : ""}${hint}` : "";
 
   return (
     <div
@@ -242,9 +246,9 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
                 </Choices>
               )}
               {local.length > 0 && <Choices label="Do">{local.map((c) => <Choice key={c.id} says={c.label} onPick={() => { setText(""); c.run(); }} />)}</Choices>}
-              {about !== "" && (does === "go" || forms.length > 0) && (
+              {about !== "" && (does === "go" || does === "again" || forms.length > 0) && (
                 <Choices label={`Or ask, about ${chosen ? "this" : aboutName}`}>
-                  {does === "go" && plain && <Choice says={`${plain.label}: “${words}”`} meta={`${plain.then} ${undoWords(plain.undo)}`} below onPick={() => void ask()} />}
+                  {(does === "go" || does === "again") && plain && <Choice says={`${plain.label}: “${words}”`} meta={`${plain.then} ${undoWords(plain.undo)}`} below onPick={() => void ask()} />}
                   {forms.map((c) => <Choice key={c.act} says={`${c.label}…`} onPick={() => openForm(c)} />)}
                 </Choices>
               )}
@@ -385,6 +389,7 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy) return;
         const r = none ? { value: {}, wrong: new Map<string, string>() } : readForm(schema, schema, raw, true);
         setWrong(r.wrong);
         if (r.wrong.size) return void requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
@@ -405,7 +410,8 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
       <p id={`${id}t`} className="text-xs text-muted-foreground">{can.then} {undoWords(can.undo)}</p>
       <div role="alert" className="text-xs text-destructive empty:hidden">{error}</div>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy} aria-describedby={`${id}t`} className="pointer-coarse:min-h-11">{busy ? "Sending…" : can.label}</Button>
+        {/* Not `disabled` while it sends: that would drop the focus of whoever pressed it. */}
+        <Button type="submit" size="sm" aria-disabled={busy} aria-describedby={`${id}t`} className="aria-disabled:opacity-50 pointer-coarse:min-h-11">{busy ? "Sending…" : can.label}</Button>
         <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={onClose}>Cancel</Button>
       </div>
     </form>

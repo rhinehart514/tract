@@ -51,6 +51,14 @@ export interface GrantedPack {
 }
 
 export const saidAt = (space: string, seq: number): string => addressOf(space, "said", String(seq));
+// The number in what was said's address, written the one way it's given out.
+export const seqOf = (id: string): number | null => (/^[1-9]\d{0,14}$/.test(id) ? Number(id) : null);
+// An address the one way it's written, however it was typed: one thing has one address.
+export const plainAddress = (at: string): string => {
+  if (at.split("/").length > 3) throw new GtmError(`An address is up to three parts, each URL-encoded: ${addressOf("acme", "page", "/prices")}. ${at.slice(0, 200)} has more.`, 400, "invalid");
+  const { space, kind, id } = partsOfAddress(at);
+  return id ? addressOf(space, kind, id) : kind ? addressOf(space, kind) : space ? addressOf(space) : "";
+};
 // The path a page's address stands for; null when it isn't a page's.
 export const pathOfPage = (at: string): string | null => {
   const p = partsOfAddress(at);
@@ -59,7 +67,8 @@ export const pathOfPage = (at: string): string | null => {
 
 const toKept = (r: Row): Kept => ({ seq: num(r.seq), key: str(r.key), by: { name: str(r.name), is: str(r.speaks) as Speaks }, day: str(r.day), at: str(r.said_at), s: JSON.parse(str(r.body)) as Statement });
 const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at) });
-const refOf = (s: Statement): string => (s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
+const refOf = (s: Statement): string => plainAddress(s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
+const OTHER_WORDS = "You already said something else with this id. Give a new statement a new id.";
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export const createSaid = (db: Sql) => {
@@ -115,8 +124,14 @@ export const createSaid = (db: Sql) => {
       const r = await db.one("insert into env_statements (space, id, key, name, speaks, is_a, at_ref, body, day) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key, id) do nothing returning seq", s.space, s.id, from.key, from.who.name, from.who.is, s.is, refOf(s), body, today);
       if (r) return { seq: num(r.seq), had: false };
       const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
-      if (str(was?.body) !== body) throw new GtmError("You already said something else with this id. Give a new statement a new id.", 409, "same_id");
+      if (str(was?.body) !== body) throw new GtmError(OTHER_WORDS, 409, "same_id");
       return { seq: num(was?.seq), had: true };
+    },
+    // Whether this very statement is already here, by its place. Other words under its id are refused.
+    async had(from: Speaker, s: Statement): Promise<number | null> {
+      const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
+      if (was && str(was.body) !== canonical(s)) throw new GtmError(OTHER_WORDS, 409, "same_id");
+      return was ? num(was.seq) : null;
     },
     list,
     async one(space: string, seq: number): Promise<Kept | null> {

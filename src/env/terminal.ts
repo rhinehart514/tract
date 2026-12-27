@@ -4,7 +4,7 @@
 
 import { createInterface } from "node:readline/promises";
 import type { Gtm } from "../app.ts";
-import { addDays, localDay } from "../core/dates.ts";
+import { addDays, localDay, realDay } from "../core/dates.ts";
 import { actInWords } from "../protocol/aloud.ts";
 import { addressOf, newId, partsOfAddress } from "../protocol/client.ts";
 import { makeKey, signAnswer } from "../protocol/sign.ts";
@@ -95,7 +95,7 @@ const whereOf = (s: string): NonNullable<Look["where"]>[number] => {
 };
 const dayGiven = (s: string): string => {
   const d = s === "today" ? localDay() : s === "yesterday" ? addDays(localDay(), -1) : s;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Wrong(`--day is a day like 2026-12-20, or today, or yesterday. It got "${s}".`, EXAMPLES.did);
+  if (!realDay(d)) throw new Wrong(`--day is a day like 2026-12-20, or today, or yesterday. It got "${s}".`, EXAMPLES.did);
   return d;
 };
 

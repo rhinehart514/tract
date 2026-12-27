@@ -1,5 +1,9 @@
 // The protocol (src/protocol, src/env): the rules a client can count on and an agent can't get round.
 
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import type { AgentRunner } from "../src/canvas/runner.ts";
@@ -13,6 +17,7 @@ import type { Receipt, Statement } from "../src/protocol/types.ts";
 import { tell } from "../src/protocol/words.ts";
 import { createApp } from "../src/server/http.ts";
 import { memoryStore } from "../src/shared/store.ts";
+import { startRepo } from "../src/truth/start.ts";
 import { kitshop } from "./kitshop.ts";
 
 const TODAY = localDay();
@@ -142,7 +147,7 @@ describe("nobody grades their own work", () => {
     const r = await one(agent, { is: "did", says: "Put the price first", day: ago(30), about: [page("/a")] });
     if (r.was !== "kept") throw new Error(JSON.stringify(r));
     const t = await change(`s${r.at.split("/").pop() ?? ""}`);
-    expect(t?.state?.id).toBe("unknown");
+    expect(t?.state?.id).toBe("late");
     expect(t?.more?.join(" ")).toMatch(/after its numbers could be seen/);
   });
   it("shows numbers anyone files, and judges only by ones a person trusted", async () => {
@@ -241,4 +246,24 @@ describe("over HTTP", () => {
 
 it("writes the same thing the same way whatever order it came in", () => {
   expect(canonical({ b: 1, a: [{ d: undefined, c: "é" }] })).toBe(canonical({ a: [{ c: "é" }], b: 1 }));
+});
+
+describe("one product that can't be read", () => {
+  it("is shown as that, and doesn't take the others with it", async () => {
+    const g = await createGtm(await memoryStore(), () => Promise.resolve([]));
+    try {
+      await g.truth.register(kitshop().dir);
+      const gone = mkdtempSync(join(tmpdir(), "tract-gone-"));
+      execFileSync("git", ["init", "-q"], { cwd: gone });
+      startRepo(gone, { draft: { name: "Acme", promise: "Boxes in a day.", buyer: "Shops", offer: "Boxes", audiences: [{ id: "shops", who: "Shops" }], claims: [] } });
+      await g.truth.register(gone);
+      rmSync(gone, { recursive: true, force: true });
+      const e = createEnv(g);
+      const names = async () => (await e.look({}, agent)).groups.find((x) => x.kind === "product")?.things.map((t) => [t.name, t.state?.id]);
+      expect(await names()).toEqual(expect.arrayContaining([["Kitshop", "unread"], [expect.stringMatching(/acme/i), "unreadable"]]));
+      expect((await e.look({ kind: "waiting" }, agent)).groups).toHaveLength(1);
+    } finally {
+      await g.close();
+    }
+  });
 });

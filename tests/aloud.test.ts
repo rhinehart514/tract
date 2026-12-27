@@ -67,6 +67,16 @@ describe("a thing in words", () => {
   });
 });
 
+describe("ways people say it", () => {
+  it.each([
+    ["anything new?", { is: "happened" }], ["what's the latest", { is: "happened" }], ["what's been happening", { is: "happened" }],
+    ["do I have anything to approve", { is: "waiting" }], ["read me what's waiting", { is: "waiting" }],
+    ["keep reading", { is: "next" }], ["is there more", { is: "more" }],
+    ["go back to acme", { is: "go", to: "acme" }], ["back to acme", { is: "go", to: "acme" }], ["take me back to the prices page", { is: "go", to: "prices page" }], ["go back", { is: "back" }], ["go back to where I was", { is: "back" }],
+    ["ask somebody else to fix it", { is: "ask", for: "Fix it" }],
+  ] as [string, Intent][])("%s", (heard, meant) => expect(plainWords(heard)).toEqual(meant));
+});
+
 describe("words to say out loud", () => {
   it.each([
     ["Search fell 64% on Dec 23: about 1,498 a day.", "Search fell 64 percent on December 23rd: about 1498 a day."],
@@ -86,6 +96,21 @@ describe("words to say out loud", () => {
     ["“Too dear,” said Sam’s friend — twice", "Too dear, said Sam's friend, twice."],
     ["~40 people, e.g. Dee & Sam vs. us", "About 40 people, for example Dee and Sam versus us."],
     ["Up 3x, 8/10 agreed, -12% → PR #12", "Up 3 times, 8 out of 10 agreed, minus 12 percent to pull request number 12."],
+    ["The .tract file names no site", "The tract file names no site."],
+    ["Change the /prices page", "Change the prices page."],
+    ["Your /prices page lost half", "Your prices page lost half."],
+    ["Change /prices page", "Change the prices page."],
+    ["Open the page /prices now", "Open the page prices now."],
+    ["The new /prices page is live", "The new prices page is live."],
+    ["The /blog/how-to-fix page went up", "The how to fix page, under blog, went up."],
+    ["All the /events/* pages fell", "All the pages under events fell."],
+    ["the README.md file changed", "The file README dot M D changed."],
+    ["Read the file README.md first", "Read the file README dot M D first."],
+    ["This moved /prices", "This moved the prices page."],
+    ["Prices $5–$10", "Prices 5 dollars to 10 dollars."],
+    ["Meet 3:30-4:30pm", "Meet 3:30 PM to 4:30 PM."],
+    ["Read by Citewatch on 12/20", "Read by Citewatch on December 20th."],
+    ["Call 555-1234", "Call 5 5 5, 1 2 3 4."],
     ["For buyers (homeowners): say this", "For buyers, homeowners, say this."],
   ])("%s", (written, heard) => expect(say(written)).toBe(heard));
   it("offers code and long quotes instead of reading them, and reads every bit when asked", () => {

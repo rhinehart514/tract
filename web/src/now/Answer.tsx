@@ -24,6 +24,7 @@ export function Answer({ thing, onSettled }: { thing: Thing; onSettled: (s: Sett
     plan.current?.focus();
   };
   const say = async (yes: boolean) => {
+    if (busy) return;
     setBusy(true);
     setNote(null);
     let r: Receipt;
@@ -59,11 +60,12 @@ export function Answer({ thing, onSettled }: { thing: Thing; onSettled: (s: Sett
           </button>
         </p>
       )}
+      {/* Not `disabled` while it sends: that would drop the focus of whoever pressed it. */}
       <div className="flex gap-2">
-        <Button aria-describedby={id} disabled={busy} className="min-w-20 pointer-coarse:min-h-11" onClick={() => void say(true)}>
+        <Button aria-describedby={id} aria-disabled={busy} className="min-w-20 aria-disabled:opacity-50 pointer-coarse:min-h-11" onClick={() => void say(true)}>
           Yes
         </Button>
-        <Button aria-describedby={id} disabled={busy} variant="secondary" className="min-w-20 pointer-coarse:min-h-11" onClick={() => void say(false)}>
+        <Button aria-describedby={id} aria-disabled={busy} variant="secondary" className="min-w-20 aria-disabled:opacity-50 pointer-coarse:min-h-11" onClick={() => void say(false)}>
           No
         </Button>
       </div>

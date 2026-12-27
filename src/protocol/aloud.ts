@@ -63,7 +63,15 @@ const pageSaid = (path: string): string => {
 const fileSaid = (path: string): string => {
   const parts = path.split("/").filter((p) => p && p !== "." && p !== "..");
   const [, stem = "", ext = ""] = /^(.*)\.(\w+)$/.exec(parts.at(-1) ?? "") ?? [];
+  if (!stem && parts.length === 1) return `the ${letters(ext)} file`;
   return `the file ${stem ? `${names(stem.replace(/\./g, " dot "))} dot ${letters(ext)}` : letters(ext)}${parts.length > 1 ? `, in ${parts.slice(0, -1).map(names).join(", ")},` : ""}`;
+};
+// A path is a whole phrase out loud ("the prices page"), and what's written round it often has a piece
+// of that already: "your /prices page", "the file README.md". Each piece is said once.
+const fitted = (phrase: string, before: string, noun: string | undefined): string => {
+  if (/\b(?:pages?|files?)\s+$/i.test(before)) return phrase.replace(/^the (?:file )?/, "").replace(/ page(?=,|$)/, "");
+  const said = noun?.trim() === "pages" ? phrase.replace(/^everything under/, "the pages under") : phrase;
+  return /\b(?:the|an?|your|our|my|their|his|her|its|this|that|each|every)\s+(?:(?:new|old|whole|main|same|live|current|other)\s+)?$/i.test(before) ? said.replace(/^(?:the|everything under(?= )) /, (m) => (m.startsWith("e") ? "pages under " : "")) : said;
 };
 const MARKS: Record<string, string> = { "{": "open brace", "}": "close brace", "(": "open paren", ")": "close paren", "[": "open bracket", "]": "close bracket", "<": "less than", ">": "greater than", "=": "equals", ";": "semicolon", ":": "colon", "/": "slash", "\\": "backslash", ".": "dot", ",": "comma", "|": "bar", "&": "and", "*": "star", "+": "plus", "-": "dash", "–": "dash", "—": "dash", "−": "minus", "_": "underscore", "#": "hash", "@": "at", "!": "bang", "?": "question mark", "…": "dot dot dot", '"': "quote", "“": "quote", "”": "end quote", "'": "single quote", "‘": "single quote", "’": "single quote", "`": "backtick", $: "dollar", "€": "euro", "£": "pound", "¢": "cent", "%": "percent", "^": "caret", "~": "tilde", "≥": "greater than or equal to", "≤": "less than or equal to", "≠": "not equal to", "≈": "about", "→": "arrow", "×": "times", "÷": "divided by", "±": "plus or minus", "°": "degrees", "•": "bullet", "·": "middle dot", "✓": "check mark", "✔": "check mark", "✅": "check mark", "✗": "cross", "✘": "cross", "❌": "cross", "©": "copyright", "®": "registered", "™": "trademark", "\uFFFD": "a mark that can't be read" };
 // Any mark has something to say for itself, down to its number.
@@ -195,15 +203,15 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
     return keep(`${path.length > 1 ? "a page at " : ""}${dots(host.replace(/[.,;:!?]+$/, ""))}`) + tail;
   });
   s = s.replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (m) => keep(m.replace("@", " at ").replace(/\./g, " dot ")));
-  s = s.replace(new RegExp(`(?<![\\w%])(?!(?:Node|Next|Nuxt|Vue|Three)\\.js\\b)/?(?:[\\w.@-]+/)*[\\w.-]*\\.(?:${FILE})(?![\\w/])`, "g"), (m) => keep(fileSaid(m)));
+  s = s.replace(new RegExp(`(?<![\\w%])(?!(?:Node|Next|Nuxt|Vue|Three)\\.js\\b)/?(?:[\\w.@-]+/)*[\\w.-]*\\.(?:${FILE})(?![\\w/])(\\s+files?\\b)?`, "g"), (m, noun: string | undefined, i: number, all: string) => keep(fitted(fileSaid(noun ? m.slice(0, -noun.length) : m), all.slice(0, i), noun)));
   s = s.replace(/(?<![\w/.])([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})((?:\/[\w%~.-]*[\w%~-])+)\/?/g, (_, host: string, path: string) => keep(`${path.split("/").filter(Boolean).map(names).join(", ")}, at ${dots(host)}`));
   s = s.replace(/(\s+(?:as|at)\s+|\s*:\s*|\s*[[(])?((?<![\w/.])(?:~|[a-z0-9][\w-]*)\/[a-z][\w-]*\/[^\s\])]*[^\s\]).,;:!?])([\])])?/gi, (_, before: string | undefined, a: string) => (before === undefined ? keep(a.startsWith("~") ? "something in Tract" : `something in ${names(a.split("/")[0] ?? "")}`) : ""));
   s = s.replace(/\s*\[(?:~|everything)\](?=\s*$)/gm, "");
   s = s.replace(/(?:\b(?:version|id|digest|commit)\s+)?(?:\bsha256:[\w+/=-]+|\b[0-9a-f]{8}-[0-9a-f-]{27,}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b|\b(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{16,}={0,2})/g, "");
   s = s.replace(/^\s*\/\s*$/gm, () => keep(pageSaid("/")));
-  s = s.replace(/(^|[\s(,])(\/(?:[\w%~*.-]+(?:\/[\w%~*.-]+)*\/?)(?:[?#][^\s,)]*)?)(?=$|[\s),.;:!?])/gm, (_, before: string, p: string) => {
+  s = s.replace(/(^|[\s(,])(\/(?:[\w%~*.-]+(?:\/[\w%~*.-]+)*\/?)(?:[?#][^\s,)]*)?)(\s+pages?\b)?(?=$|[\s),.;:!?])/gm, (_, before: string, p: string, noun: string | undefined, i: number, all: string) => {
     const tail = /[.]+$/.exec(p)?.[0] ?? "";
-    return before + keep(pageSaid(p.slice(0, p.length - tail.length))) + tail;
+    return before + keep(fitted(pageSaid(p.slice(0, p.length - tail.length)), all.slice(0, i) + before, noun)) + tail;
   });
   s = s.replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b(?!\.)/g, (m) => (/^(?:e\.g|i\.e)$/.test(m) ? m : keep(dots(m))));
   s = s.replace(/(^|\s)#(\d+)\b/g, "$1number $2");
@@ -215,12 +223,17 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
   s = s.replace(new RegExp(`\\b${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:\\s*[-–]\\s*(\\d{1,2}))?(?:,? (\\d{4}))?\\b(?![:.]?\\d)`, "g"), (_, mo: string, d: string, to?: string, y?: string) => keep(`${monthOf(mo)} ${nth(Number(d))}${to ? ` to ${nth(Number(to))}` : ""}${y && Number(y) !== now.getFullYear() ? `, ${y}` : ""}`));
   s = s.replace(new RegExp(`\\b${MONTH} (\\d{4})\\b`, "g"), (_, mo: string, y: string) => keep(`${monthOf(mo)} ${y}`));
   s = s.replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\.?(?=,|\s+\uE000|\s+\d)/g, (_, d: string) => WEEKDAYS[d] ?? d);
+  // "3:30-4:30pm" is an afternoon, both ends of it.
+  s = s.replace(/\b(\d{1,2}(?::[0-5]\d)?)\s*[-–]\s*(\d{1,2}(?::[0-5]\d)?\s*([ap])\.?m\b)/gi, (_, a: string, b: string, half: string) => `${a}${half}m to ${b}`);
+  s = s.replace(/\b(on|by|since|before|after|until|till|from) (1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9])(?![\d/])/gi, (_, w: string, mo: string, d: string) => `${w} ${keep(daySaid(now.getFullYear(), Number(mo), Number(d), now))}`);
+  s = s.replace(/(?<![\d-])(?:\d{3}-)?\d{3}-\d{4}(?![\d-])/g, (m) => keep([...m.replace(/-/g, ",")].join(" ").replace(/ ,/g, ",")));
   s = s.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s*([ap])(?:\.m\.|m\b))?/gi, (_, h: string, m: string, half?: string) => {
     const n = Number(h);
     return keep(`${n % 12 || 12}${m === "00" ? "" : `:${m}`} ${(half ? half.toLowerCase() === "p" : n > 11) ? "PM" : "AM"}`);
   });
   s = s.replace(/\b(\d{1,2})\s?([ap])(?:\.m\.|m\b)/gi, (_, h: string, half: string) => keep(`${h} ${half.toUpperCase()}M`));
 
+  s = s.replace(/([$€£]\d[\d.,]*(?:[kKmMB]|bn)?)\s*[–-]\s*(?=[$€£]\d)/g, "$1 to ");
   // Money, shares and counts. The digits stay digits: every speech engine reads those well.
   s = s.replace(/(?<=\d),(?=\d{3}\b)/g, "");
   s = s.replace(/(\b(?:[Aa]n?|[Tt]he|[Yy]our|[Oo]ur|one|per)\s+)?([-−])?([$€£])(\d+)(?:\.(\d+))?(?:(k|K|m|M|B|bn)\b|\s(thousand|million|billion)\b)?(?:\s?\/\s?([a-z]+)\b)?(?=(\s+[a-z])|)/g, (_m, article: string | undefined, minus: string | undefined, coin: string, whole: string, part?: string, size?: string, sized?: string, per?: string, noun?: string) => {
@@ -283,7 +296,7 @@ const [YES_ONLY, NO_ONLY] = [only(YES), only(NO)];
 export const isYes = (heard: string): boolean => YES_ONLY.test(heardPlain(heard));
 export const isNo = (heard: string): boolean => NO_ONLY.test(heardPlain(heard));
 
-const SOMEONE = "(?:someone|somebody|anyone|an? agent|the agent|one of (?:the|my) agents|claude|codex)";
+const SOMEONE = "(?:(?:someone|somebody|anyone)(?: else)?|an? agent|the agent|one of (?:the|my) agents|claude|codex)";
 const POLITE = /^(?:(?:hey|hi|ok|okay|um|uh|so|well|and|alright|all right|right|please|now|tract|actually|then|just|thanks|thank you)\s+)+/;
 const ASK_US = /^(?:(?:can|could|would|will) you (?:please |just )?|i(?:'d| would) like (?:you )?to |i want (?:you )?to |let's |let me |tell me (?!more)|i need to )/;
 const PATTERNS: [Exclude<Intent["is"], "go" | "ask" | "unclear" | "yes" | "no">, RegExp][] = [
@@ -291,12 +304,12 @@ const PATTERNS: [Exclude<Intent["is"], "go" | "ask" | "unclear" | "yes" | "no">,
   ["leave", /^(?:leave it(?: for (?:now|later))?|not (?:now|yet|today)|(?:maybe )?later|come back to (?:it|that)|decide later|i'll (?:decide|think about it|do it) later|let me think(?: about (?:it|that))?|think about (?:it|that)|ask me later|hold off|wait|hold on|no wait|i(?:'m| am) not sure(?: yet)?)$/],
   ["again", /^(?:(?:say|read|repeat) (?:that|it) again|repeat(?: that| it)?|again|come again|once more|one more time|what was that|what did you say|pardon|sorry|what|i missed that|i didn't (?:catch|hear) that)\??$/],
   ["all", /^(?:read (?:it|that|this|me|out)?\s*(?:all|everything|out|out loud|to me|in full|aloud|the (?:whole|full|entire) (?:thing|plan|text|version|lot)|the plan|the code|the quote)(?: to me| out)?|read (?:it|that|this)|all of it|the (?:whole|full|entire) (?:thing|plan|text|version|lot)|in full|hear (?:it all|all of it|everything|the (?:whole|full) (?:thing|plan))|give me (?:all of it|the (?:whole|full) (?:thing|plan|text))|what does it (?:all )?say)$/],
-  ["waiting", /^(?:what(?:'s| is| else is|'s still| is still)? (?:waiting|pending|outstanding)(?: (?:on|for) me)?|what needs (?:me|my|a|an|deciding|answering|approving|approval).*|what do (?:you|they) need(?: from me)?|what do i (?:need|have) to (?:do|decide|answer|approve|say yes to|look at)|(?:is there |is |do you have |have you got )?(?:anything|something)(?: (?:is|else))? (?:waiting|pending|for me|need me|needs me|to (?:approve|decide|answer|say yes to)|i (?:need|have) to (?:do|decide|answer|approve))(?: (?:on|for) me)?|what's on my (?:plate|list|desk)|what's (?:for me|left for me|my move|on me)|show me what's waiting(?: (?:on|for) me)?|who needs me|decisions|the waiting list|waiting(?: (?:on|for) me)?)\??$/],
-  ["happened", /^(?:what(?:'s| has| is| have)? (?:happened|happening|new|changed|going on|up)(?: (?:today|yesterday|lately|recently|since(?: .*)?|overnight|this (?:week|morning|month)|last (?:night|week|month)|here|while i was (?:out|away|gone)))?|what (?:did i miss|have i missed|broke|moved)|(?:any|the|any more) (?:news|updates?|changes)|(?:give me |get me )?(?:the |an? )?(?:news|updates?|status|summary|overview|rundown|headlines?)|catch me up|(?:bring me up|get me up) to (?:speed|date)|fill me in|update me|brief me|how(?:'s| is| are|'re) (?:it|things|everything|we|that|this) (?:going|doing|looking)|how are things|how's everything|where (?:are we|do we stand|do things stand)|where am i|start (?:over|again))\??$/],
+  ["waiting", /^(?:(?:read|tell|show) me what's waiting(?: (?:on|for) me)?|(?:do i have |have i got )(?:anything|something) (?:waiting|to (?:approve|decide|answer|say yes to|do))|what(?:'s| is| else is|'s still| is still)? (?:waiting|pending|outstanding)(?: (?:on|for) me)?|what needs (?:me|my|a|an|deciding|answering|approving|approval).*|what do (?:you|they) need(?: from me)?|what do i (?:need|have) to (?:do|decide|answer|approve|say yes to|look at)|(?:is there |is |do you have |have you got )?(?:anything|something)(?: (?:is|else))? (?:waiting|pending|for me|need me|needs me|to (?:approve|decide|answer|say yes to)|i (?:need|have) to (?:do|decide|answer|approve))(?: (?:on|for) me)?|what's on my (?:plate|list|desk)|what's (?:for me|left for me|my move|on me)|show me what's waiting(?: (?:on|for) me)?|who needs me|decisions|the waiting list|waiting(?: (?:on|for) me)?)\??$/],
+  ["happened", /^(?:(?:is there )?anything (?:new|happen(?:ed|ing)?|change[d]?)|what(?:'s| is) the (?:latest|news|story)|what(?:'s| has) been (?:happening|going on)|what(?:'s| has| is| have)? (?:happened|happening|new|changed|going on|up)(?: (?:today|yesterday|lately|recently|since(?: .*)?|overnight|this (?:week|morning|month)|last (?:night|week|month)|here|while i was (?:out|away|gone)))?|what (?:did i miss|have i missed|broke|moved)|(?:any|the|any more) (?:news|updates?|changes)|(?:give me |get me )?(?:the |an? )?(?:news|updates?|status|summary|overview|rundown|headlines?)|catch me up|(?:bring me up|get me up) to (?:speed|date)|fill me in|update me|brief me|how(?:'s| is| are|'re) (?:it|things|everything|we|that|this) (?:going|doing|looking)|how are things|how's everything|where (?:are we|do we stand|do things stand)|where am i|start (?:over|again))\??$/],
   ["why", /^(?:(?:but |and )?why\b(?! don't).*|how come\b.*|how so|what (?:caused|made|led to|explains|drove)\b.*|what(?:'s| is| was) (?:the (?:reason|cause|explanation)|behind|causing)\b.*|(?:the |any )?(?:reason|cause)s?|(?:can you )?explain(?: (?:that|it|this|why|yourself))?|because of what|what makes (?:you|it) (?:say|think|do) (?:that|so)|what's that (?:about|from|based on)|based on what)\??$/],
-  ["next", /^(?:next(?: (?:one|thing|item|please|up))?|(?:the|go to the|on to the|read the|skip to the) next(?: (?:one|thing|item))?|skip(?: (?:it|this|that|this one|that one|ahead))?|move on|moving on|keep going|carry on|continue|go on|what(?:'s| is) next|what else|another(?: one)?|and (?:then|after that)|forward|pass)\??$/],
+  ["next", /^(?:next(?: (?:one|thing|item|please|up))?|(?:the|go to the|on to the|read the|skip to the) next(?: (?:one|thing|item))?|skip(?: (?:it|this|that|this one|that one|ahead))?|move on|moving on|keep (?:going|reading)|carry on|continue|go on|what(?:'s| is) next|what else|another(?: one)?|and (?:then|after that)|forward|pass)\??$/],
   ["back", /^(?:(?:go |take me |head )?back(?: (?:up|out|one|to (?:where (?:i|we) (?:was|were)|the (?:last|previous) (?:one|place|thing)|before)))?|(?:the )?previous(?: (?:one|thing|item))?|(?:go |back )?up(?: (?:a level|one(?: level)?))?|(?:the )?(?:last|one) (?:one|before(?: that)?)|go up|return|undo that move|where (?:i|we) (?:was|were))$/],
-  ["more", /^(?:(?:tell me |say |read |hear |give me |a (?:bit|little) )?(?:some |a (?:bit|little) )?more(?: (?:please|about (?:it|that|this)|on (?:it|that|this)|detail|details|info|information|of (?:it|that)))?|(?:the |any |any more |give me (?:the )?)?(?:details?|numbers|specifics)|go (?:deeper|further|into (?:it|detail|more detail))|elaborate|expand(?: on (?:it|that))?|what more|dig in|in (?:more )?detail)\??$/],
+  ["more", /^(?:(?:tell me |say |read |hear |give me |a (?:bit|little) )?(?:some |a (?:bit|little) )?more(?: (?:please|about (?:it|that|this)|on (?:it|that|this)|detail|details|info|information|of (?:it|that)))?|(?:the |any |any more |give me (?:the )?)?(?:details?|numbers|specifics)|go (?:deeper|further|into (?:it|detail|more detail))|elaborate|expand(?: on (?:it|that))?|what more|(?:is there|there's) (?:any )?more|dig in|in (?:more )?detail)\??$/],
 ];
 const ASK = new RegExp(`^(?:ask|get|have|tell|let|send|find|put)\\s+${SOMEONE}\\s+(?:(?:to|on(?:to)?)\\s+)?(.+)$|^(?:can|could|would|should)\\s+${SOMEONE}\\s+(?:please\\s+)?(.+)$|^i(?:'d like| would like| want| need)\\s+${SOMEONE}\\s+to\\s+(.+)$|^${SOMEONE}\\s+(?:should|needs to|has to|ought to|must)\\s+(.+)$`, "i");
 const GO = /^(?:go(?: over)? to|go into|go|take me(?: over)? to|take me into|jump to|jump into|switch(?: over)? to|move to|head(?: over)? to|open(?: up)?|bring up|pull up|show me|look at|look into|navigate to|let's see|see|find|what about|how about|how(?:'s| is) (.+) doing|what(?:'s| has)? (?:happened|happening|going on|new|changed) (?:to|with|at|in|on|for)|(?:tell me|more) about|get)\s+(.+?)\??$/i;
@@ -314,7 +327,8 @@ export const plainWords = (heard: string): Intent => {
   const wanted = ask?.slice(1).find((x) => x)?.trim();
   if (wanted) return { is: "ask", for: wanted.charAt(0).toUpperCase() + wanted.slice(1) };
   for (const words of new Set([all, polite, said])) for (const [is, re] of PATTERNS) if (re.test(words)) return { is };
-  const go = GO.exec(polite) ?? GO.exec(said);
+  const placed = (s: string) => s.replace(/^(?:go |take me |head |get )?back to /, "go to ");
+  const go = GO.exec(placed(polite)) ?? GO.exec(placed(said));
   const how = /^how(?:'s| is| are) (?:the )?(.+?) (?:doing|going|looking)\??$/i.exec(said)?.[1];
   const to = (how ?? go?.[2] ?? "").replace(/^(?:the|my|our)\s+/, "").trim();
   return to && !/^(?:it|that|this|there|ahead|for it)$/.test(to) ? { is: "go", to } : { is: "unclear" };

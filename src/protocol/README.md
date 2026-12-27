@@ -20,7 +20,7 @@ When a whole request is wrong the answer is `{"code", "says"}`: 400 it doesn't f
 
 ## Looking
 
-An **address** is up to three parts, each URL-encoded: `` (everything), `acme` (a product), `acme/page/%2Fprices` (one thing in it). Take addresses from answers rather than building them. `~` is the environment itself: which kinds of thing there are, which packs, and what's asked for about them.
+An **address** is up to three parts, each URL-encoded: `` (everything), `acme` (a product), `acme/page/%2Fprices` (one thing in it). Take addresses from answers rather than building them; if you must build one, encode each part as JavaScript's `encodeURIComponent` does. A fourth part is a 400. `~` is the environment itself: which kinds of thing there are, which packs, and what's asked for about them.
 
 `{"at": "acme"}` answers the thing and a little of everything in it, in groups. Add `kind` for all of one kind, 50 at a time; pass a group's `more` back as `after` for the next ones. `text`, `where` and `order` narrow it. `where` and `order` take `name`, `day`, `state` (its id) or the `id` of one of the things' values. In groups of several kinds, things come without their `series` (except products), `can` and `more` (except what waits for a person); look at one, or ask for its kind, for those.
 
@@ -38,7 +38,7 @@ Every **thing** says itself. A client needs no code for a kind it has never seen
 
 ## Saying
 
-Every statement has an `id` you make up, unique among yours, and a `space`: the product. Sending one again (a dropped connection, a retry) is safe: the receipt says `had`. Other words under the same id are refused.
+Every statement has an `id` you make up, unique among yours, and a `space`: the product's id as it is, not encoded (`my shop`, where its address is `my%20shop`). Sending one again (a dropped connection, a retry) is safe: the receipt says `had`, whatever has happened since, and looking at its `at` says how it stands. That goes for a `want` and an `answer` too. Other words under the same id are refused.
 
 | | |
 | --- | --- |
@@ -53,7 +53,7 @@ Who spoke comes from the key, never from the statement. Nobody can write whether
 
 What a receipt's `was` means: `kept`; `had` (already here); `waiting` (for a person, with the `plan` and its `digest`); `done`; `stale` (what you read has changed, and `now` is how it stands: read it, then decide again); `refused`, with a `code` and what to do instead.
 
-**A `did` written down late isn't judged.** Numbers reach Tract about three days after the day they're for. Something first written down after its numbers could be seen is shown and marked, so nobody can pick what to take credit for.
+**A `did` written down late isn't judged.** Numbers reach Tract about three days after the day they're for. Something first written down after its numbers could be seen is shown, and its `state.label` says it was late, so nobody can pick what to take credit for.
 
 ## A person's yes
 
@@ -65,7 +65,7 @@ Whatever a `can` marks `needs: "yes"` waits, whoever asked, until a person answe
 
 The first answer is the answer. If the plan has changed since it was read the receipt is `stale`: show it again. Some things that wait can't be answered here yet (`waits` is missing): a prediction to write, a template to approve, an email to send, and people's messages. They're finished in Tract's app, and that's a gap in version 0, not a privilege.
 
-A person's key comes from the app they're using: it makes one in the browser that can't be taken out of it, and gives Tract the public half. `tract key add` makes keys that can read and say, and can't answer.
+A person's key comes from the app they're using: it makes one in the browser that can't be taken out of it, and gives Tract the public half (`POST /api/key` with `{"public", "name"}`, which only a page Tract itself served can do; how else a person might enrol a key isn't part of version 0). `tract key add` makes keys that can read and say, and can't answer.
 
 This stops an agent from answering by accident or by being talked into it. It doesn't stop a program that has already taken over the person's own computer account.
 

@@ -130,7 +130,8 @@ const names = (s) => { try { s = decodeURIComponent(s); } catch { /* as written 
 const spoken = (s) => s
   .replace(/https?:\/\/([^\s/]+)\S*/g, (_, h) => `a page at ${h.replaceAll(".", " dot ")}`)
   .replace(/(\s+as\s+|:\s*)?(?<![\w/.])[a-z0-9~][\w-]*\/[a-z][\w-]*\/(?![\w./-]*\.\w)[^\s,;]*[^\s,;.]/g, (_, lead) => (lead ? "" : "something in Tract"))
-  .replace(/(^|[\s(])\/([\w%-]+(?:\/[\w%-]+)*)(\/\*)?/g, (_, b, p, all) => `${b}${all ? `everything under ${names(p)}` : `the ${names(p.split("/").at(-1))} page`}`)
+  // "The /prices page" already has its "the" and its "page".
+  .replace(/(^|[\s(])((?:the|an?|your|our|my|its|this|that) )?\/([\w%-]+(?:\/[\w%-]+)*)(\/\*)?( pages?\b)?/gi, (_, b, the, p, all) => `${b}${all ? `${the ?? "the "}pages under ${names(p)}` : `${the ?? "the "}${names(p.split("/").at(-1))} page`}`)
   .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b(?!:\d)/g, (_, m, d) => `${MONTHS.find((x) => x.startsWith(m))} ${nth(Number(d))}`)
   .replace(/\b\d{4}-\d\d-\d\d\b/g, day)
   .replace(/\$(\d[\d,]*)(\.\d+)?/g, (_, n, c) => (c?.length === 3 ? `${n} ${n === "1" ? "dollar" : "dollars"}${c === ".00" ? "" : ` and ${Number(c.slice(1))} cents`}` : `${n}${c ?? ""} ${n === "1" && !c ? "dollar" : "dollars"}`))

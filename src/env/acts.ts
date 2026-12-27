@@ -69,9 +69,9 @@ export const ACTS: Record<string, Act> = {
   stop: {
     label: "Stop it",
     input: z.strictObject({}),
-    then: "The agent stops where it is.",
+    then: "The agent on this stops where it is.",
     undo: "Ask again.",
-    shows: () => "Stop this piece of work.",
+    shows: () => "The agent on this stops where it is.",
     async run(_, d) {
       const id = Number(partsOfAddress(d.on ?? "").id);
       const r = Number.isInteger(id) && id > 0 ? await d.gtm.requests.get(id) : null;
@@ -116,6 +116,9 @@ export const ACTS: Record<string, Act> = {
   "drop-pack": { label: "Drop a pack", input: DropPack, then: "Its numbers stop counting and its actions go. What was said stays on record.", undo: "Add it again.", shows: (i) => `Drop ${DropPack.parse(i).id}.`, run: async (i) => `${DropPack.parse(i).id} is out.` },
 };
 
+// By its own name only: "constructor" is on every object and does nothing here.
+export const actOf = (id: string): Act | undefined => (Object.hasOwn(ACTS, id) ? ACTS[id] : undefined);
+
 const schemas = new Map<string, Record<string, unknown>>();
 const schemaOf = (id: string): Record<string, unknown> | undefined => {
   const a = ACTS[id];
@@ -132,7 +135,7 @@ export const canDo = (id: "work" | "code" | "stop" | "pack" | "drop-pack"): Can 
 
 // What an input has to be, for an act of Tract's or a pack's: the input as it'll be used, or why not.
 export const checkInput = (act: string, pack: Record<string, unknown> | undefined, input: unknown): { ok: Record<string, unknown> } | { why: string } => {
-  const own = ACTS[act]?.input;
+  const own = actOf(act)?.input;
   try {
     const schema = own ?? (pack ? z.fromJSONSchema(pack) : z.strictObject({}));
     const r = schema.safeParse(input ?? {});

@@ -87,9 +87,12 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
   const go = useCallback((to: Address) => void (window.location.hash = hashOf(to)), []);
 
   const stale = old !== null && t !== null;
+  // Answered here: it stops waiting, so its address leads nowhere. That's it done, not a failure.
+  const answered = mine.settled ? `${mine.settled.yes ? "You said yes." : "You said no."} ${mine.settled.says}` : "";
+  const settledName = mine.settled ? mine.settled.thing.name : "";
   useEffect(() => {
-    document.title = `${stale ? "Not up to date · " : ""}${t ? `${clip(name, 40)}${t.says === name ? "" : `: ${clip(t.says, 70)}`}` : error ? `Couldn't read ${name}` : name} · Tract`;
-  }, [name, t, stale, error]);
+    document.title = `${stale ? "Not up to date · " : ""}${settledName ? `${clip(settledName, 40)}: ${clip(answered, 70)}` : t ? `${clip(name, 40)}${t.says === name ? "" : `: ${clip(t.says, 70)}`}` : error ? `Couldn't read ${name}` : name} · Tract`;
+  }, [name, t, stale, error, settledName, answered]);
 
   useKeys((e) => {
     if (modalOpen()) return;
@@ -253,7 +256,7 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
           </section>
 
           {mine.settled ? (
-            <p role="status" className="text-sm text-foreground">
+            <p className="text-sm text-foreground">
               {mine.settled.yes ? "You said yes. " : "You said no. "}
               <Receipt says={mine.settled.says} space={space} />
               {mine.settled.undo && <span className="text-muted-foreground"> To undo: {mine.settled.undo}</span>} <Go to={mine.settled.at}>See your answer</Go>
@@ -269,7 +272,7 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
               <Chart key={`${place}c`} thing={t} time={time} marks={dated.filter((d) => d.tone === "good" || d.tone === "bad")} />
             </div>
           )}
-          {t && !t.series?.length && (t.values?.length ?? 0) > 0 && <Values t={t} />}
+          {t && !t.series?.some((s) => s.days.length) && (t.values?.length ?? 0) > 0 && <Values t={t} />}
 
           {t && groups.length + (at || kind ? 0 : 1) > 0 && (
             <div className="space-y-1">
@@ -300,7 +303,7 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
           <Box ref={box} at={at} name={name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
         </div>
       </section>
-      <Heard key={place} t={t} stale={stale} failed={!t && error ? error.message : ""} />
+      <Heard key={place} t={t} answered={answered} stale={stale} failed={!t && error ? error.message : ""} />
     </div>
   );
 }
@@ -378,9 +381,9 @@ function OtherKinds({ had, tick, time, doing, onEnds }: { had: string[]; tick: n
 
 // What changed, for someone who can't see it change: the sentence when it's a new one, and when what's
 // here stops being kept up to date.
-function Heard({ t, stale, failed }: { t: Thing | null; stale: boolean; failed: string }) {
+function Heard({ t, answered, stale, failed }: { t: Thing | null; answered: string; stale: boolean; failed: string }) {
   const [first] = useState(t?.says ?? null);
   const [everOld, setEverOld] = useState(false);
   if (stale && !everOld) setEverOld(true);
-  return <Say>{stale ? "Not up to date: Tract stopped answering." : failed ? `Couldn't read it. ${failed}` : t && t.says !== first ? `${everOld ? "Up to date again. " : ""}${t.says}` : everOld ? "Up to date again." : ""}</Say>;
+  return <Say>{answered ? answered : stale ? "Not up to date: Tract stopped answering." : failed ? `Couldn't read it. ${failed}` : t && t.says !== first ? `${everOld ? "Up to date again. " : ""}${t.says}` : everOld ? "Up to date again." : ""}</Say>;
 }

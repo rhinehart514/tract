@@ -9,7 +9,7 @@ import type { GateItem } from "../core/types.ts";
 import { addressOf } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
 import type { Address, Can, Link, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
-import { ACTS, canDo } from "./acts.ts";
+import { actOf, canDo } from "./acts.ts";
 import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
 export type Draft = Omit<Thing, "version">;
@@ -53,6 +53,7 @@ export const ANSWERS: Record<Answer, State> = {
   waiting: { id: "waiting", label: "Too early to say", tone: "wait" },
   none: { id: "none", label: "No clear difference", tone: "quiet" },
 };
+const LATER: State = { id: "late", label: "Written down late, so not judged", tone: "quiet" };
 const UNKNOWN: State = { id: "unknown", label: "Can't tell", tone: "quiet" };
 
 // ---- breaks
@@ -88,9 +89,10 @@ const breakThing = (c: Ctx, h: Happened, s: ShiftSeen): Draft => {
 
 // ---- changes
 
+const LATE = "It was written down after its numbers could be seen, so it isn't judged.";
 const changeThing = (c: Ctx, h: Happened, t: Told): Draft => {
   const lead = t.under ? h.history.find((x) => x.id === t.under) : undefined;
-  const a = t.answer === "none" && !t.judged ? UNKNOWN : ANSWERS[t.answer];
+  const a = t.answer === "none" && t.late ? LATER : t.answer === "none" && !t.judged ? UNKNOWN : ANSWERS[t.answer];
   return {
     at: addressOf(c.product, "change", t.id),
     kind: "change",
@@ -98,7 +100,7 @@ const changeThing = (c: Ctx, h: Happened, t: Told): Draft => {
     says: t.answer === "waiting" && t.ask ? `${a.label}. Ask again on ${shortDay(t.ask)}.` : `${a.label}${t.got ? `: ${t.got}` : ""}.`,
     day: t.day,
     state: a,
-    more: [...(t.because ? [t.because] : []), ...(lead ? [`It shares its answer with “${clip(plainChange(lead.says), 90)}”: the same pages, too close together to tell apart.`] : [])],
+    more: [...(t.because ? [t.because] : t.late ? [LATE] : []), ...(lead ? [`It shares its answer with “${clip(plainChange(lead.says), 90)}”: the same pages, too close together to tell apart.`] : [])],
     values: t.moved.flatMap((m): Value[] => [
       { id: `${m.metric} before`, label: `${m.metric} before`, value: m.before, unit: "a day", ...(m.over ? { over: { from: m.over.before[0], to: m.over.before[1], how: "mean" as const } } : {}) },
       { id: `${m.metric} after`, label: `${m.metric} after`, value: m.after, unit: "a day", ...(m.over ? { over: { from: m.over.after[0], to: m.over.after[1], how: "mean" as const } } : {}) },
@@ -149,7 +151,8 @@ const pageThings = (c: Ctx, h: Happened): Draft[] => {
 
 const recent = (h: Happened): ShiftSeen | undefined => h.shifts.find((s) => s.day >= addDays(h.today, -21));
 // Numbers someone filed that nobody has trusted to judge with: drawn, named by who filed them, and nothing more.
-const unjudged = (said: Kept[], granted: GrantedPack[], since: string): Series[] => {
+// Ones a person trusted are the record's to draw, unless it has no site to put them on.
+const unjudged = (said: Kept[], granted: GrantedPack[], since: string, drawn: Happened["lines"]): Series[] => {
   const by = new Map<string, { s: Series; on: Map<string, number> }>();
   for (const k of [...said].reverse()) {
     if (k.s.is !== "saw") continue;
@@ -157,7 +160,7 @@ const unjudged = (said: Kept[], granted: GrantedPack[], since: string): Series[]
       if (n.about || n.day < since) continue;
       const g = granted.find((x) => x.pack.metrics?.some((y) => y.id === n.metric));
       const m = g?.pack.metrics?.find((y) => y.id === n.metric);
-      if (g?.judge && g.key === k.key && m?.adds === "sum" && m.good === "up") continue;
+      if (g?.judge && g.key === k.key && drawn.some((l) => l.source === g.pack.name && l.metric === m?.many)) continue;
       const id = `${k.key} ${n.metric}`;
       const had = by.get(id) ?? { on: new Map<string, number>(), s: { metric: n.metric, label: m ? `${g?.pack.name ?? ""} ${m.many}` : n.metric, unit: m?.many ?? n.metric, from: { name: k.by.name, is: k.by.is }, good: m?.good ?? "neither", judged: false, through: n.day, days: [], breaks: [] } satisfies Series };
       had.on.set(n.day, n.value);
@@ -195,14 +198,14 @@ export const productThing = async (c: Ctx, at: Address, page?: string): Promise<
       ...(s && rate ? [rate] : []),
       ...(s ? (breakThing(c, h, s).more ?? []) : []),
       ...(top ? [`What worked most lately: ${clip(plainChange(top.says), 100)} (${shortDay(top.day)})${top.effects.find((e) => e.got)?.got ? `, ${top.effects.find((e) => e.got)?.got ?? ""}` : ""}.`] : []),
-      `${plural(h.changes, "change")} in 60 days. ${h.judged ? `${h.judged} could be judged, and ${h.unclear} of those made no clear difference.` : "None of them could be judged."}`,
+      h.changes ? `${plural(h.changes, "change")} in 60 days. ${h.judged ? `${h.judged} could be judged, and ${h.unclear} of those made no clear difference.` : "None of them could be judged."}` : "Nothing was done to it in 60 days.",
       ...(says === h.blind[0] ? h.blind.slice(1) : h.blind),
     ],
     values: h.lines.flatMap((l): Value[] => {
       const v = lately(l.days);
       return v ? [{ id: l.source === main?.source ? l.metric : `${l.source} ${l.metric}`, label: `${l.source} ${l.metric}`, value: Math.round(v.mean * 10) / 10, unit: "a day", over: { from: v.from, to: v.to, how: "mean" } }] : [];
     }),
-    series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60)))],
+    series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60), h.lines))],
     can: [canDo("work"), canDo("code"), ...packActs(granted)],
   };
 };
@@ -280,7 +283,7 @@ const waitingThing = async (c: Ctx, t: GateItem, run: RunPort): Promise<{ thing:
       kind: "waiting",
       name: t.title,
       says: t.sub || t.title,
-      state: { id: settle ? "yes-or-no" : "elsewhere", label: settle ? (settle.no ? "Yes or no" : "Yes, if it's true") : "Finish it in the app", tone: TONES[t.kind] ?? "wait" },
+      state: { id: settle ? "yes-or-no" : "elsewhere", label: settle ? (settle.no ? "Yes or no" : "Yes, if it's true") : "Finish it on the board", tone: TONES[t.kind] ?? "wait" },
       ...(lines.length || settle?.shows ? { more: [...lines, ...(settle?.shows ? [settle.shows] : [])] } : {}),
       ...(plan ? { waits: { plan, digest: await digestOf(plan) } } : {}),
       ...(t.ref?.url ? { open: { label: "Open the pull request", url: t.ref.url } } : {}),
@@ -297,9 +300,9 @@ export const waitingItem = async (c: Ctx, id: string, run: RunPort) => {
 export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | null => {
   if (k.s.is !== "want") return null;
   const { act, on, input = {}, why } = k.s;
-  const own = ACTS[act];
+  const own = actOf(act);
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
-  const shows = own ? own.shows(input) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : "";
+  const shows = own ? own.shows(input) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
   return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: why ? `${shows}\n\nWhy: ${why}` : shows, undo: own ? own.undo : (pack?.a.undo ?? null) };
 };
 const WANT: Record<Settled["state"] | "waiting", State> = {

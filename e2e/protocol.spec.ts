@@ -278,7 +278,8 @@ test("an act that changed after its form was opened is read again before anyone'
   expect(await asks()).toBe(before + 1);
 });
 
-test("a plan that isn't what the box said is shown whole, and waits", async ({ page }) => {
+for (const [what, was, now] of [["after", "It asks them today.", "It asks them today, and rings each one."], ["before", "It asks them today, and rings each one.", "It bills your card. It asks them today, and rings each one."]] as const) test(`a plan with more ${what} what the box said is shown whole, and waits`, async ({ page }) => {
+  await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack(was) }));
   await page.goto("/#/in/strelva");
   await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
   const form = page.getByRole("form", { name: "Ask the questions again" });
@@ -288,7 +289,7 @@ test("a plan that isn't what the box said is shown whole, and waits", async ({ p
   await page.route("**/tract/v0/say", async (r) => {
     const { say } = r.request().postDataJSON() as { say: Statement[] };
     if (say[0]?.is !== "want") return r.fallback();
-    await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack("It asks them today, and rings each one.") }));
+    await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack(now) }));
     return r.fallback({ postData: JSON.stringify({ say: say.map((s) => ({ ...s, read: undefined })) }) });
   });
   await form.getByRole("button", { name: "Ask the questions again" }).click();
@@ -404,15 +405,13 @@ test("a failure that never reached the page isn't called done when the words are
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("an act whose plan says more than its button did is read before the yes", async ({ page }) => {
+test("stopping an agent is one press, since its plan is the sentence under the button", async ({ page }) => {
   const work = (await bot.c.look({ at: "acme", kind: "work" })).groups[0]?.things[0];
   await page.goto(`/#/in/acme?at=${encodeURIComponent(`work/${work?.at.split("/")[2] ?? ""}`)}`);
   await page.getByRole("button", { name: "Stop it" }).click();
   await page.getByRole("form", { name: "Stop it" }).getByRole("button", { name: "Stop it" }).click();
-  const read = page.getByRole("region", { name: "Read this before you say yes" });
-  await expect(read.getByText("Stop this piece of work.")).toBeVisible();
-  await read.getByRole("button", { name: "Yes" }).click();
-  await expect(page.getByText("You said yes. Stopped.").first()).toBeVisible();
+  await expect(page.getByText("Stopped.").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Read this before you say yes" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: /Find anything/ })).toBeFocused();
 });
 
@@ -580,4 +579,50 @@ test("it holds with colours forced", async ({ page }) => {
   // The line is drawn in the colour the person chose for text.
   const [line, text] = await page.evaluate(() => [getComputedStyle(document.querySelector("svg[role=slider] path[fill=none]") as Element).stroke, getComputedStyle(document.querySelector("h1") as Element).color]);
   expect(line).toBe(text);
+});
+
+test("answered at its own address, it's said and titled as done, not as something that couldn't be read", async ({ page }) => {
+  const r = await bot.say({ is: "want", act: "work", input: { ask: "Count the shops that wrote back" } });
+  if (r.was !== "waiting") throw new Error(JSON.stringify(r));
+  await page.goto(`/#/in/strelva?at=${encodeURIComponent(`said/${r.at.split("/")[2] ?? ""}`)}`);
+  // Something that leaves the list once it's answered: its address stops leading anywhere.
+  await expect(h1(page)).toContainText("Count the shops that wrote back");
+  await page.route("**/tract/v0/look", (x) => ((x.request().postDataJSON() as Look).at === r.at && answered ? x.fulfill({ status: 404, json: { code: "not_found", says: "There's nothing waiting there." } }) : x.fallback()));
+  let answered = false;
+  await page.route("**/tract/v0/say", async (x) => {
+    const got = await x.fetch();
+    answered = true;
+    await x.fulfill({ response: got });
+  });
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "You said no." })).toHaveCount(1);
+  await expect(page).toHaveTitle(/^Count the shops that wrote back: You said no\./);
+  await expect(page.getByRole("status").filter({ hasText: "Couldn't read" })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("numbers below nothing stay inside the picture, over a rule for nothing", async ({ page }) => {
+  await bot.say({ space: "acme", is: "saw", from: "the till", numbers: Array.from({ length: 30 }, (_, i) => ({ metric: "till.example/net", day: addDays(localDay(), -31 + i), value: i * 2 - 40 })) });
+  await page.goto("/#/in/acme");
+  const line = page.getByRole("slider", { name: /till\.example\/net/ }).or(page.getByRole("img", { name: /till\.example\/net/ })).first();
+  await expect(line).toBeVisible();
+  const ys = await line.evaluate((el) => ({ high: (el as SVGSVGElement).viewBox.baseVal.height, ys: [...(el.querySelector("path[fill=none]")?.getAttribute("d") ?? "").matchAll(/[ML]-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1])) }));
+  expect(ys.ys).toHaveLength(30);
+  expect(Math.min(...ys.ys)).toBeGreaterThanOrEqual(0);
+  expect(Math.max(...ys.ys)).toBeLessThanOrEqual(ys.high);
+});
+
+test("a name that couldn't be looked up is never taken for something to ask", async ({ page }) => {
+  await page.goto("/#/in/strelva");
+  await expect(h1(page)).toContainText("Strelva");
+  let broken = true;
+  await page.route("**/tract/v0/look", (r) => (broken && (r.request().postDataJSON() as Look).text ? r.fulfill({ status: 500, json: { code: "internal", says: "Something went wrong." } }) : r.fallback()));
+  await page.getByRole("textbox", { name: /Find anything/ }).fill("prices");
+  const look = page.getByRole("button", { name: "Look again" });
+  await expect(look).toBeVisible();
+  await expect(page.getByText("Tract couldn't look that up just now.").first()).toBeVisible();
+  broken = false;
+  await look.click();
+  await expect(page.getByRole("button", { name: "Go there" })).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

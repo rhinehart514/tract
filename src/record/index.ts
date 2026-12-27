@@ -3,7 +3,7 @@
 
 import { addDays, daysFrom, localDay } from "../core/dates.ts";
 import { overheard, siteOf, type Heard } from "../core/overhear.ts";
-import { effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type OnDay, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
+import { effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, toldLate, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type OnDay, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { changesIn, shippedAt } from "./git.ts";
@@ -240,7 +240,7 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       answers.set(j.id, { answer });
       for (const w of j.with) answers.set(w.id, { answer, under: j.id });
     }
-    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), judged: has(j, "up", "down", "new-pages", "no-clear-change"), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, moved: j.effects.flatMap((e) => (e.before === null || e.after === null ? [] : [{ metric: e.metric, before: e.before, after: e.after, ...(e.over ? { over: e.over } : {}) }])), size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
+    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), judged: has(j, "up", "down", "new-pages", "no-clear-change"), late: toldLate(j), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, moved: j.effects.flatMap((e) => (e.before === null || e.after === null ? [] : [{ metric: e.metric, before: e.before, after: e.after, ...(e.over ? { over: e.over } : {}) }])), size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
 
     const coverage: Coverage[] = readSites.map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), from: str(r.first), through: str(r.last), read: str(r.seen).slice(0, 10), pages: num(r.pages) }));
     coverage.push(...coverOf(said.readings, said.read));

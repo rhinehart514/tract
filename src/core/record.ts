@@ -172,10 +172,12 @@ const deviation = (xs: readonly number[]): number => {
 
 // What one change did to one metric. `breaks`: days the whole site's number broke (shiftsIn). Pages
 // don't all break alike, so nothing is judged across one: the days on its far side are left out.
+// Written down once its numbers could already be seen, so what came of it was known when it was claimed.
+export const toldLate = (c: Pick<Change, "day" | "told">): boolean => c.told !== undefined && daysFrom(c.day, c.told) > LAG;
 export const effectOf = (c: Pick<Change, "day" | "about" | "told">, pages: Pages, metric: string, breaks: readonly string[] = []): Effect => {
   const blank = { metric, before: null, after: null, times: null, ask: null };
   if (!c.about.length) return { ...blank, verdict: "unread", says: "Which pages it touched isn't known, so it can't be judged." };
-  if (c.told && daysFrom(c.day, c.told) > LAG) return { ...blank, verdict: "cant-tell", says: `It was written down on ${c.told}, after its numbers could be seen, so it isn't judged.` };
+  if (toldLate(c)) return { ...blank, verdict: "cant-tell", says: `It was written down on ${c.told ?? ""}, after its numbers could be seen, so it isn't judged.` };
   const s = split(pages, c.about);
   if (!s) return { ...blank, verdict: "unread", says: `Nobody has read ${metric} page by page yet.` };
   const start = addDays(c.day, LAG);
@@ -447,6 +449,8 @@ export interface Told {
   because: string;
   // Whether its numbers could answer at all: "none" without this is "can't tell", not "no difference".
   judged: boolean;
+  // Written down after its numbers could be seen, so never judged.
+  late: boolean;
   got: string;
   ask: string | null;
   // What moved, in numbers, for each metric that could be read before and after.

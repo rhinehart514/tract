@@ -69,7 +69,7 @@ export function Days({ time, seen }: { time: Time; seen: Dated[] }) {
 }
 
 export function Chart({ thing, time, marks }: { thing: Thing; time: Time; marks: Dated[] }) {
-  const series = thing.series ?? [];
+  const series = (thing.series ?? []).filter((s) => s.days.length);
   const lead = leadOf(series);
   if (!lead) return null;
   const rest = series.filter((s) => s !== lead);

@@ -393,13 +393,16 @@ const offerOf = async (c: Client, a: Ask): Promise<{ can: Can | undefined; versi
   return { can: seen.flatMap((s) => s?.thing?.can ?? []).find((x) => x.act === a.can.act), version: seen[0]?.thing?.version };
 };
 const plainly = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
-// Whether a plan is what the person had in front of them: it says the sentence they read, or it's
-// nothing but their own words back. Anything else in it they haven't read, so it isn't agreed to yet.
+// Whether a plan is what the person had in front of them: every part of it is the sentence they read,
+// the button's own words, or what they typed. One part they haven't read, and it isn't agreed to yet.
 const wasRead = (p: Plan, a: Ask): boolean => {
-  const all = plainly(p.shows);
-  if (` ${all} `.includes(` ${plainly(a.can.then)} `)) return true;
+  const screen = [a.can.label, a.can.then].map((x) => ` ${plainly(x)} `);
   const theirs = [...Object.values(a.input), a.why].filter((v) => typeof v === "string");
-  return p.shows.split("\n\n").every((part) => theirs.some((t) => t.includes(part.replace(/^Why: /, "").trim())));
+  const typed = `With: ${JSON.stringify(a.input, null, 2)}`;
+  return p.shows.split("\n\n").every((part) => {
+    const words = plainly(part.replace(/, outside Tract\.$/, "."));
+    return words === "" || part === typed || screen.some((x) => x.includes(` ${words} `)) || theirs.some((t) => t.includes(part.replace(/^Why: /, "").trim()));
+  });
 };
 
 // The ask and the person's yes in one gesture: they've read what will happen and pressed the button
@@ -412,8 +415,18 @@ export const askFor = async (a: Ask): Promise<Outcome> => {
   if (!now.can) return { was: "refused", says: "This can't be asked for here any more." };
   if (other(now.can)) return { was: "changed", can: now.can, version: now.version };
   const want: Statement = { id: a.id, space: a.space, is: "want", act: a.can.act, input: a.input, ...(a.on ? { on: a.on } : {}), ...(a.why ? { why: a.why } : {}), ...(a.read ? { read: a.read } : {}) };
-  const [r] = await c.say(want);
-  if (!r) throw new Refused("Tract gave no receipt.", 502);
+  const [first] = await c.say(want);
+  if (!first) throw new Refused("Tract gave no receipt.", 502);
+  let r = first;
+  if (r.was === "had") {
+    // Asked before, and the receipt never reached here. It may still be waiting for the yes.
+    const t = (await c.look({ at: r.at })).thing;
+    if (t?.waits) r = { id: r.id, was: "waiting", at: r.at, ...t.waits };
+    else {
+      const says = [t?.state ? `${t.state.label}.` : "", t?.says ?? ""].filter(Boolean).join(" ");
+      return t?.state?.tone === "bad" ? { was: "refused", says } : { was: "done", says: `That was already asked for. ${says}`.trim(), at: r.at, undo: t?.state?.tone === "quiet" ? null : a.can.undo };
+    }
+  }
   if (r.was === "refused") return { was: "refused", says: r.says };
   if (r.was === "stale") {
     // It may be what this act does that changed: then that's what has to be read.
@@ -421,12 +434,6 @@ export const askFor = async (a: Ask): Promise<Outcome> => {
     return other(can) ? { was: "changed", can, version: r.now.version } : { was: "stale", now: r.now, says: r.says };
   }
   if (r.was === "done") return { was: "done", says: r.says, at: r.at, undo: a.can.undo };
-  if (r.was === "had") {
-    // Asked and answered before, and the receipt never reached here. What came of it isn't known until it's looked at.
-    const t = (await c.look({ at: r.at })).thing;
-    const says = [t?.state ? `${t.state.label}.` : "", t?.says ?? ""].filter(Boolean).join(" ");
-    return t?.state?.tone === "bad" ? { was: "refused", says } : { was: "done", says: `That was already asked for. ${says}`.trim(), at: r.at, undo: t?.state?.tone === "quiet" ? null : a.can.undo };
-  }
   if (r.was !== "waiting") return { was: "done", says: "Said.", at: r.at, undo: a.can.undo };
   const p: Plan = r.plan;
   const waiting: Outcome = { was: "waiting", at: r.at, waits: { plan: p, digest: r.digest } };

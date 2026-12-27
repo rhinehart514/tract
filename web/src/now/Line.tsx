@@ -47,10 +47,13 @@ export function Line({ s, time, marks = [], height = 160, big = false, className
   const pad = { t: 10, r: 8, b: big ? 22 : 6, l: big ? 40 : 0 };
   const total = Math.max(1, daysFrom(from, to));
   // With numbers beside it the top is a round one; a small line uses all the height it has.
-  const peak = Math.max(1, ...s.days.map((d) => d[1] ?? 0));
-  const max = big ? niceTop(peak) : peak;
+  const peak = Math.max(...s.days.map((d) => d[1] ?? 0));
+  // Money can go below nothing: then the line has a floor of its own, and nothing is a rule across it.
+  const low = Math.min(0, ...s.days.map((d) => d[1] ?? 0));
+  const min = low < 0 ? (big ? -niceTop(-low) : low) : 0;
+  const max = peak <= 0 && min < 0 ? 0 : big ? niceTop(Math.max(1, peak)) : Math.max(1, peak);
   const x = (day: Day) => pad.l + (daysFrom(from, day) / total) * (W - pad.l - pad.r);
-  const y = (v: number) => pad.t + (1 - v / max) * (height - pad.t - pad.b);
+  const y = (v: number) => pad.t + (1 - (v - min) / (max - min)) * (height - pad.t - pad.b);
   const byDay = useMemo(() => new Map(s.days.flatMap(([d, v]) => (v === null ? [] : [[d, v] as const]))), [s]);
   // A day nobody read is a gap, not a fall to nothing; one read on its own is still a dot.
   const path = s.days.map(([d, v], i) => (v === null ? "" : `${(s.days[i - 1]?.[1] ?? null) === null ? "M" : "L"}${x(d).toFixed(1)},${y(v).toFixed(1)}${(s.days[i - 1]?.[1] ?? null) === null && (s.days[i + 1]?.[1] ?? null) === null ? "h0" : ""}`)).join("");
@@ -102,11 +105,11 @@ export function Line({ s, time, marks = [], height = 160, big = false, className
       }}
     >
       {big &&
-        [0, max / 2, max].map((v) => (
+        (min < 0 ? [...new Set([min, 0, max])] : [0, max / 2, max]).map((v) => (
           <g key={v}>
             <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="stroke-border" />
             <text x={pad.l - 8} y={y(v) + 4} textAnchor="end" className="fill-muted-foreground text-xs tabular-nums">
-              {v >= 1000 ? `${v / 1000}k` : v}
+              {Math.abs(v) >= 1000 ? `${v / 1000}k` : v}
             </text>
           </g>
         ))}
