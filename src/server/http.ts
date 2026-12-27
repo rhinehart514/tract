@@ -417,6 +417,11 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
+    // The record: what each change did, and what broke.
+    .get("/api/products/:product/happened", valid("query", z.object({ pages: z.string().max(2000).optional() })), async (c) => {
+      const pages = c.req.valid("query").pages?.split(",").filter((p) => p.startsWith("/"));
+      return c.json(await gtm.record.happened({ product: c.req.param("product"), ...(pages?.length ? { pages } : {}) }));
+    })
     // The portfolio: you across every product, and where each one stands.
     // `runner`: the agent Tract can start here, or null when only an agent on tract mcp answers asks.
     .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today(), runner: runner?.name ?? null }))
@@ -776,6 +781,10 @@ export type AppType = ReturnType<typeof createApp>;
 // Rejects when the port can't be had (EADDRINUSE: another program, or Tract already running there).
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve, reject) => {
+    // The home asks this of every product first thing: worked out now, it's there when the app opens.
+    void gtm.truth.list().then(async (ps) => {
+      for (const p of ps) await gtm.record.happened({ product: p.id }).catch(() => undefined);
+    }, () => undefined);
     const server = serve({ fetch: createApp(gtm, runner, gtm.store, { key: launchKey(), port }).fetch, hostname: "127.0.0.1", port }, (info) => resolve(`http://127.0.0.1:${info.port}`));
     server.once("error", reject);
   });

@@ -32,6 +32,7 @@ import { registerClaimTools } from "./claims.ts";
 import { registerWorkTools } from "./work.ts";
 import { workLine } from "../core/work.ts";
 import { registerProductTools } from "./product.ts";
+import { registerRecordTools } from "./record.ts";
 import { NOTHING_YET, productLine } from "../core/becoming.ts";
 import { PRODUCT_METHOD } from "../core/productmethod.ts";
 import { registerSubjectTools } from "./subjects.ts";
@@ -229,6 +230,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerSubjectTools(server, gtm, { who, logRun: run });
   registerWorkTools(server, gtm, { who, runOf, logRun: run });
   registerProductTools(server, gtm, { who, runOf, logRun: run });
+  registerRecordTools(server, gtm, { who });
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start

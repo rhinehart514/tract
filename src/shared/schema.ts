@@ -342,6 +342,23 @@ create index trace_steps_by_run on trace_steps (run, connection);
 create index trace_steps_by_time on trace_steps (started_at);
 `;
 
+// The record (src/record): numbers read about a site from outside, and what was done that git doesn't
+// know (a price, a post, an email). Both only ever gain rows: a number read again with a different
+// value is a new row, so what was believed on a day can always be read back. Keyed by site, not
+// product: a number is about a site whoever Tract thinks owns it.
+const RECORD = `
+create table record_readings (
+  id ${ID}, site text not null, source text not null, metric text not null, about text not null default '',
+  day text not null, value double precision not null, seen_at text not null default ${NOW}
+);
+create index record_readings_latest on record_readings (site, source, metric, about, day, id desc);
+create table record_changes (
+  id ${ID}, product text not null, day text not null, says text not null, about text not null default '[]',
+  source text not null, seen_at text not null default ${NOW}
+);
+create unique index record_changes_once on record_changes (product, day, says);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -358,4 +375,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 13, name: "run threads", sql: RUN_THREADS },
   { version: 14, name: "yeses", sql: YESES },
   { version: 15, name: "traces", sql: TRACES },
+  { version: 16, name: "record", sql: RECORD },
 ];

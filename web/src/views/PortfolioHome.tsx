@@ -212,7 +212,15 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
   const header = (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4 sm:px-6">
       <div className="min-w-0 flex-1">
-        <h1 className="text-sm font-medium text-foreground">Portfolio</h1>
+        <h1 className="text-sm font-medium text-foreground">
+          <a href="#/" className="text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+            Everything
+          </a>
+          <span className="px-1.5 text-muted-foreground" aria-hidden="true">
+            /
+          </span>
+          Waiting on you
+        </h1>
         {!wide && query.data && (
           <p className="text-xs text-muted-foreground tabular-nums">
             {count} waiting on you · {plural(productCount, "product")}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressOf, historyStep, linkOf, sheetOf, viewOf } from "../web/src/lib/route.ts";
+import { addressOf, historyStep, isHome, linkOf, placeAddress, placeOf, sheetOf, viewOf } from "../web/src/lib/route.ts";
 
 describe("the app's address", () => {
   it("reads the product, the card and the sheet", () => {
@@ -99,5 +99,19 @@ describe("what a product's panels show is in its address", () => {
     expect(historyStep("#/p/alpha?tab=activity", "#/p/alpha", false)).toEqual({ action: "replace", sheetPushed: false });
     expect(historyStep("#/p/alpha?tab=activity", "#/p/alpha/b/pricing?tab=activity", false)).toEqual({ action: "push", sheetPushed: false });
     expect(historyStep("", "#/p/alpha?inbox=bet", false)).toEqual({ action: "replace", sheetPushed: false });
+  });
+});
+
+describe("where on the home you're standing is in its address", () => {
+  it("goes there and back for everything, a product and a part of it", () => {
+    for (const p of [null, { product: "my app", at: null }, { product: "alpha", at: "/events/*" }, { product: "alpha", at: "/rats,/rats/*" }]) expect(placeOf(placeAddress(p))).toEqual(p);
+    expect(placeAddress(null)).toBe("#/");
+  });
+
+  it("takes only a path as a part, and leaves a product's board and sheets alone", () => {
+    expect(placeOf("#/in/alpha?at=events")).toEqual({ product: "alpha", at: null });
+    expect(placeOf("#/p/alpha")).toBeNull();
+    expect(placeOf("#/waiting")).toBeNull();
+    expect(["#/in/alpha", "#/waiting", "#/p/alpha", "#/in/alpha/s/settings", "#/"].map(isHome)).toEqual([true, true, false, false, false]);
   });
 });

@@ -73,6 +73,8 @@ const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) =
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createTraces, type Traces } from "./canvas/traces.ts";
+import { ownHostOf } from "./core/sections.ts";
+import { createRecord, type RecordStore } from "./record/index.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
@@ -139,6 +141,8 @@ export interface Gtm {
   activity: Activity;
   // Each tool call an agent made over tract mcp, read back as the path each run walked (src/canvas/traces.ts).
   traces: Traces;
+  // What changed, what was read about it, and what one did to the other (src/record).
+  record: RecordStore;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -290,6 +294,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
   const traces = createTraces(db);
+  const record = createRecord(db, {
+    repoOf: (p) => truth.repoOf(p),
+    sitesOf: async (p) => {
+      const own = ownHostOf((await truth.architecture(p)).nodes);
+      return own ? [own] : [];
+    },
+  });
   const links = createLinkCheck();
   const gh = pages.gh ?? runCommand;
   const changes = createCodeChanges(db, requests, {
@@ -1641,6 +1652,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     store: db,
     activity,
     traces,
+    record,
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

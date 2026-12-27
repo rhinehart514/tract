@@ -26,6 +26,19 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__.*([gG][sS][cC]|[sS]earch[-_]?[cC]onsole).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "(command -v tract >/dev/null 2>&1 && tract overhear || npx --no-install tract-gtm overhear) >/dev/null 2>&1; exit 0",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

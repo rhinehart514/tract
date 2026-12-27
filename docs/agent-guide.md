@@ -10,7 +10,8 @@ live, how to see a change running, and the traps earlier sessions fell into.
   the board of cards, the copy, and facts tied to the code. The person's coding agent reads it through
   `tract mcp`. A commit hook (`tract check`) blocks a commit that makes a fact untrue.
 - **The app** (`tract open`) is where the person watches and decides:
-  - the portfolio home: what to decide first across every product;
+  - the home: what happened to every product, and the same screen inside each one;
+  - what waits on you: what to decide first, across every product;
   - a product's board: cards on a canvas, laid out like pen.dev or Figma;
   - the inspector for the open card;
   - Claude, and the activity feed.
@@ -33,11 +34,13 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/truth/` | Product Truth: the `.tract` file (`files.ts` is its only reader and writer), claims anchored to code, assets, pages (GTMs). |
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
+| `src/record/`, `src/core/record.ts`, `overhear.ts`, `routes.ts` | What happened: numbers agents looked up (heard by a hook, from past sessions, or piped to `tract record`) beside what changed (git), and what each change did, worked out on read ([adr 0034](adr/0034-what-happened.md)). `tract happened`, `what_happened`, and the home. A new tool to listen to is one reader in `overhear.ts`. |
 | `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
 | `src/mcp/` | The `tract mcp` server: the tools agents call. Each sits on one of the four primitives (read, propose, check, ask) in `primitives.ts`, which sets its title prefix and annotations; a new tool must be listed there. A tool's `product` defaults to the repo the agent runs in, and a name works as well as an id. |
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
-| `src/app.ts` | Wires the three contexts together through ports. `createGtm(store)` is the whole backend in one object. |
-| `web/src/App.tsx` | Shell and routing: `#/` home, `#/p/<product>[/b/<card>]`, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
+| `src/app.ts` | Wires the four contexts together through ports. `createGtm(store)` is the whole backend in one object. |
+| `web/src/App.tsx` | Shell and routing: `#/` home, `#/in/<product>[?at=/events/*]` further in, `#/waiting` what waits on you, `#/p/<product>[/b/<card>]` a product's board, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
+| `web/src/now/` | The home, one screen at every depth, built from four pieces: `Line`, `Track`, `Changes`, `Box` ([adr 0035](adr/0035-one-screen-at-every-depth.md)). |
 | `web/src/views/ProductView.tsx` | A product's one view, about 2,500 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), the board's own widgets, discoverability, how a card reads at a glance. |
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
 | `web/src/views/story/` | `StoryCard` (a card in one of ten shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |

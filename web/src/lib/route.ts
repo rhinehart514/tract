@@ -1,5 +1,7 @@
 // The app's address: #/ is the portfolio home; #/p/<product>[/b/<card>] a product and its card;
-// either can end in /s/settings|start for a sheet. A product's address can carry what its panels
+// either can end in /s/settings|start for a sheet. The home
+// goes deeper by itself: #/in/<product>[?at=/events/*] is one product, or one part of it; #/waiting is
+// everything that needs a yes. A product's address can carry what its panels
 // show after a `?`: tab=activity (the right panel's tab), inbox=<id> (the waiting item open in it),
 // look=1 (the look pill's list open). Addresses without them are what they always were. Pure
 // functions, so what Back does is testable without a browser (tests/route.test.ts).
@@ -66,3 +68,14 @@ export const historyStep = (currentFull: string, addressFull: string, sheetPushe
   if (at(current) === at(address) && !opening) return { action: "replace", sheetPushed };
   return { action: "push", sheetPushed: opening && adds("/s/") };
 };
+
+// Where on the home you're standing: everything, one product, or some of its pages.
+export type Place = { product: string; at: string | null } | null;
+export const placeOf = (hash: string): Place => {
+  const m = /^#\/in\/([^/?]+)/.exec(pathOf(hash));
+  const at = new URLSearchParams(hash.split("?")[1] ?? "").get("at");
+  return m ? { product: decodeURIComponent(m[1] ?? ""), at: at?.startsWith("/") ? at : null } : null;
+};
+export const placeAddress = (p: Place): string => (p ? `#/in/${encodeURIComponent(p.product)}${p.at ? `?at=${encodeURIComponent(p.at)}` : ""}` : "#/");
+// Addresses the home looks after itself.
+export const isHome = (hash: string): boolean => /^#\/(in\/|waiting)/.test(hash) && !/\/s\//.test(hash);

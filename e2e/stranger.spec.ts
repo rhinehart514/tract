@@ -145,7 +145,7 @@ test("steps 3, 4, 6, 8, 9 and 12: fork, find a person, no first touch before the
     // Step 9, thread: she answers. Said in one sentence, it lands on her thread, which now waits on the person.
     expect(tract("said", "Rae Lin replied: that week costs me two launches a month", "--product", P)).toBe("Recorded 1 reply from Rae Lin, on rae-first.\n");
     expect(tract("people", P)).toMatch(/Rae Lin <rae@lin\.example>[\s\S]*! waiting on you since/);
-    await page.goto("/");
+    await page.goto("/#/waiting");
     await page.getByRole("table").getByRole("button", { name: /told/ }).click();
     const people = page.getByRole("dialog", { name: "People · Strelva" });
     await expect(people.locator("summary", { hasText: "Rae Lin" }).getByText("Waiting on you")).toBeVisible();
@@ -283,7 +283,7 @@ test("step 10: an ask is built, and its merge drafts 'it shipped' to exactly tho
     expect(reply?.items.map((i) => i.to)).toEqual(["gil@agency.test", "ivy@agency.test"]);
     expect(reply?.body).toContain("It shipped: Post alerts to a webhook.");
     expect((await gtm.assets.list(P)).some((a) => a.replies.includes(other))).toBe(false);
-    await page.goto("/");
+    await page.goto("/#/waiting");
     await expect(page.getByRole("list", { name: "Decisions, first things first" }).getByText(/2 people asked for webhook alerts \(Agencies\)\. It shipped; the replies are drafted/)).toBeVisible();
 
     // Each item gets the person's yes (anyone never told keeps their own), and goes out.
