@@ -29,6 +29,7 @@ const replace: Hints = { readOnlyHint: false, destructiveHint: true, idempotentH
 
 export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hints }> = {
   // Read the market
+  what_happened: { primitive: "read", hints: read },
   list_products: { primitive: "read", hints: read },
   get_portfolio: { primitive: "read", hints: read },
   get_in_flight: { primitive: "read", hints: read },
@@ -76,6 +77,7 @@ export const TOOL_PRIMITIVES: Record<string, { primitive: Primitive; hints: Hint
   // Adds to the thinking; only `drop` takes an area out.
   propose_product: { primitive: "propose", hints: { ...add, destructiveHint: true } },
   propose_code_change: { primitive: "propose", hints: add },
+  record_happened: { primitive: "propose", hints: set },
   record_outcome: { primitive: "propose", hints: set },
   record_reading: { primitive: "propose", hints: add },
   record_community_rule: { primitive: "propose", hints: set },

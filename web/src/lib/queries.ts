@@ -15,6 +15,8 @@ export const keys = {
   repos: ["repos"] as const,
   portfolio: ["portfolio"] as const,
   people: (product: string) => ["people", product] as const,
+  // What each change did, and what broke (the record).
+  happened: (product: string) => ["happened", product] as const,
   connectors: (product: string) => ["connectors", product] as const,
   start: (dir: string) => ["start", dir] as const,
   // A save of a product's board in flight (useWorkspace).

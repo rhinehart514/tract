@@ -417,6 +417,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
+    // The record: what each change did, and what broke.
+    .get("/api/products/:product/happened", async (c) => c.json(await gtm.record.happened({ product: c.req.param("product") })))
     // The portfolio: you across every product, and where each one stands.
     // `runner`: the agent Tract can start here, or null when only an agent on tract mcp answers asks.
     .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today(), runner: runner?.name ?? null }))

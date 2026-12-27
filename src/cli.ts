@@ -50,6 +50,9 @@ import { SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
+import { happenedBrief, happenedText, type Reading } from "./core/record.ts";
+import { pathOf, siteOf } from "./core/overhear.ts";
+import { heardBefore, heardFromHook } from "./record/past.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";
 import { harnessOf, personOnly, refusal } from "./core/guardrails.ts";
 import { judgeStart, startInputOf, startLine, startLines, type StartVerdict } from "./core/started.ts";
@@ -267,6 +270,12 @@ const shareThroughRepo = (repo: string, out: (s: string) => void): void => {
   const driver = bin ? configureDriver(repo, bin[0], bin[1]) : spawnSync("git", ["-C", repo, "config", "--local", "merge.tract.driver", TEAMMATE_DRIVER]).status === 0 ? "added" : "no-git";
   out(`${attrs === "added" ? "✓ Added the merge rule to .gitattributes" : "✓ .gitattributes sends .tract files to the merge rule"}${driver === "no-git" ? "" : ": two branches' edits to the .tract file merge field by field"}`);
   out(`  Commit ${MCP_FILE} and .gitattributes. A teammate's agent sets the rule up in their clone the first time it runs Tract; by hand, once per clone: ${teammateCommand()}`);
+};
+
+const readStdin = async (): Promise<string> => {
+  let all = "";
+  for await (const part of process.stdin.setEncoding("utf8")) all += String(part);
+  return all;
 };
 
 switch (cmd) {
@@ -926,12 +935,67 @@ switch (cmd) {
           gtm: pages.find((p) => p.id === page)?.name ?? page,
           notes: board.nodes.filter((x) => x.kind === "note").map((x) => ({ label: x.label, by: x.by === "claude" ? "claude" : "you", on: x.on ? label(x.on) : null, act: x.act ?? null })),
           openings: await g.openings(product),
+          happened: await g.record.happened({ product }).then(happenedBrief, () => []),
         }),
       );
     } catch {
       // A brief is a nicety: a session starts without one.
     }
     process.exit(0);
+    break;
+  }
+  case "happened": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    const known = await g.truth.list();
+    const valued = new Set(["--days", "--page", "--product"]);
+    const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+    const P = flag("--product") ?? args.find((a, i) => !a.startsWith("--") && !valued.has(args[i - 1] ?? "")) ?? known.find((p) => p.dir === cwd)?.id;
+    if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
+    const days = flag("--days");
+    if (days !== undefined && !(Number(days) >= 7)) fail("Say how many days back, 7 or more: tract happened --days 30");
+    const pages = args.flatMap((a, i) => (a === "--page" && args[i + 1] ? [args[i + 1] as string] : []));
+    const h = await attempt(() => g.record.happened({ product: P as string, ...(days ? { days: Number(days) } : {}), ...(pages.length ? { pages } : {}) }));
+    out(args.includes("--json") ? JSON.stringify(h, null, 2) : happenedText(h));
+    break;
+  }
+  case "overhear": {
+    const root = join(homedir(), ".claude", "projects");
+    if (args.includes("--past")) {
+      const days = Number(args[args.indexOf("--past") + 1] ?? 120) || 120;
+      const g = await gtm();
+      const past = await heardBefore(root, days);
+      let kept = 0;
+      for (const h of past.heard) kept += await g.record.hear(h);
+      out(`Read ${past.sessions} sessions. ${past.heard.length} replies had numbers in them; ${kept} numbers are new.`);
+      break;
+    }
+    if (process.stdin.isTTY) fail("A hook runs this after an agent reads a number. To read what's already on this computer: tract overhear --past");
+    // A hook never gets in the way of the session it runs in: whatever goes wrong, it says nothing.
+    try {
+      const h = await heardFromHook(await readStdin(), root);
+      if (h) await (await createGtm(await connectStore())).record.hear(h);
+    } catch {
+      // Not heard; the next read will be.
+    }
+    process.exit(0);
+    break;
+  }
+  case "record": {
+    if (process.stdin.isTTY) fail('Pipe numbers in, one JSON object a line: {"site":"example.com","source":"PostHog","metric":"signups","day":"2026-12-01","value":4}');
+    const rows = (await readStdin()).split("\n").filter((l) => l.trim());
+    const readings = rows.map((l, i): Reading => {
+      try {
+        const r = JSON.parse(l) as Partial<Reading>;
+        const site = siteOf(r.site ?? "");
+        if (site && r.source && r.metric && r.day && typeof r.value === "number") return { site, source: r.source, metric: r.metric, about: r.about ? (pathOf(r.about) ?? "") : "", day: r.day, value: r.value };
+      } catch {
+        // Said below, with the line.
+      }
+      return fail(`Line ${i + 1} isn't a reading: each needs site, source, metric, day and value (a number). Nothing was kept.`);
+    });
+    const g = await gtm();
+    out(`${await attempt(() => g.record.read(readings))} of ${readings.length} are new.`);
     break;
   }
   case "merge-file": {

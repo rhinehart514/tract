@@ -1,12 +1,12 @@
 // The app's address: #/ is the portfolio home; #/p/<product>[/b/<card>] a product and its card;
-// either can end in /s/settings|start for a sheet. A product's address can carry what its panels
+// either can end in /s/settings|start|happened for a sheet. A product's address can carry what its panels
 // show after a `?`: tab=activity (the right panel's tab), inbox=<id> (the waiting item open in it),
 // look=1 (the look pill's list open). Addresses without them are what they always were. Pure
 // functions, so what Back does is testable without a browser (tests/route.test.ts).
 
-export type SheetId = "settings" | "start";
+export type SheetId = "settings" | "start" | "happened";
 
-export const SHEET_TITLE: Record<SheetId, string> = { settings: "Settings", start: "Start a product" };
+export const SHEET_TITLE: Record<SheetId, string> = { settings: "Settings", start: "Start a product", happened: "What happened" };
 
 // What a product's panels show, kept in its address so a reload or a shared link lands there too.
 export type PanelView = { tab: "activity" | null; inbox: string | null; look: boolean };
@@ -25,7 +25,7 @@ export const sameView = (a: PanelView, b: PanelView): boolean => a.tab === b.tab
 // The sheet open in an address, if any.
 export const sheetOf = (hash: string): SheetId | null => {
   const t = /\/s\/([a-z]+)$/.exec(pathOf(hash))?.[1];
-  return t === "settings" || t === "start" ? t : null;
+  return t === "settings" || t === "start" || t === "happened" ? t : null;
 };
 
 // The product and card an address points at.

@@ -7,6 +7,10 @@ const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).
 // evening west of Greenwich that's already tomorrow, and days left would disagree by one.
 export const localDay = (at: Date | number = new Date()): string => iso(new Date(at));
 
+// Calendar days between and beside stored days (YYYY-MM-DD): no clock, no timezone.
+export const addDays = (day: string, n: number): string => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+export const daysFrom = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+
 // Whole days from today (local) to `by` (YYYY-MM-DD); negative once it's passed; null with no date.
 // The one count of days left: "71d left" in the CLI is "71d left" in the app.
 export const daysLeft = (by: string | null | undefined, at: Date | number = new Date()): number | null => {

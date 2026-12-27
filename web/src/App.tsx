@@ -2,10 +2,10 @@
 // then the products. Each product, with how many things wait on you (tabs on narrow screens, a menu
 // over the canvas on wide ones), has its one view. Settings (tools, you, rules) and starting a
 // product open as sheets. Everything has an address (#/, #/p/<product>[/b/<card>], each with an
-// optional /s/settings|start), so Back works and links from Claude open the exact card.
+// optional /s/settings|start|happened), so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
+import { ChartLine, ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDecision } from "@core/decide.ts";
 import { useLiveEvents } from "@/hooks/useLiveEvents";
@@ -24,6 +24,7 @@ import { heldDecisions, heldIn, isHeld, settled, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { addressOf, historyStep, linkOf, NO_VIEW, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
+import { HappenedView } from "@/views/HappenedView";
 import { PortfolioHome } from "@/views/PortfolioHome";
 import { ProductView } from "@/views/ProductView";
 import { ProductViewSkeleton } from "@/views/board/parts";
@@ -105,6 +106,13 @@ export function App() {
     setView(NO_VIEW);
     setAct(decision ? { product: id, id: decision } : null);
   }, []);
+  const openHappened = useCallback(
+    (id: string) => {
+      goProduct(id);
+      setSheet("happened");
+    },
+    [goProduct],
+  );
   const goHome = useCallback(() => {
     setPicked(null);
     setSelected(null);
@@ -210,6 +218,9 @@ export function App() {
           </MenuItem>
         ))}
         <MenuSeparator />
+        <MenuItem onClick={() => setSheet("happened")}>
+          <ChartLine /> What happened
+        </MenuItem>
         <MenuItem onClick={() => setSheet("start")}>
           <Plus /> Start another product
         </MenuItem>
@@ -238,7 +249,7 @@ export function App() {
           <StartView first onStarted={opened} />
         </main>
       ) : product === null ? (
-        <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
+        <PortfolioHome products={state.products} onOpen={goProduct} onHappened={openHappened} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
       ) : broken ? (
         <Recovery
           key={broken.id}
@@ -263,8 +274,9 @@ export function App() {
         </ErrorBoundary>
       )}
 
-      {state && (ws || broken || product === null) && (
-        <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className="max-w-xl">
+      {state && (ws || broken || product === null || sheet === "happened") && (
+        <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className={sheet === "happened" ? "max-w-3xl" : "max-w-xl"}>
+          {sheet === "happened" && product && <HappenedView product={product} />}
           {sheet === "start" && <StartView first={false} onStarted={opened} />}
           {sheet === "settings" && (
             <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>

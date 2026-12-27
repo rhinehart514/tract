@@ -26,6 +26,7 @@ import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn, monthDay, plural } from "@/lib/utils";
 import { fullOf, mainOf, shortOf, vouches } from "./Gate";
+import { BrokeLately } from "./HappenedView";
 import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
@@ -105,7 +106,7 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
   r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
-export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
+export function PortfolioHome({ products: summaries, onOpen, onHappened, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onHappened: (product: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
   const qc = useQueryClient();
   const query = useQuery({ queryKey: keys.portfolio, queryFn: api.portfolio });
@@ -542,6 +543,7 @@ export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings
       {header}
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto w-full max-w-6xl px-4 sm:px-6", wide ? "space-y-12 py-12" : "space-y-6 py-4")}>
+          <BrokeLately products={summaries} onOpen={onHappened} />
           {decisionList}
           <section aria-labelledby="products-title" className={wide ? "space-y-4" : "space-y-2"}>
             <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
