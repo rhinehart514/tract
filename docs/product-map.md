@@ -142,6 +142,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 |---|---|---|---|
 | 1 | Research | What Tract knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
 | | Research: how buyers work | Where to enter, who matters, what to ask next | Built without a screen: [adr 0031](./adr/0031-how-buyers-work.md), [research](./explorations/buyer-workflows.md) |
+| | More discoverable as products evolve | The direction of the entire product | Decided: [adr 0033](./adr/0033-more-discoverable-as-they-evolve.md) |
 | | What the product becomes | What to build and sell at all | Built without a screen: [adr 0032](./adr/0032-what-the-product-becomes.md) |
 | 2 | Strategy | How Tract reasons | First pass: [strategy.md](./explorations/strategy.md) |
 | 3 | Distribution | How Tract reaches markets | First pass: [distribution.md](./explorations/distribution.md) |

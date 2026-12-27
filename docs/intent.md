@@ -1,5 +1,12 @@
 # What Tract is for
 
+**Tract makes products continuously more discoverable as they evolve.** Not as a separate SEO, GEO or AEO
+tool, but as a native capability of the agent environment. Agents discover how buyers look and what the market
+knows, diagnose it against what the product actually does, build the improvement, then verify and learn, and
+what worked carries to the next product. Launching your 100th product is disproportionately easier than
+launching your first. This is the direction of the entire product:
+[adr 0033](adr/0033-more-discoverable-as-they-evolve.md).
+
 **Tract is where you work out what your product should become, and every agent you run builds and sells that
 same product.** The person says where it's going and agrees one line: what the product is today and what it's
 becoming. Agents think it through with them, start every job from that line, build and sell different versions
@@ -19,7 +26,7 @@ The market side works like git. Main is what you've proven about who buys and wh
 bet on a different version of the product, or on a buyer, a promise and a path, with a written prediction. Real people are the test suite: their
 replies, asks and payments are the checks. A payment is the merge.
 
-Read this before proposing what Tract should do next. Every piece of work passes one of three tests, or it
+Read this before proposing what Tract should do next. Every piece of work passes one of four tests, or it
 waits:
 
 > 1. Which branch does this create, check or merge, and which real person's response is the check?
@@ -27,6 +34,7 @@ waits:
 >    runs before and after?
 > 3. How does this help someone see what their product could become, or keep every agent building and selling
 >    that same product?
+> 4. How does this make products more discoverable as they evolve?
 
 The second test never loosens the first job's guardrails: nothing new may approve, send, kill or merge.
 The decision is [adr 0027](adr/0027-agent-environment.md).
