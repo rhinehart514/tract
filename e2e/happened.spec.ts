@@ -1,5 +1,5 @@
-// What happened, in the app: nothing read yet says how to start; a broken site heads the home and opens
-// to its line and the day it broke.
+// What happened, in the app: nothing read yet says how to start; a site that broke heads the home the
+// moment its numbers land, and opens to its line, the day it broke and the page that carried it.
 import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
@@ -10,64 +10,92 @@ import { connectStore } from "../src/shared/storehost.ts";
 test("a site that broke heads the home, and opens to the day it broke", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "No numbers yet" })).toBeVisible();
+  const says = page.getByRole("heading", { level: 1 });
+  await expect(says).toContainText("Nothing is being read");
+  await expect(page.getByText("tract overhear --past")).toBeVisible();
   // With nothing read, your products are still here to go into.
-  await expect(page.getByRole("button", { name: "Strelva" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 
   const gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   try {
     const site = ownHostOf((await gtm.truth.architecture("strelva")).nodes);
     expect(site).not.toBeNull();
-    await gtm.record.read(Array.from({ length: 40 }, (_, n) => ({ site: site ?? "", source: "Google search", metric: "views", about: "/prices", day: addDays(localDay(), n - 41), value: n < 34 ? 200 + (n % 5) : 12 })));
+    // One day nobody read, too.
+    await gtm.record.read(Array.from({ length: 40 }, (_, n) => ({ site: site ?? "", source: "Google search", metric: "views", about: "/prices", day: addDays(localDay(), n - 41), value: n < 34 ? 200 + (n % 5) : 12 })).filter((_, n) => n !== 20));
   } finally {
     await gtm.store.close();
   }
-  await page.reload();
-  const says = page.getByRole("heading", { level: 1 });
-  await expect(says).toHaveText(/Google search views fell 94%/);
-  // Down by keyboard: the product, then the page that carried it. Up by Esc, and by Back.
-  const row = page.locator("[data-row]").filter({ hasText: "Search down 94%" });
-  const rows = await page.locator("[data-row]").count();
-  await page.keyboard.press("j");
-  for (let n = 1; n < rows && !(await row.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press("j");
-  await expect(row).toBeFocused();
+  // It's on screen without anyone reloading.
+  await expect(says).toContainText(/Google search views fell 94%/, { timeout: 15_000 });
+  await expect(page.getByText("tract overhear --past")).toHaveCount(0);
+
+  // Down by keyboard: the product, then the page that carried it. Its result is in words, not only red.
+  const product = page.getByRole("link", { name: "Strelva", exact: true });
+  await expect(page.getByRole("listitem").filter({ has: product })).toContainText("Fell");
+  await product.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/in\/strelva$/);
-  await page.getByRole("button", { name: /^\/prices/ }).click();
+  await expect(says).toBeFocused();
+  await expect(says).toContainText("Strelva");
+  await page.getByRole("list", { name: /Parts of the site/ }).getByRole("link", { name: "/prices" }).click();
   await expect(page).toHaveURL(/#\/in\/strelva\?at=%2Fprices$/);
-  await expect(page.getByRole("navigation", { name: "Where you are" })).toContainText("/prices");
-  await expect(says).toHaveText(/fell 94%/);
-  await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/#\/in\/strelva$/);
-  await expect(page.getByRole("button", { name: /^\/prices/ })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Where you are" })).toContainText("Strelva");
+  await expect(says).toContainText(/\/prices.*fell 94%/);
 
-  // Picking days narrows to them, from the keyboard too; Esc lets go of the days before it goes up.
-  const line = page.getByRole("slider").first();
+  // The day nobody read is said, and never a nought.
+  await page.getByRole("button", { name: "In words, and day by day" }).click();
+  const table = page.getByRole("table", { name: /day by day/ });
+  await expect(table.getByText("Not read")).toHaveCount(1);
+  await expect(page.getByText(/1 day wasn't read/)).toBeVisible();
+
+  // Up comes back to the row it went in from.
+  await page.getByRole("navigation", { name: "Where you are" }).getByRole("link", { name: "Strelva" }).click();
+  await expect(page).toHaveURL(/#\/in\/strelva$/);
+  await expect(page.getByRole("link", { name: "/prices" }).first()).toBeFocused();
+});
+
+test("days are picked by dragging, from the keyboard, or by their dates", async ({ page, request }) => {
+  expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
+  await page.goto("/#/in/strelva");
+  const clear = page.getByRole("button", { name: /Clear the days picked/ });
+  const line = page.getByRole("slider");
   await line.focus();
   await page.keyboard.press("Shift+ArrowLeft");
   await page.keyboard.press("Shift+ArrowLeft");
-  await expect(page.getByRole("button", { name: /Clear the days picked/ })).toBeVisible();
+  await expect(clear).toBeVisible();
+  // What was picked is what an ask would be about.
+  await expect(page.getByRole("list", { name: "What you're asking about" }).getByRole("listitem")).toHaveCount(1);
+  // Escape lets go of the day pointed at, then of the days; it never goes anywhere.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: /Clear the days picked/ })).toHaveCount(0);
-
-  // The box goes to a thing by name, and leaves what you typed for an agent, about where you are.
+  await page.keyboard.press("Escape");
+  await expect(clear).toHaveCount(0);
   await expect(page).toHaveURL(/#\/in\/strelva$/);
-  await page.keyboard.press("/");
-  await page.keyboard.type("price");
-  await expect(page.getByRole("option").first()).toContainText("/prices");
-  await page.keyboard.type(" page went quiet, find out why");
-  await page.getByRole("option", { name: "Leave it for your agent" }).click();
-  await expect(page.getByRole("region", { name: "Being worked on" })).toContainText("price page went quiet, find out why");
+
+  await page.getByRole("button", { name: "Pick days" }).click();
+  await page.getByLabel("From", { exact: true }).fill(addDays(localDay(), -10));
+  await page.getByLabel("to", { exact: true }).fill(addDays(localDay(), -5));
+  await expect(clear).toBeVisible();
+  await clear.click();
+
+  const box = await line.boundingBox();
+  if (!box) throw new Error("no line");
+  await page.mouse.move(box.x + box.width * 0.4, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 60, { steps: 4 });
+  await page.mouse.up();
+  await expect(clear).toBeVisible();
 });
 
-test("numbers that can't be read say so and offer another try, never a screen that loads forever", async ({ page, request }) => {
+test("numbers that can't be read say so and offer another try, never a calm sentence", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
-  await page.route("**/api/products/*/happened*", (r) => r.fulfill({ status: 500, json: { error: "The store is busy." } }));
+  await page.route("**/tract/v0/look", (r) => r.fulfill({ status: 500, json: { code: "internal", says: "The store is busy." } }));
   await page.goto("/#/in/strelva");
-  await expect(page.getByRole("heading", { level: 1, name: "Couldn't read Strelva" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Couldn't read strelva" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("The store is busy.")).toBeVisible();
   await page.goto("/#/");
-  await expect(page.getByRole("heading", { level: 1, name: "Couldn't read your products" })).toBeVisible({ timeout: 20_000 });
-  await page.unroute("**/api/products/*/happened*");
+  await expect(page.getByRole("heading", { level: 1, name: "Couldn't read Everything" })).toBeVisible();
+  await page.unroute("**/tract/v0/look");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 });
