@@ -145,6 +145,7 @@ Each section is explored on its own, then all of them are reconciled into one pr
 | | What the product becomes | What to build and sell at all | Built without a screen: [adr 0032](./adr/0032-what-the-product-becomes.md) |
 | 2 | Strategy | How Tract reasons | First pass: [strategy.md](./explorations/strategy.md) |
 | 3 | Distribution | How Tract reaches markets | First pass: [distribution.md](./explorations/distribution.md) |
+| | Discovery to code | From buyer questions and answer evidence to a reviewed, measured product change | Proposed experiment; not selected or built: [discovery-to-code.md](./explorations/discovery-to-code.md) |
 | 4 | Creative | What Tract produces | First pass: [creative.md](./explorations/creative.md) |
 | 5 | Customers and Revenue | How Tract creates and keeps commercial value | First pass: [revenue-and-customers.md](./explorations/revenue-and-customers.md) |
 | 6 | Experiments and Performance | How Tract learns | First pass: [experiments-and-performance.md](./explorations/experiments-and-performance.md) |
