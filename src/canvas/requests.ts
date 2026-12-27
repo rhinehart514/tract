@@ -85,8 +85,8 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
       }),
     recover: async () => (await db.run("update agent_requests set status = 'failed', progress = '', response = 'Tract stopped while Claude was working on this. Ask again.' where status = 'running'")).changes,
     async list(product, status) {
-      const rows = (await db.all("select * from agent_requests order by id desc limit 200")).map(toRequest);
-      return rows.filter((r) => (!product || r.product === product) && (!status || r.status === status));
+      // Narrowed before the limit, so a busy product's requests never push another's off the list.
+      return (await db.all("select * from agent_requests where (? = '' or product = ?) and (? = '' or status = ?) order by id desc limit 200", product ?? "", product ?? "", status ?? "", status ?? "")).map(toRequest);
     },
     start: (id, agent) =>
       db.tx(async () => {
