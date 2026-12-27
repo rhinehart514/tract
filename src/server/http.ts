@@ -830,7 +830,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))));
 
   // The protocol's own door (src/env/door.ts). It has its own keys, so the guard above isn't on it.
-  app.route(DOOR, createDoor(createEnv(gtm, { runner: () => runner }), gtm.statements));
+  app.route(DOOR, createDoor(createEnv(gtm, { runner: () => runner, turn: writes }), gtm.statements));
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path

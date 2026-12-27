@@ -136,6 +136,30 @@ describe("a yes is a person's, once, to exactly what they read", () => {
     expect((await one(person, { is: "answer", ...a, signed: await signAnswer(sign, a) })).was).toBe("done");
     expect(await one(person, { is: "answer", ...a, signed: await signAnswer(sign, a) })).toMatchObject({ was: "refused", code: "already_answered" });
   });
+  it("settles what was waiting once, however many answers come at the same moment", async () => {
+    await gtm.truth.propose(P, "rule", { scope: "global", kind: "note", value: "Name the maker early." }, "People ask who made it", "Codex");
+    const t = (await env.look({ at: P, kind: "waiting", text: "name the maker" }, person)).groups[0]?.things.find((x) => x.waits);
+    if (!t?.waits) throw new Error("nothing waits");
+    const a = { to: t.at, yes: true, digest: t.waits.digest };
+    const b = { ...a, yes: false };
+    const same = { is: "answer" as const, id: newId(), ...a, signed: await signAnswer(sign, a) };
+    const rs = await Promise.all([one(person, same), one(person, same), one(person, { is: "answer", ...b, signed: await signAnswer(sign, b) })]);
+    expect(rs.map((r) => r.was)).toEqual(["done", "had", "refused"]);
+  });
+  it("gives back all of a long quote", async () => {
+    const text = `${"They asked about shipping. ".repeat(40)}The end.`;
+    const r = await one(agent, { is: "saw", from: "a forum", words: { text, url: "https://forum.example/1" } });
+    if (r.was !== "kept") throw new Error(JSON.stringify(r));
+    const t = (await env.look({ at: r.at }, agent)).thing;
+    expect(t?.more?.join("")).toContain(text);
+    expect(t?.name.length).toBeLessThanOrEqual(140);
+  });
+  it("shows who copy goes to only to those who may see its people", async () => {
+    await gtm.assets.suggest(P, "note-dana", { kind: "email", title: "A note to Dana", body: "Would a kit help?", to: "dana@buyer.example", why: "She asked", by: "Codex" });
+    const seen = async (from: Speaker) => JSON.stringify([await env.look({ kind: "waiting", limit: 200 }, from), await env.look({ at: P }, from)]);
+    expect(await seen(agent)).toContain("dana@buyer.example");
+    expect(await seen({ ...agent, people: [] })).not.toMatch(/dana/i);
+  });
 });
 
 describe("nobody grades their own work", () => {

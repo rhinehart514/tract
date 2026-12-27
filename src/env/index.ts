@@ -12,6 +12,7 @@ import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical, digestOf, verifyAnswer } from "../protocol/sign.ts";
 import { PROTOCOL, type Group, type Look, type Receipt, type Refusal, type Seen, type Statement, type Thing } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
+import { serial, type Serial } from "../shared/serial.ts";
 import { ACTS, actOf, canDo, checkInput } from "./acts.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Speaker } from "./said.ts";
@@ -115,7 +116,9 @@ export interface Env {
   say(statements: unknown[], from: Speaker): Promise<Receipt[]>;
 }
 
-export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; today?: () => string } = {}): Env => {
+export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; today?: () => string; turn?: Serial } = {}): Env => {
+  // Answers go one at a time, in the same line as anything else that settles what's waiting.
+  const turn = o.turn ?? serial();
   const said = gtm.statements;
   const runner = o.runner ?? (() => null);
   const today = o.today ?? (() => localDay());
@@ -353,7 +356,12 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       // Sent again: it was already taken, whatever has happened to what it was about since.
       const before = await said.had(from, s);
       if (before) return { id: s.id, was: "had", at: saidAt(s.space, before) };
-      if (s.is === "answer") return await answer(s, from);
+      if (s.is === "answer")
+        return await turn(async () => {
+          // The same answer may have been taken while this one stood in line.
+          const taken = await said.had(from, s);
+          return taken ? { id: s.id, was: "had", at: saidAt(s.space, taken) } : answer(s, from);
+        });
       let doing: { seq: number; g: GrantedPack } | null = null;
       let undone: string | null = null;
       switch (s.is) {

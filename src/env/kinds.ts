@@ -273,8 +273,8 @@ export interface RunPort {
   runner(): Parameters<Gtm["changes"]["start"]>[1];
 }
 
-// Items that name a person or quote one stay with their own business (src/mcp/scope.ts).
-const PEOPLE = new Set<GateItem["kind"]>(["find", "asked", "person"]);
+// Items that name a person or quote one, and copy, which says who it goes to, stay with their own business (src/mcp/scope.ts).
+const PEOPLE = new Set<GateItem["kind"]>(["find", "asked", "person", "copy"]);
 const TONES: Partial<Record<GateItem["kind"], Tone>> = { alert: "bad" };
 const waitingThing = async (c: Ctx, t: GateItem, run: RunPort): Promise<{ thing: Draft; settle: Settle | null }> => {
   const settle = await settleOf(c, t, run);
@@ -324,7 +324,7 @@ const saidWords = (k: Kept, granted: GrantedPack[]): string => {
   const s = k.s;
   switch (s.is) {
     case "saw":
-      return s.words ? `“${clip(s.words.text, 200)}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}`;
+      return s.words ? `“${s.words.text}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}`;
     case "did":
     case "think":
       return s.says;
