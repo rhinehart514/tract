@@ -174,9 +174,39 @@ describe("nobody grades their own work", () => {
     expect((await one(other, done)).was).toBe("kept");
     expect((await env.look({ at: ask.at }, other)).thing).toMatchObject({ state: { id: "done" }, says: "Asked all 40 again" });
 
+    // It's the pack's own number however it's worked out, and doing what was asked isn't a change to the product.
+    expect((await line())?.metric).toBe("citewatch.example/citations");
+    const whole = (await env.look({ at: P }, agent)).thing;
+    expect(whole?.values?.length).toBeGreaterThan(0);
+    for (const v of whole?.values ?? []) expect(whole?.series?.map((s) => s.label)).toContain(v.label);
+    const changes = async () => (await env.look({ at: P, kind: "change" }, agent)).groups[0]?.things.map((t) => [t.name, t.state?.id]) ?? [];
+    expect(JSON.stringify(await changes())).not.toContain("Asked all 40 again");
+
+    // What couldn't be done says so, and why. What was asked for goes with it as data.
+    const again = await one(agent, { is: "want", act: "citewatch.example/recheck", on: P });
+    if (again.was !== "waiting") throw new Error(JSON.stringify(again));
+    expect(await one(other, { ...done, for: again.at, failed: true })).toMatchObject({ was: "refused" });
+    await yes(again);
+    expect((await env.look({ at: P, kind: "said", where: [{ field: "act", is: "citewatch.example/recheck" }, { field: "state", is: "approved" }] }, other)).groups[0]?.things.map((t) => t.asks)).toEqual([{ act: "citewatch.example/recheck", on: P, input: {} }]);
+    await one(other, { ...done, says: "The key ran out", for: again.at, failed: true });
+    expect((await env.look({ at: again.at }, agent)).thing).toMatchObject({ state: { id: "failed", tone: "bad" }, says: "The key ran out" });
+    const left = await one(agent, { is: "want", act: "citewatch.example/recheck" });
+    if (left.was !== "waiting") throw new Error(JSON.stringify(left));
+    await yes(left);
+
+    // Something done on no page is listed, and nobody pretends to know what it did.
+    await one(agent, { is: "did", says: "Raised the price", day: TODAY });
+    expect(await changes()).toContainEqual(["Raised the price", "unknown"]);
+
     // Out it goes, and its numbers stop counting at once.
     await yes(await one(person, { is: "want", act: "drop-pack", input: { id: pack.id }, space: "~" }));
     expect((await line())?.judged).toBe(false);
+    expect((await env.look({ at: left.at }, agent)).thing?.state?.id).toBe("gone");
+
+    // Trusted to judge, with nothing that can: it doesn't say it does.
+    const latest = { ...pack, metrics: [{ ...pack.metrics[0], adds: "latest" }] };
+    await yes(await one(other, { is: "want", act: "pack", input: { pack: latest, judge: true }, space: "~" }));
+    expect((await env.look({ at: "~", kind: "pack" }, agent)).groups[0]?.things[0]?.state?.id).toBe("shown");
   });
 });
 

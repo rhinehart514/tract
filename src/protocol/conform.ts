@@ -3,7 +3,7 @@
 // runs wherever fetch and Web Crypto do. It makes no use of anything README.md and types.ts don't say.
 
 import { addressOf, newId, partsOfAddress } from "./client.ts";
-import { makeKey, signAnswer } from "./sign.ts";
+import { canonical, makeKey, signAnswer } from "./sign.ts";
 import { PROTOCOL, REFUSALS, type Address, type Day, type Look, type Pack, type Receipt, type Seen, type Series, type Thing } from "./types.ts";
 
 export interface ConformOptions {
@@ -572,7 +572,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must(r.was === "stale" && r.now.at === target.at && r.now.version === target.version, `With an old version: ${cut(r)}`);
   });
   const approved = async () => (await look({ at: home, kind: "said", where: [{ field: "state", is: "approved" }], limit: 200 })).groups.flatMap((g) => g.things.map((t) => t.at));
-  await check("act-done", "Look for wants a person said yes to, do the work, then say `did` with `for` set to the want's address.", "Said it was done before the yes, as someone else, and then as whoever made the pack.", async () => {
+  await check("act-done", "Look for wants a person said yes to, go by `asks`, do the work, then say `did` with `for` set to the want's address.", "Said it was done before the yes, as someone else, and then as whoever made the pack.", async () => {
     needsPack();
     const w = await waiting(o.person?.token ?? token, wantAct({ on: home }));
     const done = { is: "did", says: title("did what was asked"), day: daysAgo(1), for: w.at };
@@ -582,9 +582,28 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must((await approved()).includes(w.at), "It isn't among the approved ones.");
     if (other && other !== token) refused(await one(other, done), "Someone else saying it's done");
     must((await approved()).includes(w.at), "Someone else's word finished it.");
-    stay.add(w.at).add(await kept(token, done));
+    // What does the work goes by this, not by the words a person reads.
+    const asks = (await thing(w.at)).asks;
+    must(asks?.act === act && asks.on === home && canonical(asks.input) === canonical({ questions: 3 }), `Said yes to, it carries ${cut(asks)} for whoever does it.`);
+    must((await look({ at: home, kind: "said", where: [{ field: "act", is: act }, { field: "state", is: "approved" }], limit: 200 })).groups.some((g) => g.things.some((t) => t.at === w.at)), "It can't be found by its act.");
+    const first = await kept(token, done);
+    must(!(await approved()).includes(w.at), "It's still to do after being done.");
+    must((await unsay(first)).was === "kept" && (await approved()).includes(w.at), "The word that it was done was taken back, and it still counts as done.");
+    stay.add(w.at).add(await kept(token, { ...done, says: title("did it after all") }));
     must(!(await approved()).includes(w.at), "It's still to do after being done.");
     must((await thing(w.at)).state?.tone !== "wait", "Done, it still says it's waiting.");
+  });
+  await check("act-failed", "`did` with `failed`: it was tried and couldn't be done.", "Said yes to something as the person, then said it failed.", async () => {
+    needsPack();
+    refused(await one(token, { is: "did", says: title("failed at nothing"), day: daysAgo(1), failed: true }), "Failing at nothing anyone asked for");
+    const w = await waiting(token, wantAct({ on: home }));
+    must((await say(aPerson().token, await answerTo(w, true)))[0]?.was === "done", "The yes wasn't taken.");
+    stay.add(w.at).add(await kept(token, { is: "did", says: title("the key ran out"), day: daysAgo(1), for: w.at, failed: true }));
+    must(!(await approved()).includes(w.at), "It's still to do after failing.");
+    const t = await thing(w.at);
+    must(t.state?.tone === "bad", `Failed, it says ${cut(t.state)}.`);
+    const changes = (await look({ at: home, text: "the key ran out" })).groups.filter((g) => g.kind === "change").flatMap((g) => g.things);
+    must(!changes.length, "Failing at something is shown as a change to the product.");
   });
   await check("first-answer", "The first answer is the answer.", "Said yes and no at the same moment, then said no again.", async () => {
     needsPack();

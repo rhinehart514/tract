@@ -22,7 +22,7 @@ When a whole request is wrong the answer is `{"code", "says"}`: 400 it doesn't f
 
 An **address** is up to three parts, each URL-encoded: `` (everything), `acme` (a product), `acme/page/%2Fprices` (one thing in it). Take addresses from answers rather than building them; if you must build one, encode each part as JavaScript's `encodeURIComponent` does. A fourth part is a 400. `~` is the environment itself: which kinds of thing there are, which packs, and what's asked for about them.
 
-`{"at": "acme"}` answers the thing and a little of everything in it, in groups. Add `kind` for all of one kind, 50 at a time; pass a group's `more` back as `after` for the next ones. `text`, `where` and `order` narrow it. `where` and `order` take `name`, `day`, `state` (its id) or the `id` of one of the things' values. In groups of several kinds, things come without their `series` (except products), `can` and `more` (except what waits for a person); look at one, or ask for its kind, for those.
+`{"at": "acme"}` answers the thing and a little of everything in it, in groups. Add `kind` for all of one kind, 50 at a time; pass a group's `more` back as `after` for the next ones. `text`, `where` and `order` narrow it. `where` and `order` take `name`, `day`, `state` (its id), `act` (of something asked for) or the `id` of one of the things' values. In groups of several kinds, things come without their `series` (except products), `can` and `more` (except what waits for a person); look at one, or ask for its kind, for those.
 
 Every **thing** says itself. A client needs no code for a kind it has never seen:
 
@@ -32,18 +32,20 @@ Every **thing** says itself. A client needs no code for a kind it has never seen
 - `series`: a line. `null` is a day nobody read. Never draw or say it as 0, and nothing after `through` is known. `judged: false` means it's shown and never used to say whether a change worked; say so where you show it.
 - `links`, `open`, `can`, `waits`: where to go, what to ask for, and what a person can answer.
 
+The kinds here today, for `kind`: `product`, `waiting`, `break`, `change`, `page`, `work`, `version`, `fact`, `copy`, `said`. `~` lists them with what each one is, and what it lists wins over this page. Everything anyone said is in `said`, and what they asked for is in there too, as things of kind `want`. A want's `state.id` is `waiting`, `no`, `started`, `approved` (yes, and not done yet), `done`, `failed`, `gone` (yes, and the pack that does it was dropped) or `unsaid` (taken back).
+
 [words.ts](words.ts) turns any answer into sentences at three lengths, for a terminal, a screen reader or a voice.
 
 **Waiting for a change.** Every answer has a `version`. Send it back as `unless` with `wait` (25 seconds at most), and the answer comes when something differs, or with `thing: null` when the time's up. Then ask again. Say so in your client when it stops answering: old numbers shown as current are the worst thing it can do.
 
 ## Saying
 
-Every statement has an `id` you make up, unique among yours, and a `space`: the product's id as it is, not encoded (`my shop`, where its address is `my%20shop`). Sending one again (a dropped connection, a retry) is safe: the receipt says `had`, whatever has happened since, and looking at its `at` says how it stands. That goes for a `want` and an `answer` too. Other words under the same id are refused.
+Every statement has an `id` you make up (any text up to 200 characters), unique among yours, and a `space`: the product's id as it is, not encoded (`my shop`, where its address is `my%20shop`). Sending one again (a dropped connection, a retry) is safe: the receipt says `had`, whatever has happened since, and looking at its `at` says how it stands. That goes for a `want` and an `answer` too. Other words under the same id are refused.
 
 | | |
 | --- | --- |
 | `saw` | You read something: `numbers` by day, or `words` with their `url`. Never what they mean. |
-| `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out. |
+| `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out; with `"failed": true` it couldn't be, and `says` is why. |
 | `think` | Your view `about` one address. Shown as yours, never as fact. |
 | `want` | An act, from some thing's `can`, with its `input`. |
 | `answer` | A person's yes or no. |
@@ -53,6 +55,10 @@ Who spoke comes from the key, never from the statement. Nobody can write whether
 
 What a receipt's `was` means: `kept`; `had` (already here); `waiting` (for a person, with the `plan` and its `digest`); `done`; `stale` (what you read has changed, and `now` is how it stands: read it, then decide again); `refused`, with a `code` and what to do instead.
 
+**Numbers.** 5,000 a statement at most. A `day` is a day where Tract runs, and it can't be one that hasn't happened there. `about` is a page (`acme/page/%2Fprices`), or left out for the whole site. Leave out a day you couldn't read: a 0 says you looked and there were none. Filing a day again replaces it. Numbers for a page that only have a latest value (`adds: "latest"`) are kept, and not shown on the page yet.
+
+**A `did` about no page** is listed and can't be judged. One that only carries out a want isn't a change to the product, so it's listed with what was said and not with what was done; give it `about` if it changed pages.
+
 **A `did` written down late isn't judged.** Numbers reach Tract about three days after the day they're for. Something first written down after its numbers could be seen is shown, and its `state.label` says it was late, so nobody can pick what to take credit for.
 
 ## A person's yes
@@ -60,7 +66,7 @@ What a receipt's `was` means: `kept`; `had` (already here); `waiting` (for a per
 Whatever a `can` marks `needs: "yes"` waits, whoever asked, until a person answers. An answer is signed, so a program that holds only a token can't give one:
 
 1. Show the person `waits.plan.shows`, all of it, and `waits.plan.undo`. That text is what they're agreeing to.
-2. Sign with their key: ECDSA P-256, SHA-256, over the UTF-8 bytes of `tract/0 answer\n<address>\n<yes|no>\n<digest>`. The signature is the 64 bytes `r‖s`, base64. See [sign.ts](sign.ts).
+2. Sign with their key: ECDSA P-256, SHA-256, over the UTF-8 bytes of `tract/0 answer\n<address>\n<yes|no>\n<digest>`. There's no newline at the end. The signature is the 64 bytes `r‖s`, in ordinary base64 with its padding; a library that gives you DER (most outside a browser do) needs it converted. See [sign.ts](sign.ts).
 3. Say `{"is": "answer", "to": <address>, "yes": true, "digest": <digest>, "signed": <signature>, …}`.
 
 The first answer is the answer. If the plan has changed since it was read the receipt is `stale`: show it again. Some things that wait can't be answered here yet (`waits` is missing): a prediction to write, a template to approve, an email to send, and people's messages. They're finished in Tract's app, and that's a gap in version 0, not a privilege.
@@ -85,7 +91,9 @@ A pack teaches Tract new meaning without changing it: numbers it has never heard
 
 A person says yes to it. From then on your numbers show under their own name everywhere, and your acts are offered everywhere. `judge` asks for more: that your numbers may say whether a change worked. That needs numbers that add up over days and pages (`adds: "sum"`), where up is good, filed by page as well as for the whole site, by the key that asked for the pack.
 
-Your act is yours to do. Look for wants a person said yes to (`{"at": "acme", "kind": "said", "where": [{"field": "state", "is": "approved"}]}`, waiting with `unless`), do the work wherever you run, then say `did` with `for` set to the want's address.
+To change a pack, ask for it again under the same `id`: a yes replaces the old one, its `judge` too.
+
+Your act is yours to do. Look for wants a person said yes to (`{"at": "acme", "kind": "said", "where": [{"field": "state", "is": "approved"}, {"field": "act", "is": "citewatch.example/recheck"}]}`, waiting with `unless`). Each carries `asks`: the `act`, what it's `on` and its `input`, as data. Do the work wherever you run, then say `did` with `for` set to the want's address, with `failed` if it couldn't be done. Take that back with `unsay` and it's still to do.
 
 ## What a client has to do
 

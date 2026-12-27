@@ -222,7 +222,8 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     // The same break seen in clicks and in views is one break: the bigger number says it.
     const main = shifts.sort((a, b) => (a.day === b.day ? b.before + b.after - a.before - a.after : a.day < b.day ? 1 : -1)).filter((s, i, all) => !all.slice(0, i).some((x) => x.source === s.source && x.site === s.site && Math.abs(daysFrom(x.day, s.day)) <= 3));
 
-    const judged: Judged[] = changes.filter((c) => c.about.length).map((c) => ({ ...c, effects: pages.map((p): Effect => effectOf(c, p.pages, p.metric, breaks(p.source))), with: [] }));
+    // Someone said it was done, on no page: listed with that for its answer. Code that touches no page isn't.
+    const judged: Judged[] = changes.filter((c) => c.about.length || c.told).map((c) => ({ ...c, effects: pages.map((p): Effect => effectOf(c, p.pages, p.metric, breaks(p.source))), with: [] }));
     const has = (j: Judged, ...v: Effect["verdict"][]) => j.effects.some((e) => v.includes(e.verdict));
     const size = (j: Judged) => Math.max(...j.effects.filter((e) => e.verdict !== "too-few").map((e) => Math.abs((e.after ?? 0) - (e.before ?? 0))));
     const big = (a: Judged, b: Judged) => size(b) - size(a);
@@ -240,13 +241,13 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       answers.set(j.id, { answer });
       for (const w of j.with) answers.set(w.id, { answer, under: j.id });
     }
-    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), judged: has(j, "up", "down", "new-pages", "no-clear-change"), late: toldLate(j), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, moved: j.effects.flatMap((e) => (e.before === null || e.after === null ? [] : [{ metric: e.metric, before: e.before, after: e.after, ...(e.over ? { over: e.over } : {}) }])), size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
+    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), judged: has(j, "up", "down", "new-pages", "no-clear-change"), late: toldLate(j), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, moved: j.effects.flatMap((e) => (e.before === null || e.after === null || !(e.before || e.after) ? [] : [{ metric: e.metric, before: e.before, after: e.after, ...(e.over ? { over: e.over } : {}) }])), size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
 
     const coverage: Coverage[] = readSites.map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), from: str(r.first), through: str(r.last), read: str(r.seen).slice(0, 10), pages: num(r.pages) }));
     coverage.push(...coverOf(said.readings, said.read));
     const blind: string[] = [];
     if (commits === null) blind.push("Its git history can't be read, so changes are missing.");
-    if (!sites.length) blind.push("The .tract file names no site, so no numbers can be matched to it.");
+    if (!sites.length) blind.push("Tract doesn't know its website yet, so it has no numbers for it.");
     else if (!coverage.length) blind.push(`Nobody has read any numbers for ${sites.join(" or ")}. Reading Search Console by date and page is enough to start.`);
     if (coverage.length && !pages.length) blind.push(`${sites.join(" and ")} was only read as a whole, never page by page, so no single change can be judged. One Search Console read by date and page fixes that.`);
     for (const source of new Set(coverage.map((c) => c.source))) {

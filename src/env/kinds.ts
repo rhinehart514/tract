@@ -111,9 +111,14 @@ const changeThing = (c: Ctx, h: Happened, t: Told): Draft => {
 
 // ---- pages, and parts of the site made of many
 
-const seriesOf = (source: string, metric: string, days: OnDay[], breaks: ShiftSeen[]): Series => ({
-  metric: `${source} ${metric}`,
-  label: `${source === "Google search" ? "Search" : source} ${metric}`,
+// A line and the number that sums it up go by one name, so a client can put them together.
+const lineName = (source: string, metric: string) => `${source === "Google search" ? "Search" : source} ${metric}`;
+// A number a pack brought keeps the pack's name for it, however it's worked out here.
+type Named = (source: string, metric: string) => string;
+const namedBy = (granted: GrantedPack[]): Named => (source, metric) => granted.find((g) => g.judge && g.pack.name === source)?.pack.metrics?.find((m) => m.many === metric)?.id ?? `${source} ${metric}`;
+const seriesOf = (named: Named, source: string, metric: string, days: OnDay[], breaks: ShiftSeen[]): Series => ({
+  metric: named(source, metric),
+  label: lineName(source, metric),
   unit: metric,
   from: { name: source, is: "source" },
   good: "up",
@@ -122,7 +127,8 @@ const seriesOf = (source: string, metric: string, days: OnDay[], breaks: ShiftSe
   days: days.map((d) => [d.day, d.value]),
   breaks: breaks.filter((s) => s.source === source && s.metric === metric).map((s) => ({ day: s.day, before: s.before, after: s.after, days: firstDays(s), says: breakSays(s), tone: breakTone(s) })),
 });
-const pageThings = (c: Ctx, h: Happened): Draft[] => {
+const pageThings = (c: Ctx, h: Happened, granted: GrantedPack[]): Draft[] => {
+  const named = namedBy(granted);
   const by = new Map<string, { source: string; metric: string; since: string; before: number; now: number; pages: number; days: OnDay[] }[]>();
   for (const g of h.parts) for (const p of g.parts) by.set(p.about, [...(by.get(p.about) ?? []), { source: g.source, metric: g.metric, since: g.since, before: p.before, now: p.now, pages: p.pages, days: p.days ?? [] }]);
   return [...by].map(([about, ms]): Draft => {
@@ -141,7 +147,7 @@ const pageThings = (c: Ctx, h: Happened): Draft[] => {
         { id: x.metric, label: `${x.metric} now`, value: x.now, unit: "a day", over: { from: x.since, to: through, how: "mean" } },
         { id: `${x.metric} before`, label: `${x.metric} before`, value: x.before, unit: "a day", over: { from: addDays(x.since, -14), to: addDays(x.since, -1), how: "mean" } },
       ]),
-      series: ms.filter((x) => x.days.length).map((x) => seriesOf(x.source, x.metric, x.days, [])),
+      series: ms.filter((x) => x.days.length).map((x) => seriesOf(named, x.source, x.metric, x.days, [])),
       can: [canDo("work"), canDo("code")],
     };
   });
@@ -198,14 +204,14 @@ export const productThing = async (c: Ctx, at: Address, page?: string): Promise<
       ...(s && rate ? [rate] : []),
       ...(s ? (breakThing(c, h, s).more ?? []) : []),
       ...(top ? [`What worked most lately: ${clip(plainChange(top.says), 100)} (${shortDay(top.day)})${top.effects.find((e) => e.got)?.got ? `, ${top.effects.find((e) => e.got)?.got ?? ""}` : ""}.`] : []),
-      h.changes ? `${plural(h.changes, "change")} in 60 days. ${h.judged ? `${h.judged} could be judged, and ${h.unclear} of those made no clear difference.` : "None of them could be judged."}` : "Nothing was done to it in 60 days.",
+      h.history.length ? `${plural(h.history.length, "change")} in 60 days. ${h.judged ? `${h.judged} could be judged, and ${h.unclear} of those made no clear difference.` : "None of them could be judged."}` : "Nothing was done to it in 60 days.",
       ...(says === h.blind[0] ? h.blind.slice(1) : h.blind),
     ],
     values: h.lines.flatMap((l): Value[] => {
       const v = lately(l.days);
-      return v ? [{ id: l.source === main?.source ? l.metric : `${l.source} ${l.metric}`, label: `${l.source} ${l.metric}`, value: Math.round(v.mean * 10) / 10, unit: "a day", over: { from: v.from, to: v.to, how: "mean" } }] : [];
+      return v ? [{ id: l.source === main?.source ? l.metric : `${l.source} ${l.metric}`, label: lineName(l.source, l.metric), value: Math.round(v.mean * 10) / 10, unit: "a day", over: { from: v.from, to: v.to, how: "mean" } }] : [];
     }),
-    series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60), h.lines))],
+    series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(namedBy(granted), l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60), h.lines))],
     can: [canDo("work"), canDo("code"), ...packActs(granted)],
   };
 };
@@ -313,6 +319,7 @@ const WANT: Record<Settled["state"] | "waiting", State> = {
   done: { id: "done", label: "Done", tone: "good" },
   failed: { id: "failed", label: "Failed", tone: "bad" },
 };
+const GONE: State = { id: "gone", label: "Yes, but what does it is gone", tone: "quiet" };
 const saidWords = (k: Kept, granted: GrantedPack[]): string => {
   const s = k.s;
   switch (s.is) {
@@ -343,10 +350,10 @@ export const saidThing = async (c: Pick<Ctx, "said">, k: Kept, granted: GrantedP
     says: became?.says ? became.says : `${SAID_AS[s.is]} ${k.by.name}, ${shortDay(k.day)}.`,
     day: s.is === "did" ? s.day : k.day,
     by: k.by,
-    ...(s.is === "want" ? { state: WANT[became?.state ?? "waiting"] } : {}),
+    ...(s.is === "want" ? { state: became?.state === "approved" && !granted.some((g) => g.pack.acts?.some((a) => a.id === s.act)) ? GONE : WANT[became?.state ?? "waiting"], asks: { act: s.act, on: s.on ?? null, input: s.input ?? {} } } : {}),
     ...(plan ? { more: [plan.shows], waits: { plan, digest: await digestOf(plan) } } : s.is === "want" ? { more: [planOf(s.space, k, granted)?.shows ?? ""] } : says.length > 140 ? { more: [says] } : {}),
     ...(s.is === "saw" && s.words ? { open: { label: "Where it was said", url: s.words.url } } : {}),
-    ...(ref ? { links: [{ as: s.is === "answer" ? "answers" : s.is === "did" ? "carries out" : s.is === "unsay" ? "takes back" : "about", to: ref, name: ref }] } : {}),
+    ...(ref ? { links: [{ as: s.is === "answer" ? "answers" : s.is === "did" ? (s.failed ? "couldn't do" : "carries out") : s.is === "unsay" ? "takes back" : "about", to: ref, name: ref }] } : {}),
   };
 };
 
@@ -374,9 +381,9 @@ export const createKinds = (run: RunPort): Kind[] => [
   },
   {
     id: "page", one: "Page", many: "Parts of the site", says: "A page, or a part of the site made of many (/events/*).",
-    list: async (c) => pageThings(c, await c.happened()),
+    list: async (c) => pageThings(c, ...(await Promise.all([c.happened(), c.said.packs()]))),
     get: async (c, id) => (id.startsWith("/") ? productThing(c, addressOf(c.product, "page", id), id) : null),
-    inside: async (c, id) => { const h = await c.happened(id); const at = addressOf(c.product, "page", id); return [{ kind: "break", things: h.shifts.map((s) => breakThing(c, h, s)) }, { kind: "change", things: h.history.map((t) => changeThing(c, h, t)) }, { kind: "page", things: pageThings(c, h).filter((p) => p.at !== at) }]; },
+    inside: async (c, id) => { const [h, granted] = await Promise.all([c.happened(id), c.said.packs()]); const at = addressOf(c.product, "page", id); return [{ kind: "break", things: h.shifts.map((s) => breakThing(c, h, s)) }, { kind: "change", things: h.history.map((t) => changeThing(c, h, t)) }, { kind: "page", things: pageThings(c, h, granted).filter((p) => p.at !== at) }]; },
   },
   {
     id: "work", one: "Piece of work", many: "Being worked on", says: "Something an agent was asked to do, and how it's going.",

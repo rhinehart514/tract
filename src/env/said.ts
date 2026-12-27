@@ -176,7 +176,8 @@ export const createSaid = (db: Sql) => {
           readings.set(`${n.metric}\x1f${about}\x1f${n.day}`, { site, source: g.pack.name, metric: metric.many, about, day: n.day, value: n.value });
         }
       }
-      const changes = said.flatMap((k): Change[] => (k.s.is === "did" ? [{ id: `s${k.seq}`, day: k.s.day, says: k.s.says, about: (k.s.about ?? []).flatMap((a) => pathOfPage(a) ?? []), source: k.by.name, told: k.day }] : []));
+      // Carrying out something asked for is only a change to the product when it says which pages it changed.
+      const changes = said.flatMap((k): Change[] => (k.s.is === "did" && !k.s.failed && (!k.s.for || k.s.about?.length) ? [{ id: `s${k.seq}`, day: k.s.day, says: k.s.says, about: (k.s.about ?? []).flatMap((a) => pathOfPage(a) ?? []), source: k.by.name, told: k.day }] : []));
       return { mark: `${num(m?.s)} ${str(m?.t)}`, read, changes, readings: [...readings.values()] };
     },
   };

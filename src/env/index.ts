@@ -40,7 +40,7 @@ export const StatementIn = z.discriminatedUnion("is", [
     numbers: z.array(z.strictObject({ metric: z.string().min(1).max(160), about: At.optional(), day: Day, value: z.number() })).min(1).max(5000).optional(),
     words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), about: At.optional() }).optional(),
   }),
-  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional() }),
+  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional() }),
   z.strictObject({ ...base, is: z.literal("think"), says: Says, about: At, because: z.array(At).max(20).optional() }),
   z.strictObject({ ...base, is: z.literal("want"), act: z.string().min(1).max(160), on: At.optional(), input: z.record(z.string(), z.unknown()).optional(), why: z.string().trim().max(1000).optional(), read: z.string().max(80).optional() }),
   z.strictObject({ ...base, is: z.literal("answer"), to: At, yes: z.boolean(), digest: z.string().max(200), words: z.string().trim().max(1000).optional(), signed: z.string().max(400) }),
@@ -74,7 +74,7 @@ const unfit = (v: unknown, depth = 0): string | null => {
 const brief = (t: Thing): Thing => Object.fromEntries(Object.entries(t).filter(([k]) => !["series", "can", "more", "waits"].includes(k))) as unknown as Thing;
 const issues = (e: z.ZodError): string => e.issues.map((i) => `${i.path.join(".") || "it"}: ${i.message}`).join("; ");
 
-const fieldOf = (t: Draft, f: string): string | number | null => (f === "name" ? t.name : f === "day" ? (t.day ?? null) : f === "state" ? (t.state?.id ?? null) : (t.values?.find((v) => v.id === f)?.value ?? null));
+const fieldOf = (t: Draft, f: string): string | number | null => (f === "name" ? t.name : f === "day" ? (t.day ?? null) : f === "state" ? (t.state?.id ?? null) : f === "act" && t.asks ? t.asks.act : (t.values?.find((v) => v.id === f)?.value ?? null));
 const matches = (t: Draft, q: Look): boolean => {
   if (q.text) {
     const all = [t.name, t.says, ...(t.more ?? []), t.by?.name ?? ""].join("\n").toLowerCase();
@@ -162,7 +162,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const describe = async (from: Speaker, q: Look): Promise<{ thing: Draft; groups: [Kind | { id: string; many: string }, Draft[]][] }> => {
     const packs = await said.packs();
     const ks = kinds.map((k): Draft => ({ at: addressOf("~", "kind", k.id), kind: "kind", name: k.many, says: k.says }));
-    const ps = packs.map((g): Draft => ({ at: addressOf("~", "pack", g.pack.id), kind: "pack", name: g.pack.name, says: g.pack.says, state: g.judge ? { id: "trusted", label: "Its numbers can say if a change worked", tone: "good" } : { id: "shown", label: "Its numbers are only shown", tone: "quiet" }, more: [`${g.pack.id}, version ${g.pack.version}`, ...(g.pack.metrics ?? []).map((m) => `${m.id}: ${m.many}, better when it goes ${m.good === "neither" ? "either way" : m.good}`)], can: packActs([g]) }));
+    const ps = packs.map((g): Draft => ({ at: addressOf("~", "pack", g.pack.id), kind: "pack", name: g.pack.name, says: g.pack.says, state: g.judge && g.pack.metrics?.some((m) => m.adds === "sum" && m.good === "up") ? { id: "trusted", label: "Its numbers can say if a change worked", tone: "good" } : { id: "shown", label: "Its numbers are only shown", tone: "quiet" }, more: [`${g.pack.id}, version ${g.pack.version}`, ...(g.pack.metrics ?? []).map((m) => `${m.id}: ${m.many}, better when it goes ${m.good === "neither" ? "either way" : m.good}`)], can: packActs([g]) }));
     const { kind, id } = partsOfAddress(plainAddress(q.at ?? ""));
     const c = context(from, "~");
     if (kind === "said" && id) {
@@ -355,6 +355,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (before) return { id: s.id, was: "had", at: saidAt(s.space, before) };
       if (s.is === "answer") return await answer(s, from);
       let doing: { seq: number; g: GrantedPack } | null = null;
+      let undone: string | null = null;
       switch (s.is) {
         case "saw":
           if (!s.numbers === !s.words) throw new No("invalid", "Say numbers or words, one of the two.");
@@ -368,7 +369,10 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         case "did": {
           if (s.day > today()) throw new No("invalid", `${s.day} hasn't happened yet. Say it once it's done.`);
           for (const a of s.about ?? []) pageIn(s.space, a);
-          if (s.for === undefined) break;
+          if (s.for === undefined) {
+            if (s.failed) throw new No("invalid", "`failed` is about something asked for: give its address in `for`.");
+            break;
+          }
           pageIn(s.space, s.for);
           const seq = seqOf(partsOfAddress(s.for).id);
           const w = seq ? await said.one(s.space, seq) : null;
@@ -377,7 +381,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           const g = (await said.packs()).find((x) => x.pack.acts?.some((a) => a.id === act));
           if (!g || g.key !== from.key) throw new No("not_allowed", "Only whoever added that act can say it's done.");
           const st = (await said.settledBy([seq])).get(seq)?.state;
-          if (st !== "approved" && st !== "done") throw new No("not_allowed", "Nobody has said yes to that yet.");
+          if (st !== "approved" && st !== "done" && st !== "failed") throw new No("not_allowed", "Nobody has said yes to that yet.");
           doing = { seq, g };
           break;
         }
@@ -408,12 +412,19 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (!k) throw new No("not_found", "Nothing was said there.");
           if (k.key !== from.key) throw new No("not_allowed", "Only whoever said it can take it back.");
           if (k.s.is === "answer" || k.s.is === "unsay" || (await said.settledBy([k.seq])).get(k.seq)?.yes) throw new No("not_allowed", "It has been acted on, so it can't be taken back. Say what should happen instead.");
+          if (k.s.is === "did" && k.s.for) undone = plainAddress(k.s.for);
           break;
         }
       }
       const { seq, had } = await said.keep(from, s, today());
       const at = saidAt(s.space, seq);
-      if (doing && s.is === "did") await said.became(doing.seq, "done", s.says);
+      if (doing && s.is === "did") await said.became(doing.seq, s.failed ? "failed" : "done", s.says);
+      // Taken back, it stands as whatever was last said of it, or as still to do.
+      if (undone) {
+        const last = (await said.about(undone)).filter((k) => k.s.is === "did").at(-1)?.s;
+        const want = seqOf(partsOfAddress(undone).id);
+        if (want) await (last?.is === "did" ? said.became(want, last.failed ? "failed" : "done", last.says) : said.became(want, "approved", ""));
+      }
       if (s.is === "want" && !had) {
         const k = await said.one(s.space, seq);
         const plan = k ? planOf(s.space, k, await said.packs()) : null;

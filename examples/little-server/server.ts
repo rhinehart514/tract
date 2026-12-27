@@ -117,8 +117,10 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
     const yes = answers.get(k.seq);
     if (yes === undefined) return { id: "waiting", label: "Waiting for a yes", tone: "wait" };
     if (!yes) return { id: "no", label: "Said no", tone: "quiet" };
-    const done = k.s.space === "~" || said(k.s.space).some((d) => d.s.is === "did" && d.s.for === saidAt(k));
-    return done ? { id: "done", label: "Done", tone: "good" } : { id: "approved", label: "Yes, not done yet", tone: "wait" };
+    const last = said(k.s.space).find((d) => d.s.is === "did" && d.s.for === saidAt(k))?.s;
+    if (last?.is === "did" && last.failed) return { id: "failed", label: "Failed", tone: "bad" };
+    if (k.s.space !== "~" && !last && !actOf((k.s as Want).act)) return { id: "gone", label: "Yes, but what does it is gone", tone: "quiet" };
+    return last || k.s.space === "~" ? { id: "done", label: "Done", tone: "good" } : { id: "approved", label: "Yes, not done yet", tone: "wait" };
   };
   const wordsOf = (s: Statement): string => {
     switch (s.is) {
@@ -138,6 +140,7 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
     return {
       at: saidAt(k), kind: "said", name: clip(all), says: `Said by ${k.key.who.name} on ${k.day}.`, by: k.key.who, day: s.is === "did" ? s.day : k.day,
       ...(state ? { state } : {}),
+      ...(s.is === "want" ? { asks: { act: s.act, on: s.on ?? null, input: s.input ?? {} } } : {}),
       ...(plan ? { more: [plan.shows], waits: { plan, digest: digest(plan) } } : all.length > 140 ? { more: [all] } : {}),
       ...(to ? { links: [{ as: "about", to, name: to }] } : {}),
       ...(s.is === "saw" && s.words ? { open: { label: "Where it was said", url: s.words.url } } : {}),
@@ -184,7 +187,7 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
   // ---- Looking. A kind is one entry here, and no client needs to be told about it.
   const changeOf = (k: Kept): Draft[] => {
     const s = k.s;
-    if (s.is !== "did") return [];
+    if (s.is !== "did" || s.failed || (s.for && !s.about?.length)) return [];
     const { state, why } = verdict({ ...k, s });
     return [{ at: address(s.space, "change", String(k.seq)), kind: "change", name: clip(s.says), says: `${state.label}.`, more: [why], day: s.day, state, by: k.key.who, links: [{ as: "said in", to: saidAt(k), name: "How it was said" }] }];
   };
@@ -226,7 +229,7 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
     return { thing, groups: [] };
   };
 
-  const fieldOf = (t: Draft, f: string) => (f === "name" ? t.name : f === "day" ? t.day : f === "state" ? t.state?.id : t.values?.find((v) => v.id === f)?.value) ?? null;
+  const fieldOf = (t: Draft, f: string) => (f === "name" ? t.name : f === "day" ? t.day : f === "state" ? t.state?.id : f === "act" && t.asks ? t.asks.act : t.values?.find((v) => v.id === f)?.value) ?? null;
   const matches = (t: Draft, q: Look): boolean => {
     const all = [t.name, t.says, ...(t.more ?? [])].join("\n").toLowerCase();
     return (q.text ?? "").toLowerCase().split(/\s+/).every((w) => all.includes(w)) && (q.where ?? []).every((w) => {
@@ -347,7 +350,8 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
       }
       case "did": {
         need(raw.about === undefined || Array.isArray(raw.about), "`about` has to be a list of addresses.");
-        return { ...base, is: "did", says: text(raw.says, "says"), day: day(raw.day), ...(raw.about ? { about: (raw.about as unknown[]).map((a) => inside(a, space, "about")) } : {}), ...(raw.for === undefined ? {} : { for: inside(raw.for, space, "for") }) };
+        need(raw.failed === undefined || (raw.failed === true && raw.for !== undefined), "`failed` is `true`, about something asked for: give its address in `for`.");
+        return { ...base, is: "did", says: text(raw.says, "says"), day: day(raw.day), ...(raw.about ? { about: (raw.about as unknown[]).map((a) => inside(a, space, "about")) } : {}), ...(raw.for === undefined ? {} : { for: inside(raw.for, space, "for") }), ...(raw.failed ? { failed: true as const } : {}) };
       }
       case "think": return { ...base, is: "think", says: text(raw.says, "says"), about: inside(raw.about, space, "about") };
       case "want": {

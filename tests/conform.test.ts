@@ -188,6 +188,8 @@ describe("a server that breaks one rule is caught", () => {
     ["lets anyone take anything back", "unsay-others", [[`if (k.key.id !== key.id) throw new No("not_allowed", "Only whoever said it`, `if (false) throw new No("not_allowed", "Only whoever said it`]]],
     ["goes on counting what was taken back", "unsay", [[`k.s.is !== "unsay" && !taken.has(k.seq)`, `k.s.is !== "unsay"`]]],
     ["lets anyone say an act is done", "act-done", [["if (actOf(w.s.act)?.g.key.id !== key.id)", "if (false)"]]],
+    ["calls what failed done", "act-failed", [["if (last?.is === \"did\" && last.failed) return", "if (false) return"]]],
+    ["keeps what was asked for in words only", "act-done", [["...(s.is === \"want\" ? { asks:", "...(false ? { asks:"]]],
     ["never drops a pack", "pack-dropped", [[`by.delete(input.id ?? "")`, "void 0"]]],
     ["says a product is there but not yours", "not-yours", [["if (space !== \"~\" && !mine.includes(space)) throw nothing(space);", "if (space !== \"~\" && !mine.includes(space)) throw names.has(space) ? new Wrong(404, 'not_found', 'That one is not yours to see.') : nothing(space);"]]],
     ["doesn't notice a change while it's waited on", "wait-change", [["waiters.add(wake);", ""]]],

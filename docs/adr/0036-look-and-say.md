@@ -23,6 +23,19 @@ Decided:
 6. **Packs are data.** They add numbers and acts; whoever made one does its work outside Tract.
 7. **A day nobody read is unknown.** It used to count as zero, which could make a missed read look like a fall.
 
+What trying it said (2026-12-27):
+
+- Two agents that saw only README.md each built something that works: a terminal client in Python, and a pack
+  with an act that survives being killed half way. What they had to guess is in README.md now, and what they
+  found wrong is fixed: a want carries its act and input as data (`asks`), and `did` can say it `failed`.
+- Agents answered and acted on a made-up shop three ways, 6 questions and then 7 tasks twice, on one model. Asked how things
+  are going, `look` and `say` alone got 6 of 6 and the 58 tools 3 of 6: they often never found the one that knew. Over
+  the tasks, the full set with these two in front got 14 of 14, the old set 13, the two alone 12, since they can't
+  write copy. Small numbers, one shop. So the two lead the full set, in place of `what_happened` and
+  `record_happened`, and `tract mcp --two` serves only them.
+- `conform.ts` checks every rule against a running server. Tract and `examples/little-server` both pass, and a
+  little server broken on purpose in any of two dozen ways is caught.
+
 Left out on purpose: the log as the only truth, hash chains, passing on part of a key's rights, a formula
 language, running a pack's code, a pack store, syncing between servers, sending.
 

@@ -207,7 +207,7 @@ describe("the record", () => {
 
   it("says what isn't being read before anything is, then what each change did", async () => {
     expect((await rec.happened({ product: "x" })).blind[0]).toMatch(/Nobody has read any numbers for example.com/);
-    expect((await rec.happened({ product: "nosite" })).blind[0]).toMatch(/names no site/);
+    expect((await rec.happened({ product: "nosite" })).blind[0]).toMatch(/doesn't know its website/);
     await rec.read([...series("/rest", 60, () => 200), ...series("/a.php", 60, (n) => (n < 30 ? 50 : 130))]);
     await rec.did("x", { day: day(35), says: "Raised the price", source: "you" });
     await rec.did("x", { day: day(35), says: "Raised the price", source: "you" });

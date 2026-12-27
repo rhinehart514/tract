@@ -32,7 +32,6 @@ import { registerClaimTools } from "./claims.ts";
 import { registerWorkTools } from "./work.ts";
 import { workLine } from "../core/work.ts";
 import { registerProductTools } from "./product.ts";
-import { registerRecordTools } from "./record.ts";
 import { NOTHING_YET, productLine } from "../core/becoming.ts";
 import { PRODUCT_METHOD } from "../core/productmethod.ts";
 import { registerSubjectTools } from "./subjects.ts";
@@ -42,6 +41,7 @@ import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 import { argKeys, errorCode, registerTraceTools, toolShapes, type ToolShape } from "./traces.ts";
 import { onPrimitive, TOOL_PRIMITIVES } from "./primitives.ts";
+import { registerVerbs } from "./two.ts";
 import { harnessOf } from "../core/guardrails.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
@@ -61,6 +61,8 @@ Every tool sits on one of four primitives; its title starts with it:
 - Ask: the person decides. open_board for a link, comment_on_board on a card, show_working while you work.
 
 Jobs, and the tools that do them:
+- How it's doing, what broke, what was tried and whether it worked: look, at a product or any address it gives you. Look before you decide what to change.
+- Something finished that git doesn't show (a post, a price, an email): say, with did, the day and the pages.
 - Any task: get_in_flight, then begin_run (what was asked, and the branch). Do the work, get_checks, end_run.
 - Start a product (no .tract file yet, or an empty board): call start_product before any other tool, then the start prompt gives the goal and its checks; get_checks with started: true says what is still missing until it is done.
 - Think about what the product is or could be, what's missing, or whether an idea is good: get_product with how: true says how, then propose_product saves it. Before deciding what to build, get_product.
@@ -235,7 +237,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerSubjectTools(server, gtm, { who, logRun: run });
   registerWorkTools(server, gtm, { who, runOf, logRun: run });
   registerProductTools(server, gtm, { who, runOf, logRun: run });
-  registerRecordTools(server, gtm, { who });
+  registerVerbs(server, gtm, people);
   registerThinkTools(server, gtm, people, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start

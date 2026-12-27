@@ -54,12 +54,12 @@ export const ACTS: Record<string, Act> = {
   work: {
     label: "Ask an agent",
     input: Ask,
-    then: "An agent on your machine starts on it, within the day's budget. What it wants to change comes back to you.",
+    then: "An agent on your machine starts on it, within the day's budget, or the next one that connects does. What it wants to change comes back to you.",
     undo: "Stop it any time.",
     shows: (i) => Ask.parse(i).ask,
     async run(i, d) {
       const { ask } = Ask.parse(i);
-      const told = [ask, ...(d.on && d.on !== d.space ? [`This is about ${d.on}: look there first.`] : []), "what_happened has what Tract knows."].join("\n\n");
+      const told = [ask, ...(d.on && d.on !== d.space ? [`This is about ${d.on}: look there first.`] : []), "The tract tool `look` has what Tract knows."].join("\n\n");
       const r = await d.gtm.requests.file(d.space, [], told.slice(0, 2000), ask.slice(0, 300));
       if (!d.runner) return `Saved as ${addressOf(d.space, "work", String(r.id))}. No agent can start from here, so the next one that connects picks it up.`;
       await d.runner.run(r, await d.gtm.truth.repoOf(d.space));

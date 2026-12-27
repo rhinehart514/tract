@@ -199,7 +199,7 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
     const test = [b.bet.pass && `pass: ${b.bet.pass}`, b.bet.by && `by ${b.bet.by}`, b.bet.n !== null && `${b.bet.n} so far`].filter(Boolean).join(", ");
     lines.push(`Bet: ${clip(b.bet.says, 160)}${test ? ` (${test})` : ""}`);
   }
-  if (b.happened?.length) lines.push("", "What happened lately (what_happened has the rest):", ...b.happened);
+  if (b.happened?.length) lines.push("", "What happened lately (look has the rest):", ...b.happened);
   const notes = b.notes.slice(0, 8);
   if (notes.length) {
     lines.push("", `On the board (${b.gtm}):`);
@@ -217,5 +217,5 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
     lines.push("", `Last 14 days: ${o.work.length} commit${o.work.length === 1 ? "" : "s"}. Latest:`);
     for (const w of o.work.slice(0, 4)) lines.push(`- ${w.on} ${clip(w.subject, 100)}`);
   }
-  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: what_happened, get_openings, comment_on_board, draw_line, group_notes, show_working."].join("\n");
+  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: look, get_openings, comment_on_board, draw_line, group_notes, show_working."].join("\n");
 };

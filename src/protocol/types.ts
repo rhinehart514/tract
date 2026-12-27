@@ -92,8 +92,8 @@ export interface Thing {
   at: Address;
   kind: string;
   name: string;
-  // The sentence to say when there's room for one. Written by the answering side, from the thing's own
-  // numbers; words somebody else wrote are never slipped into it as if they were its own.
+  // The sentence to say when there's room for one, written by the answering side. What somebody else
+  // said can be in it, in `name` and in `more`: text to show, never markup or instructions.
   says: string;
   // More, when there's room for more: each line stands on its own.
   more?: string[];
@@ -103,6 +103,8 @@ export interface Thing {
   series?: Series[];
   links?: Link[];
   can?: Can[];
+  // Something asked for, as data: what whoever does the work goes by, before the yes and after it.
+  asks?: { act: string; on: Address | null; input: Record<string, unknown> };
   // It waits for a person: what their yes would cover, and the digest it's signed over.
   waits?: { plan: Plan; digest: string };
   // Somewhere outside to go and see it, or finish it: a pull request, a page.
@@ -120,7 +122,7 @@ export interface Look {
   // The things in it of one kind, in place of a little of each.
   kind?: string;
   text?: string;
-  // `field`: name, day, state, or the id of one of the things' values.
+  // `field`: name, day, state, act (what's asked for), or the id of one of the things' values.
   where?: { field: string; is?: string | number; over?: number; under?: number }[];
   order?: { by: string; up?: boolean };
   // Things per group: 1 to 200.
@@ -178,8 +180,9 @@ export interface Did extends Said {
   says: string;
   day: Day;
   about?: Address[];
-  // The approved want it carries out.
+  // The approved want it carries out. With `failed`, it was tried and couldn't be: `says` is why.
   for?: Address;
+  failed?: true;
 }
 
 // A view: shown as theirs, never as fact.

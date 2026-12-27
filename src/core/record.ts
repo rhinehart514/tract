@@ -363,7 +363,8 @@ export const whereIn = (s: Pick<Shift, "day" | "days" | "before" | "after">, pag
   const way = Math.sign(s.after - s.before);
   return [...parts]
     .map(([about, p]) => ({ about: p.n === 1 ? p.one : about, before: round(p.b), after: round(p.a) }))
-    .filter((p) => Math.sign(p.after - p.before) === way)
+    // One that hardly moved isn't where it happened.
+    .filter((p) => (p.after - p.before) * way >= 0.05 * Math.abs(s.after - s.before))
     .sort((x, y) => Math.abs(y.after - y.before) - Math.abs(x.after - x.before))
     .slice(0, PARTS);
 };
