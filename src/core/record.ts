@@ -24,6 +24,8 @@ export interface Change {
   says: string;
   about: string[];
   source: string;
+  // The day someone wrote it down, when it wasn't read from the code: long after, and they had seen the numbers.
+  told?: string;
   // It also changed code many pages may share, so `about` isn't all of what it touched.
   shared?: boolean;
 }
@@ -39,6 +41,8 @@ export interface Effect {
   // Per day, before and after.
   before: number | null;
   after: number | null;
+  // The days each was read over, first and last.
+  over?: { before: [string, string]; after: [string, string] };
   // How far it moved once the rest of the site's move is taken out (1 = no change).
   times: number | null;
   // The first day the question can be answered, while it can't be.
@@ -76,6 +80,11 @@ const sum = (d: Days, from: string, to: string): number => {
   for (let x = from; x <= to; x = addDays(x, 1)) n += d.get(x) ?? 0;
   return n;
 };
+const readIn = (read: Set<string>, from: string, to: string): number => {
+  let n = 0;
+  for (let x = from; x <= to; x = addDays(x, 1)) if (read.has(x)) n++;
+  return n;
+};
 const span = (from: string, to: string): number => (to < from ? 0 : daysFrom(from, to) + 1);
 const add = (d: Days, day: string, v: number) => d.set(day, (d.get(day) ?? 0) + v);
 const round = (n: number): number => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
@@ -83,13 +92,16 @@ const round = (n: number): number => (n >= 10 ? Math.round(n) : Math.round(n * 1
 // One metric on one site, page by page, ready to be asked about any set of pages.
 export interface Pages {
   by: Map<string, Days>;
+  // The days anyone read, whether or not anything was counted. Any other day is unknown, never 0.
+  read: Set<string>;
   all: Days;
   first: string;
   last: string;
 }
 export const pagesOf = (readings: readonly Reading[]): Pages => {
-  const p: Pages = { by: new Map(), all: new Map(), first: "", last: "" };
+  const p: Pages = { by: new Map(), read: new Set(), all: new Map(), first: "", last: "" };
   for (const r of readings) {
+    p.read.add(r.day);
     if (!r.about) continue;
     let days = p.by.get(r.about);
     if (!days) p.by.set(r.about, (days = new Map<string, number>()));
@@ -101,6 +113,7 @@ export const pagesOf = (readings: readonly Reading[]): Pages => {
   return p;
 };
 interface Split {
+  read: Set<string>;
   touched: Days;
   rest: Days;
   first: string;
@@ -120,7 +133,7 @@ const split = (p: Pages, about: readonly string[]): Split | null => {
   for (const [path, days] of p.by) if (has(path)) for (const [d, v] of days) add(touched, d, v);
   const rest: Days = new Map();
   for (const [d, v] of p.all) rest.set(d, v - (touched.get(d) ?? 0));
-  const made = { touched, rest, first: p.first, last: p.last };
+  const made = { read: p.read, touched, rest, first: p.first, last: p.last };
   kept.set(key, made);
   return made;
 };
@@ -139,14 +152,14 @@ interface Move {
 const later = (a: string, b: string): string => (a > b ? a : b);
 const moveAt = (s: Split, day: string, to: string, floor = ""): Move => {
   const start = later(later(addDays(day, -WINDOW), s.first), floor);
-  const n0 = span(start, addDays(day, -1));
+  const n0 = readIn(s.read, start, addDays(day, -1));
   const after = addDays(day, LAG);
-  const n1 = span(after, to);
+  const n1 = readIn(s.read, after, to);
   const s0 = sum(s.touched, start, addDays(day, -1));
   const s1 = sum(s.touched, after, to);
   const c0 = sum(s.rest, start, addDays(day, -1));
   const c1 = sum(s.rest, after, to);
-  const lift = (a: number, b: number) => Math.log((b + 0.5) / n1) - Math.log((a + 0.5) / n0);
+  const lift = (a: number, b: number) => Math.log((b + 0.5) / Math.max(1, n1)) - Math.log((a + 0.5) / Math.max(1, n0));
   // The rest of the site is only worth comparing with when it's a fair share of it.
   const compared = c0 >= FEWEST && c0 >= s0 * 0.25;
   return { s0, s1, n0, n1, c0, c1, l: lift(s0, s1) - (compared ? lift(c0, c1) : 0), compared };
@@ -159,9 +172,10 @@ const deviation = (xs: readonly number[]): number => {
 
 // What one change did to one metric. `breaks`: days the whole site's number broke (shiftsIn). Pages
 // don't all break alike, so nothing is judged across one: the days on its far side are left out.
-export const effectOf = (c: Pick<Change, "day" | "about">, pages: Pages, metric: string, breaks: readonly string[] = []): Effect => {
+export const effectOf = (c: Pick<Change, "day" | "about" | "told">, pages: Pages, metric: string, breaks: readonly string[] = []): Effect => {
   const blank = { metric, before: null, after: null, times: null, ask: null };
   if (!c.about.length) return { ...blank, verdict: "unread", says: "Which pages it touched isn't known, so it can't be judged." };
+  if (c.told && daysFrom(c.day, c.told) > LAG) return { ...blank, verdict: "cant-tell", says: `It was written down on ${c.told}, after its numbers could be seen, so it isn't judged.` };
   const s = split(pages, c.about);
   if (!s) return { ...blank, verdict: "unread", says: `Nobody has read ${metric} page by page yet.` };
   const start = addDays(c.day, LAG);
@@ -174,9 +188,9 @@ export const effectOf = (c: Pick<Change, "day" | "about">, pages: Pages, metric:
   if (s.last >= enough && s.first <= addDays(c.day, -ENOUGH_DAYS)) {
     const all = moveAt(s, c.day, s.last);
     const total = sum(s.touched, c.day, s.last);
-    if (all.s0 < all.n0 * 0.2 && total >= FEWEST) {
+    if (all.n0 >= ENOUGH_DAYS / 2 && all.s0 < all.n0 * 0.2 && total >= FEWEST) {
       const from = later(addDays(s.last, 1 - WINDOW), c.day);
-      const now = round(sum(s.touched, from, s.last) / span(from, s.last));
+      const now = round(sum(s.touched, from, s.last) / Math.max(1, readIn(s.read, from, s.last)));
       return { metric, verdict: "new-pages", before: round(all.s0 / all.n0), after: now, times: null, ask: null, got: `${total.toLocaleString("en-US")} ${metric}`, says: `Almost nothing before; ${total} ${metric} in the ${span(c.day, s.last)} days since, ${now} a day lately.` };
     }
   }
@@ -190,9 +204,11 @@ export const effectOf = (c: Pick<Change, "day" | "about">, pages: Pages, metric:
   if (broke && daysFrom(broke, c.day) < JUST_BROKE) return { ...blank, verdict: "cant-tell", says: `The whole site's ${metric} broke on ${broke}, just before it, so there's nothing steady to compare with.` };
 
   const m = moveAt(s, c.day, to, broke);
+  if (m.n0 < Math.min(ENOUGH_DAYS, span(broke || "0000", addDays(c.day, -1))) / 2 || m.n1 < ENOUGH_DAYS / 2) return { ...blank, verdict: "unread", says: `Only ${m.n0} of the days before it and ${m.n1} of the days after were read: too few to tell.` };
   const before = round(m.s0 / m.n0);
   const after = round(m.s1 / m.n1);
-  const rates = { metric, before, after, times: Math.round(Math.exp(m.l) * 100) / 100, ask: null };
+  const over: Effect["over"] = { before: [later(later(addDays(c.day, -WINDOW), s.first), broke), addDays(c.day, -1)], after: [start, to] };
+  const rates = { metric, before, after, over, times: Math.round(Math.exp(m.l) * 100) / 100, ask: null };
   if (m.s0 + m.s1 < FEWEST) return { ...rates, verdict: "too-few", says: `${m.s1 || "No"} ${metric} in ${m.n1} days after, ${m.s0 || "none"} in ${m.n0} before: too few to tell.` };
   const moved = `${before} ${metric} a day before, ${after} after`;
   if (!m.compared) return { ...rates, verdict: "cant-tell", says: `${moved}. It touched most of what people find, so there's nothing left to compare with.` };
@@ -269,6 +285,11 @@ export interface Where {
 const PARTS = 4;
 // The parts of a site, or of one part of it, by how many see them now and just before: what a site
 // looks like from outside. `day`: when "now" starts. Biggest first, before or now.
+export interface OnDay {
+  day: string;
+  // null: nobody read that day.
+  value: number | null;
+}
 export interface Part {
   about: string;
   // How many pages it stands for.
@@ -276,7 +297,7 @@ export interface Part {
   before: number;
   now: number;
   // The biggest ones carry their line.
-  days?: { day: string; value: number }[];
+  days?: OnDay[];
 }
 const LINED = 8;
 export const partsOf = (pages: Pages, day: string, within: readonly string[] = [], since = ""): Part[] => {
@@ -303,15 +324,15 @@ export const partsOf = (pages: Pages, day: string, within: readonly string[] = [
     parts.delete(key);
     parts.set(`${door},${key}`, { b: p.b + front.b, a: p.a + front.a, n: p.n + front.n, one: "" });
   }
-  const [nb, na] = [Math.max(1, span(from, addDays(day, -1))), Math.max(1, span(day, pages.last))];
+  const [nb, na] = [Math.max(1, readIn(pages.read, from, addDays(day, -1))), Math.max(1, readIn(pages.read, day, pages.last))];
   return [...parts].map(([about, p]) => ({ about: p.n === 1 ? p.one : about, pages: p.n, before: round(p.b / nb), now: round(p.a / na) })).filter((p) => p.before + p.now > 0).sort((x, y) => Math.max(y.before, y.now) - Math.max(x.before, x.now)).map((p, i) => (i < LINED ? { ...p, days: daysOf(pages, p.about.split(","), since) } : p));
 };
 // One line a day for some of the pages.
-export const daysOf = (pages: Pages, about: readonly string[], since: string): { day: string; value: number }[] => {
+export const daysOf = (pages: Pages, about: readonly string[], since: string): OnDay[] => {
   const s = split(pages, about);
   if (!s) return [];
-  const out: { day: string; value: number }[] = [];
-  for (let d = later(since, s.first); d <= s.last; d = addDays(d, 1)) out.push({ day: d, value: s.touched.get(d) ?? 0 });
+  const out: OnDay[] = [];
+  for (let d = later(since, s.first); d <= s.last; d = addDays(d, 1)) out.push({ day: d, value: s.read.has(d) ? (s.touched.get(d) ?? 0) : null });
   return out;
 };
 
@@ -332,8 +353,8 @@ export const whereIn = (s: Pick<Shift, "day" | "days" | "before" | "after">, pag
     const at = path.indexOf("/", 1);
     const part = at < 0 ? path : `${path.slice(0, at)}/*`;
     const p = parts.get(part) ?? { b: 0, a: 0, n: 0, one: path };
-    p.b += sum(days, addDays(s.day, -WINDOW), addDays(s.day, -1)) / WINDOW;
-    p.a += sum(days, s.day, end) / span(s.day, end);
+    p.b += sum(days, addDays(s.day, -WINDOW), addDays(s.day, -1)) / Math.max(1, readIn(pages.read, addDays(s.day, -WINDOW), addDays(s.day, -1)));
+    p.a += sum(days, s.day, end) / Math.max(1, readIn(pages.read, s.day, end));
     p.n++;
     parts.set(part, p);
   }
@@ -424,8 +445,12 @@ export interface Told {
   about: string[];
   answer: Answer;
   because: string;
+  // Whether its numbers could answer at all: "none" without this is "can't tell", not "no difference".
+  judged: boolean;
   got: string;
   ask: string | null;
+  // What moved, in numbers, for each metric that could be read before and after.
+  moved: { metric: string; before: number; after: number; over?: Effect["over"] }[];
   // How big the difference was, to put the biggest first.
   size: number;
   under?: string;
@@ -458,17 +483,21 @@ export interface Happened {
   // `because`: the numbers in a sentence. `under`: it shares the answer of that change, to the same pages.
   history: Told[];
   // Each number for the whole site (or the pages asked for), day by day: the line the changes are drawn on.
-  lines: { source: string; metric: string; days: { day: string; value: number }[] }[];
+  lines: { source: string; metric: string; days: OnDay[] }[];
   weeks: { metric: string; weeks: { from: string; days: number; value: number }[] }[];
 }
 
-const fold = (s: Shift): string => (s.after < s.before ? `fell ${Math.round((1 - s.after / Math.max(s.before, 1)) * 100)}%` : `rose ${s.before ? `${Math.round((s.after / s.before) * 10) / 10} times` : "from nothing"}`);
+// How far apart the two are, said one way everywhere.
+export const changeWords = (before: number, after: number): string => (after < before ? `fell ${Math.round((1 - after / Math.max(before, 1)) * 100)}%` : `rose ${before ? `${Math.round((after / before) * 10) / 10} times` : "from nothing"}`);
+// The middle of the days before it, and of the first days after: five, or as many as there are.
+export const firstDays = (s: Pick<Shift, "days">): number => Math.min(5, s.days);
+const fold = (s: Shift): string => changeWords(s.before, s.after);
 export const shiftWords = (s: ShiftSeen): string => {
   const flat = s.elsewhere.filter((e) => e.times > 0.6 && e.times < 1.6);
   const same = s.elsewhere.filter((e) => (s.after < s.before ? e.times <= 0.6 : e.times >= 1.6));
   const others = same.length ? ` ${same.map((e) => e.site).join(" and ")} did the same, so it may not be about this product.` : flat.length ? ` ${flat.map((e) => e.site).join(" and ")} didn't, so it isn't something that hit everyone.` : "";
   const where = s.where.length ? ` Mostly ${s.where.slice(0, 3).map((w) => `${w.about} (${w.before} to ${w.after})`).join(", ")}.` : "";
-  return `${s.day}: ${s.source} ${s.metric} ${fold(s)}, ${s.before} to ${s.after} a day (${s.days} ${s.days === 1 ? "day" : "days"} read since).${others}${where}`;
+  return `${s.day}: ${s.source} ${s.metric} ${fold(s)}, ${s.before} to ${s.after} a day in the first ${firstDays(s) === 1 ? "day" : `${firstDays(s)} days`} (${s.days} read since).${others}${where}`;
 };
 
 // The first day there's enough after a change to answer for it.

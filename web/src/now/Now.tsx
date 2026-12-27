@@ -9,7 +9,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Plus, Settings, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { addDays, daysFrom } from "@core/dates.ts";
-import { askOn, type Happened, type ShiftSeen } from "@core/record.ts";
+import { askOn, type Happened, type OnDay, type ShiftSeen } from "@core/record.ts";
 import type { ProductSummary } from "@core/types.ts";
 import { CopyLine } from "@/components/patterns/CopyLine";
 import { modalOpen, typing } from "@/components/patterns/FloatPanel";
@@ -88,7 +88,7 @@ export function Now({ products, place, onPlace, onBoard, onStart, onSettings }: 
     const s = recentOf(x);
     // What broke is shown on the line it broke in, whichever that is.
     const l = (s?.metric === metric && x?.lines.find((c) => c.source === s.source && c.metric === metric)) || lineOf(x, metric);
-    const now = l ? l.days.slice(-7).reduce((n, d) => n + d.value, 0) / Math.max(1, Math.min(7, l.days.length)) : 0;
+    const now = l ? ((w) => w.reduce((n, d) => n + (d.value ?? 0), 0) / Math.max(1, w.length))(l.days.filter((d) => d.value !== null).slice(-7)) : 0;
     return { id: p.id, name: p.name, sub: !x ? (all[live.indexOf(p)]?.isError ? "Couldn't be read" : "Reading…") : !l ? "" : s && s.metric === metric ? breakShort(s) : `${many(now)} ${metric} a day`, tone: s && s.metric === metric ? (fell(s) ? "down" : "up") : undefined, days: l?.days ?? [], breaks: x?.shifts.filter((b) => b.source === l?.source).map((b) => b.day) ?? [], marks: x ? marksOf(x) : [], open: () => onPlace({ product: p.id, at: null }), near: near(p.id, null) };
   };
   const partThing = (product: string) => (p: ReturnType<typeof partsIn>[number]): Thing => ({
@@ -305,9 +305,9 @@ export function Now({ products, place, onPlace, onBoard, onStart, onSettings }: 
 
 // The line of the thing you're in: the same line, with room for its numbers and days. Its days sit
 // straight above the days of the lines under it.
-function Whole({ days, from, to, h, span, onSpan, label, metric }: { days: { day: string; value: number }[]; from: string; to: string; h: Happened | undefined; span: Span | null; onSpan: (s: Span | null) => void; label: string; metric: string }) {
+function Whole({ days, from, to, h, span, onSpan, label, metric }: { days: OnDay[]; from: string; to: string; h: Happened | undefined; span: Span | null; onSpan: (s: Span | null) => void; label: string; metric: string }) {
   const source = lineOf(h, metric)?.source;
-  const last = days.slice(-7);
+  const last = days.flatMap((d) => (d.value === null ? [] : [{ value: d.value }])).slice(-7);
   // The same numbers as the sentence above it: since it broke if it just did, the last week if not.
   const s = h?.shifts.find((x) => x.metric === metric && x.source === source && daysFrom(x.day, h.today) <= RECENT);
   return (

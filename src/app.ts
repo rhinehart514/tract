@@ -75,6 +75,7 @@ import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createTraces, type Traces } from "./canvas/traces.ts";
 import { ownHostOf } from "./core/sections.ts";
 import { createRecord, type RecordStore } from "./record/index.ts";
+import { createSaid, type Said } from "./env/said.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
@@ -143,6 +144,8 @@ export interface Gtm {
   traces: Traces;
   // What changed, what was read about it, and what one did to the other (src/record).
   record: RecordStore;
+  // What was said through the protocol, and the keys it was said with (src/env).
+  statements: Said;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -294,12 +297,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   const board = createBoard((p) => truth.fileOf(p));
   const activity = createActivity(db);
   const traces = createTraces(db);
+  const said = createSaid(db);
   const record = createRecord(db, {
     repoOf: (p) => truth.repoOf(p),
     sitesOf: async (p) => {
       const own = ownHostOf((await truth.architecture(p)).nodes);
       return own ? [own] : [];
     },
+    said: async (p) => said.forRecord(p, ownHostOf((await truth.architecture(p)).nodes) ?? null),
   });
   const links = createLinkCheck();
   const gh = pages.gh ?? runCommand;
@@ -1653,6 +1658,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     activity,
     traces,
     record,
+    statements: said,
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

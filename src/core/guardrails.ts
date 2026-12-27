@@ -54,6 +54,8 @@ export const personOnly = (cmd: string, args: string[]): PersonOnly | null => {
     if (words[0] === "drop") return { what: "Dropping a fact" };
     return null;
   }
+  if (cmd === "answer") return { what: "Answering what's waiting" };
+  if (cmd === "key" && words.length) return { what: "Making or ending a key" };
   if (cmd === "merge") return { what: "Merging a branch into main" };
   if (cmd === "promote") return { what: args.includes("--drop") ? "Dropping what a dev build wrote" : "Putting what a dev build wrote into the real .tract file" };
   if (cmd === "communities" && words[0] === "resume") return { what: "Resuming a paused community" };

@@ -10,7 +10,7 @@ import { addDays } from "../src/core/dates.ts";
 import { overheard, pathOf, siteOf } from "../src/core/overhear.ts";
 import { effectOf, happenedText, pagesOf, shiftsIn, together, whereIn, type Judged, type Reading } from "../src/core/record.ts";
 import { isShared, routeOf, routesOf } from "../src/core/routes.ts";
-import { createRecord, type RecordStore } from "../src/record/index.ts";
+import { createRecord, NOTHING_SAID, type RecordStore } from "../src/record/index.ts";
 import { heardBefore, heardFromHook, heardIn } from "../src/record/past.ts";
 import type { WorkspaceStore } from "../src/core/store.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -192,7 +192,7 @@ describe("the record", () => {
     commit("a.php", "Say the price first", day(30));
     commit("b.php", "docs: words", day(31));
     db = await memoryStore();
-    rec = createRecord(db, { repoOf: async () => repo, sitesOf: async (p) => (p === "nosite" ? [] : ["example.com"]), today: () => day(60) });
+    rec = createRecord(db, { repoOf: async () => repo, sitesOf: async (p) => (p === "nosite" ? [] : ["example.com"]), said: async () => NOTHING_SAID, today: () => day(60) });
   });
   afterAll(() => db.close());
 

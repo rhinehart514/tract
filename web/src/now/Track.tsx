@@ -3,10 +3,11 @@
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import type { OnDay } from "@core/record.ts";
 import { cn } from "@/lib/utils";
 import { Line, type Mark, type Span } from "./Line";
 
-export type Thing = { id: string; name: string; sub: ReactNode; tone?: "down" | "up" | undefined; days: { day: string; value: number }[]; breaks?: string[]; marks?: Mark[]; open?: (() => void) | undefined; near?: (() => void) | undefined };
+export type Thing = { id: string; name: string; sub: ReactNode; tone?: "down" | "up" | undefined; days: OnDay[]; breaks?: string[]; marks?: Mark[]; open?: (() => void) | undefined; near?: (() => void) | undefined };
 
 export function Track({ t, from, to, span, onSpan, height = 60 }: { t: Thing; from: string; to: string; span: Span | null; onSpan: (s: Span | null) => void; height?: number }) {
   const words = (

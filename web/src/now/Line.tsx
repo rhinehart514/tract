@@ -4,7 +4,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addDays, daysFrom } from "@core/dates.ts";
-import type { Answer } from "@core/record.ts";
+import type { Answer, OnDay } from "@core/record.ts";
 import { cn, monthDay } from "@/lib/utils";
 import { ANSWER, many } from "./words";
 
@@ -17,7 +17,7 @@ const niceTop = (n: number): number => {
   return (top5.find((k) => k * p >= n) ?? 10) * p;
 };
 
-export function Line({ days, from, to, marks = [], breaks = [], span, onSpan, height = 160, axis = true, label, className }: { days: { day: string; value: number }[]; from?: string; to?: string; marks?: Mark[]; breaks?: string[]; span?: Span | null; onSpan?: (s: Span | null) => void; height?: number; axis?: boolean; label: string; className?: string }) {
+export function Line({ days, from, to, marks = [], breaks = [], span, onSpan, height = 160, axis = true, label, className }: { days: OnDay[]; from?: string; to?: string; marks?: Mark[]; breaks?: string[]; span?: Span | null; onSpan?: (s: Span | null) => void; height?: number; axis?: boolean; label: string; className?: string }) {
   const svg = useRef<SVGSVGElement>(null);
   const [W, setW] = useState(720);
   const [at, setAt] = useState<string | null>(null);
@@ -36,12 +36,13 @@ export function Line({ days, from, to, marks = [], breaks = [], span, onSpan, he
   const pad = { t: 10, r: 8, b: axis ? 22 : 6, l: axis ? 40 : 0 };
   const total = Math.max(1, daysFrom(first, last));
   // With numbers beside it the top is a round one; a small line uses all the height it has.
-  const peak = Math.max(1, ...days.map((d) => d.value));
+  const peak = Math.max(1, ...days.map((d) => d.value ?? 0));
   const max = axis ? niceTop(peak) : peak;
   const x = (day: string) => pad.l + (daysFrom(first, day) / total) * (W - pad.l - pad.r);
   const y = (v: number) => pad.t + (1 - v / max) * (height - pad.t - pad.b);
-  const byDay = useMemo(() => new Map(days.map((d) => [d.day, d.value])), [days]);
-  const path = days.map((d, i) => `${i ? "L" : "M"}${x(d.day).toFixed(1)},${y(d.value).toFixed(1)}`).join("");
+  const byDay = useMemo(() => new Map(days.flatMap((d) => (d.value === null ? [] : [[d.day, d.value] as const]))), [days]);
+  // A day nobody read is a gap, not a fall to nothing.
+  const path = days.map((d, i) => (d.value === null ? "" : `${(days[i - 1]?.value ?? null) === null ? "M" : "L"}${x(d.day).toFixed(1)},${y(d.value).toFixed(1)}`)).join("");
   const dayAt = (clientX: number): string => {
     const box = svg.current?.getBoundingClientRect();
     if (!box) return first;
@@ -61,7 +62,7 @@ export function Line({ days, from, to, marks = [], breaks = [], span, onSpan, he
         style={{ height }}
         role={onSpan ? "slider" : "img"}
         aria-label={onSpan ? `${label}. Arrow keys move by a day; hold Shift to pick a stretch.` : `${label}, ${monthDay(first)} to ${monthDay(last)}`}
-        {...(onSpan ? { tabIndex: 0, "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": daysFrom(first, at ?? last), "aria-valuetext": `${monthDay(at ?? last)}: ${many(byDay.get(at ?? last) ?? 0)}` } : {})}
+        {...(onSpan ? { tabIndex: 0, "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": daysFrom(first, at ?? last), "aria-valuetext": `${monthDay(at ?? last)}: ${byDay.has(at ?? last) ? many(byDay.get(at ?? last) ?? 0) : "not read"}` } : {})}
         className={cn("block w-full touch-pan-y rounded-item outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/60", onSpan && "cursor-crosshair")}
         onPointerDown={(e) => {
           if (!onSpan || e.button) return;

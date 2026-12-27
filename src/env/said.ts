@@ -1,0 +1,169 @@
+// What has been said through the protocol, by whom, and what became of it (docs/adr/0036). Owns
+// env_statements, env_keys and env_settled. A statement is kept word for word and never changed; what
+// it means is worked out when someone looks.
+
+import { createHash, randomBytes } from "node:crypto";
+import type { Change, Reading } from "../core/record.ts";
+import { addressOf, partsOfAddress } from "../protocol/client.ts";
+import { canonical } from "../protocol/sign.ts";
+import type { Day, Pack, Speaks, Statement, Who } from "../protocol/types.ts";
+import { GtmError } from "../shared/errors.ts";
+import { json, num, str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
+
+// Whoever is on the other end, as Tract knows them: nothing here comes from what they say about themselves.
+export interface Speaker {
+  // What their statements are kept under: "3" for a key, "mcp:Claude Code" for an agent on this machine.
+  key: string;
+  who: Who;
+  // The public half of a key a person signs with; "" for anyone who can't answer.
+  publicKey: string;
+  // The spaces they may read, speak in, and see people in. Null: all of them.
+  reads: string[] | null;
+  speaks: string[] | null;
+  people: string[] | null;
+}
+export const allows = (spaces: string[] | null, space: string): boolean => spaces === null || spaces.includes(space);
+
+export interface Kept {
+  seq: number;
+  key: string;
+  by: Who;
+  day: Day;
+  at: string;
+  s: Statement;
+}
+export type SettledState = "no" | "started" | "approved" | "done" | "failed";
+export interface Settled {
+  want: number;
+  yes: boolean;
+  by: string;
+  state: SettledState;
+  says: string;
+  at: string;
+}
+export interface GrantedPack {
+  pack: Pack;
+  // Who asked for it: its numbers and its acts are theirs to file and do.
+  key: string;
+  // A person said its numbers may be judged.
+  judge: boolean;
+  want: number;
+}
+
+export const saidAt = (space: string, seq: number): string => addressOf(space, "said", String(seq));
+// The path a page's address stands for; null when it isn't a page's.
+export const pathOfPage = (at: string): string | null => {
+  const p = partsOfAddress(at);
+  return p.kind === "page" && p.id.startsWith("/") ? p.id : null;
+};
+
+const toKept = (r: Row): Kept => ({ seq: num(r.seq), key: str(r.key), by: { name: str(r.name), is: str(r.speaks) as Speaks }, day: str(r.day), at: str(r.said_at), s: JSON.parse(str(r.body)) as Statement });
+const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at) });
+const refOf = (s: Statement): string => (s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
+const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export const createSaid = (db: Sql) => {
+  const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
+  // Everything said in a space, newest first, less what was taken back and the taking back itself.
+  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number } = {}): Promise<Kept[]> =>
+    (
+      await db.all(
+        `select * from env_statements e where space = ? and is_a in (select json_array_elements_text(?::json)) and seq < ?
+           and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
+         order by seq desc limit ?`,
+        space,
+        JSON.stringify(o.is ?? ["saw", "did", "think", "want", "answer"]),
+        o.before ?? Number.MAX_SAFE_INTEGER,
+        o.limit ?? 100_000,
+      )
+    ).map(toKept);
+  const packs = async (): Promise<GrantedPack[]> => {
+    const rows = (await db.all("select e.* from env_statements e join env_settled s on s.want = e.seq where e.is_a = 'want' and s.state = 'done' order by s.at, e.seq")).map(toKept);
+    const by = new Map<string, GrantedPack>();
+    for (const k of rows) {
+      if (k.s.is !== "want" || (k.s.act !== "pack" && k.s.act !== "drop-pack")) continue;
+      const i = k.s.input as { pack?: Pack; judge?: boolean; id?: string } | undefined;
+      if (k.s.act === "drop-pack") by.delete(i?.id ?? "");
+      else if (i?.pack) by.set(i.pack.id, { pack: i.pack, key: k.key, judge: i.judge === true, want: k.seq });
+    }
+    return [...by.values()];
+  };
+  return {
+    // ---- keys
+    async addKey(k: { name: string; is: Speaks; publicKey?: string; spaces?: string[] | null }): Promise<{ token: string; id: number }> {
+      const token = `tract_${randomBytes(24).toString("base64url")}`;
+      const r = await db.one("insert into env_keys (name, speaks, token_hash, public_key, spaces) values (?, ?, ?, ?, ?) returning id", k.name.trim().slice(0, 60), k.is, hashOf(token), k.is === "person" ? (k.publicKey ?? "") : "", k.spaces ? JSON.stringify(k.spaces) : "");
+      return { token, id: num(r?.id) };
+    },
+    async endKey(id: number): Promise<void> {
+      await db.run("update env_keys set ended_at = tract_now() where id = ? and ended_at is null", id);
+    },
+    async keys(): Promise<{ id: number; name: string; is: Speaks; spaces: string[] | null; madeAt: string; endedAt: string | null }[]> {
+      return (await db.all("select * from env_keys order by id")).map((r) => ({ id: num(r.id), name: str(r.name), is: str(r.speaks) as Speaks, spaces: r.spaces ? json<string[]>(r.spaces, []) : null, madeAt: str(r.made_at), endedAt: strOrNull(r.ended_at) }));
+    },
+    async speaker(token: string): Promise<Speaker | null> {
+      const r = token ? await db.one("select * from env_keys where token_hash = ? and ended_at is null", hashOf(token)) : undefined;
+      if (!r) return null;
+      const spaces = r.spaces ? json<string[]>(r.spaces, []) : null;
+      return { key: str(r.id), who: { name: str(r.name), is: str(r.speaks) as Speaks }, publicKey: str(r.public_key), reads: spaces, speaks: spaces, people: spaces };
+    },
+
+    // ---- statements
+    // The same id with the same words is the same statement; with other words it's refused.
+    async keep(from: Speaker, s: Statement, today: Day): Promise<{ seq: number; had: boolean }> {
+      const body = canonical(s);
+      const r = await db.one("insert into env_statements (space, id, key, name, speaks, is_a, at_ref, body, day) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key, id) do nothing returning seq", s.space, s.id, from.key, from.who.name, from.who.is, s.is, refOf(s), body, today);
+      if (r) return { seq: num(r.seq), had: false };
+      const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
+      if (str(was?.body) !== body) throw new GtmError("You already said something else with this id. Give a new statement a new id.", 409, "same_id");
+      return { seq: num(was?.seq), had: true };
+    },
+    list,
+    async one(space: string, seq: number): Promise<Kept | null> {
+      const r = await db.one("select * from env_statements where space = ? and seq = ?", space, seq);
+      return r ? toKept(r) : null;
+    },
+    // What was said about, for or in answer to one address, oldest first.
+    async about(at: string): Promise<Kept[]> {
+      const p = partsOfAddress(at);
+      return (await list(p.space)).filter((k) => refOf(k.s) === at).reverse();
+    },
+    async unsaid(at: string): Promise<boolean> {
+      return (await db.one("select 1 as one from env_statements where is_a = 'unsay' and at_ref = ?", at)) !== undefined;
+    },
+
+    // ---- what became of a want
+    settledBy,
+    // The first answer is the answer: false when there already was one.
+    async settle(want: number, a: { yes: boolean; by: string; digest: string; state: SettledState }): Promise<boolean> {
+      return (await db.run("insert into env_settled (want, yes, by_name, digest, state) values (?, ?, ?, ?, ?) on conflict (want) do nothing", want, a.yes ? 1 : 0, a.by, a.digest, a.state)).changes > 0;
+    },
+    async became(want: number, state: SettledState, says: string): Promise<void> {
+      await db.run("update env_settled set state = ?, says = ? where want = ?", state, says.slice(0, 1000), want);
+    },
+    packs,
+
+    // What the record judges with: changes anyone said they made, and numbers from a pack a person
+    // trusted, filed by the one who asked for it. Worked out on read, so taking either back is enough.
+    async forRecord(product: string, site: string | null): Promise<{ mark: string; read: string; changes: Change[]; readings: Reading[] }> {
+      const [m, granted, said] = await Promise.all([db.one("select (select coalesce(max(seq), 0) from env_statements) as s, (select max(at) from env_settled) as t"), packs(), list(product, { is: ["did", "saw"] })]);
+      const readings = new Map<string, Reading>();
+      let read = "";
+      for (const k of [...said].reverse()) {
+        if (k.s.is !== "saw" || !k.s.numbers || !site) continue;
+        for (const n of k.s.numbers) {
+          const g = granted.find((x) => x.judge && x.key === k.key && x.pack.metrics?.some((y) => y.id === n.metric));
+          const metric = g?.pack.metrics?.find((y) => y.id === n.metric);
+          if (!g || metric?.adds !== "sum" || metric.good !== "up") continue;
+          const about = n.about ? pathOfPage(n.about) : "";
+          if (about === null) continue;
+          if (k.day > read) read = k.day;
+          readings.set(`${n.metric}\x1f${about}\x1f${n.day}`, { site, source: g.pack.name, metric: metric.many, about, day: n.day, value: n.value });
+        }
+      }
+      const changes = said.flatMap((k): Change[] => (k.s.is === "did" ? [{ id: `s${k.seq}`, day: k.s.day, says: k.s.says, about: (k.s.about ?? []).flatMap((a) => pathOfPage(a) ?? []), source: k.by.name, told: k.day }] : []));
+      return { mark: `${num(m?.s)} ${str(m?.t)}`, read, changes, readings: [...readings.values()] };
+    },
+  };
+};
+export type Said = ReturnType<typeof createSaid>;

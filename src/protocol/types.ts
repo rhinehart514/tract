@@ -1,0 +1,270 @@
+// The Tract protocol, version 0: how anything (an app, a terminal, a voice, an agent) works on a
+// product through Tract. Two verbs. `look` reads a place. `say` adds statements; nothing is ever
+// edited in place, and what follows from them is worked out by whoever answers `look`.
+// Pure types and small facts: no Node, no browser, no import from the rest of Tract.
+// The rules the types can't hold are in README.md, and conformance/ checks both.
+
+export const PROTOCOL = "tract/0";
+
+// Where something is: "" is everything, "strelva" a product, "strelva/page/%2Fprices" one thing in it.
+// Three parts at most, each URL-encoded. "~" is the space for what describes the environment itself.
+export type Address = string;
+// YYYY-MM-DD, in the time zone the space says it counts days in.
+export type Day = string;
+
+export type Speaks = "person" | "agent" | "source";
+// Always stamped by the answering side, never taken from the caller.
+export interface Who {
+  name: string;
+  is: Speaks;
+}
+
+// ---- Things ----------------------------------------------------------------------------------
+
+// What a number or a state means for the person, so no client has to know the kind: said by word,
+// shape or voice, never by colour alone.
+export type Tone = "good" | "bad" | "wait" | "quiet";
+
+export interface State {
+  id: string;
+  label: string;
+  tone: Tone;
+}
+
+export interface Value {
+  id: string;
+  label: string;
+  value: number | string | null;
+  // "a day", "clicks a day", "$": said after the number.
+  unit?: string;
+  // The days it covers and how they became one number. Any number made from several days carries it.
+  over?: { from: Day; to: Day; how: "median" | "mean" | "sum" | "latest" };
+  tone?: Tone;
+}
+
+export interface Break {
+  day: Day;
+  before: number;
+  after: number;
+  // How many days `after` was read over.
+  days: number;
+  says: string;
+  tone: Tone;
+}
+
+export interface Series {
+  metric: string;
+  label: string;
+  // What one of its numbers counts: "views", "clicks".
+  unit: string;
+  from: Who;
+  // Whether more is better; what the tones and the judge go by.
+  good: "up" | "down" | "neither";
+  // False: shown, and never used to say whether a change worked (a person hasn't trusted the source).
+  judged: boolean;
+  // The last day read. Later days aren't zero, they're unknown.
+  through: Day;
+  // null: nobody read that day. Never sent as 0.
+  days: [Day, number | null][];
+  breaks: Break[];
+}
+
+export interface Link {
+  as: string;
+  to: Address;
+  name: string;
+}
+
+// Something that can be done here, offered with everything needed to do it well.
+export interface Can {
+  act: string;
+  label: string;
+  // JSON Schema (2020-12) for `input`; left out when it takes none.
+  input?: Record<string, unknown>;
+  // "yes": it waits until a person says yes. "nothing": it happens when said.
+  needs: "nothing" | "yes";
+  // What follows, in a sentence, and how to take it back; null when it can't be.
+  then: string;
+  undo: string | null;
+}
+
+export interface Thing {
+  at: Address;
+  kind: string;
+  name: string;
+  // The sentence to say when there's room for one. Written by the answering side, from the thing's own
+  // numbers; words somebody else wrote are never slipped into it as if they were its own.
+  says: string;
+  // More, when there's room for more: each line stands on its own.
+  more?: string[];
+  state?: State;
+  day?: Day;
+  values?: Value[];
+  series?: Series[];
+  links?: Link[];
+  can?: Can[];
+  // It waits for a person: what their yes would cover, and the digest it's signed over.
+  waits?: { plan: Plan; digest: string };
+  // Somewhere outside to go and see it, or finish it: a pull request, a page.
+  open?: { label: string; url: string };
+  by?: Who;
+  // Changes whenever anything above does.
+  version: string;
+}
+
+// ---- look ------------------------------------------------------------------------------------
+
+export interface Look {
+  // Left out: everything.
+  at?: Address;
+  // The things in it of one kind, in place of a little of each.
+  kind?: string;
+  text?: string;
+  // `field`: name, day, state, or the id of one of the things' values.
+  where?: { field: string; is?: string | number; over?: number; under?: number }[];
+  order?: { by: string; up?: boolean };
+  // Things per group: 1 to 200.
+  limit?: number;
+  // From `more` in the last answer.
+  after?: string;
+  // Only what's needed to say it: no series, no offered acts.
+  brief?: boolean;
+  // Answer only once it's different from this version, or after `wait` seconds (25 at most).
+  unless?: string;
+  wait?: number;
+}
+
+export interface Group {
+  kind: string;
+  label: string;
+  total: number;
+  things: Thing[];
+  // Look again with `after` for the rest; null at the end.
+  more: string | null;
+}
+
+export interface Seen {
+  protocol: typeof PROTOCOL;
+  // Null when `unless` still holds.
+  thing: Thing | null;
+  // Path back to everything, nearest last.
+  path: Link[];
+  groups: Group[];
+  // Of the whole answer: pass it as `unless` to wait for the next one.
+  version: string;
+}
+
+// ---- say -------------------------------------------------------------------------------------
+
+interface Said {
+  // Made by the speaker, unique among theirs: the same id again is the same statement, not a second one.
+  id: string;
+  // The product it's about.
+  space: string;
+}
+
+// Read somewhere: numbers, or words someone else wrote. Never what they mean.
+export interface Saw extends Said {
+  is: "saw";
+  // Where it was read, for a person who'd check: "Search Console", "asked 40 questions".
+  from: string;
+  numbers?: { metric: string; about?: Address; day: Day; value: number }[];
+  words?: { text: string; url: string; about?: Address };
+}
+
+// Done already, and not visible in the product's code.
+export interface Did extends Said {
+  is: "did";
+  says: string;
+  day: Day;
+  about?: Address[];
+  // The approved want it carries out.
+  for?: Address;
+}
+
+// A view: shown as theirs, never as fact.
+export interface Think extends Said {
+  is: "think";
+  says: string;
+  about: Address;
+  because?: Address[];
+}
+
+// Asks for something to happen. An act from `can`, or one a pack declares.
+export interface Want extends Said {
+  is: "want";
+  act: string;
+  on?: Address;
+  input?: Record<string, unknown>;
+  why?: string;
+  // The version of `on` that was read: if it has changed since, the answer is "stale".
+  read?: string;
+}
+
+// A person's word on something waiting. `digest` is the plan they were shown.
+export interface Answer extends Said {
+  is: "answer";
+  to: Address;
+  yes: boolean;
+  digest: string;
+  words?: string;
+  // Over answerBytes(), by a key a person holds.
+  signed: string;
+}
+
+// Takes back one's own statement: it stays on record and stops counting.
+export interface Unsay extends Said {
+  is: "unsay";
+  of: Address;
+}
+
+export type Statement = Saw | Did | Think | Want | Answer | Unsay;
+export const STATEMENTS = ["saw", "did", "think", "want", "answer", "unsay"] as const;
+
+// Exactly what a yes covers, in words and as data.
+export interface Plan {
+  want: Address;
+  by: Who;
+  act: string;
+  on: Address | null;
+  input: Record<string, unknown>;
+  // In full, whatever a person has to read before they can mean yes.
+  shows: string;
+  undo: string | null;
+}
+
+export type Receipt = { id: string } & (
+  | { was: "kept"; at: Address }
+  // The same statement was here already.
+  | { was: "had"; at: Address }
+  | { was: "done"; at: Address; says: string }
+  | { was: "waiting"; at: Address; plan: Plan; digest: string }
+  // What it was about has changed since it was read; `now` is how it stands.
+  | { was: "stale"; now: Thing; says: string }
+  | { was: "refused"; code: Refusal; says: string }
+);
+export const REFUSALS = ["not_allowed", "not_found", "invalid", "same_id", "already_answered", "failed"] as const;
+export type Refusal = (typeof REFUSALS)[number];
+
+// ---- Packs -----------------------------------------------------------------------------------
+
+// New meaning without new code in Tract: what a number counts, what can be asked for, what a kind of
+// thing is called. Data only. A person's yes to the act "pack" adds one, and says whether the numbers
+// filed by whoever asked for it may be judged; only ones that add up over days and pages can be. Whoever asked for it does the work: it looks for approved wants of its acts and says `did`.
+export interface Pack {
+  // A domain its maker holds: "citewatch.example". Its metric and act ids start with it and a slash.
+  id: string;
+  version: string;
+  name: string;
+  says: string;
+  metrics?: { id: string; one: string; many: string; good: "up" | "down" | "neither"; adds: "sum" | "latest" }[];
+  acts?: { id: string; label: string; input?: Record<string, unknown>; then: string; undo: string | null }[];
+}
+
+// The envelope of `say`: each statement gets its own receipt, in order.
+export interface Say {
+  say: Statement[];
+}
+export interface Told {
+  receipts: Receipt[];
+}

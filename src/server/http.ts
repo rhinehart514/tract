@@ -30,6 +30,8 @@ import { localDay } from "../core/dates.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
+import { createDoor, DOOR } from "../env/door.ts";
+import { createEnv } from "../env/index.ts";
 import { createLive } from "./live.ts";
 import { guard, launchKey, withKey, type Guard } from "./guard.ts";
 import { ASSET_KINDS, STAGES, RULE_KINDS } from "../core/types.ts";
@@ -743,12 +745,22 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json({ ok: true as const });
     })
 
+    // This page as a client of the protocol: its person signs with a key only this browser holds, and
+    // this launch's key vouches for it, as it does for every click here.
+    .post("/api/key", valid("json", z.object({ public: z.string().min(40).max(400), name: z.string().trim().min(1).max(60).default("You") })), async (c) => {
+      const b = c.req.valid("json");
+      return c.json({ token: (await gtm.statements.addKey({ name: b.name, is: "person", publicKey: b.public })).token });
+    })
+
     // Live Signal
     .post("/api/signals/dismiss", valid("json", z.object({ signalIds: Ids, reason: z.string().min(1).max(100) })), async (c) => {
       const b = c.req.valid("json");
       return c.json(await gtm.signal.dismiss(b.signalIds, b.reason));
     })
     .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))));
+
+  // The protocol's own door (src/env/door.ts). It has its own keys, so the guard above isn't on it.
+  app.route(DOOR, createDoor(createEnv(gtm, { runner: () => runner }), gtm.statements));
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path
@@ -766,7 +778,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   // web/vite.config.ts reads and puts in the page it serves.
   const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
   app.get("*", async (c, next) => {
-    if (c.req.path.startsWith("/api/")) return next();
+    if (c.req.path.startsWith("/api/") || c.req.path.startsWith(DOOR)) return next();
     const s = built();
     if (!s) return c.html(unbuilt, 500, { "cache-control": "no-store" });
     const page = () => c.html(s.index, 200, { "cache-control": "no-store" });

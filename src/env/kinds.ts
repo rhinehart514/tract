@@ -1,0 +1,408 @@
+// The kinds of thing in a product, each worked out from Tract's own contexts. One entry here makes a
+// kind readable, findable, watchable and speakable in every client at once: that's all there is to it.
+
+import type { Gtm } from "../app.ts";
+import { addDays, shortDay } from "../core/dates.ts";
+import { agentWork } from "../core/decide.ts";
+import { askOn, changeWords, firstDays, plainChange, type Answer, type Happened, type OnDay, type ShiftSeen, type Told } from "../core/record.ts";
+import type { GateItem } from "../core/types.ts";
+import { addressOf } from "../protocol/client.ts";
+import { digestOf } from "../protocol/sign.ts";
+import type { Address, Can, Link, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
+import { ACTS, canDo } from "./acts.ts";
+import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
+
+export type Draft = Omit<Thing, "version">;
+export interface Ctx {
+  gtm: Gtm;
+  said: Said;
+  from: Speaker;
+  product: string;
+  // Read once per look, however many kinds ask.
+  happened(pages?: string): Promise<Happened>;
+}
+export interface Kind {
+  id: string;
+  // What several are called, and one.
+  many: string;
+  one: string;
+  says: string;
+  list(c: Ctx): Promise<Draft[]>;
+  // Only when one can be read that isn't in the list.
+  get?(c: Ctx, id: string): Promise<Draft | null>;
+  // Kinds shown in one of these, when it's looked at on its own.
+  inside?(c: Ctx, id: string): Promise<{ kind: string; things: Draft[] }[]>;
+}
+
+export const many = (n: number): string => (Math.abs(n) >= 10 ? Math.round(n).toLocaleString("en-US") : String(Math.round(n * 10) / 10));
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const plural = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const sourceWord = (s: string) => (s === "Google search" ? "Google search" : s);
+const link = (as: string, product: string, kind: string, id: string, name: string): Link => ({ as, to: addressOf(product, kind, id), name: clip(name, 120) });
+
+// "/events/*" is "Events"; a page is called by its path, which is what it's called on the web.
+export const partName = (about: string): string => {
+  const words = /^\/([^/*]+)\/\*$/.exec(about.split(",").pop() ?? "")?.[1]?.replace(/[-_]/g, " ");
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : about === "/" ? "Home page" : about;
+};
+
+export const ANSWERS: Record<Answer, State> = {
+  worked: { id: "worked", label: "Worked", tone: "good" },
+  seen: { id: "seen", label: "Seen more, hardly anyone came", tone: "quiet" },
+  hurt: { id: "hurt", label: "Went down after", tone: "bad" },
+  waiting: { id: "waiting", label: "Too early to say", tone: "wait" },
+  none: { id: "none", label: "No clear difference", tone: "quiet" },
+};
+const UNKNOWN: State = { id: "unknown", label: "Can't tell", tone: "quiet" };
+
+// ---- breaks
+
+const breakId = (s: ShiftSeen) => `${s.day} ${s.source} ${s.metric}`;
+const breakTone = (s: Pick<ShiftSeen, "before" | "after">): Tone => (s.after < s.before ? "bad" : "good");
+export const breakName = (s: ShiftSeen): string => `${sourceWord(s.source)} ${s.metric} ${changeWords(s.before, s.after)} on ${shortDay(s.day)}`;
+export const breakSays = (s: ShiftSeen): string => `${breakName(s)}: about ${many(s.before)} a day before, about ${many(s.after)} in the first ${firstDays(s) === 1 ? "day" : `${firstDays(s)} days`}.`;
+const breakThing = (c: Ctx, h: Happened, s: ShiftSeen): Draft => {
+  const same = s.elsewhere.filter((e) => (s.after < s.before ? e.times <= 0.6 : e.times >= 1.6));
+  const flat = s.elsewhere.filter((e) => e.times > 0.6 && e.times < 1.6);
+  const repair = s.after < s.before ? s.since[0] : undefined;
+  return {
+    at: addressOf(c.product, "break", breakId(s)),
+    kind: "break",
+    name: breakName(s),
+    says: `About ${many(s.before)} a day before, about ${many(s.after)} in the first ${firstDays(s) === 1 ? "day" : `${firstDays(s)} days`}.`,
+    day: s.day,
+    state: { id: s.after < s.before ? "fell" : "rose", label: s.after < s.before ? "Fell" : "Rose", tone: breakTone(s) },
+    more: [
+      ...(s.where.length ? [`Mostly in ${s.where.slice(0, 3).map((w) => `${partName(w.about)} (${many(w.before)} to ${many(w.after)} a day)`).join(", ")}.`] : []),
+      ...(c.from.reads !== null || !s.elsewhere.length ? [] : same.length ? [`${same.map((e) => e.site).join(" and ")} did the same, so it may not be about this product.`] : flat.length ? [`${flat.map((e) => e.site).join(" and ")} didn't, so it isn't something that hit everyone.`] : []),
+      ...(s.near[0] ? [`Just before it: ${s.near.slice(0, 3).map((x) => `${clip(plainChange(x.says), 90)} (${shortDay(x.day)})`).join("; ")}. Being close in time doesn't make it the cause.`] : []),
+      ...(repair ? [`Done about it: ${clip(plainChange(repair.says), 120)} (${shortDay(repair.day)}).${askOn(repair.day) > h.today ? ` Whether that helped can be told from ${shortDay(askOn(repair.day))}.` : ""}`] : []),
+    ],
+    values: [
+      { id: "before", label: "Before", value: s.before, unit: `${s.metric} a day`, over: { from: addDays(s.day, -14), to: addDays(s.day, -1), how: "median" } },
+      { id: "after", label: "After", value: s.after, unit: `${s.metric} a day`, over: { from: s.day, to: addDays(s.day, firstDays(s) - 1), how: "median" }, tone: breakTone(s) },
+    ],
+    links: [...s.where.map((w) => link("where", c.product, "page", w.about, partName(w.about))), ...s.near.slice(0, 3).map((x) => link("just before", c.product, "change", x.id, plainChange(x.says))), ...(s.after < s.before ? s.since.slice(0, 3).map((x) => link("done about it", c.product, "change", x.id, plainChange(x.says))) : [])],
+  };
+};
+
+// ---- changes
+
+const changeThing = (c: Ctx, h: Happened, t: Told): Draft => {
+  const lead = t.under ? h.history.find((x) => x.id === t.under) : undefined;
+  const a = t.answer === "none" && !t.judged ? UNKNOWN : ANSWERS[t.answer];
+  return {
+    at: addressOf(c.product, "change", t.id),
+    kind: "change",
+    name: clip(plainChange(t.says), 140),
+    says: t.answer === "waiting" && t.ask ? `${a.label}. Ask again on ${shortDay(t.ask)}.` : `${a.label}${t.got ? `: ${t.got}` : ""}.`,
+    day: t.day,
+    state: a,
+    more: [...(t.because ? [t.because] : []), ...(lead ? [`It shares its answer with “${clip(plainChange(lead.says), 90)}”: the same pages, too close together to tell apart.`] : [])],
+    values: t.moved.flatMap((m): Value[] => [
+      { id: `${m.metric} before`, label: `${m.metric} before`, value: m.before, unit: "a day", ...(m.over ? { over: { from: m.over.before[0], to: m.over.before[1], how: "mean" as const } } : {}) },
+      { id: `${m.metric} after`, label: `${m.metric} after`, value: m.after, unit: "a day", ...(m.over ? { over: { from: m.over.after[0], to: m.over.after[1], how: "mean" as const } } : {}) },
+    ]),
+    links: [...t.about.map((p) => link("changed", c.product, "page", p, partName(p))), ...(lead ? [link("answered with", c.product, "change", lead.id, plainChange(lead.says))] : [])],
+  };
+};
+
+// ---- pages, and parts of the site made of many
+
+const seriesOf = (source: string, metric: string, days: OnDay[], breaks: ShiftSeen[]): Series => ({
+  metric: `${source} ${metric}`,
+  label: `${source === "Google search" ? "Search" : source} ${metric}`,
+  unit: metric,
+  from: { name: source, is: "source" },
+  good: "up",
+  judged: true,
+  through: days.at(-1)?.day ?? "",
+  days: days.map((d) => [d.day, d.value]),
+  breaks: breaks.filter((s) => s.source === source && s.metric === metric).map((s) => ({ day: s.day, before: s.before, after: s.after, days: firstDays(s), says: breakSays(s), tone: breakTone(s) })),
+});
+const pageThings = (c: Ctx, h: Happened): Draft[] => {
+  const by = new Map<string, { source: string; metric: string; since: string; before: number; now: number; pages: number; days: OnDay[] }[]>();
+  for (const g of h.parts) for (const p of g.parts) by.set(p.about, [...(by.get(p.about) ?? []), { source: g.source, metric: g.metric, since: g.since, before: p.before, now: p.now, pages: p.pages, days: p.days ?? [] }]);
+  return [...by].map(([about, ms]): Draft => {
+    const m = ms.find((x) => x.metric === "views") ?? ms[0];
+    const through = h.coverage.find((x) => x.source === m?.source && x.metric === m.metric)?.through ?? h.today;
+    const r = m?.before ? m.now / m.before : null;
+    const state: State = !m || r === null ? { id: "new", label: "New", tone: "good" } : r < 0.7 ? { id: "down", label: `Down ${Math.round((1 - r) * 100)}%`, tone: "bad" } : r > 1.4 ? { id: "up", label: r > 10 ? "Mostly new" : `Up ${Math.round((r - 1) * 100)}%`, tone: "good" } : { id: "steady", label: "Steady", tone: "quiet" };
+    return {
+      at: addressOf(c.product, "page", about),
+      kind: "page",
+      name: partName(about),
+      says: m ? `${many(m.now)} ${m.now === 1 ? m.metric.replace(/s$/, "") : m.metric} a day since ${shortDay(m.since)}${m.before ? `, ${many(m.before)} before` : ", and nobody saw it before"}.` : "Nobody has read it yet.",
+      state,
+      ...(m && m.pages > 1 ? { more: [`${plural(m.pages, "page")} in it.`] } : {}),
+      values: ms.flatMap((x): Value[] => [
+        { id: x.metric, label: `${x.metric} now`, value: x.now, unit: "a day", over: { from: x.since, to: through, how: "mean" } },
+        { id: `${x.metric} before`, label: `${x.metric} before`, value: x.before, unit: "a day", over: { from: addDays(x.since, -14), to: addDays(x.since, -1), how: "mean" } },
+      ]),
+      series: ms.filter((x) => x.days.length).map((x) => seriesOf(x.source, x.metric, x.days, [])),
+      can: [canDo("work"), canDo("code")],
+    };
+  });
+};
+
+// ---- the product itself
+
+const recent = (h: Happened): ShiftSeen | undefined => h.shifts.find((s) => s.day >= addDays(h.today, -21));
+// Numbers someone filed that nobody has trusted to judge with: drawn, named by who filed them, and nothing more.
+const unjudged = (said: Kept[], granted: GrantedPack[], since: string): Series[] => {
+  const by = new Map<string, { s: Series; on: Map<string, number> }>();
+  for (const k of [...said].reverse()) {
+    if (k.s.is !== "saw") continue;
+    for (const n of k.s.numbers ?? []) {
+      if (n.about || n.day < since) continue;
+      const g = granted.find((x) => x.pack.metrics?.some((y) => y.id === n.metric));
+      const m = g?.pack.metrics?.find((y) => y.id === n.metric);
+      if (g?.judge && g.key === k.key && m?.adds === "sum" && m.good === "up") continue;
+      const id = `${k.key} ${n.metric}`;
+      const had = by.get(id) ?? { on: new Map<string, number>(), s: { metric: n.metric, label: m ? `${g?.pack.name ?? ""} ${m.many}` : n.metric, unit: m?.many ?? n.metric, from: { name: k.by.name, is: k.by.is }, good: m?.good ?? "neither", judged: false, through: n.day, days: [], breaks: [] } satisfies Series };
+      had.on.set(n.day, n.value);
+      by.set(id, had);
+    }
+  }
+  return [...by.values()].map(({ s, on }) => {
+    const days = [...on.keys()].sort();
+    const out: Series["days"] = [];
+    for (let d = days[0] ?? "9999"; d <= (days.at(-1) ?? ""); d = addDays(d, 1)) out.push([d, on.get(d) ?? null]);
+    return { ...s, through: days.at(-1) ?? "", days: out };
+  });
+};
+const lately = (days: OnDay[]): { mean: number; from: string; to: string } | null => {
+  const w = days.filter((d): d is { day: string; value: number } => d.value !== null).slice(-7);
+  const [first, last] = [w[0], w.at(-1)];
+  return first && last ? { mean: w.reduce((n, d) => n + d.value, 0) / w.length, from: first.day, to: last.day } : null;
+};
+export const productThing = async (c: Ctx, at: Address, page?: string): Promise<Draft> => {
+  const [h, known, said, granted] = await Promise.all([c.happened(page), c.gtm.truth.list(), c.said.list(c.product, { is: ["saw"] }), c.said.packs()]);
+  const name = page ? partName(page) : (known.find((p) => p.id === c.product)?.name ?? c.product);
+  const s = recent(h);
+  const main = h.lines.find((l) => l.source === "Google search" && l.metric === "views") ?? h.lines[0];
+  const now = main ? lately(main.days) : null;
+  const top = h.worked[0];
+  const rate = main && now ? `${many(now.mean)} ${main.metric} a day in the week to ${shortDay(now.to)}.` : "";
+  const says = s ? breakSays(s) : rate ? `Steady: ${rate}` : (h.blind[0] ?? "Nothing has been read about it yet.");
+  return {
+    at,
+    kind: page ? "page" : "product",
+    name,
+    says,
+    state: s ? { id: s.after < s.before ? "fell" : "rose", label: s.after < s.before ? "Fell" : "Rose", tone: breakTone(s) } : now ? { id: "steady", label: "Steady", tone: "quiet" } : { id: "unread", label: "Not being read", tone: "wait" },
+    more: [
+      ...(s && rate ? [rate] : []),
+      ...(s ? (breakThing(c, h, s).more ?? []) : []),
+      ...(top ? [`What worked most lately: ${clip(plainChange(top.says), 100)} (${shortDay(top.day)})${top.effects.find((e) => e.got)?.got ? `, ${top.effects.find((e) => e.got)?.got ?? ""}` : ""}.`] : []),
+      `${plural(h.changes, "change")} in 60 days. ${h.judged ? `${h.judged} could be judged, and ${h.unclear} of those made no clear difference.` : "None of them could be judged."}`,
+      ...(says === h.blind[0] ? h.blind.slice(1) : h.blind),
+    ],
+    values: h.lines.flatMap((l): Value[] => {
+      const v = lately(l.days);
+      return v ? [{ id: l.source === main?.source ? l.metric : `${l.source} ${l.metric}`, label: `${l.source} ${l.metric}`, value: Math.round(v.mean * 10) / 10, unit: "a day", over: { from: v.from, to: v.to, how: "mean" } }] : [];
+    }),
+    series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60)))],
+    can: [canDo("work"), canDo("code"), ...packActs(granted)],
+  };
+};
+export const packActs = (granted: GrantedPack[]): Can[] => granted.flatMap((g) => (g.pack.acts ?? []).map((a): Can => ({ act: a.id, label: a.label, ...(a.input ? { input: a.input } : {}), needs: "yes", then: `${a.then} ${g.pack.name} does it.`, undo: a.undo })));
+
+// ---- what waits for a person
+
+// What a yes to something Tract already had waiting does, and a no. Anything not here is finished in
+// the app or outside: those kinds aren't open to every client yet, and README.md says which.
+export interface Settle {
+  act: string;
+  yes(): Promise<string>;
+  no: (() => Promise<string>) | null;
+  undo: string | null;
+  shows?: string;
+}
+const settleOf = async (c: Ctx, t: GateItem, run: RunPort): Promise<Settle | null> => {
+  const { gtm, product } = c;
+  const work = agentWork(t);
+  if (work && "run" in work) return { act: "keep", undo: "The board's history can put it back.", yes: async () => (await gtm.keepRun(product, work.run), "Kept."), no: async () => (await gtm.undoRun(product, work.run), "Undone.") };
+  const ids = t.ref?.proposals ?? (t.ref?.proposal ? [t.ref.proposal] : []);
+  if (ids.length) {
+    const all = (yes: boolean) => async () => {
+      for (const id of ids) await gtm.truth.decide(id, yes ? "accepted" : "rejected");
+      return yes ? "Accepted." : "Rejected. Whoever suggested it can see that.";
+    };
+    return { act: "accept", undo: "Suggest it back the way it was.", yes: all(true), no: all(false) };
+  }
+  if (t.kind === "change" && t.ref?.change !== undefined) {
+    const id = t.ref.change;
+    const ch = await gtm.changes.get(id);
+    if (ch.status !== "proposed" && ch.status !== "failed") return null;
+    return { act: "code", undo: "Nothing is merged: close the pull request.", shows: `${ch.title}\n\n${ch.change}\n\nWhy: ${ch.why}`, yes: async () => (await gtm.changes.start(id, run.runner()), "Started. It ends in a pull request, and merging that is yours."), no: async () => (await gtm.changes.dismiss(id), "Set aside.") };
+  }
+  if (t.kind === "fact" && t.ref?.claim) {
+    const id = t.ref.claim;
+    return { act: "confirm", undo: "Drop the fact, or change its words.", yes: async () => (await gtm.confirmClaim(product, id), "Confirmed."), no: null };
+  }
+  if (t.kind === "copy" && t.ref?.asset) {
+    const a = (await gtm.assets.list(product)).find((x) => x.id === t.ref?.asset);
+    if (!a || a.items.length) return null;
+    const words = a.suggested && !a.suggested.stale ? { ...(a.suggested.shown ?? a.suggested), took: true } : a.approved ? null : { ...a.shown, took: false };
+    if (!words) return null;
+    return {
+      act: words.took ? "use" : "approve",
+      undo: "Change the words: that takes the yes back.",
+      shows: `${words.title}\n\n${words.body}${a.to ? `\n\nTo: ${a.to}` : ""}`,
+      yes: async () => {
+        if (words.took) return await gtm.assets.decide(product, a.id, true), "These are the words now. Sending them is still yours.";
+        await gtm.assets.approve(product, a.id, a.hash, undefined, a.reads);
+        return "Approved. Sending it is still yours.";
+      },
+      no: words.took ? async () => (await gtm.assets.decide(product, a.id, false), "Not used.") : null,
+    };
+  }
+  return null;
+};
+export interface RunPort {
+  runner(): Parameters<Gtm["changes"]["start"]>[1];
+}
+
+// Items that name a person or quote one stay with their own business (src/mcp/scope.ts).
+const PEOPLE = new Set<GateItem["kind"]>(["find", "asked", "person"]);
+const TONES: Partial<Record<GateItem["kind"], Tone>> = { alert: "bad" };
+const waitingThing = async (c: Ctx, t: GateItem, run: RunPort): Promise<{ thing: Draft; settle: Settle | null }> => {
+  const settle = await settleOf(c, t, run);
+  const at = addressOf(c.product, "waiting", t.id);
+  const lines = [...(t.diff ?? []).map((d) => `${d.label}: ${d.was ? `“${d.was}” becomes ` : ""}“${d.now}”`), ...(t.code ?? []).map((x) => `${x.path}, line ${x.from}:\n${x.lines.join("\n")}`)];
+  const shows = [t.title, t.sub, ...lines, settle?.shows].filter(Boolean).join("\n\n");
+  const plan: Plan | null = settle ? { want: at, by: { name: "Tract", is: "source" }, act: settle.act, on: at, input: {}, shows, undo: settle.undo } : null;
+  return {
+    settle,
+    thing: {
+      at,
+      kind: "waiting",
+      name: t.title,
+      says: t.sub || t.title,
+      state: { id: settle ? "yes-or-no" : "elsewhere", label: settle ? (settle.no ? "Yes or no" : "Yes, if it's true") : "Finish it in the app", tone: TONES[t.kind] ?? "wait" },
+      ...(lines.length || settle?.shows ? { more: [...lines, ...(settle?.shows ? [settle.shows] : [])] } : {}),
+      ...(plan ? { waits: { plan, digest: await digestOf(plan) } } : {}),
+      ...(t.ref?.url ? { open: { label: "Open the pull request", url: t.ref.url } } : {}),
+    },
+  };
+};
+export const waitingItem = async (c: Ctx, id: string, run: RunPort) => {
+  const t = (await c.gtm.waiting(c.product)).find((x) => x.id === id && (allows(c.from.people, c.product) || !PEOPLE.has(x.kind)));
+  return t ? waitingThing(c, t, run) : null;
+};
+
+// ---- what was said
+
+export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | null => {
+  if (k.s.is !== "want") return null;
+  const { act, on, input = {}, why } = k.s;
+  const own = ACTS[act];
+  const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
+  const shows = own ? own.shows(input) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : "";
+  return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: why ? `${shows}\n\nWhy: ${why}` : shows, undo: own ? own.undo : (pack?.a.undo ?? null) };
+};
+const WANT: Record<Settled["state"] | "waiting", State> = {
+  waiting: { id: "waiting", label: "Waiting for a yes", tone: "wait" },
+  no: { id: "no", label: "Said no", tone: "quiet" },
+  started: { id: "started", label: "Started", tone: "wait" },
+  approved: { id: "approved", label: "Yes, not done yet", tone: "wait" },
+  done: { id: "done", label: "Done", tone: "good" },
+  failed: { id: "failed", label: "Failed", tone: "bad" },
+};
+const saidWords = (k: Kept, granted: GrantedPack[]): string => {
+  const s = k.s;
+  switch (s.is) {
+    case "saw":
+      return s.words ? `“${clip(s.words.text, 200)}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}`;
+    case "did":
+    case "think":
+      return s.says;
+    case "want":
+      return (planOf(s.space, k, granted)?.shows ?? s.act).split("\n")[0] ?? s.act;
+    case "answer":
+      return `${s.yes ? "Yes" : "No"}${s.words ? `: ${s.words}` : ""}`;
+    case "unsay":
+      return "Took something back";
+  }
+};
+const SAID_AS: Record<Kept["s"]["is"], string> = { saw: "Read by", did: "Done by", think: "Thought by", want: "Asked for by", answer: "Answered by", unsay: "Taken back by" };
+export const saidThing = async (c: Pick<Ctx, "said">, k: Kept, granted: GrantedPack[], settled: Map<number, Settled>): Promise<Draft> => {
+  const s = k.s;
+  const became = settled.get(k.seq);
+  const plan = s.is === "want" && !became ? planOf(s.space, k, granted) : null;
+  const ref = s.is === "answer" ? s.to : s.is === "think" ? s.about : s.is === "did" ? s.for : s.is === "want" ? s.on : s.is === "unsay" ? s.of : undefined;
+  const says = saidWords(k, granted);
+  return {
+    at: saidAt(s.space, k.seq),
+    kind: s.is === "want" ? "want" : "said",
+    name: clip(says, 140),
+    says: became?.says ? became.says : `${SAID_AS[s.is]} ${k.by.name}, ${shortDay(k.day)}.`,
+    day: s.is === "did" ? s.day : k.day,
+    by: k.by,
+    ...(s.is === "want" ? { state: WANT[became?.state ?? "waiting"] } : {}),
+    ...(plan ? { more: [plan.shows], waits: { plan, digest: await digestOf(plan) } } : s.is === "want" ? { more: [planOf(s.space, k, granted)?.shows ?? ""] } : says.length > 140 ? { more: [says] } : {}),
+    ...(s.is === "saw" && s.words ? { open: { label: "Where it was said", url: s.words.url } } : {}),
+    ...(ref ? { links: [{ as: s.is === "answer" ? "answers" : s.is === "did" ? "carries out" : s.is === "unsay" ? "takes back" : "about", to: ref, name: ref }] } : {}),
+  };
+};
+
+const said = async (c: Ctx, is?: Kept["s"]["is"][]): Promise<Draft[]> => {
+  const ks = await c.said.list(c.product, { ...(is ? { is } : {}), limit: 2000 });
+  const [granted, settled] = await Promise.all([c.said.packs(), c.said.settledBy(ks.flatMap((k) => (k.s.is === "want" ? [k.seq] : [])))]);
+  return Promise.all(ks.map((k) => saidThing(c, k, granted, settled)));
+};
+
+const WORK: Record<"open" | "running" | "done" | "failed", State> = { open: { id: "open", label: "Waiting for an agent", tone: "wait" }, running: { id: "running", label: "Being worked on", tone: "wait" }, done: { id: "done", label: "Done", tone: "good" }, failed: { id: "failed", label: "Failed", tone: "bad" } };
+
+export const createKinds = (run: RunPort): Kind[] => [
+  {
+    id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.",
+    async list(c) {
+      const own = allows(c.from.people, c.product);
+      const [items, wants] = await Promise.all([c.gtm.waiting(c.product), said(c, ["want"])]);
+      return [...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.filter((t) => own || !PEOPLE.has(t.kind)).map(async (t) => (await waitingThing(c, t, run)).thing)))];
+    },
+  },
+  { id: "break", one: "Break", many: "Where it broke", says: "A day a number left what it had been doing, and stayed there.", list: async (c) => { const h = await c.happened(); return h.shifts.map((s) => breakThing(c, h, s)); } },
+  {
+    id: "change", one: "Change", many: "What was done", says: "Something done to the product, and what came of it. The answer is worked out from the numbers each time; nobody can write one.",
+    list: async (c) => { const h = await c.happened(); return h.history.map((t) => changeThing(c, h, t)); },
+  },
+  {
+    id: "page", one: "Page", many: "Parts of the site", says: "A page, or a part of the site made of many (/events/*).",
+    list: async (c) => pageThings(c, await c.happened()),
+    get: async (c, id) => (id.startsWith("/") ? productThing(c, addressOf(c.product, "page", id), id) : null),
+    inside: async (c, id) => { const h = await c.happened(id); const at = addressOf(c.product, "page", id); return [{ kind: "break", things: h.shifts.map((s) => breakThing(c, h, s)) }, { kind: "change", things: h.history.map((t) => changeThing(c, h, t)) }, { kind: "page", things: pageThings(c, h).filter((p) => p.at !== at) }]; },
+  },
+  {
+    id: "work", one: "Piece of work", many: "Being worked on", says: "Something an agent was asked to do, and how it's going.",
+    list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.requests.list(c.product)).map((r): Draft => ({
+      at: addressOf(c.product, "work", String(r.id)), kind: "work", name: clip(r.asked, 140), day: r.createdAt.slice(0, 10), state: WORK[r.status],
+      says: clip(r.status === "running" ? r.progress || "Started." : r.response || (r.status === "open" ? "The next agent that connects picks it up." : "It ended without saying anything."), 300),
+      ...(r.response.length > 300 || r.steps.length ? { more: [...(r.response.length > 300 ? [r.response] : []), ...r.steps.slice(-20)] } : {}),
+      ...(r.agent ? { by: { name: r.agent, is: "agent" as const } } : {}),
+      ...(r.costUsd === null ? {} : { values: [{ id: "cost", label: "Cost", value: Math.round(r.costUsd * 100) / 100, unit: "$" }] }),
+      ...(r.status === "open" || r.status === "running" ? { can: [canDo("stop")] } : {}),
+    })) : [],
+  },
+  {
+    id: "version", one: "Version", many: "Versions being tried", says: "Main, and each bet on a different buyer, promise, price or product.",
+    list: async (c) => (await c.gtm.branches(c.product)).map((b): Draft => ({
+      at: addressOf(c.product, "version", b.id), kind: "version", name: b.name, says: b.verdict.says || "No prediction yet.",
+      state: { id: b.status, label: b.main ? "Main" : b.verdict.tone === "ahead" ? "Ahead" : b.verdict.tone === "behind" ? "Behind" : "Being tried", tone: b.verdict.tone === "ahead" ? "good" : b.verdict.tone === "behind" ? "bad" : "quiet" },
+      ...(b.prediction ? { more: [`Predicts: ${b.prediction.says}. Passes at ${b.prediction.pass || "a number nobody has set"}${b.prediction.by ? ` by ${shortDay(b.prediction.by)}` : ""}.`] } : {}),
+      values: [{ id: "people", label: "People on it", value: b.people }, { id: "count", label: "Counted so far", value: b.n }],
+      ...(b.since ? { day: b.since } : {}),
+    })),
+  },
+  {
+    id: "fact", one: "Fact", many: "Facts", says: "Something true of the product, and whether anything still proves it.",
+    list: async (c) => { const o = await c.gtm.truth.offer(c.product); return [...o.claims, ...o.held].map((f): Draft => ({ at: addressOf(c.product, "fact", f.id), kind: "fact", name: f.text, says: f.status === "verified" ? "Proven." : f.status === "stale" ? "What proved it has changed." : f.status === "removed" ? "What proved it is gone." : "Nothing proves it yet.", state: { id: f.status, label: f.status === "verified" ? "Proven" : "Not proven", tone: f.status === "verified" ? "good" : f.status === "removed" || f.status === "stale" ? "bad" : "wait" }, ...(f.confirmedOn ? { day: f.confirmedOn.slice(0, 10) } : {}) })); },
+  },
+  {
+    id: "copy", one: "Piece of copy", many: "Words that go out", says: "Copy that speaks for the product. Tract never sends it.",
+    list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.assets.list(c.product)).map((a): Draft => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: a.shown.title || a.id, says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" } })) : [],
+  },
+  { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
+];

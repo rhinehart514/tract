@@ -50,6 +50,8 @@ import { SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
+import { terminal } from "./env/terminal.ts";
+import { startTwo } from "./mcp/two.ts";
 import { happenedBrief, happenedText, type Reading } from "./core/record.ts";
 import { pathOf, siteOf } from "./core/overhear.ts";
 import { heardBefore, heardFromHook } from "./record/past.ts";
@@ -944,6 +946,16 @@ switch (cmd) {
     process.exit(0);
     break;
   }
+  // The protocol from a terminal: the same two verbs as every other client (src/protocol).
+  case "look":
+  case "say":
+  case "answer":
+  case "key": {
+    const g = await gtm();
+    if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
+    process.exitCode = await terminal(g, cmd, args, { out, stdin: readStdin, harness: harnessOf(process.env), here: (await g.truth.list()).find((p) => p.dir === cwd)?.id ?? null });
+    break;
+  }
   case "happened": {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
@@ -1015,6 +1027,10 @@ switch (cmd) {
     break;
   }
   case "mcp": {
+    if (args.includes("--two")) {
+      startTwo(await gtm());
+      break;
+    }
     // From the source checkout, the agent talks to a front that reloads the tools when the code
     // changes (src/mcp/front.ts); the worker it starts is this same command. TRACT_RELOAD=off: no front.
     if (import.meta.url.endsWith(".ts") && process.env.TRACT_MCP_WORKER !== "1" && process.env.TRACT_RELOAD !== "off") {

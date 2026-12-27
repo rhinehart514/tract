@@ -63,6 +63,8 @@ export default tseslint.config(
     },
   },
   coreBoundary,
+  // The protocol is what other people build on: it imports nothing but itself (docs/adr/0036).
+  { files: ["src/protocol/**/*.ts"], rules: { "no-restricted-imports": ["error", { patterns: [{ regex: "^(?!\\./)", message: "src/protocol imports only itself." }] }] } },
   // Storage is async (Postgres, docs/adr/0011): a promise nobody awaits is a write that may not
   // have happened, or a check that's always true.
   {
