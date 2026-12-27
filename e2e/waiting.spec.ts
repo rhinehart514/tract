@@ -64,7 +64,7 @@ test("one waiting list: the same number everywhere, setup apart, and a decision 
   await page.screenshot({ path: `${RUN_DIR}waiting-cleared.png` });
 
   const state = (await (await request.get("/api/state")).json()) as { products: { waiting: number }[] };
-  await page.goto("/");
+  await page.goto("/#/waiting");
   await expect(page.getByRole("heading", { level: 2, name: `${state.products.reduce((s, p) => s + p.waiting, 0)} waiting on you` })).toBeVisible();
   await expect(page.getByRole("list", { name: "Setup" }).getByRole("listitem").first()).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-home.png` });
@@ -126,7 +126,7 @@ test("a branch row says who it sells to, what it changes and that nothing went o
   await expect(rail(page)).toBeVisible();
   await expect(page.getByRole("region", { name: "Setup" }).getByRole("button", { name: "Turn it on" })).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-phone.png`, fullPage: true });
-  await page.goto("/");
+  await page.goto("/#/waiting");
   await expect(page.getByRole("list", { name: "Products" })).toBeVisible();
   await page.screenshot({ path: `${RUN_DIR}waiting-phone-home.png`, fullPage: true });
 });

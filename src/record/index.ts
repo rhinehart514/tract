@@ -3,10 +3,10 @@
 
 import { addDays, daysFrom, localDay } from "../core/dates.ts";
 import { overheard, siteOf, type Heard } from "../core/overhear.ts";
-import { effectOf, pagesOf, changesTo, sameDaysAt, shiftsIn, together, touches, weeksOf, whereIn, type Change, type Coverage, type Effect, type Happened, type Judged, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
+import { effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
-import { changesIn } from "./git.ts";
+import { changesIn, shippedAt } from "./git.ts";
 
 // A read this old no longer says how a product is doing.
 const STALE_DAYS = 4;
@@ -89,19 +89,48 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     return [...whole, ...sums.values()];
   };
 
+  // The same question with nothing new since is the same answer: said again at once.
+  const kept = new Map<string, { of: string; h: Happened }>();
   const happened = async (o: { product: string; days?: number; pages?: string[] }): Promise<Happened> => {
+    const key = JSON.stringify([o.product, o.days ?? null, o.pages ?? null]);
+    const [n, head, sites] = await Promise.all([
+      db.one("select (select coalesce(max(id), 0) from record_readings) as r, (select coalesce(max(id), 0) from record_changes) as c"),
+      ports.repoOf(o.product).then(shippedAt),
+      ports.sitesOf(o.product),
+    ]);
+    const of = JSON.stringify([n, head, sites, today()]);
+    const had = kept.get(key);
+    if (had?.of === of) return had.h;
+    const h = await work(o, of);
+    kept.delete(key);
+    kept.set(key, { of, h });
+    for (const old of kept.keys()) if (kept.size > 40) kept.delete(old);
+    return h;
+  };
+
+  // The rows a product's answers are worked out from: read once, then every part of it is quick.
+  const loaded = new Map<string, { of: string; rows: ReturnType<typeof load> }>();
+  const load = (product: string, sites: string[], since: string, from: string) =>
+    Promise.all([
+      sites.length ? latest(from, sites) : [],
+      latest(from),
+      sites.length ? db.all("select site, source, metric, min(day) as first, max(day) as last, max(seen_at) as seen, count(distinct about) filter (where about <> '') as pages from record_readings where site in (select json_array_elements_text(?::json)) group by site, source, metric", JSON.stringify(sites)) : [],
+      ports.repoOf(product).then((r) => changesIn(r, since)),
+      db.all("select id, day, says, about, source from record_changes where product = ? and day >= ?", product, since),
+    ]);
+
+  const work = async (o: { product: string; days?: number; pages?: string[] }, of: string): Promise<Happened> => {
     const now = today();
     const back = Math.min(Math.max(o.days ?? LOOK_BACK, 7), 365);
     const since = addDays(now, -back);
     const from = addDays(since, -80);
     const sites = await ports.sitesOf(o.product);
-    const [mine, others, seen, commits, told] = await Promise.all([
-      sites.length ? latest(from, sites) : [],
-      latest(from),
-      sites.length ? db.all("select site, source, metric, min(day) as first, max(day) as last, max(seen_at) as seen, count(distinct about) filter (where about <> '') as pages from record_readings where site in (select json_array_elements_text(?::json)) group by site, source, metric", JSON.stringify(sites)) : [],
-      ports.repoOf(o.product).then((r) => changesIn(r, since)),
-      db.all("select id, day, says, about, source from record_changes where product = ? and day >= ?", o.product, since),
-    ]);
+    const key = `${o.product} ${back}`;
+    let had = loaded.get(key);
+    if (had?.of !== of) loaded.set(key, (had = { of, rows: load(o.product, sites, since, from) }));
+    // A read that failed is asked for again, not remembered.
+    had.rows.catch(() => loaded.delete(key));
+    const [mine, others, seen, commits, told] = await had.rows;
     const changes: Change[] = [...(commits ?? []), ...told.map((r) => ({ id: `r${str(r.id)}`, day: str(r.day), says: str(r.says), about: json<string[]>(r.about, []), source: str(r.source) }))]
       .filter((c) => !o.pages?.length || c.about.some((a) => touches(o.pages ?? [], a) || o.pages?.some((p) => touches([a], p))))
       .sort((a, b) => (a.day < b.day ? 1 : -1));
@@ -123,6 +152,7 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
 
     const shifts: ShiftSeen[] = [];
     const lines: Happened["lines"] = [];
+    const parts: Happened["parts"] = [];
     const pages: { source: string; metric: string; pages: Pages; breaks: string[] }[] = [];
     // Clicks can be too few to show the break that views do: a break in either is a break in both.
     const breaks = (source: string) => pages.filter((p) => p.source === source).flatMap((p) => p.breaks);
@@ -130,9 +160,16 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       const first = rs[0];
       if (!first) continue;
       const p = pagesOf(rs);
-      const whole = wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1));
+      // Asked about some pages, their own line is the one that breaks or holds.
+      const asked = o.pages?.length ? o.pages : null;
+      const whole = asked ? daysOf(p, asked, from).map((d) => ({ ...first, about: "", ...d })) : wholeOf(rs).sort((a, b) => (a.day < b.day ? -1 : 1));
       const broke = shiftsIn(whole);
       lines.push({ source: first.source, metric: first.metric, days: whole.filter((r) => r.day >= since).map((r) => ({ day: r.day, value: r.value })) });
+      if (p.first) {
+        // "Now" starts at a recent break, so what it did shows; else two weeks against the two before.
+        const recent = broke.find((s) => daysFrom(s.day, p.last) < 14)?.day ?? addDays(p.last, -13);
+        parts.push({ source: first.source, metric: first.metric, since: recent, parts: partsOf(p, recent, asked ?? [], since).slice(0, 60) });
+      }
       if (p.first) pages.push({ source: first.source, breaks: broke.map((s) => s.day), metric: first.source === "Google search" ? first.metric : `${first.metric} (${first.source})`, pages: p });
       for (const s of broke.filter((x) => x.day >= since)) {
         const beside = [...elsewhere.values()].filter((x) => x[0]?.source === s.source && x[0].metric === s.metric);
@@ -167,6 +204,13 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     const hurt = together(down);
     const waiting = together(judged.filter((j) => has(j, "too-early")).sort((a, b) => (a.day < b.day ? -1 : 1)));
 
+    const answers = new Map<string, { answer: Answer; under?: string }>();
+    for (const [answer, js] of [["waiting", waiting], ["hurt", hurt], ["seen", seenMore], ["worked", worked]] as const) for (const j of js) {
+      answers.set(j.id, { answer });
+      for (const w of j.with) answers.set(w.id, { answer, under: j.id });
+    }
+    const history = judged.map((j) => ({ id: j.id, day: j.day, says: j.says.slice(0, 160), about: j.about.slice(0, 6), because: saysOf(j).slice(0, 400), got: best(j)?.got ?? "", ask: best(j)?.ask ?? null, size: Math.max(0, size(j)), ...(answers.get(j.id) ?? { answer: "none" as const }) }));
+
     const coverage: Coverage[] = seen.map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), from: str(r.first), through: str(r.last), read: str(r.seen).slice(0, 10), pages: num(r.pages) }));
     const blind: string[] = [];
     if (commits === null) blind.push("Its git history can't be read, so changes are missing.");
@@ -179,7 +223,7 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     }
     const answered = judged.filter((j) => has(j, "up", "down", "new-pages", "no-clear-change")).length;
     return { product: o.product, today: now, sites, shifts: main, worked, seen: seenMore, hurt, waiting, unclear: answered - up.length - down.length,
-      cantTell: judged.filter((j) => has(j, "cant-tell") && !has(j, "up", "down", "new-pages", "no-clear-change")).length, changes: changes.length, judged: answered, coverage, blind, lines, weeks: o.pages?.length ? pages.map((p) => ({ metric: p.metric, weeks: weeksOf(p.pages, o.pages ?? [], since) })) : [] };
+      cantTell: judged.filter((j) => has(j, "cant-tell") && !has(j, "up", "down", "new-pages", "no-clear-change")).length, changes: changes.length, judged: answered, coverage, blind, lines, parts, history, weeks: o.pages?.length ? pages.map((p) => ({ metric: p.metric, weeks: weeksOf(p.pages, o.pages ?? [], since) })) : [] };
   };
 
   return {

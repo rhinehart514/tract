@@ -22,6 +22,9 @@ const shippingRef = async (repo: string): Promise<string> => {
   return "HEAD";
 };
 
+// The commit that's live, so an answer worked out for it can be said again.
+export const shippedAt = async (repo: string): Promise<string> => (await git(repo, ["rev-parse", await shippingRef(repo)]))?.trim() ?? "";
+
 // Null when git can't be read here: that's different from nothing having changed.
 export const changesIn = async (repo: string, since: string): Promise<Change[] | null> => {
   const ref = await shippingRef(repo);

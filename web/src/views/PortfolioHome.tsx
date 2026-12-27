@@ -26,7 +26,6 @@ import { holdDecision, isHeld, saidOf, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
 import { cn, monthDay, plural } from "@/lib/utils";
 import { fullOf, mainOf, shortOf, vouches } from "./Gate";
-import { BrokeLately } from "./HappenedView";
 import { PeopleSheet } from "./People";
 
 // How many decisions show before "more": five on a wide screen, three on a phone.
@@ -106,7 +105,7 @@ function Measured({ m }: { m: PortfolioRow["measured"] }) {
 const resultsOf = (r: PortfolioRow): { line: string; sub: string | null } =>
   r.results ? { line: r.results, sub: r.pulled ? `Pulled ${monthDay(r.pulled)}` : "By ref" } : r.pulled ? { line: "Nothing came back", sub: `Pulled ${monthDay(r.pulled)}` } : { line: "Not pulled yet", sub: null };
 
-export function PortfolioHome({ products: summaries, onOpen, onHappened, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onHappened: (product: string) => void; onStart: () => void; onSettings: () => void }) {
+export function PortfolioHome({ products: summaries, onOpen, onStart, onSettings }: { products: ProductSummary[]; onOpen: (product: string, act?: string) => void; onStart: () => void; onSettings: () => void }) {
   const wide = useMedia("(min-width: 768px)");
   const qc = useQueryClient();
   const query = useQuery({ queryKey: keys.portfolio, queryFn: api.portfolio });
@@ -213,7 +212,15 @@ export function PortfolioHome({ products: summaries, onOpen, onHappened, onStart
   const header = (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4 sm:px-6">
       <div className="min-w-0 flex-1">
-        <h1 className="text-sm font-medium text-foreground">Portfolio</h1>
+        <h1 className="text-sm font-medium text-foreground">
+          <a href="#/" className="text-muted-foreground outline-none hover:text-foreground focus-visible:underline">
+            Everything
+          </a>
+          <span className="px-1.5 text-muted-foreground" aria-hidden="true">
+            /
+          </span>
+          Waiting on you
+        </h1>
         {!wide && query.data && (
           <p className="text-xs text-muted-foreground tabular-nums">
             {count} waiting on you · {plural(productCount, "product")}
@@ -543,7 +550,6 @@ export function PortfolioHome({ products: summaries, onOpen, onHappened, onStart
       {header}
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto w-full max-w-6xl px-4 sm:px-6", wide ? "space-y-12 py-12" : "space-y-6 py-4")}>
-          <BrokeLately products={summaries} onOpen={onHappened} />
           {decisionList}
           <section aria-labelledby="products-title" className={wide ? "space-y-4" : "space-y-2"}>
             <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">

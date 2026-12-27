@@ -43,6 +43,8 @@ export interface Effect {
   times: number | null;
   // The first day the question can be answered, while it can't be.
   ask: string | null;
+  // What it came to, in a few words ("497 clicks", "12 more views a day"), when there's an answer.
+  got?: string;
 }
 
 const WINDOW = 14;
@@ -175,7 +177,7 @@ export const effectOf = (c: Pick<Change, "day" | "about">, pages: Pages, metric:
     if (all.s0 < all.n0 * 0.2 && total >= FEWEST) {
       const from = later(addDays(s.last, 1 - WINDOW), c.day);
       const now = round(sum(s.touched, from, s.last) / span(from, s.last));
-      return { metric, verdict: "new-pages", before: round(all.s0 / all.n0), after: now, times: null, ask: null, says: `Almost nothing before; ${total} ${metric} in the ${span(c.day, s.last)} days since, ${now} a day lately.` };
+      return { metric, verdict: "new-pages", before: round(all.s0 / all.n0), after: now, times: null, ask: null, got: `${total.toLocaleString("en-US")} ${metric}`, says: `Almost nothing before; ${total} ${metric} in the ${span(c.day, s.last)} days since, ${now} a day lately.` };
     }
   }
 
@@ -212,7 +214,7 @@ export const effectOf = (c: Pick<Change, "day" | "about">, pages: Pages, metric:
   const clear = Math.abs(m.l) / Math.max(counts, usual) >= CLEAR && Math.abs(Math.exp(m.l) - 1) >= SMALLEST_MOVE && Math.sign(own) === Math.sign(m.l) && Math.abs(own) >= 0.1;
   const against = ` (the rest of the site: ${round(m.c0 / m.n0)} to ${round(m.c1 / m.n1)})`;
   if (!clear) return { ...rates, verdict: "no-clear-change", says: `${moved}${against}: not clearly more than these pages do anyway.` };
-  return { ...rates, verdict: m.l > 0 ? "up" : "down", says: `${moved}${against}.` };
+  return { ...rates, verdict: m.l > 0 ? "up" : "down", got: `${round(Math.abs(after - before))} ${after > before ? "more" : "fewer"} ${metric} a day`, says: `${moved}${against}.` };
 };
 
 // A day the whole site's number broke from what it had been doing.
@@ -265,6 +267,54 @@ export interface Where {
   after: number;
 }
 const PARTS = 4;
+// The parts of a site, or of one part of it, by how many see them now and just before: what a site
+// looks like from outside. `day`: when "now" starts. Biggest first, before or now.
+export interface Part {
+  about: string;
+  // How many pages it stands for.
+  pages: number;
+  before: number;
+  now: number;
+  // The biggest ones carry their line.
+  days?: { day: string; value: number }[];
+}
+const LINED = 8;
+export const partsOf = (pages: Pages, day: string, within: readonly string[] = [], since = ""): Part[] => {
+  if (!pages.first) return [];
+  const has = within.length ? matcher(within) : null;
+  const parts = new Map<string, { b: number; a: number; n: number; one: string }>();
+  const from = later(addDays(day, -WINDOW), pages.first);
+  for (const [path, days] of pages.by) {
+    if (has && !has(path)) continue;
+    const at = path.indexOf("/", 1);
+    const key = has || at < 0 ? path : `${path.slice(0, at)}/*`;
+    const p = parts.get(key) ?? { b: 0, a: 0, n: 0, one: path };
+    p.b += sum(days, from, addDays(day, -1));
+    p.a += sum(days, day, pages.last);
+    p.n++;
+    parts.set(key, p);
+  }
+  // A folder and the page that opens it ("/rats" and "/rats/…") are one part to a person.
+  for (const [key, p] of [...parts]) {
+    const door = key.slice(0, -2);
+    const front = key.endsWith("/*") ? parts.get(door) : undefined;
+    if (!front) continue;
+    parts.delete(door);
+    parts.delete(key);
+    parts.set(`${door},${key}`, { b: p.b + front.b, a: p.a + front.a, n: p.n + front.n, one: "" });
+  }
+  const [nb, na] = [Math.max(1, span(from, addDays(day, -1))), Math.max(1, span(day, pages.last))];
+  return [...parts].map(([about, p]) => ({ about: p.n === 1 ? p.one : about, pages: p.n, before: round(p.b / nb), now: round(p.a / na) })).filter((p) => p.before + p.now > 0).sort((x, y) => Math.max(y.before, y.now) - Math.max(x.before, x.now)).map((p, i) => (i < LINED ? { ...p, days: daysOf(pages, p.about.split(","), since) } : p));
+};
+// One line a day for some of the pages.
+export const daysOf = (pages: Pages, about: readonly string[], since: string): { day: string; value: number }[] => {
+  const s = split(pages, about);
+  if (!s) return [];
+  const out: { day: string; value: number }[] = [];
+  for (let d = later(since, s.first); d <= s.last; d = addDays(d, 1)) out.push({ day: d, value: s.touched.get(d) ?? 0 });
+  return out;
+};
+
 export const weeksOf = (pages: Pages, about: readonly string[], since: string): { from: string; days: number; value: number }[] => {
   const s = split(pages, about);
   if (!s) return [];
@@ -364,6 +414,23 @@ export const changesTo = (where: readonly Where[], changes: readonly Change[]): 
   return changes.map((c) => ({ c, w: weight(c) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w).map((x) => x.c);
 };
 
+export const ANSWERS = ["worked", "seen", "hurt", "waiting", "none"] as const;
+export type Answer = (typeof ANSWERS)[number];
+
+export interface Told {
+  id: string;
+  day: string;
+  says: string;
+  about: string[];
+  answer: Answer;
+  because: string;
+  got: string;
+  ask: string | null;
+  // How big the difference was, to put the biggest first.
+  size: number;
+  under?: string;
+}
+
 export interface Happened {
   product: string;
   today: string;
@@ -385,7 +452,12 @@ export interface Happened {
   // What isn't being read, in words.
   blind: string[];
   // With pages asked for: what they brought in, by week, oldest first.
-  // Each number for the whole site, day by day: the line the changes are drawn on.
+  // The parts of the site (or of the pages asked for), before and now, by source and metric.
+  parts: { source: string; metric: string; since: string; parts: Part[] }[];
+  // Every change to a known page, newest first, with the answer it got.
+  // `because`: the numbers in a sentence. `under`: it shares the answer of that change, to the same pages.
+  history: Told[];
+  // Each number for the whole site (or the pages asked for), day by day: the line the changes are drawn on.
   lines: { source: string; metric: string; days: { day: string; value: number }[] }[];
   weeks: { metric: string; weeks: { from: string; days: number; value: number }[] }[];
 }

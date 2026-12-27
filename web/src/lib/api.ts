@@ -168,7 +168,7 @@ export const api = {
   connectors: (product: string, refresh = false): Promise<Connector[]> => call(r.products[":product"].connectors.$get({ param: { product }, query: refresh ? { refresh: "1" } : {} })),
   connect: (product: string, name: string, on: boolean): Promise<Connector[]> => call(r.products[":product"].connectors.$post({ param: { product }, json: { name, on } })),
 
-  happened: (product: string): Promise<Happened> => call(r.products[":product"].happened.$get({ param: { product } })),
+  happened: (product: string, pages?: string): Promise<Happened> => call(r.products[":product"].happened.$get({ param: { product }, query: pages ? { pages } : {} })),
   portfolio: (): Promise<Portfolio> => call(r.portfolio.$get()),
   // One product's row, decisions and menu line, after a change to that product only.
   portfolioRow: (product: string): Promise<{ row: PortfolioRow | null; source: DecisionSource | null; summary: ProductSummary }> => call(r.portfolio[":product"].$get({ param: { product } })),

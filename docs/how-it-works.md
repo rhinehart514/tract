@@ -64,8 +64,9 @@ The npm package ships compiled JavaScript (`pnpm build:node`, from `scripts/buil
 built app (`dist/web`), because Node won't run TypeScript from inside `node_modules`. `bin/tract.mjs` runs the
 sources when they're there and the compiled files otherwise.
 
-Open **Tract** from Applications (or Spotlight). It opens on the portfolio home: what to decide first across every
-product, over a table of them. The product menu at the top left switches products, starts another one and opens Settings.
+Open **Tract** from Applications (or Spotlight). It opens on what happened to every product: each one's
+numbers as a line, what was done, and what came of it. Click a name to go in, Esc to come out. What waits on
+you is one click away, at the top right. The product menu at the top left switches products, starts another one and opens Settings.
 
 In Claude Code, inside any product repo:
 

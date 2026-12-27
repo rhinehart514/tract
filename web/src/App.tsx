@@ -2,7 +2,7 @@
 // then the products. Each product, with how many things wait on you (tabs on narrow screens, a menu
 // over the canvas on wide ones), has its one view. Settings (tools, you, rules) and starting a
 // product open as sheets. Everything has an address (#/, #/p/<product>[/b/<card>], each with an
-// optional /s/settings|start|happened), so Back works and links from Claude open the exact card.
+// optional /s/settings|start), so Back works and links from Claude open the exact card.
 
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, ChevronDown, FileX, LayoutList, Plus, Settings } from "lucide-react";
@@ -22,9 +22,9 @@ import { useWorkspace } from "@/hooks/useWorkspace";
 import { api, detailOf } from "@/lib/api";
 import { heldDecisions, heldIn, isHeld, settled, useHeld } from "@/lib/held";
 import { keys } from "@/lib/queries";
-import { addressOf, historyStep, linkOf, NO_VIEW, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type SheetId } from "@/lib/route";
+import { addressOf, historyStep, isHome, linkOf, NO_VIEW, placeAddress, placeOf, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type Place, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
-import { HappenedView } from "@/views/HappenedView";
+import { Now } from "@/now/Now";
 import { PortfolioHome } from "@/views/PortfolioHome";
 import { ProductView } from "@/views/ProductView";
 import { ProductViewSkeleton } from "@/views/board/parts";
@@ -47,6 +47,10 @@ export function App() {
   const [sheet, setSheet] = useState<SheetId | null>(() => sheetOf(window.location.hash));
   const sheetPushed = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => linkOf(window.location.hash)?.block ?? null);
+  // Where you stand on the home: everything, a product, some of its pages; or the list of what needs a yes.
+  const [homeAt, setHomeAt] = useState(() => (isHome(window.location.hash) ? window.location.hash : "#/"));
+  const place = useMemo(() => placeOf(homeAt), [homeAt]);
+  const waiting = homeAt.startsWith("#/waiting");
   // What the product's panels show (its tab, the open waiting item, the look list): in the address too.
   const [view, setView] = useState<PanelView>(() => viewOf(window.location.hash));
   const onView = useCallback((v: PanelView) => setView((was) => (sameView(was, v) ? was : v)), []);
@@ -78,13 +82,14 @@ export function App() {
       setPicked(l?.product ?? null);
       setSelected(l?.block ?? null);
       onView(viewOf(window.location.hash));
+      setHomeAt(isHome(window.location.hash) ? window.location.hash : "#/");
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, [onView]);
 
   // The address follows what you're looking at; opening a card or a sheet adds a step, so Back closes it.
-  const address = addressOf(product, selected, sheet, view);
+  const address = product === null && sheet === null ? homeAt : addressOf(product, selected, sheet, view);
   useEffect(() => {
     if (!state) return;
     const step = historyStep(window.location.hash, address, sheetPushed.current);
@@ -106,14 +111,12 @@ export function App() {
     setView(NO_VIEW);
     setAct(decision ? { product: id, id: decision } : null);
   }, []);
-  const openHappened = useCallback(
-    (id: string) => {
-      goProduct(id);
-      setSheet("happened");
-    },
-    [goProduct],
-  );
+  // To a place on the home: a step in the browser's history, so Back comes out again.
+  const go = useCallback((to: Place) => {
+    window.location.hash = placeAddress(to);
+  }, []);
   const goHome = useCallback(() => {
+    setHomeAt("#/");
     setPicked(null);
     setSelected(null);
     setSheet(null);
@@ -218,7 +221,7 @@ export function App() {
           </MenuItem>
         ))}
         <MenuSeparator />
-        <MenuItem onClick={() => setSheet("happened")}>
+        <MenuItem onClick={() => go(product ? { product, at: null } : null)}>
           <ChartLine /> What happened
         </MenuItem>
         <MenuItem onClick={() => setSheet("start")}>
@@ -249,7 +252,11 @@ export function App() {
           <StartView first onStarted={opened} />
         </main>
       ) : product === null ? (
-        <PortfolioHome products={state.products} onOpen={goProduct} onHappened={openHappened} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
+        waiting ? (
+          <PortfolioHome products={state.products} onOpen={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
+        ) : (
+          <Now products={state.products} place={place} onPlace={go} onBoard={goProduct} onStart={() => setSheet("start")} onSettings={() => setSheet("settings")} />
+        )
       ) : broken ? (
         <Recovery
           key={broken.id}
@@ -274,9 +281,8 @@ export function App() {
         </ErrorBoundary>
       )}
 
-      {state && (ws || broken || product === null || sheet === "happened") && (
-        <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className={sheet === "happened" ? "max-w-3xl" : "max-w-xl"}>
-          {sheet === "happened" && product && <HappenedView product={product} />}
+      {state && (ws || broken || product === null) && (
+        <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className="max-w-xl">
           {sheet === "start" && <StartView first={false} onStarted={opened} />}
           {sheet === "settings" && (
             <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>

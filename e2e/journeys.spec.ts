@@ -301,12 +301,12 @@ test("coming back after a while: the catch-up pass until you finish it, then the
   await db.close();
 });
 
-test("the app opens on the portfolio home: one count, ranked decisions, rows that open products, Back comes home", async ({ page, request }) => {
+test("what waits on you, across products: one count, ranked decisions, rows that open products, Back comes back", async ({ page, request }) => {
   const state = (await (await request.get("/api/state")).json()) as { products: { id: string; waiting: number }[] };
   const total = state.products.reduce((n, p) => n + p.waiting, 0);
-  await page.goto("/");
-  await expect(page).toHaveURL(/#\/$/);
-  // One count: the home's heading says what the product menu's numbers add up to.
+  await page.goto("/#/waiting");
+  await expect(page).toHaveURL(/#\/waiting$/);
+  // One count: its heading says what the product menu's numbers add up to.
   await expect(page.getByRole("heading", { level: 2, name: total ? new RegExp(`^${total} waiting on you$`) : "Nothing waits on you" })).toBeVisible();
   const decisions = page.getByRole("list", { name: "Decisions, first things first" });
   await expect(decisions.getByRole("listitem").first()).toBeVisible();
@@ -323,6 +323,10 @@ test("the app opens on the portfolio home: one count, ranked decisions, rows tha
   if (total) await expect(home).toContainText(String(total));
   await home.click();
   await expect(page).toHaveURL(/#\/$/);
+  if (!total) return;
+  // The home says how many wait, and goes to them.
+  await page.getByRole("button", { name: `${total} waiting on you` }).click();
+  await expect(page).toHaveURL(/#\/waiting$/);
   // J moves to the next decision; Enter acts on it, on its product's board when it needs one.
   const second = decisions.getByRole("listitem").nth(1);
   if (await second.count()) {
@@ -346,7 +350,7 @@ test("deep links still open a product and its card, not the home", async ({ page
 
 test("on a phone the home is the decisions as cards, then the products", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/#/waiting");
   await expect(page.getByText(/^\d+ waiting on you · \d+ products?$/)).toBeVisible();
   await expect(page.getByRole("list", { name: "Decisions, first things first" }).getByRole("button").first()).toBeVisible();
   await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /Strelva/ }).click();
