@@ -121,9 +121,11 @@ const series = (s) => {
   return [`${s.label}: ${round(last[1])} on ${day(last[0])}, the last day read.`, ...s.breaks.map((b) => b.says), missed ? `${missed} days weren't read, so nobody knows what they were.` : "", old > 5 ? `That's ${old} days old.` : "", s.judged ? "" : `Filed by ${s.from.name}, and not used to say whether a change worked.`].filter(Boolean).join(" ");
 };
 const rest = (t) => [...(t.values ?? []).map(value), ...(t.series ?? []).map(series)].join("\n");
-const plan = (p) => `${p.shows}\n\n${p.undo ? `To undo it: ${p.undo}` : "It can't be undone."}`;
+// A plan is somebody else's words: marks that would hide some of it or turn it round are shown as what they are.
+const plan = (p) => `${p.shows}\n\n${p.undo ? `To undo it: ${p.undo}` : "It can't be undone."}`.replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n\t]/gu, "\uFFFD");
 
-// The log keeps it as it was written; this is only for the ear.
+// The log keeps it as it was written; this is only for the ear, and leaves out what an ear has no use for.
+// It's never what a yes rests on: that's `exactly`, below.
 const names = (s) => { try { s = decodeURIComponent(s); } catch { /* as written */ } return s.replace(/[-_]+/g, " "); };
 const spoken = (s) => s
   .replace(/https?:\/\/([^\s/]+)\S*/g, (_, h) => `a page at ${h.replaceAll(".", " dot ")}`)
@@ -131,8 +133,34 @@ const spoken = (s) => s
   .replace(/(^|[\s(])\/([\w%-]+(?:\/[\w%-]+)*)(\/\*)?/g, (_, b, p, all) => `${b}${all ? `everything under ${names(p)}` : `the ${names(p.split("/").at(-1))} page`}`)
   .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b(?!:\d)/g, (_, m, d) => `${MONTHS.find((x) => x.startsWith(m))} ${nth(Number(d))}`)
   .replace(/\b\d{4}-\d\d-\d\d\b/g, day)
-  .replace(/\$(\d[\d,]*)(?:\.(\d\d))?/g, (_, n, c) => `${n} ${n === "1" ? "dollar" : "dollars"}${c && c !== "00" ? ` and ${Number(c)} cents` : ""}`)
+  .replace(/\$(\d[\d,]*)(\.\d+)?/g, (_, n, c) => (c?.length === 3 ? `${n} ${n === "1" ? "dollar" : "dollars"}${c === ".00" ? "" : ` and ${Number(c.slice(1))} cents`}` : `${n}${c ?? ""} ${n === "1" && !c ? "dollar" : "dollars"}`))
   .replace(/%/g, " percent").replace(/[“”"`*]/g, "").replace(/[’‘]/g, "'").replace(/\s[—–]\s/g, ", ").replace(/([^.!?:;,\n])\s*\n+/g, "$1.\n");
+
+// All of it, for a yes to rest on. Read once, left to right: each piece is put into words that mean the
+// same, or its marks are named. The last piece takes any character there is, so nothing can go missing.
+const MARKS = { "{": "open brace", "}": "close brace", "(": "open paren", ")": "close paren", "[": "open bracket", "]": "close bracket", "<": "less than", ">": "greater than", "=": "equals", ";": "semicolon", ":": "colon", "/": "slash", "\\": "backslash", ".": "dot", ",": "comma", "|": "bar", "&": "and", "*": "star", "+": "plus", "-": "dash", "–": "dash", "—": "dash", "−": "minus", _: "underscore", "#": "hash", "@": "at", "!": "bang", "?": "question mark", "…": "dot dot dot", '"': "quote", "“": "quote", "”": "end quote", "'": "single quote", "‘": "single quote", "’": "single quote", "`": "backtick", $: "dollar", "€": "euro", "£": "pound", "%": "percent", "^": "caret", "~": "tilde", "≥": "greater than or equal to", "≤": "less than or equal to", "≠": "not equal to", "→": "arrow", "×": "times", "•": "bullet", "\uFFFD": "a mark that can't be read" };
+const mark = (c) => MARKS[c] ?? (/[\p{L}\p{N}\p{M}]/u.test(c) ? c : /\p{Extended_Pictographic}/u.test(c) ? `emoji ${c}` : `the character ${[...c.codePointAt(0).toString(16)].join(" ")}`);
+const spell = (s) => ` ${s.replace(/[^\p{L}\p{N}\p{M}\s]/gu, (c) => ` ${mark(c)} `)} `;
+const PIECES = [
+  [/\s+/yu, (m) => (m[0].includes("\n") ? "\n" : " ")],
+  [/\$(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?![\p{L}\p{N}]|[.,]\d)/yu, (m) => ` ${m[1].replace(/,/g, "")}${m[2] ?? ""} ${m[1] === "1" && !m[2] ? "dollar" : "dollars"} `],
+  // Paths, files, addresses and names_like_this: every mark in them counts.
+  [/[\p{L}\p{N}\p{M}._~:/?#@!$&*+=%\\^-]*[\p{L}\p{N}\p{M}/_~#@$&*+=%\\^-]/yu, (m) => (/[/\\@_]|[\p{L}\p{N}]\.\p{L}|^\.\p{L}/u.test(m[0]) ? spell(m[0]) : null)],
+  [/(?<![\p{L}\p{N})\]])[-−](?=[$\d])/yu, () => " minus "],
+  [/(\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![,\d])|\d+(?:[.:]\d+)*)(%?)/yu, (m) => m[1].replace(/,/g, "") + (m[2] ? " percent " : "")],
+  [/\p{L}[\p{L}\p{M}\p{N}]*(?:['’-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/yu, (m) => m[0].replace(/’/g, "'")],
+  [/(?<=\S)[.,;:!?]+(?=[\s"”'’)\]}*]|$)/yu, (m) => m[0]],
+  [/[\s\S]/yu, (m) => ` ${mark(m[0])} `],
+];
+const exactly = (s) => {
+  let out = "";
+  for (let i = 0; i < s.length; ) for (const [re, said] of PIECES) {
+    re.lastIndex = i;
+    const m = re.exec(s), got = m && said(m);
+    if (got !== null) { out += got; i += m[0].length; break; }
+  }
+  return out.replace(/ +/g, " ").replace(/ ([.,;:!?])/g, "$1").replace(/([^.!?:\n]) ?(\n|$)/g, "$1.$2");
+};
 
 // ---- what somebody meant. Unclear is asked again: it's never taken for a yes.
 const all = (list) => new RegExp(`^(?:(?:ok|okay|um|uh|well) )?(?:${list})(?: (?:${list}|please|thanks|thank you))*$`);
@@ -177,7 +205,7 @@ const arrive = async (to, q = {}) => {
   const here = seen.groups.filter((g) => g.total).slice(0, 4).map((g) => `${g.label}, ${g.total}`).join("; ");
   return `${line(seen.thing)}${here ? ` Here: ${here}.` : ""}`;
 };
-const one = (t, before = "") => { told = 0; asked = null; return `${before}${line(t)}${t.waits ? " Say read it all to hear what a yes covers." : ""}`; };
+const one = (t, before = "") => { told = 0; asked = null; return `${before}${line(t)}${!at && t.at.includes("/") ? ` In ${spaceOf(t.at)}.` : ""}${t.waits ? " Say read it all to hear what a yes covers." : ""}`; };
 const after = (r) => {
   if (r.was === "waiting") return readPlan({ at: r.at, plan: r.plan, digest: r.digest }, r.plan.shows.split("\n")[0], "It's waiting for a yes. ");
   if (r.was === "stale" && r.now.waits) return readPlan({ at: r.now.at, ...r.now.waits }, r.now.name, "It changed since I read it, so nothing was answered. ");
@@ -209,10 +237,16 @@ const answer = async ([is, what]) => {
     case "yes": case "no": return t?.waits ? "I haven't read you all of it yet. Say read it all first." : `Nothing I've read you needs a ${is}.`;
     case "happened": return arrive(at);
     case "waiting": {
-      const s = await look({ at, limit: 50 }), g = s.groups.find((x) => x.things.some((y) => y.waits));
+      // The whole product, then everything: "nothing" has to be true wherever somebody is.
+      const open = (s) => s.groups.find((x) => x.things.some((y) => y.waits));
+      let s = await look({ at: at.split("/")[0], limit: 50 });
+      if (!open(s) && s.thing.at) s = await look({ limit: 50 });
+      // Some of what waits can't be answered from here (it's finished in Tract), and still waits.
+      const g = open(s) ?? s.groups.find((x) => x.things.some((y) => y.at.includes("/") && y.state?.tone === "wait"));
       if (!g) return "Nothing is waiting for a yes.";
-      seen = s; items = g.things; on = 0;
-      return one(items[0], `${g.label}: ${g.total}. First: `);
+      if (s.thing.at !== at) been.push(at);
+      seen = s; at = s.thing.at; items = g.things; on = 0;
+      return one(items[0], `${open(s) ? "" : "Nothing is waiting for a yes. Still open: "}${g.label}${at ? ` in ${s.thing.name}` : ""}: ${g.total}. First: `);
     }
     case "next": return !seen ? arrive(at) : items[on + 1] ? one(items[++on]) : "That's the last one.";
     case "back": {
@@ -263,7 +297,8 @@ let turn = 0;
 const speak = (words) => {
   const what = asked;
   if (!voice || !$("loud").checked) return heardAll(what);
-  const mine = ++turn, parts = spoken(words).split(/\n+/).filter((x) => x.trim());
+  // Anything that's about to be answered is read whole.
+  const mine = ++turn, parts = (what ? exactly : spoken)(words).split(/\n+/).filter((x) => x.trim());
   // A line at a time: some browsers cut one long reading off part way.
   const next = () => {
     if (mine !== turn) return;

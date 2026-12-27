@@ -5,7 +5,7 @@
 
 import { newId, partsOfAddress, Refused, type Client } from "./client.ts";
 import type { Address, Can, Look, Plan, Receipt, Seen, Statement, Thing } from "./types.ts";
-import { planWords, thingWords } from "./words.ts";
+import { placeOf, planWords, thingWords } from "./words.ts";
 
 // ---- Words to say out loud ---------------------------------------------------------------------
 
@@ -29,8 +29,10 @@ const SHORT: [RegExp, string][] = [
   [/\bmin\.(?=\s)/gi, "minutes"],
   [/\s*&\s*/g, " and "],
   [/\s*(?:→|->)\s*/g, " to "],
-  [/≥\s*/g, "at least "],
-  [/≤\s*/g, "at most "],
+  [/\s*(?:≥|>=)\s*/g, " at least "],
+  [/\s*(?:≤|<=)\s*/g, " at most "],
+  [/(?<=\S)\s+>\s+(?=\S)/g, " over "],
+  [/(?<=\S)\s+<\s+(?=\S)/g, " under "],
   [/[~≈]\s*(?=\d)/g, "about "],
   [/✓|✔|✅/g, " yes, "],
   [/✗|✘|❌/g, " no, "],
@@ -63,15 +65,72 @@ const fileSaid = (path: string): string => {
   const [, stem = "", ext = ""] = /^(.*)\.(\w+)$/.exec(parts.at(-1) ?? "") ?? [];
   return `the file ${stem ? `${names(stem.replace(/\./g, " dot "))} dot ${letters(ext)}` : letters(ext)}${parts.length > 1 ? `, in ${parts.slice(0, -1).map(names).join(", ")},` : ""}`;
 };
-const MARKS: Record<string, string> = { "{": "open brace", "}": "close brace", "(": "open paren", ")": "close paren", "[": "open bracket", "]": "close bracket", "<": "less than", ">": "greater than", "=": "equals", ";": "semicolon", ":": "colon", "/": "slash", "\\": "backslash", ".": "dot", ",": "comma", "|": "bar", "&": "and", "*": "star", "+": "plus", "-": "dash", "_": "underscore", "#": "hash", "@": "at", "!": "bang", "?": "question mark", '"': "quote", "'": "single quote", "`": "backtick", $: "dollar", "%": "percent", "^": "caret", "~": "tilde" };
-const spelled = (code: string) => code.replace(/[^\p{L}\p{N}\s]/gu, (c) => ` ${MARKS[c] ?? c} `).replace(/[^\S\n]+/g, " ").trim();
+const MARKS: Record<string, string> = { "{": "open brace", "}": "close brace", "(": "open paren", ")": "close paren", "[": "open bracket", "]": "close bracket", "<": "less than", ">": "greater than", "=": "equals", ";": "semicolon", ":": "colon", "/": "slash", "\\": "backslash", ".": "dot", ",": "comma", "|": "bar", "&": "and", "*": "star", "+": "plus", "-": "dash", "–": "dash", "—": "dash", "−": "minus", "_": "underscore", "#": "hash", "@": "at", "!": "bang", "?": "question mark", "…": "dot dot dot", '"': "quote", "“": "quote", "”": "end quote", "'": "single quote", "‘": "single quote", "’": "single quote", "`": "backtick", $: "dollar", "€": "euro", "£": "pound", "¢": "cent", "%": "percent", "^": "caret", "~": "tilde", "≥": "greater than or equal to", "≤": "less than or equal to", "≠": "not equal to", "≈": "about", "→": "arrow", "×": "times", "÷": "divided by", "±": "plus or minus", "°": "degrees", "•": "bullet", "·": "middle dot", "✓": "check mark", "✔": "check mark", "✅": "check mark", "✗": "cross", "✘": "cross", "❌": "cross", "©": "copyright", "®": "registered", "™": "trademark", "\uFFFD": "a mark that can't be read" };
+// Any mark has something to say for itself, down to its number.
+const markSaid = (c: string): string => MARKS[c] ?? (/[\p{L}\p{N}\p{M}]/u.test(c) ? c : /\p{Extended_Pictographic}/u.test(c) ? `emoji ${c}` : /\p{C}/u.test(c) ? "a hidden mark" : `the character ${[...(c.codePointAt(0) ?? 0).toString(16).toUpperCase()].join(" ")}`);
+const ID = /\b(?:(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,}|(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{16,})\b/g;
+const lettered = (s: string) => s.replace(ID, (m) => [...m].map((c) => (/[A-Z]/.test(c) ? `capital ${c}` : c)).join(" "));
+const spelled = (code: string) => lettered(code).replace(/[^\p{L}\p{N}\p{M}\s]/gu, (c) => ` ${markSaid(c)} `).replace(/[^\S\n]+/g, " ").trim();
+
+// ---- Every word and mark of it, for a yes to rest on. It's read once, left to right, and each piece
+// is either put into words that mean the same or named, so there's no way for one to go missing: the
+// last piece takes any character there is. A piece can pass (null), or take only the start of what it
+// matched (the number).
+type Piece = [RegExp, (m: RegExpExecArray, now: Date) => string | [string, number] | null];
+const sayAll = (s: string) => ` ${s} `;
+const PIECES: Piece[] = [
+  [/[^\S\n]+/yu, () => " "],
+  [/\n/yu, () => "\n"],
+  // Already in words: code.
+  [/\uE000\d+\uE001/yu, (m) => sayAll(m[0])],
+  [/((?<![\p{L}\p{N})\]])[-−])?([$€£])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:(k|K|m|M|B|bn)|\s(thousand|million|billion))?(?:\/(mo|month|yr|year|wk|week|day|hr|hour|user|seat))?(?![\p{L}\p{N}]|[.,]\d)/yu, (m) => {
+    const [, minus, coin = "", n = "", part, size, sized, per] = m;
+    const [one, more, small] = COINS[coin] ?? ["", "", ""];
+    const whole = n.replace(/,/g, "");
+    const big = sized ?? (size ? SIZES[size] : "");
+    const cents = part?.length === 2 ? Number(part) : 0;
+    const smalls = `${cents} ${cents === 1 ? small : small === "penny" ? "pence" : `${small}s`}`;
+    const said = big ? `${whole}${part ? `.${part}` : ""} ${big} ${more}` : part && part.length !== 2 ? `${whole}.${part} ${more}` : cents && whole === "0" ? smalls : `${whole} ${whole === "1" ? one : more}${cents ? ` and ${smalls}` : ""}`;
+    return sayAll(`${minus ? "minus " : ""}${said}${per ? ` a ${PER[per] ?? per}` : ""}`);
+  }],
+  [/(?<![\p{L}\p{N}.-])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\p{L}\p{N}]|[-.:/]\d)/yu, (m, now) => sayAll(daySaid(Number(m[1]), Number(m[2]), Number(m[3]), now))],
+  [/(?<![\p{L}\p{N}])(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) (\d{1,2})(?![\p{L}\p{N}]|[-–.:/]\d)/yu, (m) => sayAll(`${monthOf(m[1] ?? "")} ${nth(Number(m[2]))}`)],
+  // Paths, files, web and email addresses, names_like_this: every mark in them counts.
+  [/[\p{L}\p{N}\p{M}._~:/?#@!$&*+=%\\^-]+/yu, (m) => {
+    const all = m[0].replace(/[.,;:!?]+$/, "");
+    return /[/\\@_]|[\p{L}\p{N}]\.\p{L}|^\.\p{L}/u.test(all) && !/^(?:e\.g|i\.e|a\.m|p\.m)$/i.test(all) ? [sayAll(spelled(all).replace(/ colon slash slash /g, ", ")), all.length] : null;
+  }],
+  [/(?<![\p{L}\p{N}])[A-Za-z0-9]{7,}(?![\p{L}\p{N}])/yu, (m) => ((s) => (s === m[0] ? null : sayAll(s)))(lettered(m[0]))],
+  [/((?<![\p{L}\p{N})\]%])[-−])?(\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![,\d])|\d+(?:[.:]\d+)*)(\s?%)?/yu, (m) => `${m[1] ? " minus " : ""}${(m[2] ?? "").replace(/,/g, "")}${m[3] ? " percent " : ""}`],
+  [/>=|<=|!==?|===?|=>|->|~(?=\d)/yu, (m) => sayAll({ ">=": "greater than or equal to", "<=": "less than or equal to", "!=": "not equal to", "!==": "not equal to", "==": "equals equals", "===": "equals equals equals", "=>": "arrow", "->": "arrow", "~": "about" }[m[0]] ?? spelled(m[0]))],
+  [/\p{L}[\p{L}\p{M}\p{N}]*(?:['’-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/yu, (m) => m[0].replace(/’/g, "'")],
+  // The end of a sentence or a clause is heard as the pause it is.
+  [/(?<=\S)[.,;:!?]+(?=[\s"”'’)\]}*]|$)/yu, (m) => m[0]],
+  [/[\s\S]/yu, (m) => sayAll(markSaid(m[0]))],
+];
+const every = (text: string, now: Date): string => {
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    for (const [re, said] of PIECES) {
+      re.lastIndex = i;
+      const m = re.exec(text);
+      const got = m && said(m, now);
+      if (got === null) continue;
+      out += typeof got === "string" ? got : got[0];
+      i += typeof got === "string" ? (m?.[0].length ?? 1) : got[1];
+      break;
+    }
+  }
+  return out;
+};
+
 // Strict on purpose: a sentence taken for code would be left out.
 const isCode = (l: string) => /[{};]\s*$|=>|[=!]==|^\s*<\/?[a-z][^>]*>|^\s*(?:const|let|var) [\w{[].*=|^\s*import .*["']|^\s*export (?:const|default|function|type|interface)\b|^\s*(?:function|def) \w+\(|^\s*(?:if|for|while) ?\(|^\s*[+-]{1,3}\s*[<{]|^\s*[\w.]+\([^)]*\)\s*$/.test(l);
 const LONG_QUOTE = 40;
 
 export interface Aloud {
   now?: Date;
-  // Nothing held back: code spelled out, long quotes and addresses in full. What a yes has to rest on.
+  // Nothing held back: every word and every mark is said, code and addresses too. What a yes rests on.
   all?: boolean;
 }
 export interface Spoken {
@@ -91,9 +150,12 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
     const n = words.split("\n").length;
     return keep(`There's code here, ${n === 1 ? "1 line" : `${n} lines`}. Say read it all to hear it.`);
   };
-  let s = text.replace(/\r\n?/g, "\n").replace(/[\uE000\uE001]/g, "").replace(/[^\P{Cc}\n]|\p{Bidi_Control}|\uFFFD/gu, " ");
+  // Newest first: something kept can hold something kept before it.
+  const whole = (x: string) => kept.reduceRight((y, k, i) => y.replaceAll(`\uE000${i}\uE001`, () => k), x);
+  let s = text.replace(/\r\n?/g, "\n").replace(/[\uE000\uE001]/g, "\uFFFD");
+  if (!o.all) s = s.replace(/[^\P{Cc}\n]|\p{Bidi_Control}|\uFFFD/gu, " ");
 
-  s = s.replace(/^\s*```[^\n]*\n([\s\S]*?)(?:\n\s*```\s*$|$(?![\s\S]))/gm, (_, c: string) => `\n${code(c)}\n`);
+  s = s.replace(/^\s*```([^\n]*)\n([\s\S]*?)(?:\n\s*```\s*$|$(?![\s\S]))/gm, (_, kind: string, c: string) => `\n${o.all && kind.trim() ? `${keep(`Marked ${spelled(kind)}.`)} ` : ""}${code(c)}\n`);
   const lines: string[] = [];
   for (let run: string[] = [], all = [...s.split("\n"), ""], i = 0; i < all.length; i++) {
     const l = all[i] ?? "";
@@ -104,13 +166,23 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
       lines.push(l);
     }
   }
-  s = lines.join("\n").replace(/`([^`\n]+)`/g, (_, c: string) => (/[{}();=<>]/.test(c) ? code(c) : c));
+  s = lines.join("\n");
+  if (o.all) {
+    const say = whole(every(s, now))
+      .split("\n")
+      .map((l) => l.replace(/\s+/g, " ").replace(/ ([.,;:!?])/g, "$1").trim())
+      .filter(Boolean)
+      .map((l) => (/[.!?:]$/.test(l) ? l : `${l}.`))
+      .map((l) => l.replace(/(^|[.!?] )(\p{Ll})/gu, (_, b: string, c: string) => b + c.toUpperCase()))
+      .join("\n");
+    return { say, held };
+  }
+  s = s.replace(/`([^`\n]+)`/g, (_, c: string) => (/[{}();=<>]/.test(c) ? code(c) : c));
 
   s = s.replace(/“([^”]+)”|"([^"\n]+)"/g, (_, a?: string, b?: string) => {
     const q = (a ?? b ?? "").trim();
     const words = q.split(/\s+/);
     if (words.length <= LONG_QUOTE) return q;
-    if (o.all) return `Quote: ${q}${/[.?!…]$/.test(q) ? "" : "."} End of quote.`;
     held.push({ what: "quote", words: q });
     return `A quote of ${words.length} words that starts: ${words.slice(0, 8).join(" ")}. Say read it all to hear the rest.`;
   });
@@ -120,14 +192,14 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
   s = s.replace(/\bhttps?:\/\/([^\s/?#)\]]+)([^\s)\]]*)/gi, (_, host: string, rest: string) => {
     const tail = /[.,;:!?]+$/.exec(rest)?.[0] ?? "";
     const path = rest.slice(0, rest.length - tail.length);
-    return keep(o.all && path.length > 1 ? `${dots(host)} ${spelled(path)}` : `${path.length > 1 ? "a page at " : ""}${dots(host.replace(/[.,;:!?]+$/, ""))}`) + tail;
+    return keep(`${path.length > 1 ? "a page at " : ""}${dots(host.replace(/[.,;:!?]+$/, ""))}`) + tail;
   });
   s = s.replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (m) => keep(m.replace("@", " at ").replace(/\./g, " dot ")));
   s = s.replace(new RegExp(`(?<![\\w%])(?!(?:Node|Next|Nuxt|Vue|Three)\\.js\\b)/?(?:[\\w.@-]+/)*[\\w.-]*\\.(?:${FILE})(?![\\w/])`, "g"), (m) => keep(fileSaid(m)));
   s = s.replace(/(?<![\w/.])([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})((?:\/[\w%~.-]*[\w%~-])+)\/?/g, (_, host: string, path: string) => keep(`${path.split("/").filter(Boolean).map(names).join(", ")}, at ${dots(host)}`));
-  s = s.replace(/(\s+(?:as|at)\s+|\s*:\s*|\s*[[(])?((?<![\w/.])(?:~|[a-z0-9][\w-]*)\/[a-z][\w-]*\/[^\s\])]*[^\s\]).,;:!?])([\])])?/gi, (m, before: string | undefined, a: string) => (o.all ? `${before ?? ""}${keep(a.split("/").map(names).join(", "))}` : before === undefined ? keep(a.startsWith("~") ? "something in Tract" : `something in ${names(a.split("/")[0] ?? "")}`) : ""));
-  s = s.replace(/\s*[[(](?:~|everything|[\w%-]+)[\])](?=\s*$)/gm, (m) => (/[[]/.test(m) ? "" : m));
-  s = s.replace(/(\b(?:version|id|digest|commit)\s+)?(?:\bsha256:[\w+/=-]+|\b[0-9a-f]{8}-[0-9a-f-]{27,}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b|\b(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{16,}={0,2})/g, (m, before?: string) => (o.all ? keep(`${before ?? ""}an id ending in ${[...m.replace(/=+$/, "").slice(-4)].join(" ")}`) : ""));
+  s = s.replace(/(\s+(?:as|at)\s+|\s*:\s*|\s*[[(])?((?<![\w/.])(?:~|[a-z0-9][\w-]*)\/[a-z][\w-]*\/[^\s\])]*[^\s\]).,;:!?])([\])])?/gi, (_, before: string | undefined, a: string) => (before === undefined ? keep(a.startsWith("~") ? "something in Tract" : `something in ${names(a.split("/")[0] ?? "")}`) : ""));
+  s = s.replace(/\s*\[(?:~|everything)\](?=\s*$)/gm, "");
+  s = s.replace(/(?:\b(?:version|id|digest|commit)\s+)?(?:\bsha256:[\w+/=-]+|\b[0-9a-f]{8}-[0-9a-f-]{27,}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b|\b(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{16,}={0,2})/g, "");
   s = s.replace(/^\s*\/\s*$/gm, () => keep(pageSaid("/")));
   s = s.replace(/(^|[\s(,])(\/(?:[\w%~*.-]+(?:\/[\w%~*.-]+)*\/?)(?:[?#][^\s,)]*)?)(?=$|[\s),.;:!?])/gm, (_, before: string, p: string) => {
     const tail = /[.]+$/.exec(p)?.[0] ?? "";
@@ -151,13 +223,13 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
 
   // Money, shares and counts. The digits stay digits: every speech engine reads those well.
   s = s.replace(/(?<=\d),(?=\d{3}\b)/g, "");
-  s = s.replace(/(\b(?:[Aa]n?|[Tt]he|[Yy]our|[Oo]ur|one|per)\s+)?([-−])?([$€£])(\d+)(?:\.(\d{1,2}))?(?:(k|K|m|M|B|bn)\b|\s(thousand|million|billion)\b)?(?:\s?\/\s?([a-z]+)\b)?(?=(\s+[a-z])|)/g, (_m, article: string | undefined, minus: string | undefined, coin: string, whole: string, part?: string, size?: string, sized?: string, per?: string, noun?: string) => {
+  s = s.replace(/(\b(?:[Aa]n?|[Tt]he|[Yy]our|[Oo]ur|one|per)\s+)?([-−])?([$€£])(\d+)(?:\.(\d+))?(?:(k|K|m|M|B|bn)\b|\s(thousand|million|billion)\b)?(?:\s?\/\s?([a-z]+)\b)?(?=(\s+[a-z])|)/g, (_m, article: string | undefined, minus: string | undefined, coin: string, whole: string, part?: string, size?: string, sized?: string, per?: string, noun?: string) => {
     const [one, more, small] = COINS[coin] ?? ["", "", ""];
-    const cents = part ? Number(part.padEnd(2, "0")) : 0;
+    const cents = part && part.length < 3 ? Number(part.padEnd(2, "0")) : 0;
     const smalls = (n: number) => `${n} ${n === 1 ? small : small === "penny" ? "pence" : `${small}s`}`;
     const each = per ? ` ${PER[per] ? `a ${PER[per]}` : `per ${per}`}` : "";
     const big = sized ?? (size ? (SIZES[size] ?? size) : "");
-    const said = big ? `${whole}${part ? `.${part}` : ""} ${big} ${more}` : article && noun && !cents && !per ? `${whole} ${one}` : whole === "0" && cents ? smalls(cents) : `${whole} ${whole === "1" ? one : more}${cents ? ` and ${smalls(cents)}` : ""}`;
+    const said = big || (part && part.length > 2) ? `${whole}${part ? `.${part}` : ""} ${big ? `${big} ` : ""}${more}` : article && noun && !cents && !per ? `${whole} ${one}` : whole === "0" && cents ? smalls(cents) : `${whole} ${whole === "1" ? one : more}${cents ? ` and ${smalls(cents)}` : ""}`;
     return `${article ?? ""}${minus ? "minus " : ""}${said}${each}`;
   });
   s = s.replace(/\s?%/g, " percent");
@@ -176,8 +248,6 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
     .replace(/\s+\(([^()]*)\)/g, ", $1,")
     .replace(/…/g, ".")
     .replace(/[[\]{}|<>]/g, " ");
-  // Newest first: something kept can hold something kept before it.
-  const whole = (x: string) => kept.reduceRight((y, k, i) => y.replaceAll(`\uE000${i}\uE001`, () => k), x);
   s = whole(s);
   const say = s
     .split("\n")
@@ -274,7 +344,7 @@ export interface Talk {
   told: "line" | "short" | "full";
   asked: Asked | null;
   // Why the look that's out was sent.
-  after: { is: "happened" | "why" | "more" | "all" | "waiting" | "next" | "back" } | { is: "find"; name: string; wide: boolean } | { is: "ask"; for: string; on: Address } | null;
+  after: { is: "happened" | "why" | "more" | "all" | "next" | "back" } | { is: "waiting"; wide: boolean } | { is: "find"; name: string; wide: boolean } | { is: "ask"; for: string; on: Address } | null;
   last: string;
 }
 export type Doing = { look: Look } | { want: Omit<Extract<Statement, { is: "want" }>, "id"> } | { answer: { space: string; at: Address; digest: string }; yes: boolean } | { stop: true };
@@ -327,11 +397,11 @@ const ELSEWHERE = "I can't answer for you from here. Say yes or no in Tract, or 
 export const respond = (t: Talk, event: { heard: string; meant: Intent; looked?: true } | { seen: Seen } | { receipt: Receipt } | { spoken: true } | { failed: string }, m: Manner): Step => {
   const words = (s: string, all = false) => aloud(s, { ...(m.now ? { now: m.now } : {}), all }).say;
   const step = (talk: Partial<Talk>, say: string, doing: Doing | null = null): Step => ({ talk: { ...t, ...talk, last: say || t.last }, say, do: doing });
-  const told = (x: Thing, length: Talk["told"], from = 0) => words(thingWords(x, { length, ...(m.now ? { now: m.now } : {}) }).slice(from).join("\n"));
+  const told = (x: Thing, length: Talk["told"], from = 0, s = t.seen) => words(thingWords(x, { length, ...(s ? { in: placeOf(s, x) } : {}), ...(m.now ? { now: m.now } : {}) }).slice(from).join("\n"));
   const look = (after: NonNullable<Talk["after"]>, q: Look, talk: Partial<Talk> = {}, say = ""): Step => step({ asked: null, ...talk, after }, say, { look: q });
   // The whole plan, every word of it, and only then the question.
   const readPlan = (at: Address, name: string, plan: Plan, digest: string, before: string, talk: Partial<Talk> = {}): Step => step({ ...talk, after: null, told: "full", asked: { at, name, plan, digest, is: "plan", heard: false } }, `${before}Here's all of it.\n${words(planWords(plan), true)}\n${m.answers ? `That's all of it. ${ANSWER_HOW}` : `That's all of it. ${ELSEWHERE}`}`);
-  const item = (talk: Partial<Talk>, x: Thing, before = ""): Step => step({ ...talk, asked: null, after: null, told: "line" }, `${before}${told(x, "line")}${x.waits ? " Say read it all to hear what a yes covers." : ""}`);
+  const item = (talk: Partial<Talk>, x: Thing, before = ""): Step => step({ ...talk, asked: null, after: null, told: "line" }, `${before}${told(x, "line", 0, talk.seen ?? t.seen)}${x.waits ? " Say read it all to hear what a yes covers." : ""}`);
   const place = (s: Seen, talk: Partial<Talk>): Step => {
     if (!s.thing) return step({ after: null }, "Nothing has changed.");
     const inside = s.groups.filter((g) => g.total).slice(0, 4).map((g) => `${g.label}, ${g.total}`);
@@ -358,10 +428,16 @@ export const respond = (t: Talk, event: { heard: string; meant: Intent; looked?:
       case "back":
         return place(s, { been: t.been.slice(0, -1) });
       case "waiting": {
-        const g = s.groups.find((x) => x.things.some((y) => y.waits)) ?? null;
+        const here = s.thing?.at ? s.thing.name : "";
+        const open = s.groups.find((x) => x.things.some((y) => y.waits));
+        // Some of what waits can't be answered from here (it's finished in Tract), and still waits.
+        const g = open ?? s.groups.find((x) => x.things.some((y) => y.at.includes("/") && y.state?.tone === "wait"));
+        // "Nothing" has to be true wherever somebody is, so everything is looked at before it's said.
+        if (!open && !after.wide) return look({ is: "waiting", wide: true }, { limit: 50 });
         const [first] = g?.things ?? [];
         if (!g || !first) return step({ after: null }, "Nothing is waiting for a yes.");
-        return item({ seen: s, at: s.thing?.at ?? t.at, list: { kind: g.kind, things: g.things, more: g.more, on: 0 } }, first, `${words(`${g.label}: ${g.total}.`)} ${g.total > 1 ? "First: " : ""}`);
+        const at = s.thing?.at ?? t.at;
+        return item({ seen: s, at, been: at === t.at ? t.been : [...t.been, t.at], list: { kind: g.kind, things: g.things, more: g.more, on: 0 } }, first, `${open ? "" : "Nothing is waiting for a yes. Still open: "}${words(`${g.label}${here ? ` in ${here}` : ""}: ${g.total}.`)} ${g.total > 1 ? "First: " : ""}`);
       }
       case "next": {
         const g = s.groups.find((x) => x.kind === t.list.kind);
@@ -408,7 +484,7 @@ export const respond = (t: Talk, event: { heard: string; meant: Intent; looked?:
     const sure = (word: "yes" | "no"): Step => {
       const first = words(a.plan.shows.split("\n").find((l) => l.trim()) ?? a.name, true);
       const then = x?.can?.find((c) => c.act === a.plan.act)?.then;
-      return step({ asked: { ...a, is: word, heard: false } }, word === "yes" ? `To be sure. You're saying yes to this: ${first}${then ? ` ${words(then)}` : ""} Say yes again and it happens.` : `To be sure. You're turning this down: ${first} Say no again, or leave it.`);
+      return step({ asked: { ...a, is: word, heard: false } }, word === "yes" ? `To be sure. You're saying yes to this: ${first}${then ? ` ${words(then, true)}` : ""} Say yes again and it happens.` : `To be sure. You're turning this down: ${first} Say no again, or leave it.`);
     };
     // Whatever is said next gets heard to its end, so a question cut short is dropped or asked whole again.
     if (is === "unclear" && !a.heard) return a.is === "plan" ? step({ asked: null }, "I didn't catch that. Say read it all to hear the plan again.") : sure(a.is);
@@ -429,7 +505,7 @@ export const respond = (t: Talk, event: { heard: string; meant: Intent; looked?:
     case "happened":
       return look({ is: "happened" }, { at: t.at });
     case "waiting":
-      return look({ is: "waiting" }, { at: t.at, limit: 50 });
+      return ((space) => look({ is: "waiting", wide: !space }, { at: encodeURIComponent(space), limit: 50 }))(partsOfAddress(t.at).space);
     case "why":
       if (!x) return look({ is: "why" }, { at: t.at });
       if (thin) return look({ is: "why" }, { at: x.at });

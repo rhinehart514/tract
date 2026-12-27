@@ -23,7 +23,7 @@ To host it somewhere else, put `index.html` on any https site. Each person gives
 
 A key from `tract key add` can read and ask, and can't answer for a person. Without a person's key the page reads you everything that's waiting and says where to answer it.
 
-With one (paste its private half when you connect) it can answer. It reads the whole plan first, asks, names what will happen, and asks once more. Only a plain yes counts. If you talk over the plan, it reads it again.
+With one (paste its private half when you connect) it can answer. It reads the whole plan first, naming every mark in it ("slash", "greater than"), asks, names what will happen, and asks once more. Only a plain yes counts. If you talk over the plan, it reads it again.
 
 Give a person's key only to a copy of this page you trust: whoever runs the page could use it to answer for you.
 

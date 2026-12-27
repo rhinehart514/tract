@@ -163,7 +163,7 @@ export const thingWords = (t: Thing, o: Telling & Around = {}): string[] => {
 
 const spaceOf = (address: string) => address.split("/")[0] ?? "";
 // What to call the product a thing is in, for a list with several products' things in it.
-const placeOf = (s: Seen, t: Thing): string => {
+export const placeOf = (s: Seen, t: Thing): string => {
   if (s.thing?.at !== "" || !t.at.includes("/")) return "";
   const space = spaceOf(t.at);
   if (space === "~") return "every product";

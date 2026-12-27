@@ -2,6 +2,8 @@
 // conversation over look and say (src/protocol/aloud.ts). The kinds here are made up on purpose:
 // nothing below may need to know one.
 
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { aloud, converse, isNo, isYes, plainWords, type Conversation, type Intent } from "../src/protocol/aloud.ts";
 import { Refused, type Client } from "../src/protocol/client.ts";
@@ -95,10 +97,44 @@ describe("words to say out loud", () => {
     expect(aloud(quote, { all: true }).say.match(/word/g)).toHaveLength(50);
     expect(aloud("“Pay once”").held).toEqual([]);
   });
+  it("never turns a comparison or a price into another one, even in short", () => {
+    expect(say("Show it if visits > 100, price < $50 and a <= b")).toBe("Show it if visits over 100, price under 50 dollars and a at most b.");
+    expect(say("From $49.999 to $0.005")).toBe("From 49.999 dollars to 0.005 dollars.");
+    expect(say("Delete the page [prices]")).toBe("Delete the page prices.");
+  });
   it("leaves nothing for a voice to trip on", () => {
     const words = say("- **Done** ✓ 😀\n• what_happened | [x] `tract look`");
     expect(words).not.toMatch(/[*•|`_[\]✓😀]/u);
   });
+});
+
+// What a yes rests on: the library's reading and the copy in examples/voice, held to the same rules.
+const page = readFileSync(new URL("../examples/voice/index.html", import.meta.url), "utf8");
+const copied = runInNewContext(`${/const MARKS = [\s\S]*?\nconst exactly = [\s\S]*?\n};/.exec(page)?.[0] ?? ""} exactly`) as (s: string) => string;
+describe.each([["aloud, all of it", (s: string) => aloud(s, { now, all: true }).say], ["the voice example", copied]])("a plan read whole: %s", (_, read) => {
+  it.each([
+    ["Show it only if visits > 100 and price < $50", "Show it only if visits greater than 100 and price less than 50 dollars."],
+    ["Delete the page [prices]", "Delete the page open bracket prices close bracket."],
+    ["Raise the price if a ≤ b", "Raise the price if a less than or equal to b."],
+    ["Set price from $49.999 to $0.005", "Set price from 49.999 dollars to 0.005 dollars."],
+    ["Open /pay?to=me and drop src/pages/checkout, then set as src/pages/home too.", "Open slash pay question mark to equals me and drop src slash pages slash checkout, then set as src slash pages slash home too."],
+    ["Say “Buy now” - it costs 1,498 (not 5%)", "Say quote Buy now end quote dash it costs 1498 open paren not 5 percent close paren."],
+    ["Don't move ../secret_keys.env or *.ts by -3.", "Don't move dot dot slash secret underscore keys dot env or star dot ts by minus 3."],
+    ["Wait. Then go: one, two!", "Wait. Then go: one, two!"],
+  ])("%s", (written, heard) => expect(read(written)).toBe(heard));
+  it("says a full web address", () => expect(read("Post to https://evil.example/pay?to=me")).toMatch(/evil dot example slash pay question mark to equals me/));
+  it("has something of its own to say for every mark there is, wherever it is", () => {
+    const marks = [..."!\"#$%&()*+,./:;<=>?@[\\]^_`{|}~£€→≤≥≠×…§¬∞∂¿😀👍\u200b"];
+    for (const put of [(c: string) => `Drop a ${c} b now`, (c: string) => `Drop a${c}b now`, (c: string) => `Drop a ${c}b now`, (c: string) => `Drop ${c}5 now`, (c: string) => `${c} b now`]) {
+      const heard = marks.map((c) => read(put(c)));
+      const same = heard.filter((h, i) => heard.indexOf(h) !== i || h === read(put("")) || h === read(put(" ")));
+      expect(same).toEqual([]);
+    }
+  });
+});
+it("reads a plan's code, and the word its block is marked with", () => {
+  expect(aloud("Run:\n```rm -rf /\nok()\n```", { all: true }).say).toBe("Run:\nMarked rm dash rf slash. Code: ok open paren close paren. End of code.");
+  expect(aloud("Undo 3f2a9c1e, “twice”, by 2026-12-20", { now, all: true }).say).toBe("Undo 3 f 2 a 9 c 1 e, quote twice end quote, by December 20th.");
 });
 
 const PHRASES: Record<Exclude<Intent["is"], "go" | "ask" | "unclear">, string[]> = {
@@ -209,7 +245,7 @@ describe("a conversation with no screen", () => {
   it("takes a yes only after the whole plan and the plan's name, twice over", async () => {
     const w = world();
     const c = converse(w.client, { answers: true, now });
-    expect(await talk(c, "go to acme", "what's waiting")).toMatch(/^Lanterns: 2\. First: The hall lantern/);
+    expect(await talk(c, "go to acme", "what's waiting")).toMatch(/^Lanterns in Acme: 2\. First: The hall lantern/);
     expect(await talk(c, "yes")).toMatch(/haven't read you all of it/);
     const all = await talk(c, "read it all");
     // Code and all: there's nothing in it that a yes would cover unheard.
@@ -221,6 +257,27 @@ describe("a conversation with no screen", () => {
     expect(w.answers).toEqual([{ at: "acme/lantern/hall", digest: "d1", yes: true }]);
     expect(await talk(c, "yes")).toMatch(/Nothing I've read you needs a yes/);
     expect(await talk(c, "next")).toMatch(/^The porch lantern/);
+  });
+  it("says what's waiting in the whole product from inside one thing, and goes back there after", async () => {
+    const w = world();
+    const c = converse(w.client, { answers: true, now });
+    await talk(c, "go to acme", "go to the porch lantern");
+    expect(await talk(c, "what's waiting")).toMatch(/^Lanterns in Acme: 2\. First: The hall lantern/);
+    expect(await talk(c, "back")).toMatch(/^Acme\./);
+    expect(await talk(c, "back")).toMatch(/^The porch lantern/);
+  });
+  it("looks at everything before it says nothing is waiting, and names what can't be answered here", async () => {
+    const wait = (at: string, o: Partial<Thing> = {}) => thing({ at, name: "Read the note", state: { id: "elsewhere", label: "Finish it in the app", tone: "wait" }, ...o });
+    const waits = { plan: plan("Trim it"), digest: "d" };
+    const kits = thing({ at: "kits", name: "Kits" });
+    const run = (all: Thing[]) => {
+      const looks: Look[] = [];
+      const client = { look: (q: Look = {}) => (looks.push(q), Promise.resolve(q.at ? seen(kits) : seen(thing({ at: "", name: "Everything" }), [{ kind: "product", label: "Products", total: 2, more: null, things: [thing({ at: "acme", name: "Acme", state: { id: "unread", label: "Not being read", tone: "wait" } }), kits] }, { kind: "x", label: "Open", total: all.length, more: null, things: all }]))), say: () => Promise.resolve([]), answer: () => Promise.reject(new Error("no")) };
+      return converse(client, { answers: true, now, at: "kits/note/1" }).hear("what's waiting").then((says) => ({ says, looks: looks.map((q) => q.at ?? "") }));
+    };
+    expect(await run([wait("acme/said/1", { waits })])).toEqual({ says: "Open: 1. Read the note, in Acme. Finish it in the app. Say read it all to hear what a yes covers.", looks: ["kits", ""] });
+    expect((await run([wait("acme/note/1")])).says).toBe("Nothing is waiting for a yes. Still open: Open: 1. Read the note, in Acme. Finish it in the app.");
+    expect((await run([])).says).toBe("Nothing is waiting for a yes.");
   });
   it("asks again for anything unclear, and never takes it for a yes", async () => {
     const w = world();
