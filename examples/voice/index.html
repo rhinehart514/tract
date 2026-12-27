@@ -1,0 +1,367 @@
+<!doctype html>
+<!-- Talk to Tract: a whole client of the Tract protocol (src/protocol/README.md) in one file. It has no
+     build and takes nothing from Tract: everything it knows is what that page says. Host it anywhere. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Talk to Tract</title>
+<style>
+  :root { color-scheme: light; --ink: #1d211c; --soft: #5b6358; --line: #d9ddd3; --paper: #f7f8f3; --card: #fff; --go: #1f5f43; --live: #a3341f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.55 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width: 38rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 .5rem; text-wrap: balance; }
+  h2 { font-size: 1rem; margin: 2rem 0 .5rem; }
+  p { margin: 0 0 1rem; } .soft { color: var(--soft); font-size: .9375rem; }
+  label { display: block; font-weight: 600; margin: 1rem 0 .25rem; }
+  input:not([type=checkbox]), textarea { width: 100%; font: inherit; font-size: 1rem; padding: .625rem .75rem; border: 1px solid #868e80; border-radius: .5rem; background: var(--card); color: inherit; }
+  textarea { min-height: 5rem; font-family: ui-monospace, monospace; font-size: .875rem; }
+  button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.125rem; border-radius: .5rem; border: 1px solid var(--go); background: var(--go); color: #fff; cursor: pointer; }
+  button.quiet { background: transparent; color: var(--go); }
+  :focus-visible { outline: 3px solid #2b6fd6; outline-offset: 3px; }
+  #hold { display: block; width: 100%; min-height: 6rem; font-size: 1.375rem; border-radius: 1.25rem; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #hold[aria-pressed=true] { background: var(--live); border-color: var(--live); }
+  /* Within reach however far down the talk has gone. */
+  #dock { position: sticky; top: 0; padding: .5rem 0; background: var(--paper); }
+  #status { min-height: 1.6em; margin: .75rem 0 0; color: var(--soft); }
+  #hearing { margin: 0; font-size: 1.125rem; }
+  #log { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  #log li { padding: .75rem 0; border-bottom: 1px solid var(--line); white-space: pre-line; overflow-wrap: anywhere; }
+  #log li.you { color: var(--soft); }
+  #log b { display: block; font-size: .8125rem; color: var(--soft); }
+  form.say { display: flex; gap: .5rem; align-items: end; } form.say div { flex: 1; } form.say label { margin-top: 1.25rem; }
+  .check { display: flex; gap: .625rem; align-items: start; margin-top: 1.25rem; font-weight: 400; } .check input { width: 1.25rem; height: 1.25rem; margin: .15rem 0 0; flex: none; }
+  details { margin-top: 1.25rem; } summary { cursor: pointer; font-weight: 600; } ul.can { padding-left: 1.25rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start" aria-labelledby="start-h">
+    <h1 id="start-h">Talk to Tract</h1>
+    <p>Ask what happened to your products, hear why, and say what you want done.</p>
+    <form id="connect">
+      <label for="url">Server address</label>
+      <input id="url" type="url" required value="http://127.0.0.1:4317/tract/v0" autocomplete="off" spellcheck="false">
+      <label for="token">Key</label>
+      <input id="token" type="password" required autocomplete="off" spellcheck="false" aria-describedby="token-how">
+      <p class="soft" id="token-how">Make one with: tract key add "Voice". It stays in this page and is gone when you close it.</p>
+      <details>
+        <summary>I have a person's key</summary>
+        <label for="person">Private key</label>
+        <textarea id="person" autocomplete="off" spellcheck="false" aria-describedby="person-how"></textarea>
+        <p class="soft" id="person-how">The private half of the key the one above was made with (P-256, as JWK or base64 PKCS 8). With it you can say yes and no here. Without it you're told where to answer.</p>
+      </details>
+      <p id="wrong" role="alert"></p>
+      <button>Connect</button>
+    </form>
+  </section>
+
+  <section id="talk" aria-labelledby="talk-h" hidden>
+    <h1 id="talk-h" tabindex="-1">What do you want to know?</h1>
+    <div id="dock">
+    <button id="hold" type="button" aria-pressed="false" aria-describedby="hold-how">Hold to talk</button>
+    <p id="status" role="status"></p>
+    <!-- What's being heard, as it's heard. Not announced: a screen reader would talk over the talking. -->
+    <p id="hearing"></p>
+    </div>
+    <p class="soft" id="hold-how">Hold the button or the space bar while you talk. Or press Enter on the button to start, and again to stop.</p>
+    <form class="say" id="typed"><div><label for="words">Or type it</label><input id="words" autocomplete="off" placeholder="what happened"></div><button class="quiet">Say it</button></form>
+    <label class="check"><input type="checkbox" id="loud" checked><span>Read answers out loud. Turn this off if a screen reader is reading this page to you.</span></label>
+    <details><summary>What you can say</summary>
+      <ul class="can"><li>What happened</li><li>Why, or more</li><li>Next, or back</li><li>What's waiting</li><li>Read it all, then yes or no</li><li>Go to, and a name</li><li>Ask someone to, and what you want done</li><li>Stop</li></ul></details>
+    <h2 id="log-h">What was said</h2>
+    <ol id="log" role="log" aria-labelledby="log-h" aria-live="off"></ol>
+  </section>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+
+// ---- the protocol: look, say, and a signed answer
+let url = "", token = "", person = null;
+class No extends Error {}
+const post = async (verb, body) => {
+  let r;
+  try {
+    r = await fetch(`${url}/${verb}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error("I can't reach that address. What you heard before may be old.");
+  }
+  const v = await r.json().catch(() => ({}));
+  if (!r.ok) throw new No(v.says ?? `The server answered ${r.status}.`);
+  return v;
+};
+const look = (q) => post("look", q);
+const say = async (s) => (await post("say", { say: [{ id: crypto.randomUUID(), ...s }] })).receipts[0];
+const spaceOf = (at) => decodeURIComponent(at.split("/")[0]);
+const sign = async (to, yes, digest) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, person, new TextEncoder().encode(`tract/0 answer\n${to}\n${yes ? "yes" : "no"}\n${digest}`)))));
+const readKey = (s) => {
+  const p256 = { name: "ECDSA", namedCurve: "P-256" };
+  if (s.trim().startsWith("{")) return crypto.subtle.importKey("jwk", JSON.parse(s), p256, false, ["sign"]);
+  const raw = atob(s.replace(/-----[^-]+-----|\s/g, ""));
+  return crypto.subtle.importKey("pkcs8", Uint8Array.from(raw, (c) => c.charCodeAt(0)), p256, false, ["sign"]);
+};
+
+// ---- things in words. Every kind goes the same way: what they all carry is enough.
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+const day = (d) => ((x) => `${MONTHS[x[1] - 1]} ${nth(x[2])}${x[0] === new Date().getFullYear() ? "" : `, ${x[0]}`}`)(d.split("-").map(Number));
+const round = (n) => (Math.abs(n) >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
+const stop = (s) => (/[.?!][”"']?$/.test(s) ? s : `${s}.`);
+const line = (t) => [stop(t.name), t.state && !t.says.toLowerCase().startsWith(t.state.label.toLowerCase()) ? stop(t.state.label) : "", t.says && t.says !== t.name ? stop(t.says) : ""].filter(Boolean).join(" ");
+const HOW = { median: "the middle day of", mean: "the average of", sum: "all of", latest: "the last of" };
+const value = (v) => `${v.label}: ${v.value === null ? "not known" : v.unit === "$" ? `$${v.value}` : `${typeof v.value === "number" ? round(v.value) : v.value} ${v.unit ?? ""}`}${v.over ? `, ${HOW[v.over.how]} ${day(v.over.from)} to ${day(v.over.to)}` : ""}.`;
+const series = (s) => {
+  const read = s.days.filter((d) => d[1] !== null), last = read.at(-1);
+  if (!last) return `${s.label}: nothing read yet.`;
+  const missed = s.days.length - read.length, old = Math.floor((Date.now() - Date.parse(last[0])) / 864e5);
+  return [`${s.label}: ${round(last[1])} on ${day(last[0])}, the last day read.`, ...s.breaks.map((b) => b.says), missed ? `${missed} days weren't read, so nobody knows what they were.` : "", old > 5 ? `That's ${old} days old.` : "", s.judged ? "" : `Filed by ${s.from.name}, and not used to say whether a change worked.`].filter(Boolean).join(" ");
+};
+const rest = (t) => [...(t.values ?? []).map(value), ...(t.series ?? []).map(series)].join("\n");
+// A plan is somebody else's words: marks that would hide some of it or turn it round are shown as what they are.
+const plan = (p) => `${p.shows}\n\n${p.undo ? `To undo it: ${p.undo}` : "It can't be undone."}`.replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n\t]/gu, "\uFFFD");
+
+// The log keeps it as it was written; this is only for the ear, and leaves out what an ear has no use for.
+// It's never what a yes rests on: that's `exactly`, below.
+const names = (s) => { try { s = decodeURIComponent(s); } catch { /* as written */ } return s.replace(/[-_]+/g, " "); };
+const spoken = (s) => s
+  .replace(/https?:\/\/([^\s/]+)\S*/g, (_, h) => `a page at ${h.replaceAll(".", " dot ")}`)
+  .replace(/(\s+as\s+|:\s*)?(?<![\w/.])[a-z0-9~][\w-]*\/[a-z][\w-]*\/(?![\w./-]*\.\w)[^\s,;]*[^\s,;.]/g, (_, lead) => (lead ? "" : "something in Tract"))
+  .replace(/(^|[\s(])\/([\w%-]+(?:\/[\w%-]+)*)(\/\*)?/g, (_, b, p, all) => `${b}${all ? `everything under ${names(p)}` : `the ${names(p.split("/").at(-1))} page`}`)
+  .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b(?!:\d)/g, (_, m, d) => `${MONTHS.find((x) => x.startsWith(m))} ${nth(Number(d))}`)
+  .replace(/\b\d{4}-\d\d-\d\d\b/g, day)
+  .replace(/\$(\d[\d,]*)(\.\d+)?/g, (_, n, c) => (c?.length === 3 ? `${n} ${n === "1" ? "dollar" : "dollars"}${c === ".00" ? "" : ` and ${Number(c.slice(1))} cents`}` : `${n}${c ?? ""} ${n === "1" && !c ? "dollar" : "dollars"}`))
+  .replace(/%/g, " percent").replace(/[“”"`*]/g, "").replace(/[’‘]/g, "'").replace(/\s[—–]\s/g, ", ").replace(/([^.!?:;,\n])\s*\n+/g, "$1.\n");
+
+// All of it, for a yes to rest on. Read once, left to right: each piece is put into words that mean the
+// same, or its marks are named. The last piece takes any character there is, so nothing can go missing.
+const MARKS = { "{": "open brace", "}": "close brace", "(": "open paren", ")": "close paren", "[": "open bracket", "]": "close bracket", "<": "less than", ">": "greater than", "=": "equals", ";": "semicolon", ":": "colon", "/": "slash", "\\": "backslash", ".": "dot", ",": "comma", "|": "bar", "&": "and", "*": "star", "+": "plus", "-": "dash", "–": "dash", "—": "dash", "−": "minus", _: "underscore", "#": "hash", "@": "at", "!": "bang", "?": "question mark", "…": "dot dot dot", '"': "quote", "“": "quote", "”": "end quote", "'": "single quote", "‘": "single quote", "’": "single quote", "`": "backtick", $: "dollar", "€": "euro", "£": "pound", "%": "percent", "^": "caret", "~": "tilde", "≥": "greater than or equal to", "≤": "less than or equal to", "≠": "not equal to", "→": "arrow", "×": "times", "•": "bullet", "\uFFFD": "a mark that can't be read" };
+const mark = (c) => MARKS[c] ?? (/[\p{L}\p{N}\p{M}]/u.test(c) ? c : /\p{Extended_Pictographic}/u.test(c) ? `emoji ${c}` : `the character ${[...c.codePointAt(0).toString(16)].join(" ")}`);
+const spell = (s) => ` ${s.replace(/[^\p{L}\p{N}\p{M}\s]/gu, (c) => ` ${mark(c)} `)} `;
+const PIECES = [
+  [/\s+/yu, (m) => (m[0].includes("\n") ? "\n" : " ")],
+  [/\$(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?![\p{L}\p{N}]|[.,]\d)/yu, (m) => ` ${m[1].replace(/,/g, "")}${m[2] ?? ""} ${m[1] === "1" && !m[2] ? "dollar" : "dollars"} `],
+  // Paths, files, addresses and names_like_this: every mark in them counts.
+  [/[\p{L}\p{N}\p{M}._~:/?#@!$&*+=%\\^-]*[\p{L}\p{N}\p{M}/_~#@$&*+=%\\^-]/yu, (m) => (/[/\\@_]|[\p{L}\p{N}]\.\p{L}|^\.\p{L}/u.test(m[0]) ? spell(m[0]) : null)],
+  [/(?<![\p{L}\p{N})\]])[-−](?=[$\d])/yu, () => " minus "],
+  [/(\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![,\d])|\d+(?:[.:]\d+)*)(%?)/yu, (m) => m[1].replace(/,/g, "") + (m[2] ? " percent " : "")],
+  [/\p{L}[\p{L}\p{M}\p{N}]*(?:['’-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/yu, (m) => m[0].replace(/’/g, "'")],
+  [/(?<=\S)[.,;:!?]+(?=[\s"”'’)\]}*]|$)/yu, (m) => m[0]],
+  [/[\s\S]/yu, (m) => ` ${mark(m[0])} `],
+];
+const exactly = (s) => {
+  let out = "";
+  for (let i = 0; i < s.length; ) for (const [re, said] of PIECES) {
+    re.lastIndex = i;
+    const m = re.exec(s), got = m && said(m);
+    if (got !== null) { out += got; i += m[0].length; break; }
+  }
+  return out.replace(/ +/g, " ").replace(/ ([.,;:!?])/g, "$1").replace(/([^.!?:\n]) ?(\n|$)/g, "$1.$2");
+};
+
+// ---- what somebody meant. Unclear is asked again: it's never taken for a yes.
+const all = (list) => new RegExp(`^(?:(?:ok|okay|um|uh|well) )?(?:${list})(?: (?:${list}|please|thanks|thank you))*$`);
+const YES = all("yes|yeah|yep|yup|sure|absolutely|definitely|do it|go ahead|go for it|approve|approved|confirm|confirmed|sounds good");
+const NO = all("no|nope|nah|no thanks|don't|don't do it|reject|reject it|decline|absolutely not|definitely not|turn it down");
+const MEANS = [
+  ["stop", /^(stop|quiet|be quiet|enough|that's (all|enough|it)|never ?mind|cancel|bye|goodbye|pause|shut up|stop talking|i'm done)$/],
+  ["leave", /^(leave it|not (now|yet|today)|(maybe )?later|wait|hold on|let me think|i'm not sure|decide later)$/],
+  ["again", /^((say|read) (that|it) again|repeat( that)?|again|come again|once more|what|pardon|sorry)\??$/],
+  ["all", /^(read (it|that|this|me)?\s*(all|everything|out|in full|to me|the (whole|full) (thing|plan))( to me)?|read (it|that)|all of it|the (whole|full) thing|in full)$/],
+  ["waiting", /^(what('s| is)( still)? (waiting|pending)( (on|for) me)?|what needs (me|a yes|my).*|what do (you|i) need.*|(is there )?anything (waiting|for me|to (approve|decide)).*|show me what's waiting)\??$/],
+  ["happened", /^(what('s| has| did)? (happened|happening|new|changed|going on|i miss)( .*)?|catch me up|any news|(give me )?(the |an? )?(news|update|status|summary)|how (are|is|'s) (things|it going|everything).*)\??$/],
+  ["why", /^(why.*|how come.*|what caused .*|what's (the reason|behind).*|explain.*|the reason)\??$/],
+  ["next", /^(next( .*)?|the next one|skip( it| that| this)?|move on|keep going|carry on|continue|go on|what else|what's next)\??$/],
+  ["back", /^((go |take me )?back( .*)?|previous( one)?|go up|the last one)$/],
+  ["more", /^((tell me |say )?more( .*)?|(the |any )?(details?|numbers)|go deeper|elaborate|expand on that)\??$/],
+];
+const meant = (heard) => {
+  const s = heard.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}'?/\s-]/gu, " ").replace(/\s+/g, " ").trim();
+  if (YES.test(s)) return ["yes"];
+  if (NO.test(s)) return ["no"];
+  const p = s.replace(/^((hey|hi|ok|okay|um|uh|so|well|please|now|and|tract) )+/, "").replace(/^(can|could|would|will) you (please )?/, "").replace(/ (please|thanks|thank you)$/, "");
+  const ask = /(?:^|\b(?:please|you)\s+)(?:ask|get|have|tell|send|i want|i need|can|could)\s+(?:someone|somebody|an? agent|claude|codex)\s+(?:to\s+)?(.+?)[.?!]*$/i.exec(heard.trim());
+  if (ask) return ["ask", ask[1][0].toUpperCase() + ask[1].slice(1)];
+  for (const [is, re] of MEANS) if (re.test(p)) return [is];
+  const go = /^(?:go to|take me to|open|show me|jump to|look at|tell me about|what about|how's|find) (?:the |my )?(.+?)\??$/.exec(p);
+  return go ? ["go", go[1]] : ["unclear"];
+};
+
+// ---- the conversation: where it is, what it's going through, and what it has read out to be answered
+let at = "", seen = null, items = [], on = -1, been = [], asked = null, told = 0, last = "";
+const current = () => items[on] ?? seen?.thing;
+const HOWTO = "Say yes, no, or leave it.";
+const readPlan = (w, name, before = "") => {
+  asked = { ...w, name, is: "plan", heard: false };
+  return `${before}Here's all of it.\n${plan(w.plan)}\nThat's all of it. ${person ? HOWTO : "I can't answer for you from here. Say yes or no in Tract, or run: tract answer, with its address."}`;
+};
+const arrive = async (to, q = {}) => {
+  seen = await look({ at: to, ...q });
+  at = seen.thing.at; on = -1; told = 0; asked = null;
+  items = seen.groups.flatMap((g) => g.things).filter((t, i, a) => a.findIndex((x) => x.at === t.at) === i);
+  const here = seen.groups.filter((g) => g.total).slice(0, 4).map((g) => `${g.label}, ${g.total}`).join("; ");
+  return `${line(seen.thing)}${here ? ` Here: ${here}.` : ""}`;
+};
+const one = (t, before = "") => { told = 0; asked = null; return `${before}${line(t)}${!at && t.at.includes("/") ? ` In ${spaceOf(t.at)}.` : ""}${t.waits ? " Say read it all to hear what a yes covers." : ""}`; };
+const after = (r) => {
+  if (r.was === "waiting") return readPlan({ at: r.at, plan: r.plan, digest: r.digest }, r.plan.shows.split("\n")[0], "It's waiting for a yes. ");
+  if (r.was === "stale" && r.now.waits) return readPlan({ at: r.now.at, ...r.now.waits }, r.now.name, "It changed since I read it, so nothing was answered. ");
+  return r.says ?? "Kept.";
+};
+const plainName = (s) => spoken(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\b(the|page|a)\b/g, "").replace(/\s+/g, " ").trim();
+const sure = (yes) => {
+  asked = { ...asked, is: yes ? "yes" : "no", heard: false };
+  return `To be sure. ${yes ? "You're saying yes to this" : "You're turning this down"}: ${stop(asked.plan.shows.split("\n")[0])} Say ${asked.is} again${yes ? " and it happens" : ""}, or leave it.`;
+};
+const answer = async ([is, what]) => {
+  if (asked && ["yes", "no", "unclear"].includes(is)) {
+    if (!person) return "I can't answer for you from here. Say yes or no in Tract, or in your own terminal.";
+    if (is === "unclear") { if (!asked.heard) { asked = null; return "I didn't catch that. Say read it all to hear the plan again."; } return `I didn't catch a clear answer, so nothing has happened. ${HOWTO}`; }
+    if (asked.is === "plan") return asked.heard ? sure(is === "yes") : readPlan(asked, asked.name, "You haven't heard all of it yet. ");
+    if (asked.is !== is) { asked = null; return "All right. Nothing was answered, and it's still waiting."; }
+    if (!asked.heard) return sure(is === "yes");
+    const a = asked; asked = null;
+    const r = await say({ space: spaceOf(a.at), is: "answer", to: a.at, yes: is === "yes", digest: a.digest, signed: await sign(a.at, is === "yes", a.digest) });
+    if (items[on]?.at === a.at) items.splice(on--, 1);
+    return after(r);
+  }
+  const held = asked; asked = null;
+  const t = current();
+  switch (is) {
+    case "stop": return "";
+    case "leave": return held ? "Left as it is. It's still waiting." : "All right.";
+    case "again": return held ? readPlan(held, held.name) : last || "I haven't said anything yet.";
+    case "yes": case "no": return t?.waits ? "I haven't read you all of it yet. Say read it all first." : `Nothing I've read you needs a ${is}.`;
+    case "happened": return arrive(at);
+    case "waiting": {
+      // The whole product, then everything: "nothing" has to be true wherever somebody is.
+      const open = (s) => s.groups.find((x) => x.things.some((y) => y.waits));
+      let s = await look({ at: at.split("/")[0], limit: 50 });
+      if (!open(s) && s.thing.at) s = await look({ limit: 50 });
+      // Some of what waits can't be answered from here (it's finished in Tract), and still waits.
+      const g = open(s) ?? s.groups.find((x) => x.things.some((y) => y.at.includes("/") && y.state?.tone === "wait"));
+      if (!g) return "Nothing is waiting for a yes.";
+      if (s.thing.at !== at) been.push(at);
+      seen = s; at = s.thing.at; items = g.things; on = 0;
+      return one(items[0], `${open(s) ? "" : "Nothing is waiting for a yes. Still open: "}${g.label}${at ? ` in ${s.thing.name}` : ""}: ${g.total}. First: `);
+    }
+    case "next": return !seen ? arrive(at) : items[on + 1] ? one(items[++on]) : "That's the last one.";
+    case "back": {
+      if (on > 0) return one(items[--on]);
+      if (on === 0) return arrive(at);
+      const to = been.pop() ?? seen?.path.at(-1)?.to;
+      return to === undefined ? "This is as far back as it goes." : arrive(to);
+    }
+    case "why": case "more": case "all": {
+      if (!t) await arrive(at);
+      let x = current();
+      if (x.waits && is !== "why") return readPlan({ at: x.at, ...x.waits }, x.name);
+      // A list leaves out most of what a thing says, so the thing itself is looked at.
+      if (on >= 0 && !x.more && !x.series) x = items[on] = (await look({ at: x.at })).thing ?? x;
+      if (is === "all") return [line(x), ...(x.more ?? []), rest(x)].filter(Boolean).join("\n");
+      if (x.more?.length && (is === "why" || told === 0)) { told = 1; return x.more.join("\n"); }
+      if (is === "why" || told === 2) return is === "why" ? "Nothing more is known about that." : "That's all there is on this one.";
+      told = 2; return rest(x) || "That's all there is on this one.";
+    }
+    case "go": {
+      const want = plainName(what);
+      const find = (s) => { const near = [...s.path, ...s.groups.flatMap((g) => g.things.map((y) => ({ to: y.at, name: y.name }))), { to: "", name: "Everything" }]; return near.find((n) => plainName(n.name) === want) ?? near.find((n) => want && want.split(" ").every((w) => plainName(n.name).split(" ").includes(w))); };
+      const hit = (seen && find(seen)) || find(await look({ at, text: want })) || find(await look({ text: want }));
+      if (!hit) return `I can't find ${what}.`;
+      const from = at, says = await arrive(hit.to);
+      been.push(from); return says;
+    }
+    case "ask": {
+      const about = t?.at || at, only = (seen?.groups ?? []).flatMap((g) => g.things).filter((x) => x.at && !x.at.includes("/"));
+      const space = about ? spaceOf(about) : only.length === 1 ? spaceOf(only[0].at) : "";
+      if (!space || space === "~") return "Go to a product first, then ask.";
+      // The act that takes one line of words, whatever it's called here.
+      const can = ((await look({ at: encodeURIComponent(space) })).thing.can ?? []).find((c) => c.input?.required?.length === 1 && c.input.properties?.[c.input.required[0]]?.type === "string");
+      if (!can) return "Nobody can be asked from here.";
+      return after(await say({ space, is: "want", act: can.act, on: about || encodeURIComponent(space), input: { [can.input.required[0]]: what } }));
+    }
+    default: return "I didn't get that. You can say: what happened, why, more, next, back, what's waiting, go to a name, or ask someone to do something.";
+  }
+};
+
+// ---- hearing and speaking, by the browser where it can
+const Hear = window.SpeechRecognition ?? window.webkitSpeechRecognition, voice = window.speechSynthesis;
+const status = (s) => { $("status").textContent = s; };
+const write = (who, words) => { const li = document.createElement("li"), b = document.createElement("b"); b.textContent = who; li.className = who.toLowerCase(); li.append(b, words); $("log").append(li); li.scrollIntoView({ block: "nearest" }); };
+// Only a plan heard to its end can be answered. With the voice off it's read on the page instead.
+const heardAll = (what) => { if (asked && asked === what) asked.heard = true; };
+let turn = 0;
+const speak = (words) => {
+  const what = asked;
+  if (!voice || !$("loud").checked) return heardAll(what);
+  // Anything that's about to be answered is read whole.
+  const mine = ++turn, parts = (what ? exactly : spoken)(words).split(/\n+/).filter((x) => x.trim());
+  // A line at a time: some browsers cut one long reading off part way.
+  const next = () => {
+    if (mine !== turn) return;
+    const part = parts.shift();
+    if (part === undefined) { status(""); return heardAll(what); }
+    const u = new SpeechSynthesisUtterance(part); u.lang = "en-US"; u.onend = next;
+    u.onerror = () => { if (mine === turn) status("The voice stopped. The words are below; say again to hear them."); };
+    voice.speak(u);
+  };
+  status("Speaking. Hold to talk over it."); next();
+};
+const hush = () => { turn++; voice?.cancel(); };
+let busy = Promise.resolve();
+const take = (heard) => (busy = busy.then(async () => {
+  if (!heard.trim()) return status("I didn't hear anything.");
+  hush(); write("You", heard); status("Looking.");
+  let says;
+  try { says = await answer(meant(heard)); } catch (e) { asked = null; says = e.message; }
+  status("");
+  if (!says) return;
+  last = says; write("Tract", says); speak(says);
+}));
+
+let ear = null;
+const listen = (yes) => {
+  if (!yes) return ear?.stop();
+  if (ear || !Hear) return;
+  hush(); let words = "", why = "";
+  ear = new Hear(); ear.lang = "en-US"; ear.continuous = true; ear.interimResults = true;
+  ear.onresult = (e) => { words = [...e.results].map((r) => r[0].transcript).join(" "); $("hearing").textContent = words; };
+  ear.onerror = (e) => { why = { "not-allowed": "The microphone is off for this page. Turn it on, or type instead.", network: "The browser's speech service can't be reached. Type instead.", "audio-capture": "There's no microphone here. Type instead." }[e.error] ?? ""; };
+  ear.onend = () => { ear = null; $("hearing").textContent = ""; $("hold").setAttribute("aria-pressed", "false"); $("hold").textContent = "Hold to talk"; if (why) status(why); else take(words); };
+  try { ear.start(); } catch { ear = null; return status("Listening couldn't start. Type instead."); }
+  $("hold").setAttribute("aria-pressed", "true"); $("hold").textContent = "Listening"; status("Listening.");
+};
+const hold = $("hold");
+hold.addEventListener("pointerdown", (e) => { if (e.button) return; hold.setPointerCapture(e.pointerId); listen(true); });
+for (const end of ["pointerup", "pointercancel"]) hold.addEventListener(end, () => listen(false));
+// Enter, and a screen reader's click, start and stop: neither can be held.
+hold.addEventListener("click", (e) => { if (e.detail === 0) listen(!ear); });
+const space = (e) => e.code === "Space" && !$("talk").hidden && (e.target === hold || !e.target.closest("input, textarea, button, summary, a"));
+addEventListener("keydown", (e) => { if (space(e)) { e.preventDefault(); if (!e.repeat) listen(true); } });
+addEventListener("keyup", (e) => { if (space(e)) { e.preventDefault(); listen(false); } });
+addEventListener("blur", () => listen(false));
+// One voice at a time: a screen reader is told of new lines only when this page isn't saying them.
+const live = () => { $("log").setAttribute("aria-live", $("loud").checked && voice ? "off" : "polite"); if (!$("loud").checked) hush(); };
+$("loud").addEventListener("change", live);
+$("typed").addEventListener("submit", (e) => { e.preventDefault(); const w = $("words").value; $("words").value = ""; take(w); });
+
+$("connect").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("wrong").textContent = "";
+  url = $("url").value.trim().replace(/\/+$/, ""); token = $("token").value.trim(); person = null;
+  try {
+    const p = $("person").value.trim();
+    if (p) person = await readKey(p).catch(() => { throw new Error("That private key can't be read. It has to be P-256, as JWK or base64 PKCS 8."); });
+    const says = await arrive("");
+    $("token").value = $("person").value = "";
+    $("start").hidden = true; $("talk").hidden = false; $("talk-h").focus();
+    if (!Hear) { hold.hidden = $("hold-how").hidden = true; status("This browser can't listen, so type what you'd say."); }
+    if (!voice) { $("loud").checked = false; $("loud").parentElement.hidden = true; }
+    live(); last = says; write("Tract", says); if (Hear) speak(says);
+  } catch (x) { $("wrong").textContent = x.message; }
+});
+</script>
+</body>
+</html>
