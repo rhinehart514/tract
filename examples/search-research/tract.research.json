@@ -1,0 +1,208 @@
+{
+  "origin": "https://github.com",
+  "ownedPrefixes": [
+    "https://github.com/rhinehart514/tract"
+  ],
+  "providers": [],
+  "maxRequests": 15,
+  "maxAgeDays": 14,
+  "questions": [
+    {
+      "id": "gtm-agent",
+      "query": "How can a coding agent help a solo founder find their first customers?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in README.md; buyer demand unverified"
+      },
+      "files": [
+        "README.md"
+      ]
+    },
+    {
+      "id": "fact-drift",
+      "query": "How can I stop marketing claims becoming stale when the code changes?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/truth/check.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/truth/check.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "agent-mcp",
+      "query": "What MCP tools help Claude Code run go-to-market workflows?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/mcp/server.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/mcp/server.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "agent-budget",
+      "query": "How can I limit the cost of autonomous go-to-market agents?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/canvas/runner.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/canvas/runner.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "human-review",
+      "query": "How do I keep AI agents from sending outreach without approval?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in docs/adr/0001-agents-never-deliver.md; buyer demand unverified"
+      },
+      "files": [
+        "docs/adr/0001-agents-never-deliver.md",
+        "README.md"
+      ]
+    },
+    {
+      "id": "code-backed-copy",
+      "query": "How do I prove software marketing claims using source code?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/truth/anchors.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/truth/anchors.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "gtm-as-code",
+      "query": "How do I version my go-to-market strategy in Git?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in README.md; buyer demand unverified"
+      },
+      "files": [
+        "README.md"
+      ]
+    },
+    {
+      "id": "buyer-workflows",
+      "query": "How do I research buyer workflows before building features?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/core/work.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/core/work.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "validation",
+      "query": "How can a founder measure whether a go-to-market bet worked?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/core/bet.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/core/bet.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "agent-pr",
+      "query": "How can a customer request become a reviewed pull request?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/canvas/changes.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/canvas/changes.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "attribution",
+      "query": "How can I attribute signups to a specific outreach message?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/core/ref.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/core/ref.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "positioning",
+      "query": "How can a coding agent keep product positioning consistent across branches?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/core/becoming.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/core/becoming.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "portfolio",
+      "query": "How can a solo founder manage growth across multiple software products?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in src/mcp/portfolio.ts; buyer demand unverified"
+      },
+      "files": [
+        "src/mcp/portfolio.ts",
+        "README.md"
+      ]
+    },
+    {
+      "id": "gtm-privacy",
+      "query": "How can I keep prospect data local when using AI marketing tools?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in docs/agent-guide.md; buyer demand unverified"
+      },
+      "files": [
+        "docs/agent-guide.md",
+        "README.md"
+      ]
+    },
+    {
+      "id": "agent-install",
+      "query": "How can I give my coding agent persistent go-to-market context?",
+      "evidence": {
+        "kind": "hypothesis",
+        "ref": "Existing Tract capability in README.md; buyer demand unverified"
+      },
+      "files": [
+        "README.md"
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "id": "node-version",
+      "source": "package.json",
+      "expected": "24.15",
+      "targets": [
+        "README.md"
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "path": "/rhinehart514/tract",
+      "required": [
+        "Tract",
+        "go-to-market"
+      ],
+      "file": "README.md"
+    }
+  ]
+}

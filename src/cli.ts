@@ -57,6 +57,7 @@ import { startFiles } from "./truth/landing.ts";
 import { startGoal } from "./mcp/prompts.ts";
 import { guardLines, writeClaudeGuard } from "./guardrules.ts";
 import { setYesSource } from "./shared/yes.ts";
+import { researchCli, RESEARCH_HELP } from "./signal/research/cli.ts";
 import { COMMANDS, helpFor, helpText, unknownCommand } from "./core/help.ts";
 import { changedLines, digestChange, errnoSentence, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "./start-output.ts";
 
@@ -87,6 +88,7 @@ const attempt = async <T>(f: () => T | Promise<T>): Promise<T> => {
 
 // Asking what a command does never runs it.
 if (args.includes("--help") || args.includes("-h")) {
+  if (cmd === "research") { out(RESEARCH_HELP); process.exit(0); }
   out(helpFor(cmd) ?? (COMMANDS.includes(cmd) ? helpText() : unknownCommand(cmd)));
   process.exit(0);
 }
@@ -270,6 +272,10 @@ const shareThroughRepo = (repo: string, out: (s: string) => void): void => {
 };
 
 switch (cmd) {
+  case "research": {
+    process.exitCode = await attempt(() => researchCli(cwd, args, out));
+    break;
+  }
   case "help":
   case "--help":
   case "-h": {

@@ -68,6 +68,7 @@ export const MORE: readonly { title: string; cmds: readonly Cmd[] }[] = [
   {
     title: "Building what people ask for",
     cmds: [
+      { use: "tract research --help", does: "Turn sampled search answers, repo facts and first-party telemetry into a reviewed build queue." },
       { use: 'tract build "<theme>"', does: 'Claude prepares the pull request for what people asked for; merging it drafts "it shipped" to each of them.' },
       { use: 'tract change "<what>" [--card id] [--why "..."]', does: "Claude prepares a pull request that changes the product ($2 cap)." },
       { use: "tract changes [--start <id>]", does: "Changes to the product's code: proposed, waiting on your merge, merged." },
