@@ -21,6 +21,7 @@ import { registerChannelTools } from "./channels.ts";
 import { registerPortfolioTools } from "./portfolio.ts";
 import { registerEvidenceTools } from "./evidence.ts";
 import { registerMarketTools } from "./market.ts";
+import { registerResearchTools } from "./research.ts";
 import { UNTRUSTED_NOTE } from "../core/evidence.ts";
 import { themeKey } from "../core/ship.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
@@ -69,6 +70,7 @@ Jobs, and the tools that do them:
 - Fix red copy: suggest_asset again under the same asset_id. Never edit the .tract file.
 - Results from Stripe, PostHog, Vercel or Gmail: record_outcome per ref; get_outcomes for totals.
 - What people asked for: get_asks, then propose_code_change with its theme.
+- Organic discovery: get_search_research, record_search_observation for actual captured answers, propose_search_change for a verified code task. No automatic publishing.
 - Facts and the offer: propose_claim_change, propose_offer_change.
 - Learn how buyers work (after finding people, reading replies, or when asked where to enter; not while writing copy): get_subjects has each job step by step and what to find out next; propose_work adds what a person or page said, and your own view of where to enter.
 - Think with the person: get_openings; draw_line and comment_on_board; group_notes; arrange_board only when asked to move things.
@@ -222,6 +224,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerChannelTools(server);
   registerEvidenceTools(server, gtm, people);
   registerMarketTools(server, gtm, people);
+  registerResearchTools(server, gtm, people);
   registerOutcomeTools(server, gtm, (agent) => who(agent));
   registerCommunityTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);

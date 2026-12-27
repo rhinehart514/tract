@@ -105,6 +105,8 @@ bet:
 Plus the board, the copy waiting for your yes, and what your agents changed and why. It's plain YAML, it lives
 in git, and your people data (leads, replies, results) stays on your machine, never in the repo.
 
+For organic discovery, `tract research --help` connects code-backed facts, sampled search answers, first-party page metrics, and a reviewed build queue. [Search research setup](docs/search-research.md).
+
 How it works underneath, every command and every agent tool: [docs/how-it-works.md](docs/how-it-works.md).
 
 MIT licensed.
