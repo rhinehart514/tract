@@ -2,6 +2,7 @@
 // Prints what held, what didn't and why, and what couldn't be checked. Exits 1 when something didn't.
 
 import { parseArgs } from "node:util";
+import { partsOfAddress } from "../src/protocol/client.ts";
 import { conform, WRITES, type ConformOptions } from "../src/protocol/conform.ts";
 import { makeKey } from "../src/protocol/sign.ts";
 import type { Seen } from "../src/protocol/types.ts";
@@ -12,9 +13,11 @@ const USAGE = `node scripts/conform.ts <url> --key <key>
   --key            a key that can read and speak: \`tract key add "Conformance"\`
   --other          a second one, somebody else's
   --outsider       one that isn't for the product
-  --space          the product to use; the first one the key can see when it's left out
+  --space          the id of the product to use; the first one the key can see when it's left out
   --launch-key     what the server wants before it gives out a person's key (Tract makes one each
                    time it starts). Without it, a server may still give one, and most won't
+
+${WRITES}
 `;
 const stop = (says: string): never => {
   console.error(says);
@@ -48,12 +51,14 @@ const firstSpace = async (): Promise<string> => {
   if (!r.ok) stop(`${url} answered ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const seen = (await r.json()) as Partial<Seen>;
   const first = seen.groups?.find((g) => g.kind === "product")?.things[0]?.at;
-  return first === undefined ? stop("This key can't see a product. Name one with --space.") : decodeURIComponent(first);
+  return first === undefined ? stop("This key can't see a product. Name one with --space.") : partsOfAddress(first).space;
 };
 
 const space = v.space ?? (await firstSpace());
+// Said before anything is written, and asking for a person's key is the first thing that is.
+console.log(`Checking ${url} in ${space}.\n\n${WRITES}\nIt asks the server for that person's key itself, under the name “Conformance check”.\n`);
 const who = await person();
-console.log(`Checking ${url} in ${space}.\n${WRITES}\n${who ? "" : "\nThe server didn't give out a person's key, so nothing here can say yes, and what follows a yes isn't checked. Pass --launch-key to check it.\n"}`);
+if (!who) console.log("The server didn't give out a person's key, so nothing here can say yes, and what follows a yes isn't checked. Pass --launch-key to check it.\n");
 const start = Date.now();
 const results = await conform({ url, token, space, ...(v.other ? { otherToken: v.other } : {}), ...(v.outsider ? { outsiderToken: v.outsider } : {}), ...(who ? { person: who } : {}) });
 for (const r of results) {

@@ -9,19 +9,19 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLittle, serve } from "../examples/little-server/server.ts";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
-import { conform, type Checked } from "../src/protocol/conform.ts";
+import { conform, WRITES, type Checked } from "../src/protocol/conform.ts";
 import { makeKey, signAnswer } from "../src/protocol/sign.ts";
-import type { Receipt, Seen } from "../src/protocol/types.ts";
+import type { Receipt, Seen, Statement } from "../src/protocol/types.ts";
 import { createApp } from "../src/server/http.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import { kitshop } from "./kitshop.ts";
 
 type Little = ReturnType<typeof createLittle>;
 const URL_ = "http://127.0.0.1/tract/v0";
-const checkLittle = async (s: Little, o: { url?: string } = {}): Promise<Checked[]> => {
+const checkLittle = async (s: Little, o: { url?: string; space?: string } = {}): Promise<Checked[]> => {
   const k = await makeKey();
   return conform({
-    url: o.url ?? URL_, space: "acme",
+    url: o.url ?? URL_, space: o.space ?? "acme",
     token: s.addKey("Mine", "agent"), otherToken: s.addKey("Theirs", "agent"), outsiderToken: s.addKey("Nobody", "agent", { spaces: [] }),
     person: { token: s.addKey("You", "person", { publicKey: k.public }), key: k.key.privateKey },
     ...(o.url ? {} : { fetch: ((u: string, i?: RequestInit) => s.handle(new Request(u, i))) as typeof fetch }),
@@ -50,6 +50,37 @@ describe("a server written from README.md", () => {
     } finally {
       await close();
     }
+  });
+  // The notice is what someone decides on before this signs anything on a real server.
+  it("writes and signs what the notice says, and nothing else", async () => {
+    const s = createLittle();
+    const k = await makeKey();
+    const acts = new Map<string, string>();
+    const yeses: string[] = [];
+    let wrote = 0;
+    const listen = (async (u: string, i?: RequestInit) => {
+      const r = await s.handle(new Request(u, i));
+      if (!u.endsWith("/say") || r.status !== 200) return r;
+      const { say } = JSON.parse(i?.body as string) as { say: Statement[] };
+      for (const [n, x] of ((await r.clone().json()) as { receipts: Receipt[] }).receipts.entries()) {
+        const q = say[n];
+        if (!q || (x.was !== "kept" && x.was !== "waiting" && x.was !== "done")) continue;
+        wrote++;
+        expect(q.id).toMatch(/^conform-/);
+        if (q.is === "want" && x.was === "waiting") acts.set(x.at, q.act.replace(/^conform-\w+\.example\/.*/, "its own act"));
+        if (q.is === "answer" && q.yes) yeses.push(acts.get(q.to) ?? "something it never asked for");
+      }
+      return r;
+    }) as typeof fetch;
+    await conform({ url: URL_, space: "acme", token: s.addKey("Mine", "agent"), otherToken: s.addKey("Theirs", "agent"), person: { token: s.addKey("You", "person", { publicKey: k.public }), key: k.key.privateKey }, fetch: listen });
+    expect([yeses[0], yeses.at(-1)]).toEqual(["pack", "drop-pack"]);
+    expect(new Set(yeses.slice(1, -1))).toEqual(new Set(["its own act"]));
+    expect(WRITES).toMatch(/yes to adding the pack, yes to the pack's own act once or more, and yes to dropping the pack/);
+    expect(Math.abs(wrote - Number(/about (\d+) statements/.exec(WRITES)?.[1]))).toBeLessThanOrEqual(10);
+  });
+  // The last two are words its own sentences use.
+  it.concurrent.each(["my shop", "café", "a/b", "100%", "%2F", "here", "a"])("keeps every rule with a product called “%s”", async (space) => {
+    expect(failed(await checkLittle(createLittle({ [space]: "Shop" }), { space }))).toEqual([]);
   });
   it("says what it couldn't check when it's given one key", async () => {
     const s = createLittle();

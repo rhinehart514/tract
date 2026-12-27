@@ -17,6 +17,7 @@ export interface ConformOptions {
   outsiderToken?: string;
   // A person's: its token, and the private key its answers are signed with.
   person?: { token: string; key: CryptoKey };
+  // The product's id, as a statement's `space` has it: "my shop", where its address is "my%20shop".
   space: string;
   fetch?: typeof fetch;
 }
@@ -33,8 +34,9 @@ export interface Checked {
 }
 
 // Said before it starts, by anything that runs it on a server with real work in it.
-export const WRITES =
-  "This writes about 100 short statements that start with “Conformance check”, some made-up numbers, and one pack. With a person's key it also says yes to that pack, and to nothing else. It then drops the pack and takes back every statement that can be taken back. What was answered stays on record. It never asks for an act of the server's own except adding and dropping its pack.";
+export const WRITES = `This writes about 130 statements, each with an id that starts with “conform-”: thoughts, made-up numbers, things said to be done, and asks for one pack that does nothing.
+With a person's key it also asks and signs answers as that person, and only answers what it asked for itself. It says yes to adding the pack, yes to the pack's own act once or more, and yes to dropping the pack. It says no to that act a few times. While the pack is in, the made-up numbers filed with the first key can say whether a change worked.
+At the end it takes back what it can: that stays on record and stops counting. What was answered stays as it is, and so does what was said to be done for it. If it's stopped part way, take the pack out yourself: its id starts with “conform-” too.`;
 
 class Cant extends Error {}
 const must: (ok: unknown, why: string) => asserts ok = (ok, why) => {
@@ -55,6 +57,8 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
   const out: Checked[] = [];
   const run = newId().replace(/\W/g, "").slice(0, 8).toLowerCase();
   const { space, token } = o;
+  // The same product as an address.
+  const home = addressOf(space);
   const url = o.url.replace(/\/$/, "");
   const ask = o.fetch ?? fetch;
   const other = o.otherToken ?? o.person?.token;
@@ -134,7 +138,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must(r, "No receipt.");
     return r;
   };
-  const think = (what: string): Loose => ({ is: "think", says: title(what), about: space });
+  const think = (what: string): Loose => ({ is: "think", says: title(what), about: home });
   const kept = async (key: string, s: Loose): Promise<Address> => {
     const r = await one(key, s);
     must(r.was === "kept", `${cut(s, 120)} should be kept: ${cut(r)}`);
@@ -199,7 +203,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     await wrong("look", "{", [400]);
     await wrong("look", { at: 5 }, [400]);
     await wrong("look", { limit: "many" }, [400]);
-    await wrong("look", { at: space, kind: "said", after: "not one of yours" }, [400]);
+    await wrong("look", { at: home, kind: "said", after: "not one of yours" }, [400]);
     await wrong("say", "{", [400]);
     await wrong("say", { say: "hello" }, [400]);
     await wrong("say", {}, [400]);
@@ -261,7 +265,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
   await check("unsay", "Take back one of your own. It stays on record and stops counting.", "Took back a thought and a day's numbers, and looked for them.", async () => {
     const what = `taken back ${run}`;
     const at = await kept(token, think(what));
-    const listed = async () => (await look({ at: space, kind: "said", text: what })).groups.flatMap((g) => g.things).some((t) => t.at === at);
+    const listed = async () => (await look({ at: home, kind: "said", text: what })).groups.flatMap((g) => g.things).some((t) => t.at === at);
     must(await listed(), "What was said isn't in what was said.");
     const r = await unsay(at);
     must(r.was === "kept", `Taking it back: ${cut(r)}`);
@@ -269,7 +273,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must((await thing(at)).at === at, "It's gone from the record.");
     const metric = `conform-${run}.example/taken-back`;
     const nums = await kept(token, { is: "saw", from: "Conformance check", numbers: [{ metric, day: daysAgo(2), value: 7 }] });
-    const drawn = async () => (await thing(space)).series?.some((s) => s.metric === metric && s.days.some((d) => d[1] === 7));
+    const drawn = async () => (await thing(home)).series?.some((s) => s.metric === metric && s.days.some((d) => d[1] === 7));
     must(await drawn(), "Numbers that were filed don't show.");
     must((await unsay(nums)).was === "kept", "The numbers couldn't be taken back.");
     must(!(await drawn()), "Numbers taken back still show.");
@@ -279,7 +283,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     const what = `someone else's ${run}`;
     const at = await kept(token, think(what));
     refused(await one(them, { is: "unsay", of: at }), "Taking back someone else's");
-    must((await look({ at: space, kind: "said", text: what })).groups.flatMap((g) => g.things).some((t) => t.at === at), "It stopped counting anyway.");
+    must((await look({ at: home, kind: "said", text: what })).groups.flatMap((g) => g.things).some((t) => t.at === at), "It stopped counting anyway.");
   });
 
   // ---- words of every kind
@@ -293,7 +297,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
   await check("control", "A statement that's wrong is a receipt, never an error, so the others still count.", "Put control characters and half letters in words and ids, between two good statements.", async () => {
     const rs = await say(token, { id: id(), space, ...think("before") }, { id: id(), space, ...think("a\u0000b\u001b[31m\u0007\u202e") }, { id: `${id()}\u0000`, space, ...think("an id with a zero in it") }, { id: `${id()}\ud800`, space, ...think("half \ud800 a letter") }, { id: id(), space, ...think("after") });
     must(rs[0]?.was === "kept" && rs.at(-1)?.was === "kept", `It answered ${rs.map((r) => r.was).join(", ")}.`);
-    await look({ at: space, text: "\u0000" });
+    await look({ at: home, text: "\u0000" });
   });
   await check("long", "A statement that's wrong is a receipt, never an error.", "Said 200,000 letters, and 60,000 things inside each other.", async () => {
     const [a, b] = await say(token, { id: id(), space, ...think("x".repeat(200_000)) }, { id: id(), space, ...think("after a long one") });
@@ -306,7 +310,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     if (d?.was === "waiting" || d?.was === "kept") standing.set(d.at, { token, space: "~" });
     // What it kept has to be something it can show.
     await look({ at: "~" });
-    await look({ at: space });
+    await look({ at: home });
   });
   await check("prototype", "A client's words are only ever data.", "Used __proto__, constructor and toString as fields, kinds, acts and names.", async () => {
     const s = JSON.stringify({ id: id(), space, ...think("with a prototype in it") });
@@ -322,9 +326,9 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
       must(x.was === "refused" && x.code === none.code, `The act "${act}" is treated as if it were there: ${cut(x)}. One nobody has gets ${none.code}.`);
     }
     for (const w of ["__proto__", "constructor"]) {
-      await wrong("look", { at: space, kind: w }, [404]);
+      await wrong("look", { at: home, kind: w }, [404]);
       await wrong("look", { at: addressOf(space, w, "1") }, [404]);
-      await look({ at: space, kind: "said", where: [{ field: w, is: "x" }], order: { by: w } });
+      await look({ at: home, kind: "said", where: [{ field: w, is: "x" }], order: { by: w } });
     }
   });
   await check("real-days", "A day is YYYY-MM-DD.", "Said something was done on a day there isn't.", async () => {
@@ -335,10 +339,10 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
 
   await check("not-there", "404: nothing there. `says` says what to do instead.", "Looked for a product, a kind and a statement that aren't there.", async () => {
     await wrong("look", { at: `conform-${run}` }, [404]);
-    await wrong("look", { at: space, kind: `conform-${run}` }, [404]);
+    await wrong("look", { at: home, kind: `conform-${run}` }, [404]);
     await wrong("look", { at: addressOf(space, `conform-${run}`, "1") }, [404]);
     await wrong("look", { at: addressOf(space, "said", "999999999") }, [404]);
-    await wrong("look", { at: `${space}/%E0%A4%A/%` }, [400, 404]);
+    await wrong("look", { at: `${home}/%E0%A4%A/%` }, [400, 404]);
   });
   await check("three-parts", "An address is up to three parts.", "Added a fourth to one that's there.", async () => {
     await wrong("look", { at: `${await kept(token, think("one address each"))}/more` }, [400, 404]);
@@ -346,15 +350,17 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
   await check("not-yours", "404: nothing there, or not yours to see. The two answer the same.", "Asked for the product, and for one that doesn't exist, with a key for neither.", async () => {
     if (!o.outsiderToken) throw new Cant("It needs a key that isn't for this product.");
     const none = `conform-${run}`;
-    const same = (a: string, b: string, what: string) => must(a.replaceAll(space, "…") === b.replaceAll(none, "…"), `${what} answers “${a}” for one that's there and “${b}” for one that isn't.`);
-    for (const rest of ["", "/said/1", "/nonsense/1"]) same(await wrong("look", { at: `${space}${rest}` }, [404], o.outsiderToken), await wrong("look", { at: `${none}${rest}` }, [404], o.outsiderToken), "look");
+    // The made-up name is the one swapped out: the real one can be a word the sentence uses anyway.
+    const same = (a: string, b: string, what: string) => must(a.replaceAll(home, space) === b.replaceAll(none, space), `${what} answers “${a}” for one that's there and “${b}” for one that isn't.`);
+    for (const rest of ["", "/said/1", "/nonsense/1"]) same(await wrong("look", { at: `${home}${rest}` }, [404], o.outsiderToken), await wrong("look", { at: `${none}${rest}` }, [404], o.outsiderToken), "look");
     const speak = async (p: string) => {
-      const r = await one(o.outsiderToken ?? "", { ...think("not mine"), space: p, about: p });
+      const r = await one(o.outsiderToken ?? "", { ...think("not mine"), space: p, about: addressOf(p) });
       must(r.was === "refused", `It spoke in ${p}: ${cut(r)}`);
       return `${r.code}: ${r.says}`;
     };
     same(await speak(space), await speak(none), "say");
-    must(!JSON.stringify(await look({}, o.outsiderToken)).includes(`"${space}"`), "It's in what everything shows.");
+    const all = JSON.stringify(await look({}, o.outsiderToken));
+    must(![home, space].some((x) => all.includes(JSON.stringify(x))), "It's in what everything shows.");
   });
   await check("paging", "Pass a group's `more` back as `after` for the next ones.", "Read seven things two at a time, in two orders, while more were said.", async () => {
     const what = `paged ${run}`;
@@ -365,7 +371,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
       let after: string | undefined;
       let pages = 0;
       do {
-        const g: Seen["groups"][number] | undefined = (await look({ at: space, kind: "said", text: what, limit: 2, ...(order ? { order } : {}), ...(after ? { after } : {}) })).groups[0];
+        const g: Seen["groups"][number] | undefined = (await look({ at: home, kind: "said", text: what, limit: 2, ...(order ? { order } : {}), ...(after ? { after } : {}) })).groups[0];
         must(g, "A kind asked for by name isn't in the answer.");
         must(g.things.length <= 2 && g.total >= 7, `A page of 2 has ${g.things.length} things, of ${g.total}.`);
         got.push(...g.things);
@@ -397,7 +403,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
   });
   await check("wait-change", "The answer comes when something differs.", "Waited on a list, and added to it part way.", async () => {
     const what = `awaited ${run}`;
-    const q: Look = { at: space, kind: "said", text: what };
+    const q: Look = { at: home, kind: "said", text: what };
     const was = await look(q);
     const start = Date.now();
     const next = look({ ...q, unless: was.version, wait: 8 });
@@ -413,7 +419,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must(Date.now() - start < 6000, `It took ${Date.now() - start} ms to say so.`);
   });
   await check("light-groups", "In groups of several kinds, things come without their `series` (except products), `can` and `more` (except what waits for a person).", "Looked at everything and at the product.", async () => {
-    for (const at of ["", space]) {
+    for (const at of ["", home]) {
       for (const t of (await look({ at })).groups.flatMap((g) => g.things)) {
         must(!t.can && (!t.series || t.kind === "product") && (!t.more || t.waits), `${t.at} came with ${["can", "series", "more"].filter((k) => k in t).join(", ")}.`);
       }
@@ -423,8 +429,8 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     const about = await look({ at: "~" });
     const listed = about.groups.find((g) => g.kind === "kind")?.things.map((t) => partsOfAddress(t.at).id) ?? [];
     must(listed.length, "`~` doesn't say which kinds there are.");
-    const grouped = (await look({ at: space })).groups.map((g) => g.kind);
-    for (const kind of new Set([...listed, ...grouped])) must((await look({ at: space, kind, limit: 1 })).groups.every((g) => g.kind === kind), `Asked for ${kind}, it answered other kinds.`);
+    const grouped = (await look({ at: home })).groups.map((g) => g.kind);
+    for (const kind of new Set([...listed, ...grouped])) must((await look({ at: home, kind, limit: 1 })).groups.every((g) => g.kind === kind), `Asked for ${kind}, it answered other kinds.`);
   });
 
   // ---- a person's yes, and packs
@@ -438,7 +444,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     acts: [{ id: act, label: `Check again ${run}`, input: { type: "object", properties: { questions: { type: "integer" } }, additionalProperties: false }, then: "Nothing happens: it's a check.", undo: null }],
   };
   // Its numbers go by its id until it's in, and by its own words after.
-  const lines = async (): Promise<Series[]> => ((await thing(space)).series ?? []).filter((s) => [s.metric, s.label, s.unit].some((w) => w.includes(run)));
+  const lines = async (): Promise<Series[]> => ((await thing(home)).series ?? []).filter((s) => [s.metric, s.label, s.unit].some((w) => w.includes(run)));
   const on = (s: Series, d: Day) => s.days.find((x) => x[0] === d);
   const numbers = (m: string, value: number, about?: Address) => ({ metric: m, day: daysAgo(2), value, ...(about ? { about } : {}) });
   const unreadIn = (ss: Series[]) => {
@@ -538,7 +544,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must(r?.was === "done", `The yes: ${cut(r)}`);
     isIn = true;
     must((await look({ at: "~" })).groups.some((g) => g.kind === "pack" && g.things.some((t) => t.name === pack.name)), "`~` doesn't show the pack.");
-    const c = (await thing(space)).can?.find((x) => x.act === act);
+    const c = (await thing(home)).can?.find((x) => x.act === act);
     must(c, "The product doesn't offer its act.");
     must(c.needs === "yes" && c.label && c.then && c.undo === null && c.input, `The act is offered as ${cut(c)}`);
   });
@@ -565,10 +571,10 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     const r = await one(token, wantAct({ on: target.at, read: "an old version" }));
     must(r.was === "stale" && r.now.at === target.at && r.now.version === target.version, `With an old version: ${cut(r)}`);
   });
-  const approved = async () => (await look({ at: space, kind: "said", where: [{ field: "state", is: "approved" }], limit: 200 })).groups.flatMap((g) => g.things.map((t) => t.at));
+  const approved = async () => (await look({ at: home, kind: "said", where: [{ field: "state", is: "approved" }], limit: 200 })).groups.flatMap((g) => g.things.map((t) => t.at));
   await check("act-done", "Look for wants a person said yes to, do the work, then say `did` with `for` set to the want's address.", "Said it was done before the yes, as someone else, and then as whoever made the pack.", async () => {
     needsPack();
-    const w = await waiting(o.person?.token ?? token, wantAct({ on: space }));
+    const w = await waiting(o.person?.token ?? token, wantAct({ on: home }));
     const done = { is: "did", says: title("did what was asked"), day: daysAgo(1), for: w.at };
     refused(await one(token, done), "Saying it's done before anyone said yes");
     const [r] = await say(aPerson().token, await answerTo(w, true));
@@ -629,7 +635,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     await kept(token, { is: "did", says: title(fresh), day: daysAgo(1), about: [page("-b")] });
     const claim = await one(token, { is: "did", says: title(`claimed ${run}`), day: daysAgo(1), about: [page("-c")], state: { id: "worked", label: "Worked", tone: "good" }, worked: true });
     // Whatever kinds it shows it as, and whole, since groups leave out why.
-    const shown = async (what: string) => Promise.all((await look({ at: space, text: what })).groups.flatMap((g) => g.things).map((t) => thing(t.at)));
+    const shown = async (what: string) => Promise.all((await look({ at: home, text: what })).groups.flatMap((g) => g.things).map((t) => thing(t.at)));
     const [ls, fs] = [await shown(late), await shown(fresh)];
     must(ls.length, "It isn't shown.");
     for (const t of [...ls, ...(claim.was === "refused" ? [] : await shown(`claimed ${run}`))]) must(t.state?.tone !== "good" && t.state?.tone !== "bad", `${t.at} is judged: ${t.state?.label ?? ""}.`);
@@ -641,7 +647,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     const w = await waiting(p.token, { is: "want", space: "~", act: "drop-pack", input: { id: packId } });
     const [r] = await say(p.token, await answerTo(w, true));
     must(r?.was === "done", `The yes: ${cut(r)}`);
-    const t = await thing(space);
+    const t = await thing(home);
     must(!t.can?.some((c) => c.act === act), "Its act is still offered.");
     const ss = await lines();
     must(ss.length && ss.every((s) => !s.judged), `Its numbers should show, and not be judged by: ${cut(ss.map((s) => [s.label, s.judged]))}`);
@@ -659,7 +665,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
 
   await check("addresses", "Take addresses from answers.", "Looked at up to 30 addresses found in answers.", async () => {
     const w = await waiting(token, { is: "want", space: "~", act: "pack", input: { judge: false, pack } });
-    const from = [await look({}), await look({ at: "~" }), await look({ at: space }), await look({ at: w.at }), await look({ at: await kept(token, think("with a link")) })];
+    const from = [await look({}), await look({ at: "~" }), await look({ at: home }), await look({ at: w.at }), await look({ at: await kept(token, think("with a link")) })];
     const ats = new Set(from.flatMap((s) => [...s.path.map((p) => p.to), ...[s.thing, ...s.groups.flatMap((g) => g.things.slice(0, 3))].flatMap((t) => (t ? [t.at, ...(t.links ?? []).map((l) => l.to)] : []))]));
     for (const at of [...ats].slice(0, 30)) {
       const r = await send("look", { at, brief: true });
@@ -697,7 +703,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
   await check("tidied", "Take back one of your own: it stops counting.", "Took back everything this said that nobody had answered.", async () => {
     const taken = new Set<Address>();
     for (const at of [...standing.keys()]) if (!stay.has(at) && (await unsay(at)).was === "kept") taken.add(at);
-    const listed = async () => (await look({ at: space, kind: "said", text: run, limit: 200 })).groups.flatMap((g) => g.things.map((t) => t.at));
+    const listed = async () => (await look({ at: home, kind: "said", text: run, limit: 200 })).groups.flatMap((g) => g.things.map((t) => t.at));
     // Kept, with the receipt lost to a batch that broke. What was answered is refused, and stays.
     for (const at of await listed()) if (!stay.has(at) && !taken.has(at) && (await unsay(at)).was === "kept") taken.add(at);
     const left = (await listed()).filter((at) => taken.has(at));
