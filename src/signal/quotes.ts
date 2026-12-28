@@ -88,7 +88,23 @@ export interface Pages {
   // A post on a site with its own reader, as plain words.
   post(url: string): Promise<string>;
 }
-const POST = /reddit\.com\/|news\.ycombinator\.com\/item|bsky\.app\/profile\/[^/]+\/post|github\.com\/[^/]+\/[^/]+\/(issues|discussions)\/\d/;
+// The post an address is for, written the one way its reader takes it, or null when it's any other page.
+// Read from the site itself: another site's address can carry a post's address inside it.
+export const postAt = (url: string): string | null => {
+  const u = URL.canParse(url) ? new URL(url) : null;
+  if (!u) return null;
+  const host = u.hostname.replace(/^www\./, "");
+  const path = u.pathname;
+  if (host === "news.ycombinator.com") {
+    const id = u.searchParams.get("id") ?? "";
+    return path === "/item" && /^\d+$/.test(id) ? `https://${host}/item?id=${id}` : null;
+  }
+  const post =
+    host === "reddit.com" || host.endsWith(".reddit.com") ||
+    (host === "bsky.app" && /^\/profile\/[^/]+\/post\/[^/]+/.test(path)) ||
+    (host === "github.com" && /^\/[^/]+\/[^/]+\/(issues|discussions)\/\d+/.test(path));
+  return post ? `https://${host}${path}` : null;
+};
 const NOT_READ = /couldn't be read|^GitHub threads need/;
 export const thePublicWeb: Pages = { page: readPublic, post: (url) => readPost(url, { fetch: globalThis.fetch, gh: ghCli }) };
 
@@ -103,8 +119,9 @@ const whyOf = (e: unknown): string => {
 };
 export const lookFor = async (web: Pages, url: string, words: string): Promise<{ state: Quoted; why: string }> => {
   try {
-    if (POST.test(url)) {
-      const text = await web.post(url).catch(() => "couldn't be read");
+    const post = postAt(url);
+    if (post) {
+      const text = await web.post(post).catch(() => "couldn't be read");
       if (wordsIn(text, words)) return { state: "found", why: "" };
       // Its own reader leaves out long threads' ends, so not there isn't the last word.
       if (!NOT_READ.test(text)) return { state: "missing", why: "" };

@@ -79,6 +79,14 @@ describe("a yes given ahead", () => {
     await answer(await want(person, "stop-allowing", { act: "work" }, { on: given?.at }));
     expect((await work(codex)).was).toBe("waiting");
   });
+  it("is used up once when two Tracts ask under it at the same time", async () => {
+    const racer = agent("Racer");
+    await answer(await want(racer, "allow", { act: "work", times: 1, per: "day", until: LATER }));
+    const other = createEnv(gtm, { runner: () => runner });
+    const ask = () => ({ id: newId(), space: "one", is: "want", act: "work", input: { ask: "This week's search" } });
+    const got = (await Promise.all([env, other, env, other].map((e) => e.say([ask()], racer)))).flat().map((r) => r.was);
+    expect(got.sort()).toEqual(["done", "waiting", "waiting", "waiting"]);
+  });
   it("never starts by itself: a no, or no answer, allows nothing", async () => {
     const r = await want(codex, "allow", { act: "code", times: 5, per: "week", until: LATER });
     const code = () => want(codex, "code", { title: "Fix it", change: "The button" });

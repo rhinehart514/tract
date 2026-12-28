@@ -641,11 +641,11 @@ switch (cmd) {
           }
         },
       });
-    // While it runs: cards whose job the person turned on get their lists filled by Claude.
-    if (runner && doing(runner, "results") && process.env.TRACT_PULLS !== "off")
+    // While it runs: cards whose job the person turned on get their lists filled by an agent.
+    if (runner && doing(runner, "board") && process.env.TRACT_PULLS !== "off")
       startListSchedule(g, runner, {
         onTick: (ticks) => {
-          for (const t of ticks) out(t.did === "filled" ? `✓ ${t.product}: Claude is filling ${t.card}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.card} waits.`);
+          for (const t of ticks) out(t.did === "filled" ? `✓ ${t.product}: ${runner.name === "codex" ? "Codex" : "Claude"} is filling ${t.card}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.card} waits.`);
         },
       });
     if (!args.includes("--no-open")) openWindow(url);

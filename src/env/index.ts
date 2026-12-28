@@ -451,9 +451,13 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         // Nothing to ask about, or a person already said yes to this much of it.
         const now = await turn(async (): Promise<Receipt | null> => {
           const free = needsOf(s.act, input) === "nothing";
-          const ahead = free ? null : await standingFor(said, from, s.space, s.act, input, today());
-          if (!free && !ahead) return null;
-          if (!(await said.settle(seq, { yes: true, by: ahead?.by ?? from.who.name, digest: ahead ? markOf(ahead.seq) : "", state: "started" }))) return null;
+          // Counted and used up in one go: another Tract on this computer can be asking under the same yes.
+          const ahead = await gtm.store.tx(async () => {
+            const a = free ? null : await standingFor(said, from, s.space, s.act, input, today());
+            if (!free && !a) return undefined;
+            return (await said.settle(seq, { yes: true, by: a?.by ?? from.who.name, digest: a ? markOf(a.seq) : "", state: "started" })) ? a : undefined;
+          });
+          if (ahead === undefined) return null;
           const says = await carryOut(seq, s, from.who, input);
           return { id: s.id, was: "done", at, says: ahead ? `${says} ${ahead.by === "You" ? "You" : ahead.by} allowed it ahead.` : says };
         });

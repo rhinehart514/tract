@@ -17,7 +17,7 @@ import { newId } from "../src/protocol/client.ts";
 import { makeKey, signAnswer } from "../src/protocol/sign.ts";
 import type { Receipt, Thing } from "../src/protocol/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
-import { isPublic, lookFor, readPublic, type Pages } from "../src/signal/quotes.ts";
+import { isPublic, lookFor, postAt, readPublic, type Pages } from "../src/signal/quotes.ts";
 
 const root = mkdtempSync(join(tmpdir(), "tract-ideas-"));
 const PAGES: Record<string, string> = {
@@ -227,6 +227,14 @@ describe("whether the words are there", () => {
     const page = (html: string): Pages => ({ page: async () => html, post: async () => "" });
     expect((await lookFor(page(`<div id="root"></div><script>{"t":"we\\u2019d pay\\nfor that today"}</script>`), "https://a.example", "we'd pay for that today")).state).toBe("found");
     expect((await lookFor(page(`<div id="root"></div>`), "https://a.example", "we would pay for that")).state).toBe("unread");
+  });
+  it("reads a post only at the site it's on, not from an address carried inside another", async () => {
+    for (const u of ["https://a.example/?next=https://news.ycombinator.com/item?id=1", "https://a.example/reddit.com/r/x/comments/1", "https://notreddit.com/r/x", "https://a.example/#github.com/a/b/issues/1", "https://a.example/bsky.app/profile/a/post/1", "https://news.ycombinator.com/newest"]) expect(postAt(u)).toBeNull();
+    expect(postAt("https://news.ycombinator.com/item?id=12&x=https://reddit.com/")).toBe("https://news.ycombinator.com/item?id=12");
+    expect(postAt("https://old.reddit.com/r/x/comments/abc/t/?utm=1")).toBe("https://old.reddit.com/r/x/comments/abc/t/");
+    expect(postAt("https://github.com/a/b/issues/3#issuecomment-1")).toBe("https://github.com/a/b/issues/3");
+    const web: Pages = { page: async () => `<p>${"Nothing like it here. ".repeat(20)}</p>`, post: async () => "we'd pay for that today" };
+    expect((await lookFor(web, "https://a.example/?next=https://news.ycombinator.com/item?id=1", "we'd pay for that today")).state).toBe("missing");
   });
   it("never opens this computer or the network it's on", async () => {
     for (const a of ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "fd00::1", "0.0.0.0", "nonsense"]) expect(isPublic(a), a).toBe(false);
