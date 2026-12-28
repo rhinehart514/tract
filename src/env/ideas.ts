@@ -66,6 +66,8 @@ export interface IdeaRead extends Base, z.infer<typeof Idea> {
   from: Address | null;
   evidence: EvidenceRead[];
   sums: (Sums & { because: string; by: string }) | null;
+  // The guesses it rested on before the last ones, so what moved can be seen.
+  before: Sums | null;
   tried: Address | null;
   work: number[];
 }
@@ -105,7 +107,7 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
       const i = Idea.safeParse(input);
       const from = ideas.get(seqAt(on, "idea"));
       const goal = goals.get(seqAt(on, "goal"));
-      if (i.success) ideas.set(k.seq, { ...base(k, "idea"), ...i.data, goal: goal?.at ?? from?.goal ?? null, from: from?.at ?? null, evidence: [], sums: null, tried: null, work: [] });
+      if (i.success) ideas.set(k.seq, { ...base(k, "idea"), ...i.data, goal: goal?.at ?? from?.goal ?? null, from: from?.at ?? null, evidence: [], sums: null, before: null, tried: null, work: [] });
     } else if (act === "evidence") {
       const i = Evidence.safeParse(input);
       const idea = ideas.get(seqAt(on, "idea"));
@@ -116,7 +118,7 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
     } else if (act === "assume") {
       const i = Assume.safeParse(input);
       const idea = ideas.get(seqAt(on, "idea"));
-      if (i.success && idea) idea.sums = { ...i.data, by: k.by.name };
+      if (i.success && idea) [idea.before, idea.sums] = [idea.sums, { ...i.data, by: k.by.name }];
     } else if (act === "try") {
       const idea = ideas.get(seqAt(on, "idea"));
       if (idea) idea.tried = made(s.says, product, "version");

@@ -66,6 +66,7 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
       { id: "against", label: "Pages against it", value: b.against },
       ...(x.sums ? [
         { id: "left", label: "Left in the first month, if the guesses hold", value: workOut(x.sums).left, unit: "$" },
+        ...(x.before && workOut(x.before).left !== workOut(x.sums).left ? [{ id: "left-before", label: "What that was before the guesses last changed", value: workOut(x.before).left, unit: "$" }] : []),
         ...(["people", "buy", "price", "cost"] as const).map((k) => ({ id: `sum-${k}`, label: { people: "People reached in a month", buy: "Who'd buy, in 100", price: "Each pays", cost: "Cost that month" }[k], value: x.sums?.[k] ?? 0, ...(k === "price" || k === "cost" ? { unit: "$" } : {}) })),
         { id: "because", label: "Where those numbers come from", value: x.sums.because ? `${x.sums.by}: ${x.sums.because}` : `${x.sums.by} didn't say` },
       ] : []),

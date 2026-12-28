@@ -14,6 +14,7 @@ import { nameOf, prefetch, useList } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "./Answer";
 import { leadOf, trust } from "./Chart";
+import { Board, stands } from "./Board";
 import { comparable, Compare } from "./Compare";
 import { Detail, Go, LINK } from "./Detail";
 import { Line, type Time } from "./Line";
@@ -63,6 +64,9 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
   const hasLines = things.some((t) => (t.series?.length ?? 0) > 0);
   if (hasLines) lined.add(kind);
 
+  // Things weighed by pages stand on one scale; whatever else there is comes as rows.
+  const stood = open && stands(things);
+
   const { span } = time;
   const dated = things.some((t) => t.day);
   const inDays = span && dated ? things.filter((t) => t.day && t.day >= span.from && t.day <= span.to) : things;
@@ -103,13 +107,13 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
   const heading = (
     <>
       {label}
-      {total !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{span && dated ? `${inDays.length} on these days` : (group?.total ?? total)}</span>}
+      {total !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{span && dated ? `${inDays.length} on these days` : (stood ? things.filter((t) => t.state?.id !== "away").length + (total - things.length) : (group?.total ?? total))}</span>}
     </>
   );
   return (
-    <section aria-labelledby={id} data-kind={kind} className={open ? "pb-5" : ""}>
+    <section aria-labelledby={id} data-kind={kind} className={cn("relative", open && "pb-5")}>
       <h2 id={id} tabIndex={-1} className="text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="group/h -mx-2 flex min-h-9 w-[calc(100%+1rem)] items-center rounded-item px-2 text-left outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("group/h -mx-2 flex min-h-9 items-center", stood && choice ? "w-[calc(100%-16rem)]" : "w-[calc(100%+1rem)]", " rounded-item px-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11")}>
           <span className="flex-1">{heading}</span>
           <ChevronRight aria-hidden="true" className={cn("size-3.5 text-muted-foreground transition duration-150", open ? "rotate-90 opacity-0 group-hover/h:opacity-100 group-focus-visible/h:opacity-100 pointer-coarse:opacity-100" : "")} />
         </button>
@@ -126,9 +130,11 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
           )}
           {!read && !group && !error && <Skeleton className="my-2 h-10 w-full" />}
           {read && !things.length && <p className="py-2 text-sm text-muted-foreground">None yet.</p>}
-          {choice && <SegmentedControl className="mt-1 mb-2" label={`How to see ${label}`} options={[{ value: "list", label: "List" }, { value: "side", label: "Side by side" }]} value={side ? "side" : "list"} onValueChange={(v) => setSide(v === "side")} />}
+          {choice && <SegmentedControl className={cn("mt-1 mb-2", stood && "absolute top-0 right-0 mt-0")} label={`How to see ${label}`} options={[{ value: "list", label: stood ? "On the scale" : "List" }, { value: "side", label: "Side by side" }]} value={side ? "side" : "list"} onValueChange={(v) => setSide(v === "side")} />}
           {choice && side ? (
             <Compare things={things} label={label} onAct={doing.onAct} onLeave={doing.onLeave} />
+          ) : stood ? (
+            <Board things={things} tick={tick} onLeave={doing.onLeave} />
           ) : (
           <ul ref={list} aria-labelledby={id} onKeyDown={move}>
             {rows.map((t) =>
@@ -140,7 +146,7 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
             )}
           </ul>
           )}
-          {!(choice && side) && (rest > 0 || more) && (
+          {!(choice && side) && !(stood && !more) && (rest > 0 || more) && (
             <Button
               size="sm"
               variant="ghost"

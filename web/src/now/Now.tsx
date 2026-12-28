@@ -23,11 +23,14 @@ import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "./Answer";
 import { Box, type BoxHandle, type Command } from "./Box";
 import { Chart, Days } from "./Chart";
+import { Businesses, BoardSkeleton, EmptyBoard, isAway } from "./Board";
 import { Go, Links } from "./Detail";
 import type { Dated, Span, Time } from "./Line";
+import { Pull } from "./Pull";
 import { Rail } from "./Rail";
 import { endsOf, Receipt, Things, type Doing, type Ends } from "./Things";
 import { Shape } from "./Tone";
+import { standOf } from "./Track";
 import { isSum, Worth } from "./Worth";
 import { addressIn, hashOf, kindIn, spaceOf, WAITING } from "./where";
 
@@ -133,7 +136,15 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
   // Asking an agent in plain words is what the box is for; every other act is offered by name.
   const assume = t?.can?.find((c) => c.act === "assume");
   const acts = (t?.can ?? []).filter((c) => c.act !== "work" && c !== assume);
-  const facts = (t?.values ?? []).filter((v) => !assume || !isSum(v));
+  // Something that stands somewhere: its pages and its money are drawn, so the rest of what's known isn't.
+  const weighed = t !== null && standOf(t) !== null;
+  const facts = (t?.values ?? []).filter((v) => !weighed || !(isSum(v) || ["for", "against", "wrong"].includes(v.id)));
+  // Somebody's own words are the biggest on their screen; everywhere else, it's what Tract has to say.
+  const trying = t !== null && at === space && t.state?.id === "exploring";
+  const words = weighed || trying || t?.kind === "goal";
+  // A business after one thing says it under its name; after several, they're listed.
+  const goals = trying ? groups.find((g) => g.kind === "goal")?.things.filter((g) => !isAway(g)) ?? [] : [];
+  const only = goals.length === 1 ? goals[0] : undefined;
   // Inside a business, what can be done with the thing is right under its name.
   const deep = partsOfAddress(at).kind !== "";
   const inProduct = space !== "" && space !== "~";
@@ -153,6 +164,9 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
   const root = useOnce(outside ? placeQuery("") : null).seen;
   const holding = outside ? (root?.groups ?? []) : at ? [] : groups;
   const products = holding.flatMap((g) => g.things).filter((x) => x.at && !partsOfAddress(x.at).kind);
+  // Ones still working out what to do stand beside each other by their best idea, so the list leaves them out.
+  const working = at || kind ? [] : products.filter((p) => p.state?.id === "exploring");
+  const shown = groups.map((g): Group => (working.length && g.things.some((x) => working.includes(x)) ? ((things) => ({ ...g, things, total: g.total - (g.things.length - things.length) }))(g.things.filter((x) => !working.includes(x))) : g));
   const toBoards = !at && (
     <Button size="sm" variant="ghost" className="-ml-3.5 pointer-coarse:min-h-11" onClick={boards.onAll}>
       Open every board's bets and budget
@@ -160,9 +174,11 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
   );
 
   const loading = !t && !error;
+  // Come to straight from a link, all that's known of it is its number: that isn't a name.
+  const unnamed = loading && name === partsOfAddress(at).id;
   const unread = t && !kind && !own && !partsOfAddress(at).kind && space !== "~" && t.state?.id !== "exploring" && (at !== "" || products.length > 0);
   return (
-    <div className="flex min-h-0 flex-1 bg-background">
+    <div className="on-ground flex min-h-0 flex-1">
       <a href="#main" onClick={(e) => { e.preventDefault(); title.current?.focus(); }} className="sr-only z-popover focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground">
         Skip to what's here
       </a>
@@ -206,8 +222,8 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
       </header>
 
       <main ref={main} id="main" aria-busy={loading} className="min-h-0 flex-1 scroll-pt-4 scroll-pb-44 overflow-y-auto">
-        <div className="mx-auto max-w-5xl space-y-8 px-4 pt-4 pb-48 sm:px-6 sm:pt-8" onPointerLeave={() => mine.point && set({ point: null })}>
-          <section aria-label="What matters here" className="max-w-[68ch] space-y-2">
+        <div className="mx-auto max-w-6xl space-y-9 px-4 pt-3 pb-48 sm:px-8 sm:pt-6" onPointerLeave={() => mine.point && set({ point: null })}>
+          <section aria-label="What matters here" className={cn("space-y-2", !words && "max-w-[68ch]", t?.kind === "goal" && "lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-10 lg:gap-y-2 lg:space-y-0")}>
             {stale && (
               <p className="flex items-baseline gap-2 text-sm font-medium text-foreground">
                 <Shape tone="bad" className="translate-y-0.5" />
@@ -217,11 +233,11 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
                 </span>
               </p>
             )}
-            <h1 ref={title} tabIndex={-1} className="space-y-1 outline-none">
-              <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium wrap-anywhere text-foreground">
-                {t || !error ? name : mine.settled ? mine.settled.thing.name : `Couldn't read ${name}`}
-                {t?.state && !t.says.toLowerCase().startsWith(t.state.label.toLowerCase()) && (
-                  <span className={cn("flex items-center gap-1 font-normal", t.state.tone === "bad" ? "text-destructive" : t.state.tone === "good" ? "text-success" : "text-muted-foreground")}>
+            <h1 ref={title} tabIndex={-1} className="max-w-[68ch] space-y-1 outline-none">
+              <span className={cn("flex flex-wrap items-baseline gap-x-3 gap-y-1 wrap-anywhere text-foreground", words ? (weighed || trying ? "title-lead" : "title-place") : "text-sm font-semibold")}>
+                <span className="text-balance">{unnamed ? <><span className="sr-only">Reading it</span><Skeleton className="h-6 w-80 max-w-[70vw]" /></> : t || !error ? name : mine.settled ? mine.settled.thing.name : `Couldn't read ${name}`}</span>
+                {t?.state && !(weighed && ["backed", "against", "guess"].includes(t.state.id)) && !(t.kind === "goal" && t.state.id === "open") && !t.says.toLowerCase().startsWith(t.state.label.toLowerCase()) && (
+                  <span className={cn("flex items-center gap-1.5 text-sm font-medium tracking-normal", t.state.tone === "bad" ? "text-destructive" : "text-foreground")}>
                     <span className="sr-only">: </span>
                     <Shape tone={t.state.tone} />
                     {t.state.label}
@@ -231,7 +247,7 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
               {t && t.says !== t.name && (
                 <>
                   <span className="sr-only">. </span>
-                  <span className={cn("block text-2xl font-medium tracking-tight text-balance wrap-anywhere tabular-nums", stale ? "text-muted-foreground" : "text-foreground")}>{t.says}</span>
+                  <span className={cn("block wrap-anywhere tabular-nums", t.kind === "goal" && groups.some((g) => g.kind === "idea" && g.total > 0) && "sr-only", words ? "max-w-[68ch] text-sm text-muted-foreground" : cn("title-place text-balance", stale ? "text-muted-foreground" : "text-foreground"))}>{t.says}</span>
                 </>
               )}
               {!t && !error && (
@@ -252,20 +268,21 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
                 {toBoards}
               </div>
             )}
-            {t && <More key={place} lines={t.waits ? [] : (t.more ?? [])} />}
-            {t && <Links links={t.links ?? []} />}
+            {t && t.kind !== "goal" && <More key={place} lines={t.waits ? [] : (t.more ?? [])} />}
+            {only && <p className="max-w-[60ch] pt-1 text-lede" data-at={only.at}><a href={hashOf(only.at)} data-row="name" onPointerEnter={() => prefetch(only.at)} onFocus={() => prefetch(only.at)} onClick={() => leave(only.at)} className="font-medium text-foreground underline decoration-border decoration-2 underline-offset-4 outline-none hover:decoration-foreground focus-visible:rounded-item focus-visible:ring-2 focus-visible:ring-ring">{only.name}</a></p>}
+            {t && <Links links={(t.links ?? []).filter((l) => !(weighed && l.as === "for"))} />}
             {t?.open && <p className="text-sm"><a href={t.open.url} target="_blank" rel="noreferrer" className="text-foreground underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/60">{t.open.label}<span className="sr-only">, in a new tab</span></a></p>}
             {deep && !mine.settled && acts.length > 0 && (
-              <div role="group" aria-label="What you can do" className="flex flex-wrap items-center gap-1.5 pt-2">
+              <div role="group" aria-label="What you can do" className={cn("flex shrink-0 flex-wrap items-center gap-1.5", t?.kind === "goal" ? "pt-1 lg:col-start-2 lg:row-start-1 lg:items-start lg:self-start lg:pt-0" : "pt-2")}>
                 {acts.map((c, i) => (
                   <Tooltip key={c.act} label={c.then}>
                     {/* Nothing in it yet: the first thing to do is the thing to do. */}
-                    <Button size="sm" variant={i ? "ghost" : groups.some((g) => g.total > 0) || acts.length < 2 ? "secondary" : "default"} className="pointer-coarse:min-h-11" onClick={() => box.current?.ask(at, c)}>{c.label}</Button>
+                    <Button size="sm" variant={i ? "ghost" : groups.some((g) => g.total > 0) || acts.length < 2 || t?.state?.id === "working" ? "secondary" : "default"} className="pointer-coarse:min-h-11" onClick={() => box.current?.ask(at, c)}>{c.label}</Button>
                   </Tooltip>
                 ))}
               </div>
             )}
-            {unread && (
+            {unread && !working.length && (
               <div className="space-y-2 pt-1">
                 <p className="text-sm text-muted-foreground">Your agents have probably looked some numbers up already. This reads them out of the Claude Code sessions on this computer; nothing leaves it.</p>
                 <CopyLine text="tract overhear --past" className="max-w-sm" />
@@ -290,22 +307,30 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
               <Chart key={`${place}c`} thing={t} time={time} marks={dated.filter((d) => d.tone === "good" || d.tone === "bad")} />
             </div>
           )}
-          {t && (assume ? (
-            <div className="grid items-start gap-x-12 gap-y-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
-              <Values values={facts} />
-              <Worth key={at} at={at} can={assume} values={t.values ?? []} />
-            </div>
-          ) : (
-            !t.series?.some((s) => s.days.length) && facts.length > 0 && <Values values={facts} />
-          ))}
+          {t && weighed && !isAway(t) && assume && <Worth key={at} thing={t} can={assume} tick={tick}><Facts values={facts} narrow /></Worth>}
+          {t && weighed && <Pull key={`${at}p`} at={at} given={groups.find((g) => g.kind === "evidence")?.things ?? []} total={groups.find((g) => g.kind === "evidence")?.total ?? 0} pages={standOf(t) ?? { for: 0, against: 0 }} tick={tick} wrong={String(t.values?.find((v) => v.id === "wrong")?.value ?? "")} onAct={doing.onAct} />}
+          {t && !t.series?.some((s) => s.days.length) && facts.length > 0 && !(weighed && !isAway(t)) && !trying && (weighed ? <Facts values={facts} /> : <Values values={facts} />)}
+          {t?.kind === "goal" && !isAway(t) && !groups.some((g) => g.kind === "idea" && g.total > 0) && <EmptyBoard goal={t.name} busy={t.state?.id === "working"} says={t.state?.id === "working" ? "Ideas land here as they’re found" : "Nothing stands here yet"} then={t.can?.find((c) => c.act === "explore")?.then ?? ""} />}
+          {loading && ["goal", "idea"].includes(partsOfAddress(at).kind) && <BoardSkeleton />}
+          {working.length > 0 && <Businesses products={working} tick={tick} onLeave={leave} />}
 
           {t && groups.length + (at || kind ? 0 : 1) > 0 && (
             <div className="space-y-1">
               {/* What was said is the record of what's above it, and evidence is read with its idea: there when you want them. */}
-              {groups.map((g, i) => g.total > 0 && <Things key={`${place} ${g.kind}`} at={at} kind={g.kind} label={g.label} group={g} first={i < OPEN_KINDS && !(g.kind === "said" || (g.kind === "evidence" && !deep))} tick={tick} time={time} doing={doing} onEnds={onEnds} />)}
+              {shown.map((g, i) => g.total > 0 && !(weighed && g.kind === "evidence") && !(only && g.kind === "goal") && <Things key={`${place} ${g.kind}`} at={at} kind={g.kind} label={g.label} group={g} first={i < OPEN_KINDS && !(g.kind === "said" || (g.kind === "evidence" && !deep))} tick={tick} time={time} doing={doing} onEnds={onEnds} />)}
               {!at && !kind && <OtherKinds had={groups.map((g) => g.kind)} tick={tick} time={time} doing={doing} onEnds={onEnds} />}
               {kind && toBoards}
             </div>
+          )}
+
+          {trying && facts.length > 0 && <Facts values={facts} />}
+
+          {/* What came back from looking is a day's opinion: it's read after where things stand now. */}
+          {t?.kind === "goal" && (t.more ?? []).length > 0 && (
+            <section aria-label="What was found" className="max-w-[72ch]">
+              <h2 className="pb-1 text-sm font-medium">What the agent said</h2>
+              <More key={place} lines={t.more ?? []} />
+            </section>
           )}
 
           {!deep && acts.length > 0 && (
@@ -324,9 +349,9 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
         </div>
       </main>
 
-      <section aria-label="Find or ask" id="box" className="pointer-events-none fixed inset-x-0 bottom-0 z-bar lg:left-60 bg-linear-to-t from-background via-background/90 to-transparent px-4 pt-8 pb-4 sm:pb-6">
+      <section aria-label="Find or ask" id="box" className="pointer-events-none fixed inset-x-0 bottom-0 z-bar lg:left-60 bg-linear-to-t from-ground via-ground/90 to-transparent px-4 pt-8 pb-4 sm:pb-6">
         <div className="pointer-events-auto mx-auto max-w-2xl">
-          <Box ref={box} at={at} name={name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
+          <Box ref={box} at={at} name={unnamed ? "this" : name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
         </div>
       </section>
       <Heard key={place} t={t} answered={answered} stale={stale} failed={!t && error ? error.message : ""} />
@@ -381,6 +406,24 @@ function More({ lines }: { lines: string[] }) {
         </button>
       )}
     </div>
+  );
+}
+
+const bare = (v: Value): Value => ({ id: v.id, label: v.label, value: v.value, ...(v.unit ? { unit: v.unit } : {}) });
+// A few facts beside each other, each under its name.
+function Facts({ values, narrow = false }: { values: Value[]; narrow?: boolean }) {
+  return (
+    <section aria-label="What's known about it">
+      <dl className={cn("text-sm tabular-nums", narrow ? "grid gap-x-12 gap-y-4 sm:max-xl:grid-cols-3" : "flex flex-wrap gap-x-12 gap-y-5 border-t border-scale pt-4")}>
+        {values.map((v) => (
+          <div key={v.id} className={narrow ? "" : "max-w-[34ch] min-w-32 flex-1 basis-56"}>
+            <dt className="text-xs text-muted-foreground">{v.label}</dt>
+            <dd className={cn("pt-1 wrap-anywhere", typeof v.value === "number" ? "title-place" : "", v.value === null ? "text-muted-foreground" : "text-foreground")}>{typeof v.value === "number" ? valueText(bare(v)) : valueText(v)}</dd>
+            {typeof v.value === "number" && v.over && <dd className="text-xs text-muted-foreground">{valueText(v).split(", ").slice(1).join(", ")}</dd>}
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

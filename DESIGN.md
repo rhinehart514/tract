@@ -14,6 +14,11 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **The home** (`web/src/now/`): one screen at every depth, on white, one column. Four pieces make all of it: a line, a
   thing (a name and its line), a list of what was done, and one box to type in. Days line up from the top line to the
   last. Red and green mean a number fell or rose. A new need reuses a piece before it adds one.
+- **Where ideas stand** (`web/src/now/Track.tsx`, `Board.tsx`, `Worth.tsx`, `Pull.tsx`; the rule in `src/core/standing.ts`):
+  every idea is a number sitting at its own place on one dollar scale. The line through it is half as many buying to twice
+  as many; each bar beside the mark is one page Tract checked, blue for (right), red against (left). The mark is hollow
+  until more pages are for it than against. Drag it and the idea goes to its new place. Those two colours mean nothing
+  else, a dashed underline is a guess you can change, and no percentage of being right is ever shown.
 - **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open branch, always named and marked main when it is, whose name opens the branches and the file; its numbers; one pill counting what waits on you and the checks), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the rail, always there and never tabbed: what waits on you, then the product's one thread with Claude (what you asked, its steps, its answer, the cards it touched as rows with Undo and Keep), the picked card docked above the ask box with its four moves, and Activity behind a history icon. Picking a card never swaps the thread out; Details opens the full inspector in its place. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
@@ -26,6 +31,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | muted `#f0f1f4` | Hover, selected rows, icon tiles, the stage track |
 | border `#e3e5e9` | Every hairline ring and divider |
 | selection `#3d7bf7` | What's selected: a card's ring, a frame, the box you drag |
+| ground, scale, losing, for, against | `web/src/now` only: near-white, the scale's lines and losing side, and the two colours of evidence. `on-ground` shades the greys to match |
 | area pastels | One dot or tag per card or frame, never a fill on a card. A section's region is the one exception: a faint tint (16%) so the board reads as areas (adr 0022) |
 | primary = foreground | The one solid pill per screen |
 | success / warning / destructive | Desaturated; dots and short labels only |
@@ -50,6 +56,9 @@ Five steps, four per screen at most: `text-xs` (meta), `text-sm` (body, rows), `
 sentence over the canvas), `text-base` (panel titles), `text-2xl` (one page title, weight 500,
 `tracking-tight`). No arbitrary sizes. Numbers are `tabular-nums`. Section labels are plain
 `text-sm` muted sentences, never all caps.
+
+On the ground (`web/src/now`), names and numbers have their own steps, as utilities: `figure-lead`, `figure-mid`, `figure-row`, `figure-small`,
+`title-lead`, `title-place`, `title-row`. One `figure-lead` per screen.
 
 ## Patterns (`web/src/components/patterns`)
 

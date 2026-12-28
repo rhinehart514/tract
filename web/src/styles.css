@@ -9,6 +9,13 @@
 :root {
   color-scheme: light;
   --background: #ffffff;
+  /* Where ideas stand (web/src/now): near-white, ink, and two colours that only ever mean one thing.
+     Blue is a page for an idea; red is a page against it, or money lost. */
+  --ground: #fbfbf9;
+  --for: #1f45d6;
+  --against: #c4320a;
+  --losing: #f7efea;
+  --scale: #e4e4df;
   --canvas: #eceef1;
   --canvas-dot: #d5d8dd;
   --note: #fff4c7;
@@ -53,6 +60,11 @@
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-background: var(--background);
+  --color-ground: var(--ground);
+  --color-for: var(--for);
+  --color-against: var(--against);
+  --color-losing: var(--losing);
+  --color-scale: var(--scale);
   --color-canvas: var(--canvas);
   --color-selection: var(--selection);
   --color-claude: var(--claude);
@@ -94,6 +106,27 @@
   --text-lede: 0.9375rem;
   --text-lede--line-height: 1.625;
 }
+
+/* Numbers that stand somewhere, and the names they belong to. Weight and size say how much is behind
+   one: the lead is the biggest thing on its screen, the rest are read at a glance. */
+/* `--n`: how many characters it has, so a long number still fits the scale it stands on. */
+@utility figure-lead { font-size: min(9rem, calc(150cqw / var(--n, 4)), max(19cqw, 5.5rem)); line-height: 0.86; font-weight: 750; letter-spacing: -0.065em; font-variant-numeric: tabular-nums; }
+@utility figure-mid { font-size: 2.75rem; line-height: 0.95; font-weight: 720; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; }
+@utility figure-row { font-size: 1.875rem; line-height: 1; font-weight: 700; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+@utility figure-small { font-size: 0.9375rem; line-height: 1.25; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* Lines behind a big number stop short of it. */
+@utility clear-of-lines { -webkit-text-stroke: 0.15em var(--ground); paint-order: stroke fill; }
+@utility title-lead { font-size: clamp(1.625rem, 2.2vw, 2rem); line-height: 1.06; font-weight: 700; letter-spacing: -0.035em; }
+@utility title-place { font-size: clamp(1.125rem, 1.7vw, 1.5rem); line-height: 1.2; font-weight: 650; letter-spacing: -0.025em; }
+@utility title-row { font-size: 1.0625rem; line-height: 1.25; font-weight: 650; letter-spacing: -0.02em; }
+
+/* Everything on the near-white ground is a shade of it, not of the board's cool grey. */
+@utility on-ground { --muted: #efefea; --muted-foreground: #63635c; --border: #dcdcd5; --surface: #f6f6f2; --ring: #0f1012; background: var(--ground); }
+
+/* An agent testing an idea: a short stroke goes along its line. Still when motion isn't wanted. */
+@keyframes testing { from { left: 0; } to { left: calc(100% - 1.5rem); } }
+@utility testing { animation: testing 1.8s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .testing { animation: none; left: calc(50% - 0.75rem); } }
 
 /* Base styles sit in a layer so utilities (border-primary etc.) can override them. */
 @layer base {

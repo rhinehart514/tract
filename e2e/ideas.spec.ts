@@ -99,6 +99,28 @@ test("its numbers move as you move them, and only what you keep is kept", async 
   await page.screenshot({ path: "test-results/idea-phone.png", fullPage: true });
 });
 
+test("one is moved along the scale among the others, and kept from there", async ({ page }) => {
+  await goTo(page, goal);
+  const mark = page.getByRole("slider", { name: /Window cleaning on a plan$/ });
+  const first = page.getByRole("list", { name: "Where they stand" }).getByRole("listitem").first();
+  await expect(mark).toHaveAttribute("aria-valuetext", /^0\.5 in 100 buy, -\$60 lost/);
+  await expect(first).toContainText("Shelf labels");
+  await mark.focus();
+  await page.keyboard.press("End");
+  await expect(first).toContainText("Window cleaning on a plan");
+  await expect(first).toContainText("Ahead, on guesses alone");
+  await expect(mark).toBeFocused();
+  await clean(page);
+  // Down past losing money and back up in one go: it stays in hand the whole way.
+  for (const k of ["Home", "PageUp"]) await page.keyboard.press(k);
+  await expect(mark).toHaveAttribute("aria-valuetext", /^1 in 100 buy, \$180 left/);
+  const left = async () => (await bot.look({ at: SPACE, kind: "idea" })).groups[0]?.things.find((t) => t.name.startsWith("Window"))?.values?.find((v) => v.id === "left")?.value;
+  expect(await left()).toBe(-60);
+  await page.getByRole("button", { name: "Keep these numbers: Window cleaning on a plan" }).click();
+  await expect.poll(left).toBe(180);
+  await expect(page.getByRole("button", { name: /^Keep these numbers/ })).toHaveCount(0);
+});
+
 test("words typed at an idea go to an agent, not to why it's being put away", async ({ page }) => {
   await goTo(page, goal);
   await page.getByRole("link", { name: "Window cleaning on a plan" }).click();

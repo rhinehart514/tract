@@ -7,7 +7,10 @@ import { valueText } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
 import { prefetch } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
+import { leftOf } from "@core/standing.ts";
+import { placed } from "./Board";
 import { StateSays } from "./Tone";
+import { dollars, Pages, standOf } from "./Track";
 import { hashOf } from "./where";
 
 const here = (things: Thing[]) => things.filter((t) => t.state?.id !== "away");
@@ -24,10 +27,12 @@ export const comparable = (things: Thing[]): boolean => {
   return shared.length >= 4;
 };
 
-const HEAD = "sticky left-0 z-raised w-28 min-w-28 bg-background py-3 pr-4 text-left align-top text-xs font-normal text-muted-foreground sm:w-40 sm:min-w-40";
+const HEAD = "sticky left-0 z-raised w-28 min-w-28 bg-ground py-3 pr-4 text-left align-top text-xs font-normal text-muted-foreground sm:w-40 sm:min-w-40";
 
 export function Compare({ things, label, onAct, onLeave }: { things: Thing[]; label: string; onAct: (on: Thing, c: Can) => void; onLeave: (at: string) => void }) {
-  const live = here(things);
+  // In the order they stand, when they do.
+  const stood = placed(things);
+  const live = stood.length ? stood.map((x) => x.t) : here(things);
   // What to do with one: its first two, and its last, which is how it's let go.
   const offers = (t: Thing) => { const c = t.can ?? []; return c.length > 3 ? [...c.slice(0, 2), ...c.slice(-1)] : c; };
   return (
@@ -38,8 +43,8 @@ export function Compare({ things, label, onAct, onLeave }: { things: Thing[]; la
             <td className={HEAD} />
             {live.map((t) => (
               <th key={t.at} scope="col" data-at={t.at} className="w-64 min-w-64 border-b border-border py-3 pr-6 text-left align-top font-normal">
-                <a href={hashOf(t.at)} data-row="name" onPointerEnter={() => prefetch(t.at)} onFocus={() => prefetch(t.at)} onClick={() => onLeave(t.at)} className="font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:rounded-item focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:inline-block pointer-coarse:py-2">{t.name}</a>
-                <StateSays state={t.state} says="" name="" />
+                <a href={hashOf(t.at)} data-row="name" onPointerEnter={() => prefetch(t.at)} onFocus={() => prefetch(t.at)} onClick={() => onLeave(t.at)} className="title-row text-foreground underline-offset-4 outline-none hover:underline focus-visible:rounded-item focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:inline-block pointer-coarse:py-2">{t.name}</a>
+                <Head t={t} />
               </th>
             ))}
           </tr>
@@ -74,5 +79,18 @@ export function Compare({ things, label, onAct, onLeave }: { things: Thing[]; la
         </tbody>
       </table>
     </div>
+  );
+}
+
+// How it stands, as its number and its pages, for one that does; its state in words for anything else.
+function Head({ t }: { t: Thing }) {
+  const s = standOf(t);
+  if (!s) return <StateSays state={t.state} says="" name="" />;
+  const left = leftOf(s);
+  return (
+    <>
+      <span className={cn("figure-row block pt-2 pb-1", left === null ? "text-muted-foreground" : left < 0 ? "text-against" : "")}>{left === null ? "–" : dollars(left)}</span>
+      <Pages stand={s} className="text-xs" />
+    </>
   );
 }

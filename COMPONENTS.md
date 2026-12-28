@@ -80,5 +80,8 @@
 | Pattern | now/Box.tsx | The one place to type (⌘K or /). It finds a thing by name, or asks an agent about where you are and the days you picked. What was typed survives a failure. |
 | Signature | now/Rail.tsx | Every business and its open goals, down the left from 1024px. No numbers but what waits on you. Smaller, Everything is the same list. |
 | Pattern | now/Compare.tsx | Things of one kind side by side: a column each, a row for each thing they all say. Offered by itself once two of them share four values; no kind is named in it. |
-| Pattern | now/Worth.tsx | What an idea comes to if its four guesses hold, half hold, or twice hold. Nothing is kept until "Keep these numbers". |
+| Pattern | now/Worth.tsx | One idea's own number on the scale, its four guesses as a sum you type in, and its place among the others as they move. Nothing is kept until "Keep these numbers". |
+| Signature | now/Track.tsx (Track, Grid, Losing, Pages) | Where an idea stands: a number at its own place on one dollar scale, the line it could move along, a bar for each page for and against, and a mark to drag. |
+| Pattern | now/Board.tsx (Board, Businesses, Ladder, EmptyBoard, BoardSkeleton) | Ideas in the order they're ahead (src/core/standing.ts), the one in front drawn largest; every business by its best idea; the short list beside one idea. |
+| Pattern | now/Pull.tsx | What pages say, against on the left and for on the right, with the ones that don't count underneath. |
 | Pattern | views/StartWords.tsx | Starting a business with nothing built: what you want, and a name for now. |
