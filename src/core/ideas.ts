@@ -35,6 +35,32 @@ export const sumWords = (s: Sums): string => {
   return [`If ${count(s.buy)} in 100 of ${count(s.people)} people buy at ${money(s.price)}, that's ${count(w.buyers)} buyers and ${money(w.left)} left after ${money(s.cost)} of cost, in the first month.`, even].filter(Boolean).join(" ");
 };
 
+// ---- which one stands up best
+
+// What there is to go by: pages Tract found the words on, and what the sum leaves in the first month.
+export interface Standing {
+  for: number;
+  against: number;
+  left: number | null;
+}
+const net = (s: Standing): number => s.for - s.against;
+const checked = (s: Standing): boolean => s.for + s.against > 0;
+// More pages against it than for it.
+export const setBack = (s: Standing): boolean => net(s) < 0;
+// Pages first, because somebody else wrote them: the ones for it, less the ones against. What it could
+// earn only settles a tie, because that's a guess. Below 0 when `a` stands up better.
+export const strongerFirst = (a: Standing, b: Standing): number => net(b) - net(a) || (b.left ?? -Infinity) - (a.left ?? -Infinity) || 0;
+// Why the first of them is first, in plain words. Null when nothing tells it from the next one, when even
+// it has more against it than for it, or when all that sets it apart is a sum that makes nothing.
+export const whyFirst = (sorted: Standing[]): string | null => {
+  const [a, b] = sorted;
+  if (!a || setBack(a) || (!checked(a) && (a.left === null || a.left <= 0))) return null;
+  if (!b) return checked(a) ? "The only one so far" : null;
+  if (net(a) !== net(b)) return a.for ? "Strongest so far: the most pages for it, less those against" : "Strongest so far: the least against it";
+  if (a.left === b.left || a.left === null || a.left <= 0) return null;
+  return checked(a) || checked(b) ? "Strongest so far: tied on pages, and could earn more" : "Could earn the most, if its guesses hold";
+};
+
 // ---- whether the words are really there
 
 // "found": Tract opened the page and the words are on it. "missing": it opened, and they aren't.

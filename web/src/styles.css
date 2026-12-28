@@ -47,6 +47,21 @@
   --area-customer: #f6d48b;
   --area-experiments: #f5b565;
   --area-operations: #bfc8d4;
+  /* The table: cool grey, lit from the upper left. Quiet words on it are darker than on white. */
+  --ground: #d9dee5;
+  --ground-lit: #eceff3;
+  --ground-ink: #4f5661;
+  /* What an idea is made of: white, or the ground's own grey once there's more against it than for it. */
+  --slab: #ffffff;
+  --slab-back: #e8ebf0;
+  --slab-side: #c3cad4;
+  /* How far off the table something is: lying flat, resting, nearest to you, in your hand. All one light. */
+  --fall-flat: 0 1px 1px rgb(24 34 54 / 0.08), 0 2px 4px -2px rgb(24 34 54 / 0.08), 0 0 0 0 rgb(24 34 54 / 0);
+  --fall-rest: 0 4px 5px -2px rgb(24 34 54 / 0.12), 2px 12px 18px -8px rgb(24 34 54 / 0.18), 4px 24px 36px -20px rgb(24 34 54 / 0.2);
+  --fall-near: 0 6px 6px -3px rgb(24 34 54 / 0.12), 4px 22px 30px -12px rgb(24 34 54 / 0.2), 10px 54px 72px -32px rgb(24 34 54 / 0.34);
+  --fall-held: 0 10px 12px -6px rgb(24 34 54 / 0.1), 8px 34px 44px -16px rgb(24 34 54 / 0.22), 16px 72px 90px -36px rgb(24 34 54 / 0.36);
+  --lift-slip: 0 0 0 0.5px rgb(24 34 54 / 0.14), 0 1px 1px rgb(24 34 54 / 0.08), 2px 6px 10px -4px rgb(24 34 54 / 0.2), 3px 14px 22px -12px rgb(24 34 54 / 0.24);
+  --lift-tray: inset 0 0 0 1px rgb(24 34 54 / 0.05), inset 0 2px 5px rgb(24 34 54 / 0.1), 0 1px 0 rgb(255 255 255 / 0.7);
 }
 
 @theme inline {
@@ -69,6 +84,11 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --shadow-float: var(--lift-float);
+  --color-ground: var(--ground);
+  --color-slab: var(--slab);
+  --color-slab-back: var(--slab-back);
+  --shadow-slip: var(--lift-slip);
+  --shadow-tray: var(--lift-tray);
   /* Radius scale, one rule: what you can pick up or that floats (a card on the board, the bar,
      the editor, a panel above the bar, a sheet section) is `panel`; what sits inside one
      (a copy chip, an input, a tool button, a menu or tooltip popup, a framed list) is `tile`;
@@ -78,6 +98,8 @@
   --radius-tile: 0.875rem;
   --radius-panel: 1.125rem;
   --radius-frame: 1.5rem;
+  /* Paper has corners: a slip cut from a page. */
+  --radius-slip: 3px;
   /* Stacking, bottom to top. Nothing uses a raw z number: in-component layering is `raised`. */
   --z-index-raised: 1;
   --z-index-canvas: 0;
@@ -93,6 +115,11 @@
      sentence over the canvas, base panel titles, 2xl the one page title. */
   --text-lede: 0.9375rem;
   --text-lede--line-height: 1.625;
+  /* On the table: an idea's name when it's the nearest, and the one big number. */
+  --text-name: 1.75rem;
+  --text-name--line-height: 1.2;
+  --text-figure: 4.5rem;
+  --text-figure--line-height: 1;
 }
 
 /* Base styles sit in a layer so utilities (border-primary etc.) can override them. */
@@ -115,3 +142,39 @@
 
 /* Motion lives in the components (the motion package): cards glide into lanes, the editor
    grows from its card, the queue slides. Reduced motion turns transforms off there too. */
+
+/* ---- the table (web/src/now/table) */
+
+/* Everything on it takes its quiet ink and its hover from here, so neither has to know where it lies. */
+.on-table {
+  --muted-foreground: var(--ground-ink);
+  --muted: color-mix(in oklab, var(--foreground) 7%, transparent);
+  background: radial-gradient(110% 90% at 22% -12%, var(--ground-lit), var(--ground) 78%);
+}
+/* A slab stands on --stack (one sheet for each page that backs it) and drops --fall on the table. */
+.slab {
+  --fall: var(--fall-rest);
+  background: var(--slab);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 0 0 0.5px rgb(24 34 54 / 0.12), var(--stack, 0 1px 0 var(--slab-side)), var(--fall);
+  transition: box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.slab[data-lift="near"] { --fall: var(--fall-near); }
+.slab[data-lift="flat"] { --fall: var(--fall-flat); }
+.slab[data-back] { background: var(--slab-back); }
+/* Picked up under the pointer or the focus, set down when pressed. */
+.picks-up:is(:hover, :focus-within) .slab { --fall: var(--fall-held); translate: 0 -3px; }
+.picks-up:active .slab { --fall: var(--fall-rest); translate: 0 0; }
+@media (prefers-reduced-motion: reduce) { .picks-up:is(:hover, :focus-within) .slab { translate: none; } }
+
+/* While one is carried, what you type in makes way for the tray. */
+.on-table:has([data-tray]) [data-box] { visibility: hidden; }
+
+/* A fader: a ruled track and a cap you push along it. */
+.fader { appearance: none; background: transparent; height: 2.75rem; width: 100%; cursor: grab; outline: none; }
+.fader:active { cursor: grabbing; }
+.fader::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--foreground), var(--foreground)) 0 / var(--at) 100% no-repeat, #d3d8df; box-shadow: inset 0 1px 2px rgb(24 34 54 / 0.25); }
+.fader::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--foreground), var(--foreground)) 0 / var(--at) 100% no-repeat, #d3d8df; box-shadow: inset 0 1px 2px rgb(24 34 54 / 0.25); }
+.fader::-webkit-slider-thumb { appearance: none; width: 18px; height: 30px; margin-top: -12px; border-radius: 5px; background: linear-gradient(90deg, transparent 8px, #9aa2ae 8px 10px, transparent 10px) center / 100% 14px no-repeat, linear-gradient(#ffffff, #eceff3); box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgb(24 34 54 / 0.28), 0 2px 0 var(--slab-side), 1px 5px 8px -1px rgb(24 34 54 / 0.35); }
+.fader::-moz-range-thumb { border: 0; width: 18px; height: 30px; border-radius: 5px; background: linear-gradient(90deg, transparent 8px, #9aa2ae 8px 10px, transparent 10px) center / 100% 14px no-repeat, linear-gradient(#ffffff, #eceff3); box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgb(24 34 54 / 0.28), 0 2px 0 var(--slab-side), 1px 5px 8px -1px rgb(24 34 54 / 0.35); }
+.fader:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--selection); outline-offset: 2px; }
+.fader:focus-visible::-moz-range-thumb { outline: 2px solid var(--selection); outline-offset: 2px; }

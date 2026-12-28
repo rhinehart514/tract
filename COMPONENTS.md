@@ -80,5 +80,9 @@
 | Pattern | now/Box.tsx | The one place to type (⌘K or /). It finds a thing by name, or asks an agent about where you are and the days you picked. What was typed survives a failure. |
 | Signature | now/Rail.tsx | Every business and its open goals, down the left from 1024px. No numbers but what waits on you. Smaller, Everything is the same list. |
 | Pattern | now/Compare.tsx | Things of one kind side by side: a column each, a row for each thing they all say. Offered by itself once two of them share four values; no kind is named in it. |
-| Pattern | now/Worth.tsx | What an idea comes to if its four guesses hold, half hold, or twice hold. Nothing is kept until "Keep these numbers". |
+| Signature | now/table/{Table,Slab,Slip}.tsx | A goal's ideas as objects on a table (look: studio). The one that stands up best (`strongerFirst`, `whyFirst` in core/ideas.ts) is nearest and biggest; ones with more against them than for them take the ground's grey and lie back. An idea stands on one sheet for each page that backs it, and its slips, the words Tract found, stick out from under it. With a mouse, carrying one to the tray offers Put it away. |
+| Signature | now/table/Picked.tsx | One idea picked up: the others behind it, every page about it laid out for and against, its money in the inspector beside it. |
+| Signature | now/table/Trays.tsx | Every business, and each goal in a business, as a tray holding a small true picture of its table. |
+| Pattern | now/table/Hand.tsx | An agent's cursor on what it's working on. Only while a piece of work is running; it moves when the agent goes on to its next step. |
+| Pattern | now/Worth.tsx | An idea's money: what comes in against what goes out, a fader for how many buy with the point it covers its cost, and number names you drag sideways. The idea on the table moves with it. What it comes to if its four guesses hold, half hold, or twice hold. Nothing is kept until "Keep these numbers". |
 | Pattern | views/StartWords.tsx | Starting a business with nothing built: what you want, and a name for now. |

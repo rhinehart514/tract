@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { IDEAS_TOOLS, promptFor, TOOLS, type AgentRunner } from "../src/canvas/runner.ts";
-import { enoughWords, IDEAS_SAYS, sumWords, wordsIn, workOut } from "../src/core/ideas.ts";
+import { enoughWords, IDEAS_SAYS, setBack, strongerFirst, sumWords, whyFirst, wordsIn, workOut } from "../src/core/ideas.ts";
 import type { AgentRequest } from "../src/core/types.ts";
 import { checkEvidence } from "../src/env/ideas.ts";
 import { createEnv, type Env } from "../src/env/index.ts";
@@ -212,6 +212,26 @@ describe("the sum", () => {
     expect(workOut({ people: 10, buy: 100, price: 1, cost: 100 }).even).toBeNull();
     expect(workOut({ people: 0, buy: 0, price: 0, cost: 0 })).toEqual({ buyers: 0, left: 0, even: 0 });
     expect(sumWords({ people: 10, buy: 50, price: 1, cost: 100 })).toContain("-$95 left");
+  });
+});
+
+describe("which one stands up best", () => {
+  const s = (f: number, against: number, left: number | null) => ({ for: f, against, left });
+  const first = (...xs: ReturnType<typeof s>[]) => ((o) => [o[0], whyFirst(o)])([...xs].sort(strongerFirst));
+  it("goes by pages before money, and by money only to settle a tie", () => {
+    expect(first(s(1, 2, 9000), s(2, 1, 10), s(1, 3, null))).toEqual([s(2, 1, 10), "Strongest so far: the most pages for it, less those against"]);
+    expect(first(s(1, 0, 10), s(2, 1, 500))).toEqual([s(2, 1, 500), "Strongest so far: tied on pages, and could earn more"]);
+    // A guess nobody has checked stands ahead of one that pages speak against.
+    expect(first(s(0, 1, 900), s(0, 0, 5))[0]).toEqual(s(0, 0, 5));
+  });
+  it("says it's only guesses when no page was found, and names none when nothing tells them apart", () => {
+    expect(first(s(0, 0, 288), s(0, 0, 330), s(0, 0, null))).toEqual([s(0, 0, 330), "Could earn the most, if its guesses hold"]);
+    expect(whyFirst([s(0, 0, null), s(0, 0, null)])).toBeNull();
+    expect(whyFirst([s(0, 0, 50), s(0, 0, 50)])).toBeNull();
+    expect(whyFirst([s(0, 0, -20), s(0, 0, -90)])).toBeNull();
+    expect(whyFirst([s(1, 2, 400), s(0, 3, 10)])).toBeNull();
+    expect(whyFirst([])).toBeNull();
+    expect([setBack(s(1, 2, 5)), setBack(s(1, 1, 5))]).toEqual([true, false]);
   });
 });
 

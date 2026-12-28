@@ -24,8 +24,8 @@ export function Rail({ at, followed, tick, onStart }: { at: Address; followed: b
   const businesses = all.filter((t) => t.at && !partsOfAddress(t.at).kind);
   const waits = Map.groupBy(all.filter((t) => t.kind === "waiting"), (t) => spaceOf(t.at));
   const row = (t: Thing, under: boolean) => (
-    <a href={hashOf(t.at)} aria-current={t.at === at ? "page" : undefined} onPointerEnter={() => prefetch(t.at)} onFocus={() => prefetch(t.at)} className={cn(ROW, t.at === at ? "bg-muted text-foreground" : under ? "text-muted-foreground" : "text-foreground", !under && "font-medium")}>
-      {under && <Shape tone={t.state?.tone ?? "quiet"} />}
+    <a href={hashOf(t.at)} aria-current={t.at === at ? "page" : undefined} onPointerEnter={() => prefetch(t.at)} onFocus={() => prefetch(t.at)} data-lift="flat" className={cn(ROW, t.at === at ? "slab text-foreground hover:bg-slab" : under ? "text-muted-foreground" : "text-foreground", !under && "font-medium")}>
+      {under && t.state?.tone !== "quiet" && <Shape tone={t.state?.tone ?? "quiet"} />}
       <span className="min-w-0 flex-1 truncate">{t.name}</span>
       {!under && (waits.get(t.at)?.length ?? 0) > 0 && (
         <span className="text-xs font-normal text-muted-foreground tabular-nums">
@@ -36,7 +36,7 @@ export function Rail({ at, followed, tick, onStart }: { at: Address; followed: b
     </a>
   );
   return (
-    <aside aria-label="Businesses" className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex">
+    <aside aria-label="Businesses" className="hidden w-60 shrink-0 flex-col lg:flex">
       <div className="flex h-12 shrink-0 items-center pr-2 pl-5">
         <h2 className="flex-1 text-sm text-muted-foreground">Businesses</h2>
         <Tooltip label="Start a business">
