@@ -58,7 +58,9 @@ const fromRoots = (home: string): { dir: string; at: number }[] =>
     .filter((r) => existsSync(r) && statSync(r).isDirectory())
     .flatMap((r) =>
       readdirSync(r, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+        // Never inside an app: macOS checks the whole of it first, and a big one on the Desktop held Tract up
+        // for the best part of a minute.
+        .filter((e) => e.isDirectory() && !e.name.startsWith(".") && !e.name.endsWith(".app"))
         .map((e) => join(r, e.name)),
     )
     .map((dir) => ({ dir, at: Math.max(mtime(join(dir, ".git", "index")), mtime(join(dir, ".git", "HEAD"))) }));
