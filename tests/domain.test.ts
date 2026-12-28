@@ -1,5 +1,6 @@
 // The invariants of Tract's three contexts, tested through the public interfaces.
 
+import { promptFor } from "../src/canvas/runner.ts";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -594,12 +595,18 @@ describe("Agents answering requests", () => {
     expect((await gtm.requests.file("alpha", ["home"], "Write the hero")).id).not.toBe(a.id);
   });
 
-  it("a request left running when Tract stopped can be asked again", async () => {
+  it("a request left running when Tract stopped waits for the next agent, with its steps", async () => {
     const r = await gtm.requests.file("alpha", [], "Find people");
     await gtm.requests.start(r.id, "claude");
+    await gtm.requests.progress(r.id, "Read four forums");
+    // A Gmail draft may be there already, so that one is asked for again by a person.
+    const mail = await gtm.requests.file("alpha", ["asset:x"], "Draft it", "Put it in Gmail drafts");
+    await gtm.requests.start(mail.id, "claude");
     expect(await gtm.requests.recover()).toBe(1);
-    expect(await gtm.requests.get(r.id)).toMatchObject({ status: "failed" });
-    expect((await gtm.requests.get(r.id)).response).toMatch(/Ask again/);
+    expect(await gtm.requests.get(r.id)).toMatchObject({ status: "open", steps: ["Read four forums"] });
+    expect(await gtm.requests.get(mail.id)).toMatchObject({ status: "failed" });
+    expect(await gtm.requests.start(r.id, "codex")).toMatchObject({ status: "running", agent: "codex" });
+    expect(promptFor(await gtm.requests.get(r.id), [], [])).toContain("- Read four forums");
   });
 });
 

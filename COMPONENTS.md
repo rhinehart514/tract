@@ -78,3 +78,7 @@
 | Pattern | now/Track.tsx | A thing with a name that goes in and a line beside it: a product, a part, a page. A thing with no numbers says so and still opens. |
 | Pattern | now/Changes.tsx | What was done, one row each, opening where it sits: what came of it, Ask about it, go to its pages. The ones that made no clear difference are counted and hidden until asked for. |
 | Pattern | now/Box.tsx | The one place to type (⌘K or /). It finds a thing by name, or asks an agent about where you are and the days you picked. What was typed survives a failure. |
+| Signature | now/Rail.tsx | Every business and its open goals, down the left from 1024px. No numbers but what waits on you. Smaller, Everything is the same list. |
+| Pattern | now/Compare.tsx | Things of one kind side by side: a column each, a row for each thing they all say. Offered by itself once two of them share four values; no kind is named in it. |
+| Pattern | now/Worth.tsx | What an idea comes to if its four guesses hold, half hold, or twice hold. Nothing is kept until "Keep these numbers". |
+| Pattern | views/StartWords.tsx | Starting a business with nothing built: what you want, and a name for now. |

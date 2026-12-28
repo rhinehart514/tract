@@ -2,6 +2,7 @@
 // never typed (docs/adr/0014); the "you asked, we shipped" decision; and nothing about a person ever
 // reaching a .tract file or a git-committed path (docs/adr/0002, 0011).
 
+import { believe } from "./believe.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -271,8 +272,11 @@ describe("relationships, end to end", () => {
 
     // Stripe says Ana paid, by her email: tied to her here, never on the result itself.
     const rec = await tool("record_outcome").handler({ product: P, ref: id, kind: "payment", value: 29, currency: "USD", observed_at: daysAgo(0), source: "Stripe", source_ref: "cs_test_ana", who: { email: "ANA@agency.test" }, agent: "claude" });
-    expect(rec.structuredContent).toMatchObject({ person: true, duplicate: false, outcome: { source: "Stripe", sourceRef: "cs_test_ana" } });
-    expect(JSON.stringify(rec.structuredContent.outcome)).not.toMatch(/@/);
+    expect(rec.structuredContent).toMatchObject({ person: true, duplicate: false, outcome: null });
+    // What waits is on record for good, so who it was is a number there, and never on the result either.
+    expect(JSON.stringify(await gtm.statements.list(P))).not.toMatch(/agency\.test/i);
+    await believe(gtm, P);
+    expect(JSON.stringify((await gtm.results(P)).outcomes.find((o) => o.sourceRef === "cs_test_ana"))).not.toMatch(/@/);
     // Someone nobody heard from pays too: a new person, paid.
     await gtm.recordOutcome({ product: P, ref: id, kind: "payment", value: 29, currency: "USD", observedAt: daysAgo(0), source: "Stripe", sourceRef: "cs_test_dee", createdBy: "claude" }, { name: "Dee Park", email: "dee@shop.test" });
     // Ben signs up, then cancels.

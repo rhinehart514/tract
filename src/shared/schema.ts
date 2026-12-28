@@ -387,6 +387,24 @@ do $$ declare t text; begin
 end $$;
 `;
 
+// Which answer came after which (a standing yes and the word that stops it can land in one second), and
+// what an agent Tract didn't start said its run cost.
+const STANDING = `
+create sequence env_settled_seq;
+alter table env_settled add column seq bigint not null default nextval('env_settled_seq');
+create index env_settled_digest on env_settled (digest, at);
+alter table agent_runs add column cost_usd double precision;
+`;
+
+// Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts). By a
+// hash of the two, so the same quote is looked for once whoever brings it.
+const QUOTES = `
+create table signal_quotes (
+  id text primary key, url text not null, state text not null, why text not null default '', tries integer not null default 1, at text not null
+);
+create trigger signal_quotes_changed after insert or update on signal_quotes for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -405,4 +423,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 15, name: "traces", sql: TRACES },
   { version: 16, name: "record", sql: RECORD },
   { version: 17, name: "said", sql: SAID },
+  { version: 18, name: "standing yeses and run costs", sql: STANDING },
+  { version: 19, name: "quotes", sql: QUOTES },
 ];

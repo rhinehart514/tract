@@ -13,9 +13,11 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CATCH_UP_ASKED, catchUpAsk } from "@core/asks.ts";
+import type { Address } from "@protocol/types.ts";
 import { api, type Repo } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { cn, tildeDir } from "@/lib/utils";
+import { StartWords } from "./StartWords";
 
 const since = (ms: number): string => {
   const m = Math.round((Date.now() - ms) / 60000);
@@ -27,13 +29,14 @@ const since = (ms: number): string => {
 // Where the person is with go-to-market. Already selling: once the product exists, Claude also reads
 // what's out there (the live site, where it has gone, who's asking, rivals, numbers from connected
 // tools, copy already sent) onto the board. Fresh: the board is drafted from the code alone.
-type Mode = "fresh" | "selling";
+type Mode = "fresh" | "selling" | "words";
 const MODES: { id: Mode; title: string; says: string }[] = [
   { id: "selling", title: "Already selling it", says: "Claude reads what's out there" },
   { id: "fresh", title: "Starting fresh", says: "Claude drafts it from the code" },
+  { id: "words", title: "Nothing built yet", says: "Work out what's worth doing first" },
 ];
 
-export function StartView({ first, onStarted: opened }: { first: boolean; onStarted: (product: string) => void }) {
+export function StartView({ first, onStarted: opened, onWords }: { first: boolean; onStarted: (product: string) => void; onWords: (to: Address) => void }) {
   const qc = useQueryClient();
   const [mode, setMode] = useState<Mode>("selling");
   // A product started here, already selling, gets its catch-up filed once.
@@ -127,11 +130,11 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
       {first && (
         <div className="space-y-2">
           <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>
-          <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">Say where you are, then pick a repo.</p>
+          <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">Say where you are. No code is needed.</p>
         </div>
       )}
 
-      <div role="radiogroup" aria-label="Where you are with go-to-market" className="grid gap-2 sm:grid-cols-2">
+      <div role="radiogroup" aria-label="Where you are with go-to-market" className="grid gap-2 sm:grid-cols-3">
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -173,6 +176,8 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
         )
       )}
 
+      {mode === "words" && !running ? <StartWords onStarted={onWords} /> : (
+      <>
       {error && !repos ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : !repos ? (
@@ -248,6 +253,8 @@ export function StartView({ first, onStarted: opened }: { first: boolean; onStar
           {other ? "Back to the list" : "Somewhere else?"}
         </button>
       </p>
+      </>
+      )}
     </div>
   );
 }

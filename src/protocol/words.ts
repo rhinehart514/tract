@@ -26,7 +26,8 @@ const count = (n: number, unit = ""): string => {
   if (/^\p{Sc}$/u.test(unit)) return `${n < 0 ? "-" : ""}${unit}${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
   return `${numberWords(n)}${unit === "%" ? "%" : unit ? ` ${unit}` : ""}`;
 };
-export const valueWords = (v: Value, now: Date = new Date()): string => `${v.label}: ${v.value === null ? "not known" : typeof v.value === "string" ? v.value : count(v.value, v.unit)}${v.over ? `, ${HOW_WORDS[v.over.how]} ${span(v.over.from, v.over.to, now)}` : ""}`;
+export const valueText = (v: Value, now: Date = new Date()): string => `${v.value === null ? "not known" : typeof v.value === "string" ? v.value : count(v.value, v.unit)}${v.over ? `, ${HOW_WORDS[v.over.how]} ${span(v.over.from, v.over.to, now)}` : ""}`;
+export const valueWords = (v: Value, now: Date = new Date()): string => `${v.label}: ${valueText(v, now)}`;
 
 // Words other people wrote can carry marks that move a terminal's cursor or turn text round: shown as
 // what they are, so what's read is what's there.

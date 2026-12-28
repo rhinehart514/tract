@@ -178,6 +178,7 @@ export const ws: Workspace = {
       removed: [],
       changes: [AT],
       settled: false,
+      costUsd: null,
       lines: [{ id: 6, page: "main", at: AT, who: "Codex", kind: "board", said: "Added 3 cards to Where", cards: ["mcp-registry"], run: "r1" }],
     },
   ],

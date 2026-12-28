@@ -2,6 +2,7 @@
 // branch with no prediction waits whichever branch is open, setup is never counted, and the product
 // menu, the home and the Inbox say the same number.
 
+import { believe } from "./believe.ts";
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,6 +147,7 @@ describe("what waits on you", () => {
     await gtm.truth.setBet(P, paying);
     await call("suggest_asset", { asset_id: "main-post", kind: "post", title: "Approvals", body: "Every change, approved by its owner.", why: "First post" });
     await call("record_outcome", { ref: "main-post", kind: "payment", value: 49, currency: "USD", observed_at: TODAY, source: "Stripe", source_ref: "cs_1" });
+    await believe(gtm, P);
     expect((await gtm.workspace(P)).betCount?.n).toBe(1);
     const { page } = await gtm.truth.startBranch(P, { name: "Landlords", buyer: "Landlords", find: "landlords chasing rent" });
     await gtm.truth.openPage(P, page);

@@ -1,0 +1,193 @@
+// Tract's own work on Codex: the same requests Claude answers (runner.ts), through the Codex CLI the
+// person already has and is signed in to. It gets Tract's tools, the same ones a Claude board run gets,
+// and web search, and nothing else: no shell, no files, none of the person's Codex settings or apps.
+// Codex reports no cost, so each run is charged its whole cap against the day's budget and its own cost
+// is kept as unknown. What it can't do (change code, Gmail, pull results, prove facts, start a product)
+// is left out of `only`, and whoever asks for that is told it needs Claude Code.
+
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { GtmError } from "../shared/errors.ts";
+import type { Budget } from "./budget.ts";
+import { IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
+import { ANSWER_SCHEMA, BUDGETS_USD, CLI, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, type AgentRunner } from "./runner.ts";
+import type { AgentRequest } from "../core/types.ts";
+import type { AgentRequests } from "./requests.ts";
+
+const LIMIT_MS = 10 * 60 * 1000;
+// What Codex brings of its own that a run has no use for, or that reaches this computer.
+const OFF = ["shell_tool", "unified_exec", "view_image", "image_generation", "browser_use", "in_app_browser", "computer_use", "multi_agent", "plugins", "remote_plugin", "apps", "hooks", "memories", "goals", "chronicle"];
+const toml = (s: string): string => JSON.stringify(s);
+
+export const codexArgs = (o: { cwd: string; schema: string; model?: string | undefined; env: Record<string, string>; tools?: string[] }): string[] => [
+  "exec",
+  "--json",
+  "--ephemeral",
+  "--ignore-user-config",
+  "--ignore-rules",
+  "--skip-git-repo-check",
+  "--cd",
+  o.cwd,
+  "--sandbox",
+  "read-only",
+  "--web-search",
+  "live",
+  "--output-schema",
+  o.schema,
+  ...(o.model ? ["--model", o.model] : []),
+  ...OFF.flatMap((f) => ["--disable", f]),
+  "-c",
+  `approval_policy="never"`,
+  "-c",
+  `mcp_servers.tract.command=${toml(process.execPath)}`,
+  "-c",
+  `mcp_servers.tract.args=[${toml(CLI)},"mcp"]`,
+  "-c",
+  `mcp_servers.tract.env={${Object.entries(o.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`,
+  "-c",
+  `mcp_servers.tract.enabled_tools=[${(o.tools ?? TOOLS).map(toml).join(",")}]`,
+  // exec never asks, so a tool that needs a yes would be refused. None of these approves or sends.
+  "-c",
+  `mcp_servers.tract.default_tools_approval_mode="approve"`,
+  "-c",
+  "mcp_servers.tract.startup_timeout_sec=60",
+  "-",
+];
+
+const NOTE = "You have Tract's tools and web search here, and nothing else: you can't open the product's code, and the find_people, read_post and Reddit tools named above aren't here. Find people with web search instead, and say in your answer that the code wasn't read when that matters.";
+const NEEDS = (what: string) => new GtmError(`${what} needs Claude Code on this computer. Codex can't do it from Tract yet.`, 409, "no_runner");
+
+export interface CodexOptions {
+  bin?: string;
+  model?: string | undefined;
+  budget?: Budget;
+  budgetUsd?: number;
+  limitMs?: number;
+}
+export const createCodexRunner = (requests: AgentRequests, store: { dir: string; sqlite: string }, opts: CodexOptions = {}): AgentRunner | null => {
+  const bin = opts.bin ?? "codex";
+  if (spawnSync(bin, ["--version"], { stdio: "ignore" }).status !== 0) return null;
+  const running = new Map<number, ChildProcess>();
+  const stopped = new Set<number>();
+
+  // One run to its end: each tool it calls as it goes, then what it said last, or why it couldn't.
+  const drive = ({ id, product, instruction }: AgentRequest, prompt: string, step: (s: string) => void): Promise<{ answer: string; error: string; ms: number }> =>
+    new Promise((done) => {
+      const began = Date.now();
+      // A folder of its own: the product's repo is never in reach.
+      const dir = mkdtempSync(join(tmpdir(), "tract-codex-"));
+      const schema = join(dir, "answer.json");
+      writeFileSync(schema, JSON.stringify(ANSWER_SCHEMA));
+      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...(isIdeas(instruction) ? { TRACT_SAYS: IDEAS_SAYS.join(",") } : {}) }, ...(isIdeas(instruction) ? { tools: IDEAS_TOOLS } : {}) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+      running.set(id, child);
+      let buffer = "";
+      let err = "";
+      let said = "";
+      let failed = "";
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        child.kill("SIGTERM");
+      }, opts.limitMs ?? (isIdeas(instruction) ? IDEAS_LIMIT_MS : LIMIT_MS));
+      const line = (l: string) => {
+        let e: { type?: string; message?: string; error?: { message?: string }; item?: { type?: string; text?: string; server?: string; tool?: string } };
+        try {
+          e = JSON.parse(l) as typeof e;
+        } catch {
+          return;
+        }
+        if (e.type === "error" || e.type === "turn.failed") failed = e.error?.message ?? e.message ?? "Codex stopped.";
+        if (e.type === "item.started" && e.item?.type === "mcp_tool_call") step((e.item.tool ?? "Working").replaceAll("_", " "));
+        if (e.type === "item.started" && e.item?.type === "web_search") step("Searching the web");
+        if (e.type === "item.completed" && e.item?.type === "agent_message") said = e.item.text ?? said;
+        if (e.type === "turn.completed") failed = "";
+      };
+      child.stdout.setEncoding("utf8").on("data", (d: string) => {
+        const lines = (buffer + d).split("\n");
+        buffer = lines.pop() ?? "";
+        lines.forEach(line);
+      });
+      child.stderr.setEncoding("utf8").on("data", (d: string) => (err = (err + d).slice(-4000)));
+      const end = (code: number | null, why = "") => {
+        clearTimeout(timer);
+        running.delete(id);
+        rmSync(dir, { recursive: true, force: true });
+        if (buffer) line(buffer);
+        let answer: string;
+        try {
+          const a = JSON.parse(said) as { answer?: unknown };
+          answer = typeof a.answer === "string" ? a.answer.trim() : "";
+        } catch {
+          answer = said.trim();
+        }
+        const error = late ? "The agent took too long and was stopped." : why || failed || (code ? `Codex stopped: ${err.trim().split("\n").at(-1)?.slice(0, 200) || `exit ${code}`}` : answer ? "" : "The agent finished without an answer.");
+        done({ answer, error, ms: Date.now() - began });
+      };
+      let ended = false;
+      const once = (code: number | null, why?: string) => {
+        if (ended) return;
+        ended = true;
+        end(code, why);
+      };
+      child.on("error", (e) => once(1, `Codex couldn't start: ${e.message}`));
+      child.on("close", (code) => once(code));
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(prompt);
+    });
+
+  return {
+    name: "codex",
+    only: ["board"],
+    async run(request, _repo, given) {
+      try {
+        await requests.start(request.id, "codex");
+      } catch (e) {
+        await given?.done(null);
+        throw e;
+      }
+      stopped.delete(request.id);
+      const work = async () => {
+        const grant = given ?? (opts.budget ? await opts.budget.take(request.product, "board", opts.budgetUsd ?? BUDGETS_USD.board) : null);
+        if (grant && grant.cap <= 0) {
+          await grant.done(null);
+          await requests.fail(request.id, opts.budget?.spentWords(await opts.budget.daily()) ?? "Today's budget is spent.");
+          return;
+        }
+        let steps: Promise<void> = Promise.resolve();
+        try {
+          if (stopped.has(request.id)) return;
+          const earlier = (await requests.list(request.product)).filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed")).slice(0, 6).reverse();
+          const prompt = `${promptFor(request, earlier, []).replaceAll('agent "claude"', 'agent "codex"')}\n\n${NOTE}`;
+          const o = await drive(request, prompt, (s) => {
+            steps = steps.then(() => requests.progress(request.id, s)).catch(() => undefined);
+          });
+          await steps;
+          if (stopped.has(request.id) || !(await requests.exists(request.id))) return;
+          await requests.spent(request.id, { costUsd: null, durationMs: o.ms, model: opts.model ?? "codex" });
+          const r = await requests.get(request.id);
+          if (r.status !== "running") return;
+          const answer = o.error ? "" : o.answer || r.response;
+          if (answer) await requests.resolve(request.id, answer.slice(0, 1000));
+          else await requests.fail(request.id, o.error || "The agent finished without an answer.");
+        } finally {
+          await grant?.done(grant.cap);
+        }
+      };
+      work().catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
+    },
+    stop(id) {
+      stopped.add(id);
+      running.get(id)?.kill("SIGTERM");
+    },
+    start: () => {
+      throw NEEDS("Starting a product from the app");
+    },
+    starting: () => null,
+    mail: () => Promise.reject(NEEDS("Putting an email in Gmail")),
+    change: () => Promise.reject(NEEDS("Changing the product")),
+    prove: () => Promise.reject(NEEDS("Proving facts")),
+    collect: () => Promise.reject(NEEDS("Pulling results")),
+  };
+};

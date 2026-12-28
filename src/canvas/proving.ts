@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { writtenOnly } from "../core/claimtext.ts";
 import type { Claim, Offer } from "../core/types.ts";
-import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
+import { BUDGETS_USD, doing, type AgentRunner } from "./runner.ts";
 
 export const RECHECK_MS = 12 * 60 * 60 * 1000;
 const SETTING = "facts-proved";
@@ -105,7 +105,8 @@ export const proveFacts = async (ports: ProvePorts, runner: AgentRunner | null, 
     out.skipped = !open.length ? "Every fact already has proof in the code, or a fix waiting for you." : was?.head === head ? "Already looked at this code." : "Looked at the code recently.";
     return out;
   }
-  if (!runner) {
+  const prover = doing(runner, "prove");
+  if (!prover) {
     out.skipped = "Proving facts needs Claude Code on this computer.";
     return out;
   }
@@ -115,7 +116,7 @@ export const proveFacts = async (ports: ProvePorts, runner: AgentRunner | null, 
     return ports.setSetting(product, SETTING, JSON.stringify({ head: moved || !was ? head : was.head, at: moved || !was ? now : was.at, seen }));
   };
   out.checked = facts.length;
-  const run = await runner.prove(provePrompt(offer, facts), repo, Math.min(o.budgetUsd ?? BUDGETS_USD.prove, BUDGETS_USD.prove), product);
+  const run = await prover.prove(provePrompt(offer, facts), repo, Math.min(o.budgetUsd ?? BUDGETS_USD.prove, BUDGETS_USD.prove), product);
   out.costUsd = run.costUsd;
   if (run.error || !run.output) {
     out.error = run.error || "The agent finished without an answer.";

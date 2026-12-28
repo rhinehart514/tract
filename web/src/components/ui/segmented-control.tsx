@@ -86,7 +86,7 @@ export function SegmentedControl<T extends string = string>({
             className={cn(
               "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
               "h-7 px-3 text-sm",
-              selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+              selected ? "text-foreground" : "text-foreground/70 hover:text-foreground",
             )}
           >
             {o.label}

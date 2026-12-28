@@ -108,6 +108,8 @@ interface Cell {
   stop: AbortController | null;
   late: number | undefined;
   asked: Promise<void> | null;
+  // One more look, for something that changed while one was on its way.
+  next: Promise<void> | null;
 }
 const cells = new Map<string, Cell>();
 const EMPTY: Looked = { seen: null, error: null, old: null, tick: 0 };
@@ -115,7 +117,7 @@ const keyOf = (q: Look) => JSON.stringify(q);
 const cellOf = (q: Look): Cell => {
   const k = keyOf(q);
   let c = cells.get(k);
-  if (!c) cells.set(k, (c = { at: EMPTY, right: 0, subs: new Set(), stop: null, late: undefined, asked: null }));
+  if (!c) cells.set(k, (c = { at: EMPTY, right: 0, subs: new Set(), stop: null, late: undefined, asked: null, next: null }));
   return c;
 };
 // Names by address, so a link that carries only an address can still be read.
@@ -228,9 +230,11 @@ export const useLook = (q: Look | null): Looked & { retry: () => void } => {
 
 // Looks once and keeps the answer; a fresh one isn't asked for twice.
 const FRESH = 8000;
-const once = (q: Look): Promise<void> => {
+const once = (q: Look, anew = false): Promise<void> => {
   const c = cellOf(q);
-  if (c.at.seen && Date.now() - c.right < FRESH) return Promise.resolve();
+  if (!anew && c.at.seen && Date.now() - c.right < FRESH) return Promise.resolve();
+  // One already on its way was asked before whatever just changed: its answer may not have it.
+  if (anew && c.asked) return (c.next ??= c.asked.then(() => ((c.next = null), once(q, true))));
   c.asked ??= client()
     .then((k) => k.look(q))
     .then(
@@ -309,17 +313,22 @@ export const prefetch = (at: Address, kind = ""): void => {
   ).catch(() => undefined);
 };
 
-// One look, kept: for what doesn't need following.
-export const useOnce = (q: Look | null): Pick<Looked, "seen" | "error"> => {
+// One look, kept: for what doesn't need following. Looked at again after `tick` moves,
+// once for however many moves come together.
+const SETTLE = 800;
+export const useOnce = (q: Look | null, tick = 0): Pick<Looked, "seen" | "error"> => {
   const key = q ? keyOf(q) : "";
   const [, seen] = useState(0);
   useEffect(() => {
     let on = true;
-    if (key) void once(JSON.parse(key) as Look).then(() => on && seen((x) => x + 1));
+    const look = () => void once(JSON.parse(key) as Look, tick > 0).then(() => on && seen((x) => x + 1));
+    const late = key && tick > 0 && cells.get(key)?.at.seen ? window.setTimeout(look, SETTLE) : undefined;
+    if (key && late === undefined) look();
     return () => {
       on = false;
+      window.clearTimeout(late);
     };
-  }, [key]);
+  }, [key, tick]);
   return (key && cells.get(key)?.at) || EMPTY;
 };
 

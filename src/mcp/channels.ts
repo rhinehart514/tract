@@ -4,6 +4,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Gtm } from "../app.ts";
 import { CHANNELS } from "../core/types.ts";
 import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "../core/distribution.ts";
 
@@ -11,7 +12,7 @@ const sourced = { source: z.string().url(), checkedAt: z.string().regex(/^\d{4}-
 const basis = z.enum(["platform", "convention"]);
 
 export const ChannelRecordSchema = z.object({
-  id: z.enum(CHANNELS),
+  id: z.string().describe(`${CHANNELS.join(", ")}, or one an added pack brings (its id has a slash).`),
   version: z.number().int(),
   label: z.string(),
   summary: z.string(),
@@ -45,14 +46,25 @@ export const ChannelRecordSchema = z.object({
       ...sourced,
     }),
   ),
-}) satisfies z.ZodType<ChannelRecord>;
+}) satisfies z.ZodType<Omit<ChannelRecord, "id"> & { id: string }>;
+type Listed = z.infer<typeof ChannelRecordSchema>;
+
+// The ones added packs bring: a name and how to use it. Tract knows no limits or rules for them, and says so.
+const fromPacks = async (gtm: Gtm): Promise<Listed[]> =>
+  (await gtm.statements.packs()).flatMap((g) =>
+    (g.pack.channels ?? []).map((c) => ({ id: c.id, version: 1, label: c.label, summary: `${c.says ? `${c.says} ` : ""}From the pack ${g.pack.name}. ${c.act ? `Ask for "${c.act}" with say to go out there.` : "The person delivers it."} Tract doesn't know its limits or rules.`, aka: c.aka ?? [], formats: [], limits: [], delivery: [], rules: [], bindings: [] })),
+  );
+const fits = (c: Listed, query: string): boolean => {
+  const all = [c.id, c.label, c.summary, ...c.aka].join(" ").toLowerCase();
+  return query.toLowerCase().split(/\W+/).filter((w) => w.length > 2).some((w) => all.includes(w));
+};
 
 const ChannelsOut = z.object({ version: z.string(), channels: z.array(ChannelRecordSchema) });
 const ChannelOut = z.object({ version: z.string(), channel: ChannelRecordSchema });
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
 
-export const registerChannelTools = (server: McpServer): void => {
+export const registerChannelTools = (server: McpServer, gtm: Gtm): void => {
   server.registerTool(
     "get_channels",
     {
@@ -63,7 +75,7 @@ export const registerChannelTools = (server: McpServer): void => {
       outputSchema: ChannelsOut,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ query }) => structured({ version: INDEX_VERSION, channels: resolveChannels(query ?? "") }),
+    async ({ query }) => structured({ version: INDEX_VERSION, channels: [...(await fromPacks(gtm)).filter((c) => !query?.trim() || fits(c, query)), ...resolveChannels(query ?? "")] }),
   );
 
   server.registerTool(
@@ -76,7 +88,7 @@ export const registerChannelTools = (server: McpServer): void => {
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ id }) => {
-      const channel = channelRecord(id) ?? resolveChannels(id)[0];
+      const channel: Listed | undefined = (await fromPacks(gtm)).find((c) => c.id === id) ?? channelRecord(id) ?? resolveChannels(id)[0];
       if (!channel) throw new Error(`No channel "${id}". Channels: ${CHANNELS.join(", ")}.`);
       return structured({ version: INDEX_VERSION, channel });
     },

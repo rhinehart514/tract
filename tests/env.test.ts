@@ -291,7 +291,7 @@ describe("over HTTP", () => {
     expect(ran).toContain("Over the wire");
   });
   it("answers bad asks with what to do instead", async () => {
-    await expect(client.look({ at: `${P}/nonsense/1` })).rejects.toThrow(/There's waiting, break/);
+    await expect(client.look({ at: `${P}/nonsense/1` })).rejects.toThrow(/There's waiting, goal/);
     const ended = await gtm.statements.addKey({ name: "x", is: "agent" });
     await gtm.statements.endKey(ended.id);
     await expect(at(ended.token).look()).rejects.toMatchObject({ status: 401 });

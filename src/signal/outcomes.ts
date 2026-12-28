@@ -36,6 +36,8 @@ export interface Pull {
 }
 
 export interface Outcomes {
+  // Throws what `record` would refuse it for.
+  check(o: OutcomeInput): void;
   record(o: OutcomeInput): Promise<{ outcome: Outcome; duplicate: boolean }>;
   list(product: string, o?: { ref?: string; since?: string }): Promise<Outcome[]>;
   // When results were last pulled for a product, and how it went.
@@ -100,6 +102,7 @@ export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asse
 };
 
 export const createOutcomes = (db: Sql): Outcomes => ({
+  check: (o) => void checkOutcome(o),
   record(input) {
     const o = checkOutcome(input);
     // The same result twice at once is kept once: looking and adding are one transaction.

@@ -1,6 +1,7 @@
 // Results by ref: links leave tagged, results come back tied to the copy that caused them,
 // and the bet's count fills in from them (docs/adr/0005, 0014).
 
+import { believe } from "./believe.ts";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -277,11 +278,17 @@ describe("the loop, end to end on a copy of the fixture", () => {
     expect(tool("record_outcome").outputSchema).toBeDefined();
     const rec = (args: Record<string, unknown>) => tool("record_outcome").handler({ product: "alpha", ref: "kit-post", value: 1, agent: "claude", ...args });
     const first = await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-04", source: "Stripe", source_ref: "cs_1" });
-    expect(first.structuredContent).toMatchObject({ duplicate: false, asset: "kit-post" });
+    // An agent's word isn't money: it waits, and counts nowhere until a person says it happened.
+    expect(first.structuredContent).toMatchObject({ outcome: null, waiting: expect.stringMatching(/^alpha\/said\//) });
+    expect((await gtm.results("alpha")).outcomes).toHaveLength(0);
     await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-05", source: "Stripe", source_ref: "cs_2" });
     await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-05", source: "Stripe", source_ref: "cs_2" });
     await rec({ kind: "visit", value: 12, observed_at: "2026-12-05", source: "Vercel", source_ref: "Vercel:visit:kit-post:2026-12-05" });
     await rec({ kind: "signup", value: 2, observed_at: "2026-12-05", source: "PostHog", source_ref: "PostHog:signup:kit-post:2026-12-05" });
+    // The one told twice was asked about once.
+    expect((await believe(gtm, "alpha")).map((r) => r.was)).toEqual(["done", "done"]);
+    // Told again after that, it's already counted.
+    expect((await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-05", source: "Stripe", source_ref: "cs_2" })).structuredContent).toMatchObject({ duplicate: true });
 
     const got = (await tool("get_outcomes").handler({ product: "alpha" })).structuredContent as { outcomes: unknown[]; byAsset: Record<string, { line: string }>; bet: { n: number; from: string; says: string; tally: { outcomes: number[] }[] } };
     expect(got.outcomes).toHaveLength(4);
@@ -301,6 +308,7 @@ describe("the loop, end to end on a copy of the fixture", () => {
     await gtm.truth.setBet("alpha", { ...((await gtm.truth.offer("alpha")).bet as Bet), count: { n: 3, on: "2026-12-06" } });
     expect((await gtm.workspace("alpha")).betCount).toMatchObject({ n: 3, from: "you" });
     await rec({ kind: "payment", value: 49, currency: "USD", observed_at: "2026-12-07", source: "Stripe", source_ref: "cs_3" });
+    await believe(gtm, "alpha");
     expect((await gtm.workspace("alpha")).betCount).toMatchObject({ n: 4, from: "results", says: "You counted 3 Dec 6, + 1 payment since" });
     expect((await gtm.truth.offer("alpha")).bet?.count).toEqual({ n: 3, on: "2026-12-06" });
   });
