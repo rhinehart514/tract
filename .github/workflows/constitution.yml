@@ -1,0 +1,31 @@
+name: Constitution
+
+# The six files and the suite that runs them change on their own, never beside the code they judge
+# (PRINCIPLES.md). pull_request_target runs this file as it is on main, so a pull request can't
+# loosen the rule it's held to. It lists names of changed files and runs nothing from the pull request.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  apart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: |
+          set -euo pipefail
+          names=$(gh api --paginate "$FILES" --jq '.[] | .filename, (.previous_filename // empty)')
+          kept='^((VISION|PRODUCT|PRINCIPLES|CAPABILITIES|EVALS|BENCHMARKS)\.md|evals/.*|\.github/workflows/constitution\.yml|\.github/CODEOWNERS)$'
+          ours=$(grep -E "$kept" <<<"$names" || true)
+          rest=$(grep -vE "$kept" <<<"$names" || true)
+          if [ -n "$ours" ] && [ -n "$rest" ]; then
+            echo "This changes what Tract is judged by beside something else. Split it: these on their own, for Jacob to read."
+            echo "$ours"
+            exit 1
+          fi
