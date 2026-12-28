@@ -1,4 +1,7 @@
-# What Tract is for
+# How today's Tract works
+
+What Tract is becoming is in [VISION.md](../VISION.md), and what it's held to is in [EVALS.md](../EVALS.md).
+This page describes the version that exists. Where they differ, those win.
 
 **Tract is where you work out what your product should become, and every agent you run builds and sells that
 same product.** The person says where it's going and agrees one line: what the product is today and what it's
