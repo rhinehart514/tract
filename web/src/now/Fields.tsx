@@ -4,7 +4,7 @@ import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { drawn, fields, labelOf, settle, type Raw, type Schema } from "./schema";
+import { drawn, fields, labelOf, optionsOf, settle, type Raw, type Schema } from "./schema";
 
 export function Field({ name, given, root, required, raw, onRaw, wrong, at }: { name: string; given: Schema; root: Schema; required: boolean; raw: Raw; onRaw: (r: Raw) => void; wrong: Map<string, string>; at: string }) {
   const id = useId();
@@ -39,6 +39,27 @@ export function Field({ name, given, root, required, raw, onRaw, wrong, at }: { 
         </div>
       </div>
     );
+  if (how === "several") {
+    // Kept as lines, in the order they're offered.
+    const picked = new Set(value.split("\n").filter(Boolean));
+    const options = optionsOf(s);
+    return (
+      <fieldset aria-describedby={described} className="space-y-1">
+        <legend className="text-sm text-foreground">
+          {label}
+          {!required && <span className="text-muted-foreground"> (if you like)</span>}
+        </legend>
+        {helped}
+        {options.map((o, i) => (
+          <label key={o.value} className="flex items-start gap-2.5 py-0.5 text-sm text-foreground pointer-coarse:py-2">
+            <input type="checkbox" id={i ? undefined : id} checked={picked.has(o.value)} onChange={(e) => onRaw(options.filter((x) => (x.value === o.value ? e.target.checked : picked.has(x.value))).map((x) => x.value).join("\n"))} className="mt-0.5 size-4 accent-foreground pointer-coarse:size-6" />
+            {o.label}
+          </label>
+        ))}
+        {said}
+      </fieldset>
+    );
+  }
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="text-sm text-foreground">

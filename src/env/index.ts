@@ -14,6 +14,7 @@ import { PROTOCOL, type Group, type Look, type Receipt, type Refusal, type Seen,
 import { GtmError } from "../shared/errors.ts";
 import { serial, type Serial } from "../shared/serial.ts";
 import { ACTS, actOf, canDo, checkInput, needsOf, type Doing } from "./acts.ts";
+import { goalFor, goalMark, ROUND } from "./handover.ts";
 import { markOf, standingFor } from "./standing.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Speaker } from "./said.ts";
@@ -42,9 +43,9 @@ export const StatementIn = z.discriminatedUnion("is", [
     numbers: z.array(z.strictObject({ metric: z.string().min(1).max(160), about: At.optional(), day: Day, value: z.number() })).min(1).max(5000).optional(),
     words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), about: At.optional() }).optional(),
   }),
-  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional() }),
+  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional(), spent: z.number().min(0).max(1_000_000).optional() }),
   z.strictObject({ ...base, is: z.literal("think"), says: Says, about: At, because: z.array(At).max(20).optional() }),
-  z.strictObject({ ...base, is: z.literal("want"), act: z.string().min(1).max(160), on: At.optional(), input: z.record(z.string(), z.unknown()).optional(), why: z.string().trim().max(1000).optional(), read: z.string().max(80).optional() }),
+  z.strictObject({ ...base, is: z.literal("want"), act: z.string().min(1).max(160), on: At.optional(), input: z.record(z.string(), z.unknown()).optional(), why: z.string().trim().max(1000).optional(), for: At.optional(), spends: z.number().positive().max(1_000_000).optional(), read: z.string().max(80).optional() }),
   z.strictObject({ ...base, is: z.literal("answer"), to: At, yes: z.boolean(), digest: z.string().max(200), words: z.string().trim().max(1000).optional(), signed: z.string().max(400) }),
   z.strictObject({ ...base, is: z.literal("unsay"), of: At }),
 ]);
@@ -237,6 +238,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       } else if (f.kind.inside) groups = (await f.kind.inside(f.c, f.id)).filter((g) => wanted(g.kind)).map((g) => [kindOf(g.kind) ?? { id: g.kind, many: g.kind }, g.things]);
       if (f.kind && f.kind.id !== "said") {
         const about = await said.about(at);
+        // A goal can have hundreds of things done for it, so the latest come first.
+        if (f.kind.id === "goal") about.reverse();
         const [packs, settled] = await Promise.all([said.packs(), said.settledBy(about.map((k) => k.seq))]);
         if (wanted("said")) groups.push([{ id: "said", many: "What was said about it" }, await Promise.all(about.map((k) => saidThing(f.c, k, packs, settled)))]);
       }
@@ -390,7 +393,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (s.day > today()) throw new No("invalid", `${s.day} hasn't happened yet. Say it once it's done.`);
           for (const a of s.about ?? []) pageIn(s.space, a);
           if (s.for === undefined) {
-            if (s.failed) throw new No("invalid", "`failed` is about something asked for: give its address in `for`.");
+            if (s.failed || s.spent !== undefined) throw new No("invalid", "`failed` and `spent` are about something asked for: give its address in `for`.");
             break;
           }
           pageIn(s.space, s.for);
@@ -398,6 +401,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           const w = seq ? await said.one(s.space, seq) : null;
           if (!seq || w?.s.is !== "want") throw new No("not_found", "`for` has to be the address of something wanted.");
           const act = w.s.act;
+          if (s.spent !== undefined && w.s.spends === undefined) throw new No("invalid", "That wasn't asked for as something that spends money, so leave `spent` out.");
           const g = (await said.packs()).find((x) => x.pack.acts?.some((a) => a.id === act));
           if (!g || g.key !== from.key) throw new No("not_allowed", "Only whoever added that act can say it's done.");
           const st = (await said.settledBy([seq])).get(seq)?.state;
@@ -418,6 +422,14 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           const ok = checkInput(s.act, g?.pack.acts?.find((a) => a.id === s.act)?.input, s.input);
           if ("why" in ok) throw new No("invalid", ok.why);
           input = ok.ok;
+          const costs = g?.pack.acts?.find((a) => a.id === s.act)?.spends === true;
+          if (costs && s.spends === undefined) throw new No("invalid", "This spends money. Say the most it may cost, in dollars, in `spends`.");
+          if (!costs && s.spends !== undefined) throw new No("invalid", "This isn't something that spends money, so leave `spends` out. A pack says which of its acts do.");
+          if (s.for !== undefined) {
+            pageIn(s.space, s.for);
+            if (partsOfAddress(s.for).kind !== "goal") throw new No("invalid", `\`for\` is the goal it's done for: ${addressOf(s.space, "goal", "…")}.`);
+            await find(from, s.for);
+          }
           if (s.on !== undefined) {
             pageIn(s.space, s.on);
             const on = versioned((await find(from, s.on)).thing);
@@ -448,14 +460,21 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         if (want) await (last?.is === "did" ? said.became(want, last.failed ? "failed" : "done", last.says) : said.became(want, "approved", ""));
       }
       if (s.is === "want" && !had) {
+        // Why a goal it was done for didn't cover it, when there is one.
+        let why = "";
+        const goal = s.act === ROUND ? s.on : s.for;
         // Nothing to ask about, or a person already said yes to this much of it.
         const now = await turn(async (): Promise<Receipt | null> => {
           const free = needsOf(s.act, input) === "nothing";
           // Counted and used up in one go: another Tract on this computer can be asking under the same yes.
           const ahead = await gtm.store.tx(async () => {
-            const a = free ? null : await standingFor(said, from, s.space, s.act, input, today());
+            const under = free || goal === undefined ? null : await goalFor(gtm, s.space, plainAddress(goal), s.act, s.spends ?? 0, today());
+            if (under && "why" in under) why = under.why;
+            const covered = under && "seq" in under ? { by: under.by, mark: goalMark(under.seq) } : null;
+            const standing = free || covered ? null : await standingFor(said, from, s.space, s.act, input, today());
+            const a = covered ?? (standing && { by: standing.by, mark: markOf(standing.seq) });
             if (!free && !a) return undefined;
-            return (await said.settle(seq, { yes: true, by: a?.by ?? from.who.name, digest: a ? markOf(a.seq) : "", state: "started" })) ? a : undefined;
+            return (await said.settle(seq, { yes: true, by: a?.by ?? from.who.name, digest: a?.mark ?? "", state: "started" })) ? a : undefined;
           });
           if (ahead === undefined) return null;
           const says = await carryOut(seq, s, from.who, input);
@@ -464,7 +483,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         if (now) return now;
         const k = await said.one(s.space, seq);
         const plan = k ? planOf(s.space, k, await said.packs()) : null;
-        if (plan) return { id: s.id, was: "waiting", at, plan, digest: await digestOf(plan) };
+        if (plan) return { id: s.id, was: "waiting", at, plan, digest: await digestOf(plan), ...(why ? { says: why } : {}) };
       }
       return { id: s.id, was: had ? "had" : "kept", at };
     } catch (e) {

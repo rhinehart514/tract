@@ -54,6 +54,8 @@ import { readSaid, SAID_KINDS, type SaidChoice, type SaidKind } from "./core/sai
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
+import { startRounds } from "./env/handover.ts";
+import { createEnv } from "./env/index.ts";
 import { recordAsAgent } from "./env/money.ts";
 import type { Speaker } from "./env/said.ts";
 import { terminal } from "./env/terminal.ts";
@@ -647,6 +649,11 @@ switch (cmd) {
         onTick: (ticks) => {
           for (const t of ticks) out(t.did === "filled" ? `✓ ${t.product}: ${runner.name === "codex" ? "Codex" : "Claude"} is filling ${t.card}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.card} waits.`);
         },
+      });
+    // While it runs: goals a person handed over get their round a day (TRACT_ROUNDS=off stops them all).
+    if (runner && doing(runner, "board") && process.env.TRACT_ROUNDS !== "off")
+      startRounds(g, createEnv(g, { runner: () => runner }), runner, (ticks) => {
+        for (const t of ticks) if (t.did !== "waits") out(`✓ ${t.product}: working on a goal you handed over.`);
       });
     if (!args.includes("--no-open")) openWindow(url);
     break;

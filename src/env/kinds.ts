@@ -5,6 +5,7 @@ import type { Gtm } from "../app.ts";
 import { addDays, shortDay } from "../core/dates.ts";
 import { agentWork } from "../core/decide.ts";
 import { askOn, changeWords, firstDays, plainChange, type Answer, type Happened, type OnDay, type ShiftSeen, type Told } from "../core/record.ts";
+import { money } from "../core/ideas.ts";
 import type { GateItem } from "../core/types.ts";
 import { addressOf } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
@@ -327,8 +328,10 @@ export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | n
   const { act, on, input = {}, why } = k.s;
   const own = actOf(act);
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
-  const shows = own ? own.shows(input, k.by) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
-  return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: why ? `${shows}\n\nWhy: ${why}` : shows, undo: own ? own.undo : (pack?.a.undo ?? null) };
+  const { for: goal, spends } = k.s;
+  const does = own ? own.shows(input, k.by, granted) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
+  const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${why}`] : [])].join("\n\n");
+  return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows, undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
 };
 const WANT: Record<Settled["state"] | "waiting", State> = {
   waiting: { id: "waiting", label: "Waiting for a yes", tone: "wait" },

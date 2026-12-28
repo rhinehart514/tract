@@ -4,7 +4,7 @@
 
 export type Schema = Record<string, unknown>;
 export type Raw = string | boolean | { [k: string]: Raw };
-export type Drawn = "text" | "long" | "number" | "yes" | "pick" | "lines" | "group" | "json";
+export type Drawn = "text" | "long" | "number" | "yes" | "pick" | "lines" | "several" | "group" | "json";
 
 const object = (v: unknown): Schema | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Schema) : null);
 
@@ -22,12 +22,21 @@ export const settle = (s: Schema, root: Schema): Schema => {
 };
 const typeOf = (s: Schema): unknown => (Array.isArray(s.type) ? s.type.filter((t) => t !== "null").at(0) : s.type);
 
+// A list picked from a few named things: each one's value and what it's called.
+export const optionsOf = (s: Schema): { value: string; label: string }[] => {
+  const items = object(s.items);
+  const from: unknown[] = Array.isArray(items?.oneOf) ? items.oneOf : Array.isArray(items?.anyOf) ? items.anyOf : [];
+  const named = from.flatMap((x) => ((o) => (typeof o?.const === "string" ? [{ value: o.const, label: typeof o.title === "string" ? o.title : o.const }] : []))(object(x)));
+  if (named.length === from.length && named.length) return named;
+  return Array.isArray(items?.enum) && items.enum.every((x) => typeof x === "string") ? items.enum.map((x: string) => ({ value: x, label: x })) : [];
+};
 export const drawn = (s: Schema, root: Schema): Drawn => {
   if (Array.isArray(s.enum) && s.enum.every((x) => typeof x === "string" || typeof x === "number")) return "pick";
   const type = typeOf(s);
   if (type === "string") return typeof s.maxLength === "number" && s.maxLength > 200 ? "long" : "text";
   if (type === "number" || type === "integer") return "number";
   if (type === "boolean") return "yes";
+  if (type === "array" && optionsOf(s).length) return "several";
   if (type === "array") return typeOf(settle(object(s.items) ?? {}, root)) === "string" ? "lines" : "json";
   return type === "object" && fields(s).length ? "group" : "json";
 };
@@ -96,6 +105,7 @@ export const readForm = (given: Schema, root: Schema, raw: Raw, required: boolea
     case "pick":
       return { value: (s.enum as unknown[]).find((x) => String(x) === text), wrong };
     case "lines":
+    case "several":
       return { value: text.split("\n").map((l) => l.trim()).filter(Boolean), wrong };
     case "json":
     case "group":

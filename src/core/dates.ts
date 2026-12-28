@@ -68,6 +68,9 @@ export const shortDay = (day: string, now: Date = new Date()): string => {
   return `${MONTHS[mo - 1] ?? ""} ${d}${y === now.getFullYear() ? "" : `, ${y}`}`;
 };
 
+// With its year, always once: for a day somebody is agreeing to.
+export const fullDay = (day: string, now: Date = new Date()): string => ((d) => (/, \d{4}$/.test(d) || d === day ? d : `${d}, ${day.slice(0, 4)}`))(shortDay(day, now));
+
 // Who made a claim, in the app's words: "you", or the agent's name.
 const byWord = (by: string): string => (by === "you" || by === "human" ? "you" : by);
 

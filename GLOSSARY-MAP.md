@@ -32,6 +32,8 @@ The market side is git for your market (adr 0023): **main** (what's proven), a *
 
 Before there's a product (adr 0038): a **goal** is **what you want**; an **idea** is one way to reach it, **only a guess** until pages back it; **evidence** is **what pages say**, for or against, and counts once Tract finds the words there; trying an idea makes it a version.
 
+A goal agents work on by themselves (adr 0039) is **handed over**, and a person can **take it back**. One go at it is a **round**, shown as **Work on it now**. Money it could still cost is **set aside**.
+
 ## Retired words
 
 The app's controlled vocabulary: one word per thing. A retired word still means what it meant in old

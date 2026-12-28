@@ -12,6 +12,7 @@ import { GtmError } from "../shared/errors.ts";
 import { quoteId, type QuoteCheck } from "../signal/quotes.ts";
 import { startFolder } from "../truth/start.ts";
 import type { Act, Doing } from "./acts.ts";
+import { callOff, readHanded } from "./handover.ts";
 import type { Kept } from "./said.ts";
 
 const Line = (max: number) => z.string().trim().min(1).max(max);
@@ -75,14 +76,14 @@ export interface Thinking {
 }
 
 // What an act made, by the address its receipt ends with.
-const made = (says: string, space: string, kind: string): Address | null => says.match(/\S+/g)?.map((w) => w.replace(/[.,;:]+$/, "")).find((w) => w.startsWith(`${encodeURIComponent(space)}/${kind}/`)) ?? null;
+export const made = (says: string, space: string, kind: string): Address | null => says.match(/\S+/g)?.map((w) => w.replace(/[.,;:]+$/, "")).find((w) => w.startsWith(`${encodeURIComponent(space)}/${kind}/`)) ?? null;
 const startedAs = (says: string): string => / is started: (\S+)\.$/.exec(says)?.[1] ?? "";
 const seqAt = (at: string | undefined, kind: string): number => ((p) => (p.kind === kind ? Number(p.id) : 0))(partsOfAddress(at ?? ""));
 
 export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking> => {
   const said = gtm.statements;
   const [here, starts] = await Promise.all([said.list(product, { is: ["want"] }), said.list("~", { is: ["want"] })]);
-  const all = [...starts.filter((k) => k.s.is === "want" && k.s.act === "start"), ...here.filter((k) => k.s.is === "want" && (Object.hasOwn(IDEA_ACTS, k.s.act) || k.s.act === "work"))];
+  const all = [...starts.filter((k) => k.s.is === "want" && k.s.act === "start"), ...here.filter((k) => k.s.is === "want" && (Object.hasOwn(IDEA_ACTS, k.s.act) || k.s.act === "work" || k.s.act === "round"))];
   if (!all.length) return { goals: [], ideas: [] };
   const settled = await said.settledBy(all.map((k) => k.seq));
   const done = all.flatMap((k) => { const s = settled.get(k.seq); return k.s.is === "want" && s?.yes && s.state === "done" ? [{ k, s, act: k.s.act, on: k.s.on, input: k.s.input }] : []; }).sort((a, b) => a.s.order - b.s.order);
@@ -123,7 +124,7 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
     } else if (act === "put-away" && on) away.set(on, { why: typeof input?.why === "string" ? input.why : "", by: k.by.name });
     else if (act === "bring-back" && on) away.delete(on);
     const id = Number(partsOfAddress(made(s.says, product, "work") ?? "").id);
-    if (on && id && ["work", "explore", "challenge"].includes(act)) work.set(on, [...(work.get(on) ?? []), id]);
+    if (on && id && ["work", "explore", "challenge", "round"].includes(act)) work.set(on, [...(work.get(on) ?? []), id]);
   }
   const checks = await gtm.quotes.of([...evidence.values()].map((e) => quoteId(e.url, e.words)));
   for (const e of evidence.values()) e.check = checks.get(quoteId(e.url, e.words)) ?? null;
@@ -154,7 +155,7 @@ const anyOn = async (d: Doing): Promise<Base> => {
   if (!x) throw new GtmError("Say which goal, idea or piece of evidence, in `on`.", 404, "not_found");
   return x;
 };
-const send = async (d: Doing, instruction: string, asked: string): Promise<string> => {
+export const send = async (d: Doing, instruction: string, asked: string): Promise<string> => {
   const r = await d.gtm.requests.file(d.space, [], instruction, asked.slice(0, 300));
   const at = addressOf(d.space, "work", String(r.id));
   if (r.status === "running") return `Someone is already on it: ${at}.`;
@@ -286,7 +287,13 @@ export const IDEA_ACTS: Record<string, Act> = {
     undo: "Bring it back.",
     shows: (i) => `Put it away\n\n${PutAway.parse(i).why}`,
     check: async (_, d) => { await anyOn(d); },
-    run: async () => "Put away.",
+    async run(_, d) {
+      // A goal put away has nobody working on it.
+      const g = (await readThinking(d.gtm, d.space)).goals.find((x) => x.at === d.on);
+      const h = g && (await readHanded(d.gtm, d.space, [g])).get(g.at);
+      if (h) await callOff(d, h);
+      return "Put away.";
+    },
   },
   "bring-back": {
     label: "Bring it back",

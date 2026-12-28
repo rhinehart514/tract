@@ -22,7 +22,7 @@ live, how to see a change running, and the traps earlier sessions fell into.
   in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
 
 For the longer story read, in order: [intent.md](intent.md) (what Tract is: where a person works out what their product should become, and every agent builds and sells that same product) and
-[done.md](done.md) (what v1 needs, step by step), [README](../README.md), [architecture.md](architecture.md) (where
+[specs](specs/README.md) (the direction set on 2026-12-28, and [the audit](specs/audit.md) of today against it), [done.md](done.md) (what v1 needs, step by step), [README](../README.md), [architecture.md](architecture.md) (where
 it's going), [product-map.md](product-map.md) (the sections and their status), then
 [exploration.md](exploration.md) before proposing what Tract should become.
 
@@ -42,6 +42,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/in/<product>[?at=/events/*]` further in, `#/waiting` what waits on you, `#/waiting/boards` every board's bets, setup and budget, `#/p/<product>[/b/<card>]` a product's board, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`). |
 | `web/src/now/` | The home, one screen at every depth, built from four pieces: `Line`, `Track`, `Changes`, `Box` ([adr 0035](adr/0035-one-screen-at-every-depth.md)). `Rail` lists the businesses beside it, `Compare` puts things side by side, `Worth` is an idea's sum. |
 | `src/env/ideas.ts`, `ideakinds.ts`, `src/core/ideas.ts`, `src/signal/quotes.ts` | Starting from words: goals, ideas and evidence read back from what was said, the sum behind an idea, and checking that a quote is on its page ([adr 0038](adr/0038-ideas-before-code.md)). Set `TRACT_FOLDER` to a throwaway folder in any script that starts a business. |
+| `src/env/handover.ts`, `src/core/rounds.ts` | A goal a person hands over once: the one yes, the limits checked on every want that says it's `for` it, what's spent and sold, and a round a day while Tract is open ([adr 0039](adr/0039-a-goal-handed-over.md), [spec](specs/goals.md)). `TRACT_ROUNDS=off` stops rounds: set it in any script that opens Tract with a real agent. |
 | `web/src/views/ProductView.tsx` | A product's one view, about 2,500 lines. Search for its `// ----` section markers: edits and undo, Claude, copy, what a card shows when open, the bar, watching it change, keys, narrow screens, the wide layout (pen.dev), the board's own widgets, discoverability, how a card reads at a glance. |
 | `web/src/components/signature/FreeCanvas.tsx` | The canvas: pan and zoom, frames, links, ghost cards, flashes, hover bar, overview. |
 | `web/src/views/story/` | `StoryCard` (a card in one of ten shapes), `CardPanel` (the inspector), `BetSentence`, `plain.tsx` (the plain words and the lanes). |

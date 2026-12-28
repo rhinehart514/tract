@@ -184,6 +184,8 @@ export interface Did extends Said {
   // The approved want it carries out. With `failed`, it was tried and couldn't be: `says` is why.
   for?: Address;
   failed?: true;
+  // What carrying it out really cost, in dollars, when the want said it would spend.
+  spent?: number;
 }
 
 // A view: shown as theirs, never as fact.
@@ -201,6 +203,10 @@ export interface Want extends Said {
   on?: Address;
   input?: Record<string, unknown>;
   why?: string;
+  // The goal it's done for. Once a person has handed that goal over, what's inside its limits doesn't wait.
+  for?: Address;
+  // The most it may cost, in dollars: needed when the pack that does it says it spends money.
+  spends?: number;
   // The version of `on` that was read: if it has changed since, the answer is "stale".
   read?: string;
 }
@@ -235,6 +241,8 @@ export interface Plan {
   // In full, whatever a person has to read before they can mean yes.
   shows: string;
   undo: string | null;
+  for?: Address;
+  spends?: number;
 }
 
 export type Receipt = { id: string } & (
@@ -242,7 +250,8 @@ export type Receipt = { id: string } & (
   // The same statement was here already.
   | { was: "had"; at: Address }
   | { was: "done"; at: Address; says: string }
-  | { was: "waiting"; at: Address; plan: Plan; digest: string }
+  // `says`: why it waits, when a goal's limits could have covered it and didn't.
+  | { was: "waiting"; at: Address; plan: Plan; digest: string; says?: string }
   // What it was about has changed since it was read; `now` is how it stands.
   | { was: "stale"; now: Thing; says: string }
   | { was: "refused"; code: Refusal; says: string }
@@ -262,7 +271,7 @@ export interface Pack {
   name: string;
   says: string;
   metrics?: { id: string; one: string; many: string; good: "up" | "down" | "neither"; adds: "sum" | "latest" }[];
-  acts?: { id: string; label: string; input?: Record<string, unknown>; then: string; undo: string | null }[];
+  acts?: { id: string; label: string; input?: Record<string, unknown>; then: string; undo: string | null; spends?: boolean }[];
   // Somewhere the product can reach people. `act`: which of the pack's acts goes out there.
   channels?: { id: string; label: string; says?: string; aka?: string[]; act?: string }[];
 }

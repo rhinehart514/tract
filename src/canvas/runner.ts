@@ -25,6 +25,7 @@ import { createSdkMcpServer, query as sdkQuery, tool as sdkTool, type CanUseTool
 import { z } from "zod";
 import { readRefusal } from "../core/readpolicy.ts";
 import { IDEAS_MARK, IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
+import { ROUND_MARK, roundOf } from "../core/rounds.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { prefixOf, type Connectors, type Discovered } from "../signal/connectors.ts";
 import { FIND_PEOPLE, FIND_READ, FIND_SERVER, FIND_WANT, WIDE_DAYS } from "../core/lists.ts";
@@ -58,6 +59,10 @@ export const TOOLS = ["begin_run", "get_product", "propose_product", "get_archit
 // Looking for ideas has the protocol's two verbs and nothing of the board's; what it may say is held to
 // IDEAS_SAYS by the MCP server it's given (TRACT_SAYS, src/mcp/two.ts).
 export const IDEAS_TOOLS = ["look", "say"];
+// The runs that work through the protocol alone, and all each may say: looking for ideas, and a round on a
+// goal a person handed over, whose asks are all for that goal (TRACT_FOR). Null for a run about the board.
+export const verbsFor = (instruction: string): { says: string[]; goal?: string } | null => (isIdeas(instruction) ? { says: IDEAS_SAYS } : roundOf(instruction) && ((r) => r && { says: r.says, goal: r.goal })(roundOf(instruction)));
+export const verbsEnv = (v: { says?: string[] | undefined; goal?: string | undefined }): Record<string, string> => ({ ...(v.says ? { TRACT_SAYS: v.says.join(",") } : {}), ...(v.goal ? { TRACT_FOR: v.goal } : {}) });
 // The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
 // Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
 // What a start may call: the reads it judges from, and the writes the goal needs. None says yes for the person.
@@ -220,13 +225,13 @@ export const FIND_STEPS = [
 const ideasPrompt = (r: AgentRequest): string =>
   [
     `You are answering a request filed from the Tract app for product "${r.product}" (request id ${r.id}).`,
-    r.instruction.slice(IDEAS_MARK.length).trim(),
+    r.instruction.slice(isIdeas(r.instruction) ? IDEAS_MARK.length : ROUND_MARK.length).trim(),
     ...(r.steps.length ? ["Another agent started this and was stopped. Read what it left first, and carry on from there."] : []),
     `To find people describing the problem, ${FIND_PEOPLE} searches Hacker News, GitHub, Bluesky and Reddit, and ${FIND_READ} reads one thread. WebFetch can't open reddit.com. If one of these isn't here, use web search.`,
   ].join("\n\n");
 
 export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discovered[]): string =>
-  isIdeas(r.instruction) ? ideasPrompt(r) : [
+  verbsFor(r.instruction) ? ideasPrompt(r) : [
     `You are answering a request filed from the Tract app for product "${r.product}" (request id ${r.id}).`,
     ...historyOf(earlier),
     `Request: ${r.instruction}`,
@@ -613,6 +618,8 @@ interface Spec {
   policy?: Policy;
   // All it may put on record through the protocol, when that's held to a few acts.
   says?: string[];
+  // The goal all of it is for.
+  goal?: string;
   // No MCP servers at all: the run only works on files.
   noMcp?: boolean;
   limitMs?: number;
@@ -642,7 +649,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const starts = new Map<string, StartRun>();
   const stopped = new Set<number>();
   // Each run's MCP server is told the product it's for: people data of any other product is refused.
-  const mcpServers = ({ product, says }: Spec): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...(says ? { TRACT_SAYS: says.join(",") } : {}) } } });
+  const mcpServers = ({ product, says, goal }: Spec): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv({ says, goal }) } } });
   const web = opts.fetch ?? (fetch);
   const redditApp = opts.reddit === undefined ? redditAppFromEnv() : opts.reddit;
   const reddit = redditServer(web, redditApp);
@@ -819,9 +826,10 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
             .slice(0, 6)
             .reverse();
           const reads = open.flatMap((c) => c.reads);
+          const verbs = verbsFor(request.instruction);
           runRequest(
             request,
-            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(isIdeas(request.instruction) ? IDEAS_TOOLS : TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], ...(isIdeas(request.instruction) ? { says: IDEAS_SAYS, limitMs: opts.limitMs ?? IDEAS_LIMIT_MS } : {}), reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA, policy: readPolicy(repo), ...(grant ? { grant } : {}) },
+            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: [...READERS, ...WEB], allowed: [...tract(verbs ? IDEAS_TOOLS : TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], ...(verbs ? { ...verbs, limitMs: opts.limitMs ?? IDEAS_LIMIT_MS } : {}), reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: ANSWER_SCHEMA, policy: readPolicy(repo), ...(grant ? { grant } : {}) },
             open,
             answerOf,
           );

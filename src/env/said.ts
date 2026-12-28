@@ -42,6 +42,8 @@ export interface Settled {
   at: string;
   // Which came first, among answers: later is larger.
   order: number;
+  // What the yes was over: a plan's digest, or the mark of a yes given ahead. "" when it needed none.
+  over: string;
 }
 export interface GrantedPack {
   pack: Pack;
@@ -51,6 +53,11 @@ export interface GrantedPack {
   judge: boolean;
   want: number;
 }
+// A pack's act in a person's words, with whose it is: "run an ad (Ads, which spends money)".
+export const packActWords = (packs: GrantedPack[], act: string): string => {
+  for (const g of packs) for (const a of g.pack.acts ?? []) if (a.id === act) return `${a.label.charAt(0).toLowerCase()}${a.label.slice(1)} (${g.pack.name}${a.spends ? ", which spends money" : ""})`;
+  return act;
+};
 
 export const saidAt = (space: string, seq: number): string => addressOf(space, "said", String(seq));
 // The number in what was said's address, written the one way it's given out.
@@ -68,7 +75,7 @@ export const pathOfPage = (at: string): string | null => {
 };
 
 const toKept = (r: Row): Kept => ({ seq: num(r.seq), key: str(r.key), by: { name: str(r.name), is: str(r.speaks) as Speaks }, day: str(r.day), at: str(r.said_at), s: JSON.parse(str(r.body)) as Statement });
-const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at), order: num(r.seq) });
+const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at), order: num(r.seq), over: str(r.digest) });
 const refOf = (s: Statement): string => plainAddress(s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
 const OTHER_WORDS = "You already said something else with this id. Give a new statement a new id.";
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -143,7 +150,7 @@ export const createSaid = (db: Sql) => {
     // What was said about, for or in answer to one address, oldest first.
     async about(at: string): Promise<Kept[]> {
       const p = partsOfAddress(at);
-      return (await list(p.space)).filter((k) => refOf(k.s) === at).reverse();
+      return (await list(p.space)).filter((k) => refOf(k.s) === at || (k.s.is === "want" && k.s.for !== undefined && plainAddress(k.s.for) === at)).reverse();
     },
     async unsaid(at: string): Promise<boolean> {
       return (await db.one("select 1 as one from env_statements where is_a = 'unsay' and at_ref = ?", at)) !== undefined;
