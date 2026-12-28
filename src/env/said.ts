@@ -40,6 +40,8 @@ export interface Settled {
   state: SettledState;
   says: string;
   at: string;
+  // Which came first, among answers: later is larger.
+  order: number;
 }
 export interface GrantedPack {
   pack: Pack;
@@ -66,7 +68,7 @@ export const pathOfPage = (at: string): string | null => {
 };
 
 const toKept = (r: Row): Kept => ({ seq: num(r.seq), key: str(r.key), by: { name: str(r.name), is: str(r.speaks) as Speaks }, day: str(r.day), at: str(r.said_at), s: JSON.parse(str(r.body)) as Statement });
-const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at) });
+const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at), order: num(r.seq) });
 const refOf = (s: Statement): string => plainAddress(s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
 const OTHER_WORDS = "You already said something else with this id. Give a new statement a new id.";
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -155,6 +157,14 @@ export const createSaid = (db: Sql) => {
     },
     async became(want: number, state: SettledState, says: string): Promise<void> {
       await db.run("update env_settled set state = ?, says = ? where want = ?", state, says.slice(0, 1000), want);
+    },
+    // How many asks one standing yes has covered in the last hours.
+    async settledUnder(mark: string, hours: number): Promise<number> {
+      return num((await db.one("select count(*) as n from env_settled where digest = ? and at >= ?", mark, new Date(Date.now() - hours * 3_600_000).toISOString().slice(0, 19).replace("T", " ")))?.n);
+    },
+    // What was thought in any space, newest first, less what was taken back.
+    async thoughts(limit = 1000): Promise<Kept[]> {
+      return (await db.all("select * from env_statements e where is_a = 'think' and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq) order by seq desc limit ?", limit)).map(toKept);
     },
     packs,
 

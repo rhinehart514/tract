@@ -17,7 +17,7 @@ import { localDay } from "./core/dates.ts";
 import { communityOfCopy, firstTouchChecks, GUARDRAILS, firstTouchesOn, isFirstTouch, isPauseKind, pausesInForce, remoteCommunity, teamTouches, type Pause } from "./core/firsttouch.ts";
 import { createCommunities, type Communities } from "./signal/communities.ts";
 import { agentItems, branchItems, daysLeftOf, findDecisions, groupDecisions, isDecision, rankDecisions, rankItems, reconfirmDue, reconfirmItem, type Decision, type DecisionSource } from "./core/decide.ts";
-import { createAgentRequests, type AgentRequests } from "./canvas/requests.ts";
+import { createAgentRequests, GMAIL_ASKED, type AgentRequests } from "./canvas/requests.ts";
 import { createBoard, type Board } from "./canvas/board.ts";
 import { channelInfo, outgoing, TOO_LONG_FOR } from "./core/channels.ts";
 import { checkCopy, fixFirst, knownOf, onlyUnconfirmed, type Verdict } from "./core/checks.ts";
@@ -76,6 +76,7 @@ import { createTraces, type Traces } from "./canvas/traces.ts";
 import { ownHostOf } from "./core/sections.ts";
 import { createRecord, type RecordStore } from "./record/index.ts";
 import { createSaid, type Said } from "./env/said.ts";
+import { vouch } from "./env/receipts.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
 import type { ArchNode, Architecture, Check, GtmChecks, Offer, Signal } from "./core/types.ts";
@@ -113,6 +114,10 @@ export interface Gtm {
   // A result that came back by ref: tied to the copy the ref names, kept once per tool and its id.
   // `who`: the person or company a tool said it was (a Stripe customer's email), matched to an entity
   // here and tied to the result in Postgres; the result itself never carries it.
+  // Everything recordOutcome would refuse it for, without keeping it: what's asked for is right before a person reads it.
+  checkOutcome(o: Omit<OutcomeInput, "asset">): Promise<{ currency: string | null; asset: string | null }>;
+  // Counts the payments agents told of that these answers, straight from Stripe, show. The rest wait for a person.
+  vouch(product: string, answers: string[]): Promise<{ counted: number; waiting: number }>;
   recordOutcome(o: Omit<OutcomeInput, "asset">, who?: EntityInput): Promise<{ outcome: Outcome; duplicate: boolean; entity: number | null }>;
   // Where each person or company stands with a product, derived from signals, copy that went to them
   // and results tied to them (core/relationships.ts). People data: for this machine only.
@@ -233,7 +238,7 @@ export interface Assets {
   // is checked as its first item reads; `item` checks one item.
   verdict(product: string, a: Pick<Asset, "kind" | "title" | "body"> & { id?: string; to?: string | null; replies?: number[]; card?: string | null; gtm?: string | null; items?: Pick<AssetItem, "key" | "to" | "with">[] }, item?: string): Promise<Verdict>;
   save(product: string, id: string, patch: { kind?: AssetKind; card?: string | null; title?: string; body?: string; file?: string | null; to?: string | null; items?: ItemInput[] | null }): Promise<Asset>;
-  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
+  suggest(product: string, id: string, s: { kind?: AssetKind; card?: string | null; gtm?: string; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset>;
   decide(product: string, id: string, accept: boolean): Promise<Asset>;
   // `expect`: the hash of the words the person read; `reads`: of the words as they read, values filled
   // in. `override`: their reason to approve past a limit.
@@ -263,7 +268,7 @@ export interface Assets {
 }
 
 // What the person sees on the request that puts an email in Gmail drafts.
-export const GMAIL_ASKED = "Put it in Gmail drafts";
+export { GMAIL_ASKED };
 
 
 // `pages`: how pages are fetched and how long a reading counts (tests use a local server).
@@ -1603,7 +1608,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     setSetting: (p: string, key: string, value: string) => activity.setSetting(p, key, value),
   };
 
-  const recordOne: Gtm["recordOutcome"] = async (o, who) => {
+  const checkOne: Gtm["checkOutcome"] = async (o) => {
     // The ref is the copy's id: the result lands on that copy when there is one.
     const copy = await assetsOf(o.product);
     const ids = copy.map((a) => a.id);
@@ -1628,6 +1633,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       currency = [offer.price, ...[...offer.gtms].sort((a, b) => Number(b.id === open) - Number(a.id === open)).map((g) => g.price)].map(currencyOf).find(Boolean) ?? null;
       if (!currency) throw new GtmError(`Is that ${value} ${o.kind}s or an amount of ${value}? For an amount, give its currency (USD). For a count, record each ${o.kind} on its own with value 1.`, 400, "no_currency");
     }
+    outcomes.check({ ...o, currency, asset });
+    return { currency, asset };
+  };
+  const recordOne: Gtm["recordOutcome"] = async (o, who) => {
+    const { currency, asset } = await checkOne(o);
     const r = await outcomes.record({ ...o, currency, asset });
     // A result on a post or email that was approved and never marked out is the proof it went out:
     // its ref only rides on the words the person approved. Marked "seen", so nobody has to come back
@@ -1758,7 +1768,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     },
     connectors,
     budget: createBudget(db),
+    checkOutcome: checkOne,
     recordOutcome: recordOne,
+    vouch: (product, answers) => vouch(said, product, answers, async (r, by) => {
+      const o = await recordOne({ product, ref: r.ref, kind: r.kind, value: r.value, currency: r.currency ?? null, observedAt: r.on, source: r.source, sourceRef: r.source_ref ?? null, key: r.key ?? null, event: r.event ?? null, createdBy: by });
+      if (r.person) await outcomes.tie(o.outcome.id, r.person);
+      return o.outcome;
+    }),
     async said(product, sentence, choice = {}) {
       const today = localDay();
       const rels = await relationshipsFor(product, today);

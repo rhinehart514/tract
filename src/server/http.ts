@@ -18,7 +18,7 @@ import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import type { AgentRunner } from "../canvas/runner.ts";
+import { doing, type AgentRunner } from "../canvas/runner.ts";
 import { fillBranches, noteJob, pullNow } from "../canvas/schedule.ts";
 import { ArchitectureSchema } from "../truth/architecture.ts";
 import { BindingSchema, devCopyOf, findTract } from "../truth/files.ts";
@@ -595,7 +595,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/assets/:asset/pull-request", async (c) => c.json(await gtm.assets.publishPullRequest(c.req.param("product"), AssetId.parse(c.req.param("asset")))))
     // An approved email goes into the person's Gmail drafts through Claude's Gmail connector. Never sent.
     .post("/api/products/:product/assets/:asset/gmail", async (c) => {
-      if (!runner) throw new GtmError("Putting it in Gmail needs Claude Code on this computer. Copy the text or open it in Gmail instead.", 409, "no_runner");
+      if (!runner || !doing(runner, "mail")) throw new GtmError("Putting it in Gmail needs Claude Code on this computer. Copy the text or open it in Gmail instead.", 409, "no_runner");
       const r = await gtm.assets.mail(c.req.param("product"), AssetId.parse(c.req.param("asset")));
       if (r.status === "open") await runner.mail(r, await gtm.truth.repoOf(r.product));
       return c.json(await gtm.requests.get(r.id));
@@ -757,7 +757,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       ),
       async (c) => {
         const { dir } = c.req.valid("json");
-        if (!runner) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `tract init` in the repo.", 409, "no_runner");
+        if (!runner || !doing(runner, "start")) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `tract init` in the repo.", 409, "no_runner");
         checkStartable(dir);
         // Once main and its branches are drafted, each branch starts finding its people.
         runner.start(dir, async (s) => {

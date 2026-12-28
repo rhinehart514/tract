@@ -842,6 +842,8 @@ export interface AgentRun {
   branch: string;
   // When it said it was done; null while open.
   endedAt: string | null;
+  // What its agent said it cost; null when it didn't say.
+  costUsd: number | null;
   // What the run did to the board in the end: a card added then changed is added; added then removed is nothing.
   added: string[];
   changed: string[];

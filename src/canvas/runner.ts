@@ -34,7 +34,7 @@ import { startGoal } from "../mcp/prompts.ts";
 import { MARKETING_NOTES, marketingNotes } from "../truth/start.ts";
 import type { Budget, Grant } from "./budget.ts";
 
-const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
+export const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const LIMIT_MS = 6 * 60 * 1000;
 
 // Which model and spend cap each kind of run gets. One place: board work is Sonnet-class,
@@ -51,7 +51,7 @@ export const RESULTS_TOOLS = ["record_outcome", "get_outcomes"];
 
 // The read and propose tools an agent needs for the board. Nothing that sends. begin_run only
 // names the run the agent's writes are grouped under.
-const TOOLS = ["begin_run", "get_product", "propose_product", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
+export const TOOLS = ["begin_run", "get_product", "propose_product", "get_architecture", "get_offer", "get_signals", "get_coherence_alerts", "propose_architecture", "link_evidence", "add_signal", "record_reading", "write_brief", "get_assets", "get_shipped", "suggest_asset", "propose_fact_change", "propose_code_change", "resolve_agent_request", "get_openings", "comment_on_board", "group_notes", "draw_line", "arrange_board", "show_working"];
 // The only tools a start needs: read the repo, write the draft, propose the board, branch from main.
 // Branching writes drafts only: a branch's prediction, and anything that reaches a person, stay the person's.
 // What a start may call: the reads it judges from, and the writes the goal needs. None says yes for the person.
@@ -119,7 +119,7 @@ const SAYS: Record<string, string> = {
 };
 
 // What the runner reads back instead of free text.
-const ANSWER_SCHEMA = {
+export const ANSWER_SCHEMA = {
   type: "object",
   properties: {
     answer: { type: "string", description: "What the person reads: plain words, at most three short sentences, the answer first." },
@@ -213,6 +213,7 @@ export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discov
     `You are answering a request filed from the Tract app for product "${r.product}" (request id ${r.id}).`,
     ...historyOf(earlier),
     `Request: ${r.instruction}`,
+    ...(r.steps.length ? [`Another agent started this and was stopped before it finished. It got this far, oldest first; look at what it left before you do anything again:\n${r.steps.slice(-40).map((s) => `- ${s}`).join("\n")}`] : []),
     r.selection.length ? `The person selected these on the canvas: ${r.selection.join(", ")}. Plain ids are cards on the map (get_architecture); claim:<id> is a fact (get_offer) as a sentence on their page; asset:<id> is copy (get_assets).` : "The person had nothing selected: the whole map is in scope.",
     "Call get_architecture first, and get_offer and get_signals if they help.",
     "The current directory is the product's repo. Read code only to ground what the product really does. A fact proven only by a README or doc is a promise, not proof: before advising outreach, a launch or a payment, check the code really does it, and if it doesn't, say so and advise building or testing that first.",
@@ -517,6 +518,8 @@ export interface ProveRun {
 
 export interface AgentRunner {
   name: string;
+  // The kinds of run it can do; left out, all of them.
+  only?: readonly RunKind[];
   // Changes the product's code in `work`, a fresh copy of the repo Tract made: the readers, edits,
   // and git plus the repo's test command, nothing else. Resolves when the run ends; Tract commits.
   change(request: AgentRequest, work: string, prompt: string, test: string | null): Promise<ChangeRun>;
@@ -538,6 +541,9 @@ export interface AgentRunner {
   collect(prompt: string, repo: string, open: Discovered[], budgetUsd?: number, product?: string): Promise<CollectRun>;
 }
 
+// The runner, when it can do this kind of run.
+export const doing = (r: AgentRunner | null, kind: RunKind): AgentRunner | null => (r && (!r.only || r.only.includes(kind)) ? r : null);
+
 export interface CollectRun {
   output: { recorded: number; note: string; missing: string[] } | null;
   error: string;
@@ -545,6 +551,8 @@ export interface CollectRun {
   model: string;
   // Every tool it called, by name, in order: so a test or the person can see it only read.
   calls: string[];
+  // What the connected tools themselves answered, before the agent said anything about it.
+  answers?: { tool: string; text: string }[];
 }
 
 export interface RunnerOptions {
@@ -718,9 +726,9 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const toolUses = (m: SDKMessage): { name: string; id: string }[] =>
     m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "tool_use" || c.type === "mcp_tool_use" ? [{ name: c.name, id: c.id }] : [])) : [];
   const saidText = (m: SDKMessage): boolean => m.type === "assistant" && m.message.content.some((c) => c.type === "text" && c.text.trim().length > 0);
-  const toolResults = (m: SDKMessage): { id: string; error: boolean }[] => {
+  const toolResults = (m: SDKMessage): { id: string; error: boolean; text: string }[] => {
     if (m.type !== "user" || typeof m.message.content === "string") return [];
-    return m.message.content.flatMap((c) => (c.type === "tool_result" ? [{ id: c.tool_use_id, error: Boolean(c.is_error) }] : []));
+    return m.message.content.flatMap((c) => (c.type === "tool_result" ? [{ id: c.tool_use_id, error: Boolean(c.is_error), text: typeof c.content === "string" ? c.content : (c.content ?? []).flatMap((x) => (x.type === "text" ? [x.text] : [])).join("\n") }] : []));
   };
 
   // A request's run, start to end: steps as it goes, then its answer or why it failed, and what it cost.
@@ -843,17 +851,26 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     async collect(prompt, repo, open, budgetUsd, product = "") {
       const reads = open.flatMap((c) => c.reads);
       const calls: string[] = [];
+      const asked = new Map<string, string>();
+      const answers: { tool: string; text: string }[] = [];
       const o = await drive(
         { kind: "results", product, prompt, cwd: repo, builtins: [], allowed: [...tract(RESULTS_TOOLS), ...reads], reads, strict: open.length === 0, servers: open.map((c) => c.name), schema: RESULTS_SCHEMA, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
         new AbortController(),
         (m) => {
-          for (const t of toolUses(m)) calls.push(t.name);
+          for (const t of toolUses(m)) {
+            calls.push(t.name);
+            asked.set(t.id, t.name);
+          }
+          for (const r of toolResults(m)) {
+            const tool = asked.get(r.id);
+            if (tool && !r.error && reads.includes(tool)) answers.push({ tool, text: r.text });
+          }
         },
         (tool) => calls.push(`denied:${tool}`),
       );
       const out = o.output as { recorded?: unknown; note?: unknown; missing?: unknown } | null;
       const output = out && typeof out.note === "string" ? { recorded: typeof out.recorded === "number" ? out.recorded : 0, note: out.note, missing: Array.isArray(out.missing) ? out.missing.filter((x): x is string => typeof x === "string") : [] } : null;
-      return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls };
+      return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls, answers };
     },
     async change(request, work, prompt, test) {
       const abort = new AbortController();

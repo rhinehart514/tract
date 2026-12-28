@@ -2,7 +2,7 @@
 // about a selection (cards, copy, or the whole product). Either Tract starts a local
 // agent for it (runner.ts) or any agent connected over MCP picks it up. Asking the
 // same thing twice while the first is still on its way returns the first, and a
-// request left running when Tract stopped is marked failed so it can be asked again.
+// request left running when Tract stopped goes back to waiting with its steps, so any agent can carry on.
 
 import type { AgentRequest, Presence } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -10,7 +10,8 @@ import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts"
 
 export interface AgentRequests {
   file(product: string, selection: string[], instruction: string, asked?: string): Promise<AgentRequest>;
-  // After a restart: anything still marked running has no agent any more.
+  // After a restart: anything still marked running has no agent any more. It waits for the next one, with
+  // the steps it got to; how many do.
   recover(): Promise<number>;
   get(id: number): Promise<AgentRequest>;
   list(product?: string, status?: AgentRequest["status"]): Promise<AgentRequest[]>;
@@ -56,6 +57,8 @@ const toRequest = (r: Row): AgentRequest => ({
 
 // How long a line from show_working (without a request) stays on the board after the agent last said it.
 export const PRESENCE_MS = 2 * 60_000;
+// What a Gmail draft is asked for as (src/app.ts, the app's copy panel).
+export const GMAIL_ASKED = "Put it in Gmail drafts";
 const live = (r: AgentRequest) => r.status === "open" || r.status === "running";
 // A run's step log: every step in order, a repeat of the last one isn't logged twice.
 const MAX_STEPS = 200;
@@ -83,7 +86,12 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
         const made = await db.one("insert into agent_requests (product, branch, selection, instruction, asked) values (?, 'production', ?, ?, ?) returning id", product, sel, instruction.trim(), asked.trim());
         return get(num(made?.id));
       }),
-    recover: async () => (await db.run("update agent_requests set status = 'failed', progress = '', response = 'Tract stopped while Claude was working on this. Ask again.' where status = 'running'")).changes,
+    recover: () =>
+      db.tx(async () => {
+        // A Gmail draft may already be there, and a code change keeps its own state: done twice they'd be two.
+        await db.run("update agent_requests set status = 'failed', progress = '', working_on = '[]', response = 'Tract stopped while this was being worked on. Ask again.' where status = 'running' and (asked = ? or id in (select request from code_changes where request is not null))", GMAIL_ASKED);
+        return (await db.run("update agent_requests set status = 'open', progress = '', working_on = '[]' where status = 'running'")).changes;
+      }),
     async list(product, status) {
       // Narrowed before the limit, so a busy product's requests never push another's off the list.
       return (await db.all("select * from agent_requests where (? = '' or product = ?) and (? = '' or status = ?) order by id desc limit 200", product ?? "", product ?? "", status ?? "", status ?? "")).map(toRequest);

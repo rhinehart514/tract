@@ -12,7 +12,8 @@ import { createGtm, type Gtm } from "./app.ts";
 import type { Asset } from "./core/types.ts";
 import { peopleGroups, peopleScope, setPeopleGroup } from "./mcp/scope.ts";
 import { shootWithPlaywright, type Shoot } from "./signal/shots.ts";
-import { createAgentRunner } from "./canvas/runner.ts";
+import { doing } from "./canvas/runner.ts";
+import { pickRunner } from "./canvas/runners.ts";
 import { SMALLEST_RUN_USD } from "./canvas/budget.ts";
 import { withoutPeople } from "./mcp/portfolio.ts";
 import { startFront } from "./mcp/front.ts";
@@ -53,8 +54,10 @@ import { readSaid, SAID_KINDS, type SaidChoice, type SaidKind } from "./core/sai
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
+import { recordAsAgent } from "./env/money.ts";
+import type { Speaker } from "./env/said.ts";
 import { terminal } from "./env/terminal.ts";
-import { startTwo } from "./mcp/two.ts";
+import { speakerOf, startTwo } from "./mcp/two.ts";
 import { happenedBrief, happenedText, type Reading } from "./core/record.ts";
 import { pathOf, siteOf } from "./core/overhear.ts";
 import { heardBefore, heardFromHook } from "./record/past.ts";
@@ -189,8 +192,8 @@ const writeApp = (): void => {
   chmodSync(launcher, 0o755);
 };
 
-// The local agent with the portfolio's daily budget, as the app's server runs it (null without Claude Code).
-const budgetedRunner = (g: Gtm) => createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+// The local agent with the portfolio's daily budget, as the app's server runs it (null without one).
+const budgetedRunner = (g: Gtm) => pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, env: process.env, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
 
 // Inside an agent harness a command is the agent's: what it records carries the harness's name, and it
 // reads and changes only the product it's in (src/mcp/scope.ts). Null in the person's own terminal.
@@ -210,7 +213,10 @@ const homeHere = async (g: Gtm) => {
 };
 // The person's sentence goes through g.said, which records it as theirs. An agent's is read the same
 // way and recorded under its own name, so it never passes for the person's word or their own count.
-const saidHere = async (g: Gtm, product: string, sentence: string, choice: SaidChoice): ReturnType<Gtm["said"]> => {
+// Money an agent types waits for the person's yes, as it does over MCP.
+const agentSpeaker = async (g: Gtm): Promise<Speaker> => speakerOf(g, agentScope(g) ?? { bound: () => Promise.resolve(null) }, agent ?? "An agent");
+const waitsFor = (at: string) => `Not counted yet: money counts once a person says it happened. It waits at ${at}.`;
+const saidHere = async (g: Gtm, product: string, sentence: string, choice: SaidChoice): Promise<Awaited<ReturnType<Gtm["said"]>> | { waiting: string }> => {
   if (!agent) return g.said(product, sentence, choice);
   const sentOn = (a: Asset) => [a.delivered?.on ?? "", ...a.items.map((i) => i.delivered?.on ?? "")].sort().at(-1) ?? "";
   const copy = await g.assets.list(product);
@@ -218,8 +224,8 @@ const saidHere = async (g: Gtm, product: string, sentence: string, choice: SaidC
   const people = (await g.relationships(product)).map((r) => ({ id: r.entity.id, name: r.entity.name, email: r.entity.email, last: r.thread.filter((t) => t.side === "sent").at(-1)?.ref.asset ?? null }));
   const read = readSaid(sentence, { people, copy: out.map((a) => ({ id: a.id, title: a.title })), refs: copy.map((a) => a.id), today: localDay(), now: new Date().toISOString() }, choice);
   if (!read.ok) return { ask: read.ask };
-  const r = await g.recordOutcome({ product, ref: read.ref, kind: read.kind === "no" ? "reply" : read.kind, value: read.value, currency: read.currency, observedAt: read.on, source: agent, sourceRef: null, event: read.kind === "no" ? "no" : null, createdBy: agent });
-  await g.outcomes.tie(r.outcome.id, read.who.id);
+  const r = await recordAsAgent(g, await agentSpeaker(g), { product, ref: read.ref, kind: read.kind === "no" ? "reply" : read.kind, value: read.value, currency: read.currency, observedAt: read.on, source: agent, sourceRef: null, event: read.kind === "no" ? "no" : null, createdBy: agent }, read.who.id);
+  if (!r.outcome) return { waiting: r.waiting };
   return { recorded: { outcome: r.outcome, kind: read.kind, who: { id: read.who.id, name: read.who.name } } };
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -603,8 +609,8 @@ switch (cmd) {
       await g.requests.recover();
       await g.changes.recover();
     }
-    // TRACT_CLAUDE names the Claude Code binary (a path, or a name that does not exist to run without an agent).
-    const runner = dev ? null : createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget });
+    // Which agent answers is src/canvas/runners.ts's to say (TRACT_AGENT, TRACT_CLAUDE, TRACT_CODEX).
+    const runner = dev ? null : pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, env: process.env });
     const url = await startServer(g, port, runner).catch((e: unknown) =>
       fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The board couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );
@@ -617,9 +623,9 @@ switch (cmd) {
     setInterval(warm, 15 * 60_000).unref();
     const host = await hostInfo();
     if (host?.imported && host.imported.at >= host.started) out(`Moved your data from ${host.imported.from} into Postgres. That file is untouched: it's your backup.`);
-    out(runner ? "Claude Code answers requests from the board." : dev ? "Dev build: it writes a dev copy of each .tract file (`tract promote` puts it in the real one), and requests from the board wait for the Tract you use." : "Claude Code not found: requests wait for an agent connected with `tract mcp`.");
+    out(runner?.name === "codex" ? "Codex answers requests from the board. Changing code, Gmail drafts, pulling results and proving facts still need Claude Code." : runner ? "Claude Code answers requests from the board." : dev ? "Dev build: it writes a dev copy of each .tract file (`tract promote` puts it in the real one), and requests from the board wait for the Tract you use." : "No Claude Code or Codex found: requests wait for an agent connected with `tract mcp`.");
     // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
-    if (runner && process.env.TRACT_PULLS !== "off")
+    if (runner && doing(runner, "results") && process.env.TRACT_PULLS !== "off")
       startResultsSchedule(g, runner, {
         onTick: (ticks) => {
           for (const t of ticks) if (t.result) out(`${t.result.ok ? "✓" : "!"} Results for ${t.product}: ${t.result.note}${t.result.costUsd !== null ? ` ($${t.result.costUsd.toFixed(3)})` : ""}`);
@@ -636,7 +642,7 @@ switch (cmd) {
         },
       });
     // While it runs: cards whose job the person turned on get their lists filled by Claude.
-    if (runner && process.env.TRACT_PULLS !== "off")
+    if (runner && doing(runner, "results") && process.env.TRACT_PULLS !== "off")
       startListSchedule(g, runner, {
         onTick: (ticks) => {
           for (const t of ticks) out(t.did === "filled" ? `✓ ${t.product}: Claude is filling ${t.card}.` : `! ${t.product}: today's budget for agent work is spent, so ${t.card} waits.`);
@@ -837,7 +843,7 @@ switch (cmd) {
     }
     if (args[0] === "prove") {
       const runner = budgetedRunner(g);
-      if (!runner) fail("Proving facts needs Claude Code on this computer.");
+      if (!doing(runner, "prove")) fail("Proving facts needs Claude Code on this computer.");
       out(`… Looking in the code for proof of ${product}'s facts`);
       const r = await attempt(() => g.proveFacts(product, runner, { force: args.includes("--force") }));
       out(`${r.error ? "!" : "✓"} ${proveLine(r)}`);
@@ -1242,15 +1248,21 @@ switch (cmd) {
       await attempt(async () => agentScope(g)?.checkWrite(P));
       const [ref, kind, value] = plain;
       if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
-      const r = await attempt(() =>
-        g.recordOutcome({ product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? recorder, sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: recorder }),
-      );
+      const told = await attempt(async () => {
+        const o = { product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? recorder, sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: recorder };
+        return agent ? recordAsAgent(g, await agentSpeaker(g), o) : { ...(await g.recordOutcome(o)), waiting: null };
+      });
+      if (!told.outcome) {
+        out(waitsFor(told.waiting));
+        break;
+      }
+      const r = told;
       if (r.duplicate) out(`Already recorded (${r.outcome.source} ${r.outcome.sourceRef}).`);
       else out(`Recorded ${r.outcome.currency ? moneyWords(r.outcome.currency, r.outcome.value) : kindWords(r.outcome.kind, r.outcome.value)} for ${r.outcome.ref}${r.outcome.asset ? "" : ` (no copy is called "${r.outcome.ref}" yet)`}.`);
       break;
     }
     if (sub === "pull") {
-      const runner = createAgentRunner(g.requests, g.connectors, { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, { bin: process.env.TRACT_CLAUDE ?? "claude", budget: g.budget, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+      const runner = budgetedRunner(g);
       out(`… Pulling results for ${P} by ref`);
       const r = await pullNow(g, runner, P);
       out(`${r.ok ? "✓" : "!"} ${r.note}`);
@@ -1403,6 +1415,10 @@ switch (cmd) {
     const choice: SaidChoice = { ...(flag("who") ? { who: Number(flag("who")) } : {}), ...(kind ? { kind: kind as SaidKind } : {}), ...(flag("ref") ? { ref: flag("ref") } : {}) };
     for (;;) {
       const r = await attempt(() => saidHere(g, P, sentence, choice));
+      if ("waiting" in r) {
+        out(waitsFor(r.waiting));
+        break;
+      }
       if ("recorded" in r) {
         const o = r.recorded.outcome;
         const what = r.recorded.kind === "no" ? "a no" : o.currency ? moneyWords(o.currency, o.value) : kindWords(o.kind, o.value);

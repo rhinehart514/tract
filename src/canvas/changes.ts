@@ -16,7 +16,7 @@ import type { AgentRequest, CodeChange, CodeChangeStatus, GateItem } from "../co
 import { GtmError } from "../shared/errors.ts";
 import { num, numOrNull, str, type Row, type Sql, type Value } from "../shared/sql.ts";
 import type { AgentRequests } from "./requests.ts";
-import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
+import { BUDGETS_USD, doing, type AgentRunner } from "./runner.ts";
 
 export interface Worktree {
   work: string;
@@ -265,7 +265,8 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
       return get(num(made?.id));
     },
     list: async (product) => (await db.all("select * from code_changes where product = ? order by id desc limit 200", product)).map(toChange),
-    async start(id, runner) {
+    async start(id, given) {
+      const runner = doing(given, "change");
       const c = await get(id);
       if (c.status === "running" || c.status === "waiting") throw new GtmError(c.status === "waiting" ? `There's already a pull request for this: ${c.pr?.url ?? ""}` : "Claude is already preparing it.", 409, "change_busy");
       if (c.status === "merged") throw new GtmError("This change is already merged.", 409, "change_done");

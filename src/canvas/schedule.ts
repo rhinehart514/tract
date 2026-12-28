@@ -21,7 +21,7 @@ import type { Gtm } from "../app.ts";
 import { atMs, PULL_CEILING_USD, spentInDay } from "../core/outcomes.ts";
 import { SMALLEST_RUN_USD } from "./budget.ts";
 import { pullResults, type PullResult } from "./results.ts";
-import { BUDGETS_USD, type AgentRunner } from "./runner.ts";
+import { BUDGETS_USD, doing, type AgentRunner } from "./runner.ts";
 
 export const DAY_MS = 86_400_000;
 
@@ -367,7 +367,7 @@ export interface JobsReport {
   lists: ListTick[];
 }
 export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now(), o: { pollMs?: number } = {}): Promise<JobsReport> => ({
-  results: runner ? await tickOnce(gtm, runner, now) : [],
+  results: doing(runner, "results") && runner ? await tickOnce(gtm, runner, now) : [],
   code: await codeTickOnce(gtm, runner, now),
   lists: runner ? await listTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
 });

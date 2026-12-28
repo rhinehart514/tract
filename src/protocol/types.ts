@@ -81,7 +81,8 @@ export interface Can {
   label: string;
   // JSON Schema (2020-12) for `input`; left out when it takes none.
   input?: Record<string, unknown>;
-  // "yes": it waits until a person says yes. "nothing": it happens when said.
+  // "yes": it waits until a person says yes, unless one already allowed it within limits. "nothing": it
+  // happens when said. Either way the receipt says which it was.
   needs: "nothing" | "yes";
   // What follows, in a sentence, and how to take it back; null when it can't be.
   then: string;
@@ -262,6 +263,8 @@ export interface Pack {
   says: string;
   metrics?: { id: string; one: string; many: string; good: "up" | "down" | "neither"; adds: "sum" | "latest" }[];
   acts?: { id: string; label: string; input?: Record<string, unknown>; then: string; undo: string | null }[];
+  // Somewhere the product can reach people. `act`: which of the pack's acts goes out there.
+  channels?: { id: string; label: string; says?: string; aka?: string[]; act?: string }[];
 }
 
 // The envelope of `say`: each statement gets its own receipt, in order.

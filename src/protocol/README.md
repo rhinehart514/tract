@@ -32,7 +32,7 @@ Every **thing** says itself. A client needs no code for a kind it has never seen
 - `series`: a line. `null` is a day nobody read. Never draw or say it as 0, and nothing after `through` is known. `judged: false` means it's shown and never used to say whether a change worked; say so where you show it.
 - `links`, `open`, `can`, `waits`: where to go, what to ask for, and what a person can answer.
 
-The kinds here today, for `kind`: `product`, `waiting`, `break`, `change`, `page`, `work`, `version`, `fact`, `copy`, `said`. `~` lists them with what each one is, and what it lists wins over this page. Everything anyone said is in `said`, and what they asked for is in there too, as things of kind `want`. A want's `state.id` is `waiting`, `no`, `started`, `approved` (yes, and not done yet), `done`, `failed`, `gone` (yes, and the pack that does it was dropped) or `unsaid` (taken back).
+The kinds here today, for `kind`: `product`, `waiting`, `break`, `change`, `page`, `work`, `version`, `fact`, `copy`, `lesson` (what another product you can read learned, closest first), `said`. `~` lists them with what each one is, and every act (`act`) with where it's asked for, whether it waits and its input; what it lists wins over this page. Everything anyone said is in `said`, and what they asked for is in there too, as things of kind `want`. A want's `state.id` is `waiting`, `no`, `started`, `approved` (yes, and not done yet), `done`, `failed`, `gone` (yes, and the pack that does it was dropped) or `unsaid` (taken back).
 
 [words.ts](words.ts) turns any answer into sentences at three lengths, for a terminal, a screen reader or a voice.
 
@@ -69,7 +69,11 @@ Whatever a `can` marks `needs: "yes"` waits, whoever asked, until a person answe
 2. Sign with their key: ECDSA P-256, SHA-256, over the UTF-8 bytes of `tract/0 answer\n<address>\n<yes|no>\n<digest>`. There's no newline at the end. The signature is the 64 bytes `r‖s`, in ordinary base64 with its padding; a library that gives you DER (most outside a browser do) needs it converted. See [sign.ts](sign.ts).
 3. Say `{"is": "answer", "to": <address>, "yes": true, "digest": <digest>, "signed": <signature>, …}`.
 
-The first answer is the answer. If the plan has changed since it was read the receipt is `stale`: show it again. Some things that wait can't be answered here yet (`waits` is missing): a prediction to write, a template to approve, an email to send, and people's messages. They're finished in Tract's app, and that's a gap in version 0, not a privilege.
+The first answer is the answer. If the plan has changed since it was read the receipt is `stale`: show it again. Some things that wait can't be answered here yet (`waits` is missing): a template to approve, an email to send, and people's messages. They're finished in Tract's app, and that's a gap in version 0, not a privilege.
+
+**A yes given ahead.** `{"is": "want", "act": "allow", "input": {"act": "work", "times": 2, "per": "day", "until": "2027-01-31"}}` asks to do one act within limits without waiting each time. A person answers it like anything else. Then the same speaker's wants inside the limits are `done` at once, and the receipt's `says` names it; past the limit they wait again. `stop-allowing` with the `act` ends it. Some acts can't be allowed ahead; `~` says which.
+
+**Money.** A `result` of kind `payment` or `donation` from an agent waits, and counts once a person says it happened or Tract sees Stripe's own receipt for it. Tell of it once, with the tool's own id as `source_ref`.
 
 A person's key comes from the app they're using: it makes one in the browser that can't be taken out of it, and gives Tract the public half (`POST /api/key` with `{"public", "name"}`, which only a page Tract itself served can do; how else a person might enrol a key isn't part of version 0). `tract key add` makes keys that can read and say, and can't answer.
 
@@ -90,6 +94,8 @@ A pack teaches Tract new meaning without changing it: numbers it has never heard
 ```
 
 A person says yes to it. From then on your numbers show under their own name everywhere, and your acts are offered everywhere. `judge` asks for more: that your numbers may say whether a change worked. That needs numbers that add up over days and pages (`adds: "sum"`), where up is good, filed by page as well as for the whole site, by the key that asked for the pack.
+
+A pack can also name `channels`: somewhere the product can reach people, with `act` saying which of its acts goes out there. Tract never sends to one itself.
 
 To change a pack, ask for it again under the same `id`: a yes replaces the old one, its `judge` too.
 

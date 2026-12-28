@@ -298,8 +298,9 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
       title: patch.title ?? was?.title ?? "",
       body: patch.body ?? was?.body ?? "",
       ...(patch.card === undefined ? {} : { card: patch.card ?? undefined }),
-      // New copy is for the GTM that's open: it's checked against that GTM's offer.
-      ...(was ? {} : { gtm: doc.page }),
+      // New copy is for the GTM its card is on, else the open one: it's checked against that GTM's offer,
+      // and what comes back by its ref counts there.
+      ...(was ? {} : { gtm: gtmOf(doc, patch.card) }),
       file,
     };
   });
@@ -308,8 +309,11 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
   return one(d, people, id, yeses);
 };
 
+// The GTM a card is on. A branch starts as a copy of main's board, so a card on the open one is the open one's.
+const gtmOf = (doc: Tract, card: string | null | undefined): string => (card && !doc.board.nodes.some((n) => n.id === card) ? doc.pages.find((p) => p.board?.nodes.some((n) => n.id === card))?.id : undefined) ?? doc.page;
+
 // Claude's version, beside yours. Creating new copy this way leaves it empty until you accept.
-export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { kind?: AssetKind; card?: string | null; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset> => {
+export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { kind?: AssetKind; card?: string | null; gtm?: string; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset> => {
   if (!s.body.trim()) throw new GtmError("A suggestion needs the words.", 400, "empty");
   // A headline repeated as the body's first line would print twice.
   const title = s.title.trim();
@@ -332,7 +336,7 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
       ...(s.card ? { card: s.card } : {}),
       ...(s.file ? { file: checkTarget(repo, s.file) } : s.kind === "changelog" ? { file: "CHANGELOG.md" } : {}),
       ...(s.replies?.length ? { replies: s.replies } : {}),
-      gtm: doc.page,
+      gtm: s.gtm ?? gtmOf(doc, s.card),
     };
     doc.assets[id] = { ...base, suggested: { title, body, why: s.why.trim(), by: s.by, at: new Date().toISOString(), base: assetHash(base.title, base.body, (fresh ?? people.get(id))?.to) } };
   });

@@ -13,7 +13,7 @@ import { kindWords, type OutcomeKind } from "../core/outcomes.ts";
 import { bindingOf, bindingWords, kindsOf, READERS, type BetBinding } from "../core/binding.ts";
 import { policyOfTool } from "../core/readpolicy.ts";
 import { refsIn } from "../core/ref.ts";
-import type { AgentRunner } from "./runner.ts";
+import { doing, type AgentRunner } from "./runner.ts";
 
 // Which tools can see which kind of result, by the connector's name: the same table the bet's
 // proposal reads (src/core/binding.ts). Plain and explicit.
@@ -139,15 +139,19 @@ export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product:
   const since = last ? isoDay(Date.parse(`${last.at.slice(0, 10)}T12:00:00Z`) - DAY) : isoDay(Date.parse(`${today}T12:00:00Z`) - 30 * DAY);
   const want = await wantedKinds(gtm, product);
   const done = async (r: Omit<PullResult, "pull" | "since">, store = true): Promise<PullResult> => ({ ...r, since, pull: store ? await gtm.outcomes.pulled(product, { recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, ok: r.ok }) : null });
-  if (!runner) return done({ ok: false, recorded: 0, note: "Pulling results needs Claude Code on this computer. Or record one by hand: tract outcomes add.", missing: [], costUsd: null, calls: [] }, false);
+  if (!runner || !doing(runner, "results")) return done({ ok: false, recorded: 0, note: "Pulling results needs Claude Code on this computer. Or record one by hand: tract outcomes add.", missing: [], costUsd: null, calls: [] }, false);
   const open = await gtm.connectors.granted(product, repo);
   const missing = missingFor(product, want, open);
   if (!open.length)
     return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
   const before = (await gtm.outcomes.list(product)).length;
   const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd, product);
+  // Money waits for the person, unless what Stripe itself answered just now shows it.
+  const stripe = MEASURED_BY.payment.tools;
+  const money = await gtm.vouch(product, (run.answers ?? []).filter((a) => open.some((c) => c.reads.includes(a.tool) && (stripe.test(c.label) || stripe.test(c.name)))).map((a) => a.text));
   const recorded = (await gtm.outcomes.list(product)).length - before;
+  const waits = money.waiting ? ` ${money.waiting === 1 ? "1 payment waits" : `${money.waiting} payments wait`} for your yes.` : "";
   const said = [...missing, ...(run.output?.missing ?? []).filter((m) => !missing.some((x) => x.toLowerCase().includes(m.toLowerCase()))).map((m) => `Grant ${m} for ${product}`)];
   if (run.error) return done({ ok: false, recorded, note: run.error, missing: said, costUsd: run.costUsd, calls: run.calls });
-  return done({ ok: true, recorded, note: run.output?.note ?? (recorded ? `${recorded} new results.` : "Nothing new came back."), missing: said, costUsd: run.costUsd, calls: run.calls });
+  return done({ ok: true, recorded, note: `${run.output?.note ?? (recorded ? `${recorded} new results.` : "Nothing new came back.")}${waits}`, missing: said, costUsd: run.costUsd, calls: run.calls });
 };

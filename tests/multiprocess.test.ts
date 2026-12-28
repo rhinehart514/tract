@@ -156,7 +156,9 @@ describe("several processes on one store", () => {
     const store = await connectStore(STORE);
     const count = async (sql: string, ...p: string[]) => Number((await store.one(sql, ...p))?.n);
     expect(await count("select count(*) n from signal_outcomes where kind = 'signup'")).toBe(2 * N);
-    expect(await count("select count(*) n from signal_outcomes where kind = 'payment'")).toBe(N);
+    // Payments wait for a person: each is asked about once, though two agents told of it, and none counts yet.
+    expect(await count("select count(*) n from env_statements e where is_a = 'want' and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref = e.space || '/said/' || e.seq)")).toBe(N);
+    expect(await count("select count(*) n from signal_outcomes where kind = 'payment'")).toBe(0);
     expect(await count("select count(*) n from signal_outcomes where source = 'cli'")).toBe(N + 1);
     expect(await count("select count(*) n from checkpoints")).toBe(N);
     expect(await count("select count(*) n from activity where kind = 'checkpoint'")).toBe(N);
@@ -175,14 +177,14 @@ describe("several processes on one store", () => {
     b.close();
     const after = await cli("outcomes", "--json", "strelva");
     expect(after.code).toBe(0);
-    expect((JSON.parse(after.out) as { outcomes: unknown[] }).outcomes).toHaveLength(2 * N + N + N + 1);
+    expect((JSON.parse(after.out) as { outcomes: unknown[] }).outcomes).toHaveLength(2 * N + N + 1);
 
     // When everyone has let go, the host stops on its own and frees the folder; the next command starts it again.
     await store.close();
     await until(() => !existsSync(`${STORE}.lock`), 15_000);
     const again = await cli("outcomes", "--json", "strelva");
     expect(again.code).toBe(0);
-    expect((JSON.parse(again.out) as { outcomes: unknown[] }).outcomes).toHaveLength(4 * N + 1);
+    expect((JSON.parse(again.out) as { outcomes: unknown[] }).outcomes).toHaveLength(3 * N + 1);
     expect(Number(readFileSync(`${STORE}.lock`, "utf8"))).not.toBe(owner);
   }, 120_000);
   it("a host whose socket was swept from the temp folder gives way: the next process reaches a new one", async () => {

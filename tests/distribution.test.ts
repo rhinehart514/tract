@@ -1,3 +1,5 @@
+import { createGtm } from "../src/app.ts";
+import { memoryStore } from "../src/shared/store.ts";
 import { InMemoryTransport, LATEST_PROTOCOL_VERSION, McpServer, type JSONRPCMessage } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { CHANNEL_DEFS, copyOut, textLength } from "../src/core/channels.ts";
@@ -121,7 +123,7 @@ describe("the distribution index", () => {
 // A real MCP round trip: tools/list carries the output schema, tools/call the structured content.
 const connect = async () => {
   const server = new McpServer({ name: "t", version: "0" }, { capabilities: { tools: {} } });
-  registerChannelTools(server);
+  registerChannelTools(server, await createGtm(await memoryStore(), () => Promise.resolve([])));
   const [client, end] = InMemoryTransport.createLinkedPair();
   const waiting = new Map<number, (m: JSONRPCMessage) => void>();
   client.onmessage = (m) => {

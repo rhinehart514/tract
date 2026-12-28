@@ -8,7 +8,7 @@
 // judged, kept or undone as one.
 
 import type { ActivityEntry, ActivityKind, AgentRun, OpenRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
-import { json, num, str, type Row, type Sql } from "../shared/sql.ts";
+import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts";
 import { unquote } from "../core/claimtext.ts";
 
 
@@ -136,7 +136,10 @@ export interface Activity {
   beginRun(product: string, agent: string, prompt: string, o?: { thread?: string; branch?: string }): Promise<string>;
   run(product: string, agent: string, current: string | null, thread?: string): Promise<string>;
   // Says a run is done, which lets go of its branch.
-  endRun(id: string): Promise<void>;
+  // `costUsd`: what its agent says it cost, when it knows.
+  endRun(id: string, costUsd?: number): Promise<void>;
+  // What agents Tract didn't start said their runs cost since a day (UTC).
+  cost(product: string, since: string): Promise<number>;
   // Runs still open on the product, newest first.
   open(product: string): Promise<OpenRun[]>;
   runs(product: string, history: BoardChange[], limit?: number): Promise<AgentRun[]>;
@@ -256,9 +259,10 @@ export const createActivity = (db: Sql): Activity => {
         if (last && Date.now() - Date.parse(str(last.last_at)) < RUN_GAP_MS) return str(last.id);
         return beginRun(product, agent, "", { thread });
       }),
-    async endRun(id) {
-      await db.run("update agent_runs set ended_at = ? where id = ? and ended_at is null", now(), id);
+    async endRun(id, costUsd) {
+      await db.run("update agent_runs set ended_at = ?, cost_usd = coalesce(?, cost_usd) where id = ? and ended_at is null", now(), costUsd ?? null, id);
     },
+    cost: async (product, since) => num((await db.one("select coalesce(sum(cost_usd), 0) as s from agent_runs where product = ? and started_at >= ?", product, since))?.s),
     open: async (product) =>
       (await db.all("select * from agent_runs where product = ? and ended_at is null and last_at >= ? order by last_at desc", product, new Date(Date.now() - HOLD_MS).toISOString())).map((r) => ({
         id: str(r.id),
@@ -298,6 +302,7 @@ export const createActivity = (db: Sql): Activity => {
           thread: str(r.thread),
           branch: str(r.branch),
           endedAt: r.ended_at == null ? null : str(r.ended_at),
+          costUsd: numOrNull(r.cost_usd),
           added: [...added],
           changed: [...changed],
           removed: [...removed],
@@ -306,7 +311,7 @@ export const createActivity = (db: Sql): Activity => {
           ...(new Set(mine.flatMap((h) => (h.page ? [h.page] : []))).size > 1 ? { pages: [...new Set(mine.flatMap((h) => (h.page ? [h.page] : [])))] } : {}),
           lines: (await db.all("select * from activity where product = ? and run = ? order by id desc limit 40", product, id)).map(toEntry),
         };
-        if (run.lines.length || run.changes.length) out.push(run);
+        if (run.lines.length || run.changes.length || run.costUsd !== null) out.push(run);
       }
       return out;
     },

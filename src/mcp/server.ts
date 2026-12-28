@@ -41,7 +41,8 @@ import { threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 import { argKeys, errorCode, registerTraceTools, toolShapes, type ToolShape } from "./traces.ts";
 import { onPrimitive, TOOL_PRIMITIVES } from "./primitives.ts";
-import { registerVerbs } from "./two.ts";
+import { registerVerbs, speakerOf } from "./two.ts";
+import { lessonsFor } from "../env/lessons.ts";
 import { harnessOf } from "../core/guardrails.ts";
 
 // What get_architecture can return in full; by default the latest few of each.
@@ -227,10 +228,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
 
   // ------------------------------------------------------------------ read
 
-  registerChannelTools(server);
+  registerChannelTools(server, gtm);
   registerEvidenceTools(server, gtm, people);
   registerMarketTools(server, gtm, people);
-  registerOutcomeTools(server, gtm, (agent) => who(agent));
+  registerOutcomeTools(server, gtm, (agent) => who(agent), (name) => speakerOf(gtm, people, name));
   registerCommunityTools(server, gtm, (agent) => who(agent));
   registerRelationshipTools(server, gtm, people);
   registerClaimTools(server, gtm, { who, logRun: run });
@@ -881,8 +882,10 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       current.set(product, id);
       // What's known of how the buyers work, so every job can add to it. A file that can't be read says so elsewhere.
       const learn = workLine(await gtm.work.read(product).catch(() => []));
+      // What agents and people concluded on the person's other products, when it's about this. Theirs, not fact.
+      const elsewhere = (await lessonsFor(gtm, product, prompt)).filter((l) => l.fit > 0).slice(0, 3).map((l) => ({ from: l.space, by: l.by, thought: l.says, at: l.at }));
       const line = productLine(await gtm.becoming.raw(product).catch(() => NOTHING_YET), branch);
-      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), ...(line ? { product: line } : {}), ...(learn ? { learn } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
+      return text({ run: id, as: who(agent), ...(name ? { branch: name } : {}), ...(line ? { product: line } : {}), ...(learn ? { learn } : {}), ...(elsewhere.length ? { learned_elsewhere: elsewhere } : {}), next: "Make your changes; get_checks when you're done, then end_run." });
     },
   );
 
@@ -890,15 +893,15 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     "end_run",
     {
       title: "End your run",
-      description: "Say your run on this product is done: it lets go of its branch, so another thread can work it. The person still keeps or undoes what it changed.",
-      inputSchema: z.object({ product: z.string() }),
+      description: "Say your run on this product is done: it lets go of its branch, so another thread can work it. The person still keeps or undoes what it changed. If you know what it cost (your harness says so), give cost_usd: the product shows what it cost beside what it earned. Never guess it.",
+      inputSchema: z.object({ product: z.string(), cost_usd: z.number().min(0).max(10_000).optional() }),
     },
-    async ({ product }) => {
+    async ({ product, cost_usd }) => {
       const id = current.get(product);
       if (!id) return text({ ended: null, said: "No run open on this product from this connection." });
-      await gtm.activity.endRun(id);
+      await gtm.activity.endRun(id, cost_usd);
       current.delete(product);
-      return text({ ended: id });
+      return text({ ended: id, ...(cost_usd === undefined ? {} : { cost_usd }) });
     },
   );
 

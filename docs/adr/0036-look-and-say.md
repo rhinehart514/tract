@@ -39,8 +39,9 @@ What trying it said (2026-12-27):
 Left out on purpose: the log as the only truth, hash chains, passing on part of a key's rights, a formula
 language, running a pack's code, a pack store, syncing between servers, sending.
 
-What isn't on the protocol yet, and so still only in the app: the board's cards, writing a prediction,
-templates and batches of replies, sending email, starting a product, settings.
+What isn't on the protocol yet, and so still only in the app: the board's cards, templates and batches of
+replies, sending email, starting a product, settings. (Predictions, versions, copy and the bet came with
+[adr 0037](0037-a-yes-given-ahead.md).)
 
 What would change this: agents doing worse with two tools than with the 58; an independent client that
 needs something README.md doesn't say; a kind that needs its own code in a client.
