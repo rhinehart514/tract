@@ -8,11 +8,13 @@ import { partsOfAddress } from "@protocol/client.ts";
 import type { Address, Can, Day, Group, Thing } from "@protocol/types.ts";
 import { dayWords } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { nameOf, prefetch, useList } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "./Answer";
 import { leadOf, trust } from "./Chart";
+import { comparable, Compare } from "./Compare";
 import { Detail, Go, LINK } from "./Detail";
 import { Line, type Time } from "./Line";
 import { StateSays } from "./Tone";
@@ -20,7 +22,7 @@ import { hashOf, spaceOf } from "./where";
 
 const FIRST = 5;
 // What was open and how far it was paged, so coming back finds a place as it was left.
-const left = new Map<string, { open: boolean; pages: number }>();
+const left = new Map<string, { open: boolean; pages: number; side: boolean }>();
 // The first and last day of the lines a list is showing; null when it shows none.
 export type Ends = [Day, Day] | null;
 export const endsOf = (things: Thing[]): Ends => {
@@ -45,16 +47,19 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
   const [open, setOpen] = useState(was?.open ?? first);
   const [pages, setPages] = useState(was?.pages ?? 1);
   const [all, setAll] = useState((was?.pages ?? 1) > 1);
+  // As a list, or side by side when there's something to compare.
+  const [side, setSide] = useState(was?.side ?? false);
   const [settled, setSettled] = useState<(Settled & { i: number })[]>([]);
   const list = useRef<HTMLUListElement>(null);
   const id = useId();
-  useEffect(() => void left.set(key, { open, pages }), [key, open, pages]);
+  useEffect(() => void left.set(key, { open, pages, side }), [key, open, pages, side]);
   // Everything's own groups come whole already; the rest are read by kind, for their lines and the rest.
   const whole = !at && group !== undefined;
   const { list: read, error, retry } = useList(at, kind, open && (!whole || group.more || pages > 1) ? pages : 0, tick);
   const things = read?.things ?? group?.things ?? [];
   const more = read ? read.more : (group?.more ?? null);
   const total = read?.total ?? group?.total;
+  const choice = open && comparable(things);
   const hasLines = things.some((t) => (t.series?.length ?? 0) > 0);
   if (hasLines) lined.add(kind);
 
@@ -121,6 +126,10 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
           )}
           {!read && !group && !error && <Skeleton className="my-2 h-10 w-full" />}
           {read && !things.length && <p className="py-2 text-sm text-muted-foreground">None yet.</p>}
+          {choice && <SegmentedControl className="mt-1 mb-2" label={`How to see ${label}`} options={[{ value: "list", label: "List" }, { value: "side", label: "Side by side" }]} value={side ? "side" : "list"} onValueChange={(v) => setSide(v === "side")} />}
+          {choice && side ? (
+            <Compare things={things} label={label} onAct={doing.onAct} onLeave={doing.onLeave} />
+          ) : (
           <ul ref={list} aria-labelledby={id} onKeyDown={move}>
             {rows.map((t) =>
               "says" in t && "yes" in t ? (
@@ -130,7 +139,8 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
               ),
             )}
           </ul>
-          {(rest > 0 || more) && (
+          )}
+          {!(choice && side) && (rest > 0 || more) && (
             <Button
               size="sm"
               variant="ghost"

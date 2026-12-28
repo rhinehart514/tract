@@ -11,7 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
 import type { Budget } from "./budget.ts";
-import { ANSWER_SCHEMA, BUDGETS_USD, CLI, promptFor, TOOLS, type AgentRunner } from "./runner.ts";
+import { IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
+import { ANSWER_SCHEMA, BUDGETS_USD, CLI, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, type AgentRunner } from "./runner.ts";
+import type { AgentRequest } from "../core/types.ts";
 import type { AgentRequests } from "./requests.ts";
 
 const LIMIT_MS = 10 * 60 * 1000;
@@ -19,7 +21,7 @@ const LIMIT_MS = 10 * 60 * 1000;
 const OFF = ["shell_tool", "unified_exec", "view_image", "image_generation", "browser_use", "in_app_browser", "computer_use", "multi_agent", "plugins", "remote_plugin", "apps", "hooks", "memories", "goals", "chronicle"];
 const toml = (s: string): string => JSON.stringify(s);
 
-export const codexArgs = (o: { cwd: string; schema: string; model?: string | undefined; env: Record<string, string> }): string[] => [
+export const codexArgs = (o: { cwd: string; schema: string; model?: string | undefined; env: Record<string, string>; tools?: string[] }): string[] => [
   "exec",
   "--json",
   "--ephemeral",
@@ -45,7 +47,7 @@ export const codexArgs = (o: { cwd: string; schema: string; model?: string | und
   "-c",
   `mcp_servers.tract.env={${Object.entries(o.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`,
   "-c",
-  `mcp_servers.tract.enabled_tools=[${TOOLS.map(toml).join(",")}]`,
+  `mcp_servers.tract.enabled_tools=[${(o.tools ?? TOOLS).map(toml).join(",")}]`,
   // exec never asks, so a tool that needs a yes would be refused. None of these approves or sends.
   "-c",
   `mcp_servers.tract.default_tools_approval_mode="approve"`,
@@ -71,14 +73,14 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
   const stopped = new Set<number>();
 
   // One run to its end: each tool it calls as it goes, then what it said last, or why it couldn't.
-  const drive = (id: number, product: string, prompt: string, step: (s: string) => void): Promise<{ answer: string; error: string; ms: number }> =>
+  const drive = ({ id, product, instruction }: AgentRequest, prompt: string, step: (s: string) => void): Promise<{ answer: string; error: string; ms: number }> =>
     new Promise((done) => {
       const began = Date.now();
       // A folder of its own: the product's repo is never in reach.
       const dir = mkdtempSync(join(tmpdir(), "tract-codex-"));
       const schema = join(dir, "answer.json");
       writeFileSync(schema, JSON.stringify(ANSWER_SCHEMA));
-      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product } }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...(isIdeas(instruction) ? { TRACT_SAYS: IDEAS_SAYS.join(",") } : {}) }, ...(isIdeas(instruction) ? { tools: IDEAS_TOOLS } : {}) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
       running.set(id, child);
       let buffer = "";
       let err = "";
@@ -88,7 +90,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
       const timer = setTimeout(() => {
         late = true;
         child.kill("SIGTERM");
-      }, opts.limitMs ?? LIMIT_MS);
+      }, opts.limitMs ?? (isIdeas(instruction) ? IDEAS_LIMIT_MS : LIMIT_MS));
       const line = (l: string) => {
         let e: { type?: string; message?: string; error?: { message?: string }; item?: { type?: string; text?: string; server?: string; tool?: string } };
         try {
@@ -158,7 +160,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
           if (stopped.has(request.id)) return;
           const earlier = (await requests.list(request.product)).filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed")).slice(0, 6).reverse();
           const prompt = `${promptFor(request, earlier, []).replaceAll('agent "claude"', 'agent "codex"')}\n\n${NOTE}`;
-          const o = await drive(request.id, request.product, prompt, (s) => {
+          const o = await drive(request, prompt, (s) => {
             steps = steps.then(() => requests.progress(request.id, s)).catch(() => undefined);
           });
           await steps;

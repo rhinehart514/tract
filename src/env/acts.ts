@@ -15,6 +15,7 @@ import type { Address, Can, Pack, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
+import { IDEA_ACTS } from "./ideas.ts";
 import { addressOf } from "../protocol/client.ts";
 
 const PackId = z.string().max(100).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "A pack's id is a domain its maker holds: citewatch.example");
@@ -44,7 +45,7 @@ export interface Doing {
   by: Who;
   why: string;
 }
-interface Act {
+export interface Act {
   label: string;
   input: z.ZodType<Record<string, unknown>>;
   // A sentence for the person: what a yes starts.
@@ -147,6 +148,9 @@ const noted = async (d: Doing, page: string, kind: "page" | "bet" | "copy", said
 // An input that was checked to be text.
 const words = (v: unknown): string => (typeof v === "string" ? v : "");
 export const ACTS: Record<string, Act> = {
+  // ---- what it could do next (./ideas.ts)
+  ...IDEA_ACTS,
+
   work: {
     label: "Ask an agent",
     input: Ask,

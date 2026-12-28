@@ -10,6 +10,7 @@ import { addressOf } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
 import type { Address, Can, Link, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
 import { actOf, canDo } from "./acts.ts";
+import { EVIDENCE, exploring, GOALS, IDEAS } from "./ideakinds.ts";
 import { lessonsFor } from "./lessons.ts";
 import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
@@ -202,21 +203,23 @@ const moneyValues = async (c: Ctx, today: string): Promise<Value[]> => {
   ];
 };
 export const productThing = async (c: Ctx, at: Address, page?: string): Promise<Draft> => {
-  const [h, known, said, granted] = await Promise.all([c.happened(page), c.gtm.truth.list(), c.said.list(c.product, { is: ["saw"] }), c.said.packs()]);
+  const [h, known, said, granted, idea] = await Promise.all([c.happened(page), c.gtm.truth.list(), c.said.list(c.product, { is: ["saw"] }), c.said.packs(), page ? null : exploring(c)]);
   const name = page ? partName(page) : (known.find((p) => p.id === c.product)?.name ?? c.product);
   const s = recent(h);
   const main = h.lines.find((l) => l.source === "Google search" && l.metric === "views") ?? h.lines[0];
   const now = main ? lately(main.days) : null;
   const top = h.worked[0];
   const rate = main && now ? `${many(now.mean)} ${main.metric} a day in the week to ${shortDay(now.to)}.` : "";
-  const says = s ? breakSays(s) : rate ? `Steady: ${rate}` : (h.blind[0] ?? "Nothing has been read about it yet.");
+  // Nothing to read yet, and something being worked out: that's how it's doing.
+  const early = !s && !now ? idea : null;
+  const says = early ? early.says : s ? breakSays(s) : rate ? `Steady: ${rate}` : (h.blind[0] ?? "Nothing has been read about it yet.");
   return {
     at,
     kind: page ? "page" : "product",
     name,
     says,
-    state: s ? { id: s.after < s.before ? "fell" : "rose", label: s.after < s.before ? "Fell" : "Rose", tone: breakTone(s) } : now ? { id: "steady", label: "Steady", tone: "quiet" } : { id: "unread", label: "Not being read", tone: "wait" },
-    more: [
+    state: early ? early.state : s ? { id: s.after < s.before ? "fell" : "rose", label: s.after < s.before ? "Fell" : "Rose", tone: breakTone(s) } : now ? { id: "steady", label: "Steady", tone: "quiet" } : { id: "unread", label: "Not being read", tone: "wait" },
+    more: early ? [] : [
       ...(s && rate ? [rate] : []),
       ...(s ? (breakThing(c, h, s).more ?? []) : []),
       ...(top ? [`What worked most lately: ${clip(plainChange(top.says), 100)} (${shortDay(top.day)})${top.effects.find((e) => e.got)?.got ? `, ${top.effects.find((e) => e.got)?.got ?? ""}` : ""}.`] : []),
@@ -228,7 +231,7 @@ export const productThing = async (c: Ctx, at: Address, page?: string): Promise<
       return v ? [{ id: l.source === main?.source ? l.metric : `${l.source} ${l.metric}`, label: lineName(l.source, l.metric), value: Math.round(v.mean * 10) / 10, unit: "a day", over: { from: v.from, to: v.to, how: "mean" } }] : [];
     }), ...(page ? [] : await moneyValues(c, h.today))],
     series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(namedBy(granted), l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60), h.lines))],
-    can: [canDo("work"), canDo("code"), ...(page ? [] : [canDo("branch"), canDo("result")]), ...packActs(granted)],
+    can: [canDo("work"), canDo("code"), ...(page ? [] : [canDo("goal"), canDo("branch"), canDo("result")]), ...packActs(granted)],
   };
 };
 export const packActs = (granted: GrantedPack[]): Can[] => granted.flatMap((g) => (g.pack.acts ?? []).map((a): Can => ({ act: a.id, label: a.label, ...(a.input ? { input: a.input } : {}), needs: "yes", then: `${a.then} ${g.pack.name} does it.`, undo: a.undo })));
@@ -399,6 +402,9 @@ export const createKinds = (run: RunPort): Kind[] => [
       return [...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.filter((t) => own || !PEOPLE.has(t.kind)).map(async (t) => (await waitingThing(c, t, run)).thing)))];
     },
   },
+  GOALS,
+  IDEAS,
+  EVIDENCE,
   { id: "break", one: "Break", many: "Where it broke", says: "A day a number left what it had been doing, and stayed there.", list: async (c) => { const h = await c.happened(); return h.shifts.map((s) => breakThing(c, h, s)); } },
   {
     id: "change", one: "Change", many: "What was done", says: "Something done to the product, and what came of it. The answer is worked out from the numbers each time; nobody can write one.",

@@ -183,7 +183,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (!one) throw new GtmError(`There's no ${kind} called ${id}. Look at ~ for what there is.`, 404, "not_found");
       return { thing: one, groups: [] };
     }
-    return { thing: { at: "~", kind: "about", name: "This environment", says: `${ks.length} kinds of thing and ${ps.length === 1 ? "1 pack" : `${ps.length} packs`}.`, can: [canDo("pack"), canDo("drop-pack")] }, groups: [[{ id: "waiting", many: "Waiting on you" }, wants], [{ id: "pack", many: "Packs" }, ps], [{ id: "act", many: "What can be asked for" }, as], [{ id: "kind", many: "Kinds of thing" }, ks]].filter(([k]) => !q.kind || (k as { id: string }).id === q.kind) as [{ id: string; many: string }, Draft[]][] };
+    return { thing: { at: "~", kind: "about", name: "This environment", says: `${ks.length} kinds of thing and ${ps.length === 1 ? "1 pack" : `${ps.length} packs`}.`, can: [canDo("start"), canDo("pack"), canDo("drop-pack")] }, groups: [[{ id: "waiting", many: "Waiting on you" }, wants], [{ id: "pack", many: "Packs" }, ps], [{ id: "act", many: "What can be asked for" }, as], [{ id: "kind", many: "Kinds of thing" }, ks]].filter(([k]) => !q.kind || (k as { id: string }).id === q.kind) as [{ id: string; many: string }, Draft[]][] };
   };
 
   const find = async (from: Speaker, at: string): Promise<{ thing: Draft; c: Ctx; kind: Kind | null; id: string }> => {
@@ -225,7 +225,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const moved = (groups.find(([k]) => k.id === "product")?.[1] ?? []).filter((d) => d.state?.id === "fell" || d.state?.id === "rose");
       const read = (groups.find(([k]) => k.id === "product")?.[1] ?? []).filter((d) => d.state?.id !== "unread" && d.state?.id !== "unreadable").length;
       const calm = read === ps.length ? "Nothing broke from what it had been doing." : read ? `Nothing broke in the ${read} of ${ps.length} products being read.` : "Nothing is being read, so there's no telling how they're doing.";
-      thing = { at: "", kind: "everything", name: "Everything", says: ps.length ? (moved.length ? moved.slice(0, 2).map((d) => `${d.name}: ${d.says}`).join(" ") : q.kind && q.kind !== "product" ? `${ps.length} products.` : calm) : "No product here yet.", can: [canDo("pack")] };
+      thing = { at: "", kind: "everything", name: "Everything", says: ps.length ? (moved.length ? moved.slice(0, 2).map((d) => `${d.name}: ${d.says}`).join(" ") : q.kind && q.kind !== "product" ? `${ps.length} products.` : calm) : "No product here yet.", can: [canDo("start"), canDo("pack")] };
     } else {
       const f = await find(from, at);
       thing = f.thing;
@@ -316,7 +316,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const p = partsOfAddress(s.to);
     pageIn(s.space, s.to);
     // A pack is nobody's product: whoever answers has to speak for all of them.
-    if (s.space === "~" && from.speaks !== null) throw new No("not_allowed", "A pack is for every product here, and you speak for only some.");
+    if (s.space === "~" && from.speaks !== null) throw new No("not_allowed", "That's for every product here, and you speak for only some.");
     const c = s.space === "~" ? context(from, "~") : await inSpace(from, s.space);
     const stale = (now: Draft): Receipt => ({ id: s.id, was: "stale", now: versioned(now), says: "It has changed since you read it. Read it again, then answer." });
     if (p.kind === "waiting") {
@@ -359,8 +359,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const r = StatementIn.safeParse(raw);
       if (!r.success) throw new No("invalid", issues(r.error));
       const s = r.data;
+      // What's asked for in "~": what has no product of its own yet, or is about all of them.
       const forPack = s.space === "~";
-      if (forPack && s.is !== "want" && s.is !== "answer" && s.is !== "unsay") throw new No("invalid", "Only packs are asked for in ~.");
+      if (forPack && s.is !== "want" && s.is !== "answer" && s.is !== "unsay") throw new No("invalid", "Only a new business or a pack is asked for in ~.");
       if (!allows(from.speaks, s.space)) throw new No(allows(from.reads, s.space) ? "not_allowed" : "not_found", allows(from.reads, s.space) ? `You can read ${s.space}, not speak in it.` : `There's no ${s.space} here.`);
       if (!forPack) await inSpace(from, s.space);
       // Sent again: it was already taken, whatever has happened to what it was about since.
@@ -410,9 +411,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           break;
         case "want": {
           const g = (await said.packs()).find((x) => x.pack.acts?.some((a) => a.id === s.act));
-          const packs = s.act === "pack" || s.act === "drop-pack";
-          if (packs !== forPack && (packs || forPack)) throw new No("invalid", packs ? 'A pack is for everything here: ask in the space "~".' : 'Only "pack" and "drop-pack" are asked for in ~.');
-          if (packs && from.speaks !== null) throw new No("not_allowed", "A pack is for every product here, and you speak for only some.");
+          const packs = s.act === "pack" || s.act === "drop-pack" || s.act === "start";
+          if (packs !== forPack && (packs || forPack)) throw new No("invalid", packs ? 'This is for everything here, not one product: ask in the space "~".' : 'Only "start", "pack" and "drop-pack" are asked for in ~.');
+          if (packs && from.speaks !== null) throw new No("not_allowed", "That's for every product here, and you speak for only some.");
           if (!actOf(s.act) && !g) throw new No("not_found", `Nothing here does ${s.act}. There's ${Object.keys(ACTS).join(", ")}${s.act.includes("/") ? ", and what added packs bring" : ""}.`);
           const ok = checkInput(s.act, g?.pack.acts?.find((a) => a.id === s.act)?.input, s.input);
           if ("why" in ok) throw new No("invalid", ok.why);

@@ -51,7 +51,10 @@ export const speakerOf = async (gtm: Gtm, scope: Pick<ReturnType<typeof peopleSc
   const mine = own ? [own, ...(await peopleGroups(gtm)).filter((g) => g.includes(own)).flat()] : null;
   return { key: `mcp:${name}`, who: { name, is: "agent" }, publicKey: "", reads: null, speaks: mine, people: mine ?? [] };
 };
-export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnType<typeof peopleScope>, "bound">): void => {
+// A run Tract starts to read the open web may be held to a few acts (TRACT_SAYS): anything else it says is
+// refused here, whatever a page told it.
+export const heldTo = (says: string | undefined, s: { is: string; act?: string | undefined }): boolean => says === undefined || (s.is === "want" && says.split(",").includes(s.act ?? ""));
+export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnType<typeof peopleScope>, "bound">, says = process.env.TRACT_SAYS): void => {
   const env = createEnv(gtm);
   const from = () => speakerOf(gtm, scope, agentName(server.server.getClientVersion()?.name ?? harnessOf(process.env) ?? undefined));
   const answer = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], ...(isError ? { isError } : {}) });
@@ -65,6 +68,7 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   // `answer` is left out of what it says it takes: only a person's key can sign one.
   const Sayable = z.discriminatedUnion("is", StatementIn.options.filter((x) => x.shape.is.value !== "answer") as [(typeof StatementIn.options)[0], ...typeof StatementIn.options]);
   server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(Sayable).min(1).max(100) }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say }) => {
+    if (!say.every((s) => heldTo(says, s))) return answer(`Refused, all of it: this run can only ask for ${says?.split(",").join(", ")}, each as a want.`, true);
     const rs = await env.say(say, await from());
     return answer(rs.map(receiptWords).join("\n"), rs.every((r) => r.was === "refused"));
   });

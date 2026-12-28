@@ -37,6 +37,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createShots, type Shoot, type Shots } from "./signal/shots.ts";
 import { claimSentences, pageChanges, type ThingRival, type Things, type ThingShot } from "./core/things.ts";
+import { createQuotes, type Pages, type Quotes } from "./signal/quotes.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
 import type { EntityInput } from "./signal/entities.ts";
@@ -151,6 +152,8 @@ export interface Gtm {
   record: RecordStore;
   // What was said through the protocol, and the keys it was said with (src/env).
   statements: Said;
+  // Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts).
+  quotes: Quotes;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -276,7 +279,7 @@ export { GMAIL_ASKED };
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
 // `pullRequests`: how a pull request's state is read (gh pr view).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; quotes?: Pages } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -1047,12 +1050,14 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const running = pages.filter((p) => !merged[p.id] && p.bet?.stage !== "killed");
     if (!running.length) return [];
     const branches = pages.length > 1 ? await branchesFor(product, today) : [];
-    if (branches.length) items.push(...branchItems(running, onPage, branches, today));
+    // A business that's still working out what to be has nothing to predict on main: no promise, no buyer, no fact.
+    const unsaid = !bet?.says && !offer.primaryPromise && !offer.offer && !offer.claims.length && !offer.audiences.some((a) => a.who);
+    if (branches.length) items.push(...branchItems(running.filter((p) => !(unsaid && branches.find((b) => b.id === p.id)?.main)), onPage, branches, today));
     else {
       // A call is a test whose date has passed.
       if (bet?.stage === "testing" && bet.test?.by && bet.test.by < today)
         items.push({ id: "call", kind: "call", title: `The test ended ${day(bet.test.by)}. Keep it or kill it?`, sub: bet.count || (await betCount(product, bet)) ? `${await countNow(product, bet)} so far${bet.test.pass ? `, against ${bet.test.pass}` : ""}.` : `Nothing counted${bet.test.pass ? ` against ${bet.test.pass}` : ""}.`, ref: null });
-      if (!bet?.says) items.push({ id: "bet", kind: "bet", title: "Write the prediction", sub: "", ref: null });
+      if (!bet?.says) items.push(...(unsaid ? [] : [{ id: "bet", kind: "bet", title: "Write the prediction", sub: "", ref: null } as const]));
       // Words with no stop rule or no date are a draft: the test that decides it isn't set yet.
       else if (!betWritten(bet)) items.push({ id: "bet", kind: "bet", title: "Finish the prediction", sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null });
     }
@@ -1669,6 +1674,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     traces,
     record,
     statements: said,
+    quotes: createQuotes(db, pages.quotes),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

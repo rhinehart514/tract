@@ -25,6 +25,7 @@ import { keys } from "@/lib/queries";
 import { addressOf, historyStep, isHome, linkOf, NO_VIEW, placeAddress, sameView, SHEET_TITLE, sheetOf, viewOf, type PanelView, type Place, type SheetId } from "@/lib/route";
 import { cn } from "@/lib/utils";
 import { Now } from "@/now/Now";
+import { hashOf } from "@/now/where";
 import { PortfolioHome } from "@/views/PortfolioHome";
 import { ProductView } from "@/views/ProductView";
 import { ProductViewSkeleton } from "@/views/board/parts";
@@ -148,6 +149,14 @@ export function App() {
       goProduct(id);
     },
     [refresh, goProduct],
+  );
+  // Started from words: to what it was started for, not to a board with nothing on it yet.
+  const onWords = useCallback(
+    (to: string) => {
+      refresh();
+      window.location.hash = hashOf(to);
+    },
+    [refresh],
   );
   const reloadAll = useCallback(() => {
     reload();
@@ -275,7 +284,7 @@ export function App() {
         </div>
       ) : state.products.length === 0 ? (
         <main className="min-h-0 flex-1 overflow-y-auto">
-          <StartView first onStarted={opened} />
+          <StartView first onStarted={opened} onWords={onWords} />
         </main>
       ) : product === null ? (
         allBoards ? (
@@ -309,7 +318,7 @@ export function App() {
 
       {state && (ws || broken || product === null) && (
         <Sheet open={sheet !== null} onOpenChange={closeSheet} title={sheet ? SHEET_TITLE[sheet] : ""} className="max-w-xl">
-          {sheet === "start" && <StartView first={false} onStarted={opened} />}
+          {sheet === "start" && <StartView first={false} onStarted={opened} onWords={onWords} />}
           {sheet === "settings" && (
             <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>
               {/* From a product, its tools and rules; from the home, the product you pick in it. */}

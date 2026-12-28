@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "./Answer";
 import { Field } from "./Fields";
 import type { Span } from "./Line";
+import { madeBy } from "@/views/StartWords";
 import { carry, drawn, fields, readForm, start, wordsField, type Raw } from "./schema";
 import { Receipt } from "./Things";
 import { spaceOf } from "./where";
@@ -57,6 +58,8 @@ const names = (text: string, t: Thing): boolean => {
   const words = text.trim().toLowerCase().split(/\s+/);
   return words.length <= 4 && !text.includes("?") && words.every((w) => t.name.toLowerCase().includes(w));
 };
+// What words can be made into besides an ask: something you want, or a business of its own.
+const MAKES = ["goal", "start"];
 const undoWords = (undo: string | null) => (undo ? `To undo: ${undo}` : "It can't be undone.");
 
 export function Box({ at, name, version, offered, chosen, span, products, commands, onGo, onUnchoose, onUnspan, ref }: { at: Address; name: string; version: string | undefined; offered: Can[]; chosen: Thing | null; span: Span | null; products: Thing[]; commands: Command[]; onGo: (to: Address) => void; onUnchoose: () => void; onUnspan: () => void; ref: Ref<BoxHandle> }) {
@@ -91,7 +94,11 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
   // The product's own offers cover the things in it that offer nothing themselves.
   const product = useOnce(space ? placeQuery(space) : null).seen?.thing;
   const cans = [...(chosen?.can ?? []), ...(at && spaceOf(at) === space ? offered : []), ...(product?.can ?? [])].filter((c, i, all) => all.findIndex((x) => x.act === c.act) === i).map((c) => (moved?.space === space && moved.can.act === c.act ? moved.can : c));
-  const plain = cans.find((c) => wordsField(c.input));
+  // Words are for an agent, wherever you are: what the product offers for them, never something the open
+  // thing happens to take words for, like why it's being put away.
+  const talk = product?.can?.find((c) => wordsField(c.input))?.act;
+  const plain = cans.find((c) => c.act === talk);
+  const makes = (about ? cans : offered).filter((c) => c !== plain && MAKES.includes(c.act));
 
   const words = text.trim();
   const { hits, done, failed, retry } = useFind(text, spaceOf(at));
@@ -166,7 +173,7 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
     } else if (does === "ask") void ask();
   };
   const openForm = (can: Can) => {
-    setForm({ on: about, can });
+    setForm({ on: about || "~", can });
     setNote(null);
   };
 
@@ -263,6 +270,11 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
           if (!landed(r)) return r;
           setForm(null);
           setText("");
+          const to = r ? madeBy(a.can.act, a.space, a.input, r) : null;
+          if (to) {
+            onGo(to);
+            return null;
+          }
           if (r?.was === "done") requestAnimationFrame(() => input.current?.focus());
           return null;
         }} />
@@ -313,6 +325,11 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
             )}
           </div>
           {hint && <p id={`${id}h`} className="pt-0.5 pr-2 pb-1 text-xs text-muted-foreground">{hint}</p>}
+          {(does === "ask" || does === "choose") && makes.length > 0 && (
+            <div className="-ml-3.5 flex flex-wrap items-center">
+              {makes.map((c) => <Button key={c.act} size="sm" variant="ghost" disabled={busy} className="pointer-coarse:min-h-11" onClick={() => openForm(c)}>{c.label}…</Button>)}
+            </div>
+          )}
           {note && (
             <p className={cn("pt-0.5 pr-2 pb-1 text-xs wrap-anywhere", note.bad ? "text-destructive" : "text-foreground")}>
               <Receipt says={note.says} space={note.space ?? ""} />
@@ -362,7 +379,11 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
   // What was typed already goes where words go.
   const [raw, setRaw] = useState<Raw>(() => {
     const s = start(schema, schema);
-    const first = fields(schema).find((f) => f.required && typeof s === "object" && s[f.name] === "" && ["text", "long"].includes(drawn(f.schema, schema)))?.name;
+    const open = fields(schema).filter((f) => typeof s === "object" && s[f.name] === "" && ["text", "long"].includes(drawn(f.schema, schema)));
+    const need = open.find((f) => f.required);
+    // More than a name's worth goes where there's room for a sentence, not into the name.
+    const room = need && drawn(need.schema, schema) === "text" && words.split(/\s+/).length > 4 ? open.find((f) => drawn(f.schema, schema) === "long") : undefined;
+    const first = (room ?? need)?.name;
     return words && first && typeof s === "object" ? { ...s, [first]: words } : s;
   });
   const [wrong, setWrong] = useState(new Map<string, string>());

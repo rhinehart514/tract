@@ -40,7 +40,7 @@ Left out on purpose: the log as the only truth, hash chains, passing on part of 
 language, running a pack's code, a pack store, syncing between servers, sending.
 
 What isn't on the protocol yet, and so still only in the app: the board's cards, templates and batches of
-replies, sending email, starting a product, settings. (Predictions, versions, copy and the bet came with
+replies, sending email, settings (starting a product came with adr 0038). (Predictions, versions, copy and the bet came with
 [adr 0037](0037-a-yes-given-ahead.md).)
 
 What would change this: agents doing worse with two tools than with the 58; an independent client that

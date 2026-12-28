@@ -4,7 +4,8 @@
 // never overwritten. The file is kept out of coding agents' searches (.ignore), so
 // strategy doesn't crowd the code.
 
-import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -303,4 +304,23 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
   settle(dir, file);
   const hook = installHook(dir) !== "no-git";
   return { dir, slug, name, file, hook, says };
+};
+
+// A business with no code yet: a folder of its own, under git like any other, holding only its .tract
+// file and a README with its name. Never one that's there already, and never the id of a product Tract
+// knows: that would take its place. TRACT_FOLDER says where they go; otherwise ~/Tract.
+export const startFolder = (name: string, taken: string[], root = process.env.TRACT_FOLDER ?? join(homedir(), "Tract")): string => {
+  const base = slugOf(name).slice(0, 50);
+  let slug = base;
+  for (let n = 2; taken.includes(slug) || existsSync(join(root, slug)); n++) slug = `${base}-${n}`;
+  const dir = join(root, slug);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "README.md"), `# ${line(name)}\n`);
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
+  } catch {
+    // No git here: it's still a folder, and `git init` in it later is all it takes.
+  }
+  startRepo(dir, { slug, name: line(name) });
+  return dir;
 };

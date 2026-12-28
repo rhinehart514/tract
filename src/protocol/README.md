@@ -61,6 +61,8 @@ What a receipt's `was` means: `kept`; `had` (already here); `waiting` (for a per
 
 **A `did` written down late isn't judged.** Numbers reach Tract about three days after the day they're for. Something first written down after its numbers could be seen is shown, and its `state.label` says it was late, so nobody can pick what to take credit for.
 
+**Starting from words.** `start`, in `~`, makes a business with no code. In it, `goal`, `idea` (on a goal, or on the idea it grew from), `evidence` and `assume` (on an idea) need no yes. `evidence` is words copied exactly from a page and its `url`: it counts once Tract has opened the page and found them.
+
 ## A person's yes
 
 Whatever a `can` marks `needs: "yes"` waits, whoever asked, until a person answers. An answer is signed, so a program that holds only a token can't give one:
