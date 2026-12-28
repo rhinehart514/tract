@@ -64,6 +64,8 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
       { id: "wrong", label: "Wrong if", value: x.wrong_if },
       { id: "for", label: "Pages for it", value: b.for },
       { id: "against", label: "Pages against it", value: b.against },
+      // Said with it in a list too, where the rest of what it has to say is left out.
+      ...(x.away ? [{ id: "away", label: "Why it was put away", value: x.away.why }] : []),
       ...(x.sums ? [
         { id: "left", label: "Left in the first month, if the guesses hold", value: workOut(x.sums).left, unit: "$" },
         ...(["people", "buy", "price", "cost"] as const).map((k) => ({ id: `sum-${k}`, label: { people: "People reached in a month", buy: "Who'd buy, in 100", price: "Each pays", cost: "Cost that month" }[k], value: x.sums?.[k] ?? 0, ...(k === "price" || k === "cost" ? { unit: "$" } : {}) })),

@@ -236,7 +236,7 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
       }}
     >
       {open && (
-        <div className="absolute inset-x-0 bottom-full z-popover mb-2 max-h-[min(24rem,50dvh)] overflow-y-auto overscroll-contain rounded-tile bg-background p-1 shadow-float ring-1 ring-border">
+        <div className="absolute inset-x-0 bottom-full z-popover mb-2 max-h-[min(24rem,50dvh)] overflow-y-auto overscroll-contain press-box bg-background p-1">
           {choosing ? (
             <Choices label="Which product is this about?">
               {byName.map((p) => (
@@ -287,12 +287,12 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
             e.preventDefault();
             act();
           }}
-          className="rounded-panel bg-background p-2 pl-4 shadow-float ring-1 ring-border focus-within:ring-ring/50"
+          className="press-box bg-background p-2 pl-4"
         >
           {chips.length > 0 && (
             <ul aria-label="What you're asking about" className="flex flex-wrap gap-1.5 pt-0.5 pb-1">
               {chips.map((c) => (
-                <li key={c.id} className="flex max-w-full items-center gap-0.5 rounded-full bg-muted pl-2.5 text-xs text-foreground">
+                <li key={c.id} className="flex max-w-full items-center gap-0.5 bg-muted pl-2.5 text-xs text-foreground">
                   <span className="truncate">{c.says}</span>
                   <button type="button" aria-label={`Leave out ${c.says}`} onClick={() => { c.off(); input.current?.focus(); }} className="grid size-6 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
                     <X className="size-3" aria-hidden="true" />
@@ -364,7 +364,7 @@ function Asked({ thing, onClose, onSettled }: { thing: Thing; onClose: () => voi
   const id = useId();
   useEffect(() => root.current?.querySelector<HTMLElement>("[role=group]")?.focus(), []);
   return (
-    <section ref={root} aria-labelledby={id} className="max-h-[70dvh] space-y-3 overflow-y-auto overscroll-contain rounded-panel bg-background p-4 shadow-float ring-1 ring-border">
+    <section ref={root} aria-labelledby={id} className="max-h-[70dvh] space-y-3 overflow-y-auto overscroll-contain press-box bg-background p-4">
       <div className="flex items-start gap-3">
         <h2 id={id} className="min-w-0 flex-1 text-sm font-medium text-foreground">Read this before you say yes</h2>
         <Button size="sm" variant="ghost" className="-mt-1.5 -mr-1.5 pointer-coarse:min-h-11" onClick={onClose}>Later</Button>
@@ -421,7 +421,7 @@ function ActForm({ can, on, words, days, busy, error, onClose, onSend }: { can: 
           if (r) requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("button[type=submit]")?.focus());
         });
       }}
-      className="max-h-[70dvh] space-y-4 overflow-y-auto overscroll-contain rounded-panel bg-background p-4 shadow-float ring-1 ring-border"
+      className="max-h-[70dvh] space-y-4 overflow-y-auto overscroll-contain press-box bg-background p-4"
     >
       <div>
         <h2 id={id} className="text-sm font-medium text-foreground">{can.label}</h2>

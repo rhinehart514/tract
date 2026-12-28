@@ -11,9 +11,12 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **Areas:** nine pastels (`--area-*`), one per part of the go-to-market. They appear only as a card's dot, a tag, or the picked area in the card panel; never as a fill or a border on a card.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
 - **Density:** balanced on lists and forms; compact on the product page's cards.
-- **The home** (`web/src/now/`): one screen at every depth, on white, one column. Four pieces make all of it: a line, a
-  thing (a name and its line), a list of what was done, and one box to type in. Days line up from the top line to the
-  last. Red and green mean a number fell or rose. A new need reuses a piece before it adds one.
+- **The home** (`web/src/now/`): a front page. White paper, ink rules, square corners, and one colour, `--spot`. A
+  headline is set heavier for each page behind it (none: light, one: semibold, two: extrabold, three: black) and money is
+  always thin, because it rests on guesses. The case (`Case.tsx`) is yellow for and black against, each as wide as its
+  pages are many, in the pages' own words. The idea that stands best leads (`src/core/standing.ts` has the rule); one put
+  away is struck. `--spot` is only ever what a page was found to say, where you are, a handle you're moving, or an agent
+  at work. Lists of other kinds keep their rows and lines. It's all scoped under `.press`.
 - **Signature:** the product page (`views/ProductView.tsx`, `views/board/Panels.tsx`, `views/story/`), laid out like a design tool: one top bar (product, the open branch, always named and marked main when it is, whose name opens the branches and the file; its numbers; one pill counting what waits on you and the checks), the canvas the full width (waiting items pin onto their cards; the layers float over its corner on request), and the rail, always there and never tabbed: what waits on you, then the product's one thread with Claude (what you asked, its steps, its answer, the cards it touched as rows with Undo and Keep), the picked card docked above the ask box with its four moves, and Activity behind a history icon. Picking a card never swaps the thread out; Details opens the full inspector in its place. ⌘K finds anything. The floating bar holds only the tools. The bar floats at the foot of the canvas; the bet floats top left. Cards are drawn as one of nine shapes (`StoryCard`), sitting in frames you draw.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)

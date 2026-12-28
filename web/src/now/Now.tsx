@@ -14,15 +14,18 @@ import { valueText } from "@protocol/words.ts";
 import { modalOpen } from "@/components/patterns/FloatPanel";
 import { CopyLine } from "@/components/patterns/CopyLine";
 import { Say } from "@/components/patterns/Say";
-import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useKeys } from "@/hooks/useKeys";
-import { nameOf, OPEN_KINDS, placeQuery, prefetch, useLook, useOnce } from "@/lib/protocol";
+import { nameOf, OPEN_KINDS, placeQuery, prefetch, useList, useLook, useOnce } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "./Answer";
 import { Box, type BoxHandle, type Command } from "./Box";
 import { Chart, Days } from "./Chart";
+import { EmptyCase } from "./Case";
+import { Evidence, Uncounted } from "./Evidence";
+import { Blank, fit, Front, Fronts, weightOf } from "./Front";
+import { headline } from "./ideas";
 import { Go, Links } from "./Detail";
 import type { Dated, Span, Time } from "./Line";
 import { Rail } from "./Rail";
@@ -37,6 +40,8 @@ let shownBefore = false;
 
 const FRESH = { span: null, point: null, chosen: null, settled: null, ends: {} };
 
+// Drawn as the case, or said under the name: left out of what else is known.
+const COUNTED = new Set(["for", "against", "away"]);
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
@@ -160,9 +165,28 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
   );
 
   const loading = !t && !error;
+  // Not read yet, and all there is to call it is a number nobody chose.
+  const nameless = loading && /^\d+$/.test(name);
+  // Ideas, and what's said for and against one, are laid out as a front page; everything else is a list.
+  const kindHere = partsOfAddress(at).kind;
+  const isIdea = kindHere === "idea";
+  const isGoal = kindHere === "goal";
+  const ideaGroup = kind ? undefined : groups.find((g) => g.kind === "idea" && g.total > 0);
+  const { list: ideaList } = useList(at, "idea", ideaGroup ? (ideaGroup.more ? 4 : 1) : 0, tick);
+  // Every product at home that's still an idea goes on the page; one with a site keeps its row and its line.
+  const working = !at && !kind ? products.filter((p) => p.state?.id === "exploring") : [];
+  const listed = working.length ? groups.map((g) => ({ ...g, label: g.things.some((x) => working.includes(x)) ? "Other products" : g.label, things: g.things.filter((x) => !working.includes(x)), total: g.total - g.things.filter((x) => working.includes(x)).length })) : groups;
+  const front = working.length > 0 || ideaGroup !== undefined || isIdea;
+  const act = (x: Thing, c: Can) => box.current?.ask(x.at, c);
   const unread = t && !kind && !own && !partsOfAddress(at).kind && space !== "~" && t.state?.id !== "exploring" && (at !== "" || products.length > 0);
+  const overhear = unread && (
+    <div className="space-y-2 pt-1">
+      <p className="text-sm text-muted-foreground">Your agents have probably looked some numbers up already. This reads them out of the Claude Code sessions on this computer; nothing leaves it.</p>
+      <CopyLine text="tract overhear --past" className="max-w-sm" />
+    </div>
+  );
   return (
-    <div className="flex min-h-0 flex-1 bg-background">
+    <div className="press flex min-h-0 flex-1 bg-background">
       <a href="#main" onClick={(e) => { e.preventDefault(); title.current?.focus(); }} className="sr-only z-popover focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground">
         Skip to what's here
       </a>
@@ -171,7 +195,7 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
       </a>
     <Rail at={at} followed={!at && !kind} tick={tick} onStart={onStart} />
     <div className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-1 px-4 sm:px-6 pointer-coarse:h-14">
+      <header className="flex h-12 shrink-0 items-center gap-1 px-4 sm:px-10 pointer-coarse:h-14">
         <nav aria-label="Where you are" className="min-w-0 flex-1 text-sm">
           <ol className="flex min-w-0 items-center">
             {pathTo(at, kind, seen).map((p, i) => (
@@ -206,8 +230,8 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
       </header>
 
       <main ref={main} id="main" aria-busy={loading} className="min-h-0 flex-1 scroll-pt-4 scroll-pb-44 overflow-y-auto">
-        <div className="mx-auto max-w-5xl space-y-8 px-4 pt-4 pb-48 sm:px-6 sm:pt-8" onPointerLeave={() => mine.point && set({ point: null })}>
-          <section aria-label="What matters here" className="max-w-[68ch] space-y-2">
+        <div className="max-w-[84rem] space-y-6 px-4 sm:space-y-10 pt-4 pb-48 sm:px-10 sm:pt-8" onPointerLeave={() => mine.point && set({ point: null })}>
+          <section aria-label="What matters here" className={cn("press-measure space-y-4", isGoal && ideaGroup && "grid items-start gap-x-10 gap-y-3 space-y-0 lg:grid-cols-[minmax(0,1fr)_auto]")}>
             {stale && (
               <p className="flex items-baseline gap-2 text-sm font-medium text-foreground">
                 <Shape tone="bad" className="translate-y-0.5" />
@@ -218,26 +242,42 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
               </p>
             )}
             <h1 ref={title} tabIndex={-1} className="space-y-1 outline-none">
-              <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium wrap-anywhere text-foreground">
-                {t || !error ? name : mine.settled ? mine.settled.thing.name : `Couldn't read ${name}`}
-                {t?.state && !t.says.toLowerCase().startsWith(t.state.label.toLowerCase()) && (
-                  <span className={cn("flex items-center gap-1 font-normal", t.state.tone === "bad" ? "text-destructive" : t.state.tone === "good" ? "text-success" : "text-muted-foreground")}>
-                    <span className="sr-only">: </span>
-                    <Shape tone={t.state.tone} />
-                    {t.state.label}
-                  </span>
-                )}
-              </span>
-              {t && t.says !== t.name && (
+              {isIdea && t ? (
                 <>
+                  <span data-fit={fit(headline(t.name).head)} className={cn("headline block max-w-[18ch] text-lead text-balance", weightOf(t))}>{t.state?.id === "away" ? <s className="struck">{headline(t.name).head}</s> : headline(t.name).head}</span>
+                  {headline(t.name).rest && <span className="block pt-3 text-xl text-balance text-muted-foreground"><span className="sr-only">, </span>{headline(t.name).rest}</span>}
+                  <span className={t.state?.id === "backed" || t.state?.id === "against" ? "sr-only" : "block pt-3 text-sm font-semibold"}><span className="sr-only">: </span><span className={t.state?.id === "working" ? "press-work" : ""}>{t.state?.label}</span></span>
                   <span className="sr-only">. </span>
-                  <span className={cn("block text-2xl font-medium tracking-tight text-balance wrap-anywhere tabular-nums", stale ? "text-muted-foreground" : "text-foreground")}>{t.says}</span>
+                  <span className="block max-w-[60ch] pt-4 text-lg leading-snug wrap-anywhere">{t.says}</span>
                 </>
-              )}
-              {!t && !error && (
+              ) : isGoal && t ? (
                 <>
-                  <span className="sr-only">. Reading it now.</span>
-                  <Skeleton className="h-8 w-2/3" />
+                  <span className={cn("block text-balance wrap-anywhere", ideaGroup ? "max-w-[56ch] text-base leading-snug sm:text-xl sm:leading-snug" : "headline max-w-[22ch] text-lead font-light")} data-fit={ideaGroup ? undefined : fit(name)}>{name}</span>
+                  <span className={cn("block text-sm text-muted-foreground", !ideaGroup && "pt-5")}>
+                    <span className="sr-only">. </span>
+                    {t.state && t.state.id !== "open" && <><span className={cn("font-medium text-foreground", t.state.id === "working" && "press-work")}>{t.state.label}</span>{". "}</>}
+                    {t.says}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className={cn("flex flex-wrap items-baseline gap-x-3 wrap-anywhere text-foreground", front ? "text-xl font-semibold" : "text-sm font-semibold")}>
+                    {t || !error ? (nameless ? "" : name) : mine.settled ? mine.settled.thing.name : `Couldn't read ${name}`}
+                    {t?.state && !t.says.toLowerCase().startsWith(t.state.label.toLowerCase()) && (
+                      <span className={cn("flex items-center gap-1 text-sm font-normal", t.state.tone === "bad" ? "text-destructive" : t.state.tone === "good" ? "text-success" : "text-muted-foreground")}>
+                        <span className="sr-only">: </span>
+                        <Shape tone={t.state.tone} />
+                        {t.state.label}
+                      </span>
+                    )}
+                  </span>
+                  {t && t.says !== t.name && (
+                    <>
+                      <span className="sr-only">. </span>
+                      <span className={cn("block text-balance wrap-anywhere tabular-nums", front ? "text-sm" : "headline max-w-[26ch] text-second font-light", stale || front ? "text-muted-foreground" : "text-foreground")}>{t.says}</span>
+                    </>
+                  )}
+                  {!t && !error && <span className="sr-only">. Reading it now.</span>}
                 </>
               )}
             </h1>
@@ -252,25 +292,21 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
                 {toBoards}
               </div>
             )}
-            {t && <More key={place} lines={t.waits ? [] : (t.more ?? [])} />}
+            {t && !(isGoal && ideaGroup) && <More key={place} lines={t.waits ? [] : (t.more ?? [])} />}
             {t && <Links links={t.links ?? []} />}
             {t?.open && <p className="text-sm"><a href={t.open.url} target="_blank" rel="noreferrer" className="text-foreground underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/60">{t.open.label}<span className="sr-only">, in a new tab</span></a></p>}
             {deep && !mine.settled && acts.length > 0 && (
-              <div role="group" aria-label="What you can do" className="flex flex-wrap items-center gap-1.5 pt-2">
+              <div role="group" aria-label="What you can do" className={cn("flex flex-wrap items-center gap-x-1.5 gap-y-1", !(isGoal && ideaGroup) && "pt-2")}>
                 {acts.map((c, i) => (
                   <Tooltip key={c.act} label={c.then}>
                     {/* Nothing in it yet: the first thing to do is the thing to do. */}
-                    <Button size="sm" variant={i ? "ghost" : groups.some((g) => g.total > 0) || acts.length < 2 ? "secondary" : "default"} className="pointer-coarse:min-h-11" onClick={() => box.current?.ask(at, c)}>{c.label}</Button>
+                    <Button size="sm" variant={i ? "ghost" : (isGoal && ideaGroup) || acts.length < 2 ? "secondary" : "default"} className="pointer-coarse:min-h-11" onClick={() => box.current?.ask(at, c)}>{c.label}</Button>
                   </Tooltip>
                 ))}
               </div>
             )}
-            {unread && (
-              <div className="space-y-2 pt-1">
-                <p className="text-sm text-muted-foreground">Your agents have probably looked some numbers up already. This reads them out of the Claude Code sessions on this computer; nothing leaves it.</p>
-                <CopyLine text="tract overhear --past" className="max-w-sm" />
-              </div>
-            )}
+            {isGoal && !ideaGroup && acts[0] && t?.state?.id === "open" && <p className="max-w-[60ch] text-sm text-muted-foreground">{acts[0].then}</p>}
+            {!front && overhear}
           </section>
 
           {mine.settled ? (
@@ -290,23 +326,32 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
               <Chart key={`${place}c`} thing={t} time={time} marks={dated.filter((d) => d.tone === "good" || d.tone === "bad")} />
             </div>
           )}
+          {loading && <Blank />}
+          {working.length > 0 && <Fronts businesses={working} tick={tick} onLeave={leave} />}
+          {isGoal && t && !ideaGroup && t.state?.id !== "away" && <EmptyCase busy={t.state?.id === "working"} />}
+          {ideaGroup && !isIdea && <Front key={place} at={at} things={ideaList?.things ?? ideaGroup.things} label={ideaGroup.label} busy={t?.state?.id === "working"} tick={tick} onAct={act} onLeave={leave} />}
+          {isGoal && ideaGroup && (t?.more?.length ?? 0) > 0 && <Note key={`${place}n`} lines={t?.more ?? []} />}
+          {t && isIdea && <Evidence things={groups.find((g) => g.kind === "evidence")?.things ?? []} label="What pages say" can={t.can ?? []} onAct={act} onLeave={leave} />}
           {t && (assume ? (
-            <div className="grid items-start gap-x-12 gap-y-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
-              <Values values={facts} />
+            <>
               <Worth key={at} at={at} can={assume} values={t.values ?? []} />
-            </div>
-          ) : (
+              <Values values={facts.filter((v) => !COUNTED.has(v.id))} />
+            </>
+          ) : isIdea ? <Values values={facts.filter((v) => !isSum(v) && !COUNTED.has(v.id))} /> : (
             !t.series?.some((s) => s.days.length) && facts.length > 0 && <Values values={facts} />
           ))}
 
+          {t && isIdea && <Uncounted things={groups.find((g) => g.kind === "evidence")?.things ?? []} onLeave={leave} />}
           {t && groups.length + (at || kind ? 0 : 1) > 0 && (
             <div className="space-y-1">
               {/* What was said is the record of what's above it, and evidence is read with its idea: there when you want them. */}
-              {groups.map((g, i) => g.total > 0 && <Things key={`${place} ${g.kind}`} at={at} kind={g.kind} label={g.label} group={g} first={i < OPEN_KINDS && !(g.kind === "said" || (g.kind === "evidence" && !deep))} tick={tick} time={time} doing={doing} onEnds={onEnds} />)}
+              {listed.map((g, i) => g.total > 0 && !(g.kind === "idea" && g === ideaGroup && !isIdea) && !(isIdea && g.kind === "evidence") && (isIdea && g.kind === "idea" ? <Front key={`${place} grew`} at={at} things={g.things} label="Grew from this" lead={false} tick={tick} onAct={act} onLeave={leave} /> : <Things key={`${place} ${g.kind}`} at={at} kind={g.kind} label={g.label} group={g} first={i < OPEN_KINDS && !(g.kind === "said" || (front && (g.kind === "work" || g.kind === "version")) || (g.kind === "evidence" && !deep))} tick={tick} time={time} doing={doing} onEnds={onEnds} />))}
               {!at && !kind && <OtherKinds had={groups.map((g) => g.kind)} tick={tick} time={time} doing={doing} onEnds={onEnds} />}
               {kind && toBoards}
             </div>
           )}
+
+          {front && overhear}
 
           {!deep && acts.length > 0 && (
             <section aria-labelledby="can" className="space-y-1">
@@ -324,9 +369,9 @@ export function Now({ hash, boards, onBoard, onStart, onSettings }: { hash: stri
         </div>
       </main>
 
-      <section aria-label="Find or ask" id="box" className="pointer-events-none fixed inset-x-0 bottom-0 z-bar lg:left-60 bg-linear-to-t from-background via-background/90 to-transparent px-4 pt-8 pb-4 sm:pb-6">
-        <div className="pointer-events-auto mx-auto max-w-2xl">
-          <Box ref={box} at={at} name={name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
+      <section aria-label="Find or ask" id="box" className="press-dock pointer-events-none fixed inset-x-0 bottom-0 z-bar lg:left-60 px-4 pt-6 pb-4 sm:px-10 sm:pb-6">
+        <div className="pointer-events-auto max-w-2xl">
+          <Box ref={box} at={at} name={nameless ? "this" : name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
         </div>
       </section>
       <Heard key={place} t={t} answered={answered} stale={stale} failed={!t && error ? error.message : ""} />
@@ -384,12 +429,22 @@ function More({ lines }: { lines: string[] }) {
   );
 }
 
+// What whoever brought these had to say about them: a paragraph, so it's folded.
+function Note({ lines }: { lines: string[] }) {
+  return (
+    <details className="group/n text-sm">
+      <summary className="w-fit cursor-pointer list-none text-muted-foreground underline decoration-1 underline-offset-4 hover:text-foreground pointer-coarse:py-3 [&::-webkit-details-marker]:hidden">What the last look came back with</summary>
+      <div className="max-w-[68ch] space-y-2 pt-3">{lines.map((l) => <p key={l} className="wrap-anywhere whitespace-pre-wrap">{l}</p>)}</div>
+    </details>
+  );
+}
+
 function Values({ values }: { values: Value[] }) {
   return (
     <section aria-label="What's known about it">
-      <dl className="max-w-[68ch] text-sm tabular-nums">
+      <dl className="grid gap-x-10 gap-y-8 text-sm tabular-nums sm:grid-cols-2 xl:grid-cols-4">
         {values.map((v) => (
-          <div key={v.id} className="gap-x-6 border-b border-border py-2.5 last:border-0 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)]">
+          <div key={v.id} className="space-y-1 border-t border-foreground pt-3">
             <dt className="text-muted-foreground">{v.label}</dt>
             <dd className={cn("wrap-anywhere", v.value === null ? "text-muted-foreground" : "text-foreground")}>{valueText(v)}</dd>
           </div>
@@ -407,7 +462,7 @@ function OtherKinds({ had, tick, time, doing, onEnds }: { had: string[]; tick: n
   if (!about && error) return <p className="text-sm text-muted-foreground">What else there is couldn't be read. {error.message}</p>;
   if (!kinds.length) return null;
   return (
-    <div className="space-y-1 border-t border-border pt-4">
+    <div className="grid gap-x-10 pt-10 sm:grid-cols-2 xl:grid-cols-3 [&>:has([aria-expanded=true])]:col-span-full">
       {kinds.map((k) => <Things key={k.at} at="" kind={partsOfAddress(k.at).id} label={k.name} first={false} tick={tick} time={time} doing={doing} onEnds={onEnds} />)}
     </div>
   );

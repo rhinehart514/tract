@@ -11,6 +11,9 @@
   --background: #ffffff;
   --canvas: #eceef1;
   --canvas-dot: #d5d8dd;
+  /* The front page's one colour: what a page was found to say, and where you are. Ink goes on it. */
+  --spot: #ffe500;
+  --spot-ink: #111214;
   --note: #fff4c7;
   --note-ink: #3b3426;
   --frame-line: #b9bec6;
@@ -54,6 +57,8 @@
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-background: var(--background);
   --color-canvas: var(--canvas);
+  --color-spot: var(--spot);
+  --color-spot-ink: var(--spot-ink);
   --color-selection: var(--selection);
   --color-claude: var(--claude);
   --shadow-card: var(--lift-card);
@@ -93,6 +98,14 @@
      sentence over the canvas, base panel titles, 2xl the one page title. */
   --text-lede: 0.9375rem;
   --text-lede--line-height: 1.625;
+  /* The front page's sizes (web/src/now/). A headline follows the width it's given, then its own length
+     (data-fit below), so the lead fills its measure at 390 and at 1440. */
+  --text-lead: clamp(2.75rem, 13.5cqi, 7rem);
+  --text-second: clamp(2rem, 3.4vw, 3.25rem);
+  --text-third: 1.75rem;
+  --text-money: clamp(5.5rem, 11vw, 10rem);
+  --text-quote: 1.625rem;
+  --text-quote--line-height: 1.15;
 }
 
 /* Base styles sit in a layer so utilities (border-primary etc.) can override them. */
@@ -115,3 +128,47 @@
 
 /* Motion lives in the components (the motion package): cards glide into lanes, the editor
    grows from its card, the queue slides. Reduced motion turns transforms off there too. */
+
+@utility hang { text-indent: -0.42em; }
+
+/* The front page (web/src/now/): square, ruled in ink, one spot colour. Scoped, so the board keeps its own. */
+.press { --muted-foreground: #5c5f66; --ring: var(--foreground); }
+.press [data-slot="button"], .press [data-slot="input"], .press .rounded-tile, .press [role="radiogroup"], .press [role="radiogroup"] * { border-radius: 0; }
+.press [data-slot="button"]:active { translate: none; }
+.press ::selection { background: var(--spot); color: var(--spot-ink); }
+.press :focus-visible { outline: 3px solid var(--foreground); outline-offset: 3px; --tw-ring-shadow: 0 0 #0000; }
+.press .press-against :focus-visible { outline-color: var(--spot); }
+.press [data-slot="input"]:focus-visible, .press [data-slot="textarea"]:focus-visible { outline-offset: -1px; outline-width: 2px; }
+.press-dock::before { content: ""; position: absolute; inset: auto 0 0; height: 1.5rem; background: var(--background); }
+.press-dock > * { position: relative; }
+.press :is(.press-box textarea[rows="1"], h1, h2):focus-visible { outline: none; }
+.press-measure { container-type: inline-size; }
+.headline { line-height: 0.98; letter-spacing: -0.045em; overflow-wrap: anywhere; text-underline-offset: 0.08em; text-decoration-thickness: 0.05em; }
+.headline[data-fit="mid"].text-lead { font-size: calc(var(--text-lead) * 0.8); }
+.headline[data-fit="long"].text-lead { font-size: calc(var(--text-lead) * 0.62); }
+.headline[data-fit="long"].text-second { font-size: calc(var(--text-second) * 0.8); }
+a:hover > .headline, a.headline:hover { text-decoration-line: underline; }
+.money { line-height: 0.86; letter-spacing: -0.06em; padding-inline-end: 0.05em; }
+/* What floats over the page is cut out of it: an ink frame and a margin of paper, no shadow. */
+.press-box { border: 2px solid var(--foreground); box-shadow: 0 0 0 6px var(--background); }
+.money.text-money[data-long] { font-size: calc(var(--text-money) * 0.7); }
+/* Put away, or not on the page it was said to be on: a line through it, drawn once. */
+.struck { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 57% / 100% 0.05em no-repeat; animation: strike 600ms cubic-bezier(0.2, 0, 0, 1) backwards; }
+@keyframes strike { from { background-size: 0 0.05em; } }
+/* A block of the case comes down from its rule. */
+.press-land { animation: land 450ms cubic-bezier(0.2, 0, 0, 1) backwards; }
+.press-land + .press-land { animation-delay: 90ms; }
+@keyframes land { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+/* An agent is on it: a marker runs under the words that say so. */
+.press-work { padding-bottom: 3px; background: linear-gradient(var(--foreground), var(--foreground)) 0 100% / 30% 2px no-repeat; animation: work 1.6s ease-in-out infinite alternate; }
+@keyframes work { to { background-position: 100% 100%; } }
+/* The same, told by the page's own top rule: the spot colour runs along it until they're done. */
+.press-rule { position: relative; }
+.press-rule::before { content: ""; position: absolute; top: -4px; left: 0; width: 18%; height: 4px; background: var(--spot); animation: run 2.4s ease-in-out infinite alternate; }
+@keyframes run { to { left: 82%; } }
+.press-blank > * { animation: pulse 2s ease-in-out infinite; }
+.press-slide { appearance: none; height: 28px; background: linear-gradient(var(--foreground), var(--foreground)) center / 100% 2px no-repeat; cursor: ew-resize; }
+.press-slide::-webkit-slider-thumb { appearance: none; width: 14px; height: 28px; background: var(--spot); border: 2px solid var(--foreground); }
+.press-slide::-moz-range-thumb { width: 10px; height: 24px; border-radius: 0; background: var(--spot); border: 2px solid var(--foreground); }
+@media (pointer: coarse) { .press-slide { height: 44px; } .press-slide::-webkit-slider-thumb { width: 24px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .struck, .press-land, .press-work, .press-rule::before, .press-blank > * { animation: none; } }

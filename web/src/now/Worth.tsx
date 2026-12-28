@@ -54,56 +54,66 @@ export function Worth({ at, can, values }: { at: Address; can: Can; values: Valu
     setBusy(false);
   };
   const from = values.find((v) => v.id === "because")?.value;
+  const some = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  const ifs = sums && sums.buy > 0 ? [["If half as many buy", sums.buy / 2] as const, ["If twice as many buy", Math.min(100, sums.buy * 2)] as const].map(([says, buy]) => ({ says, left: workOut({ ...sums, buy }).left })) : [];
   return (
-    <section aria-labelledby={`${id}h`} className="rounded-panel bg-background p-5 shadow-card ring-1 ring-border">
-      <h2 id={`${id}h`} className="text-sm font-medium text-foreground">Does the money work?</h2>
-      <div aria-live="polite" className="pt-2 pb-4">
-        {w && sums ? (
-          <>
-            <p className={cn("text-2xl font-medium tracking-tight tabular-nums", w.left < 0 ? "text-destructive" : "text-foreground")}>{money(w.left)}</p>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {w.left < 0 ? "lost" : "left"} in the first month, from {w.buyers.toLocaleString("en-US", { maximumFractionDigits: 1 })} {w.buyers === 1 ? "buyer" : "buyers"}.{" "}
-              {w.even === null ? "At that price it can't cover its cost." : w.even > 0 ? `It needs ${w.even < 0.1 ? "0.1" : w.even.toLocaleString("en-US", { maximumFractionDigits: 1 })} in 100 to cover its cost.` : ""}
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">Put in four guesses to see.</p>
-        )}
-      </div>
-      <form onSubmit={(e) => { e.preventDefault(); void keep(); }} className="space-y-3">
-        {FIELDS.map((f) => (
-          <div key={f.k}>
-            <div className="flex items-center gap-3">
-              <label htmlFor={`${id}${f.k}`} className="flex-1 text-sm text-foreground">{f.label}</label>
-              <div className="relative w-28">
-                {f.money && <span aria-hidden="true" className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">$</span>}
-                <Input id={`${id}${f.k}`} inputMode="decimal" autoComplete="off" aria-invalid={wrong(f.k) || undefined} value={text(f.k)} onChange={(e) => set(f.k, e.target.value)} className={cn("h-9 text-right tabular-nums pointer-coarse:h-11", f.money && "pl-6")} />
+    <section aria-labelledby={`${id}h`} className="space-y-5 border-t-4 border-foreground pt-3">
+      <h2 id={`${id}h`} className="text-sm font-semibold text-foreground">Does the money work?</h2>
+      <div className="grid gap-x-16 gap-y-8 lg:grid-cols-2">
+        <div className="press-measure flex min-w-0 flex-col gap-6">
+          <div aria-live="polite">
+            {w && sums ? (
+              <>
+                <p className="money text-money font-extralight whitespace-nowrap tabular-nums">{money(w.left)}</p>
+                <p className="max-w-[44ch] pt-3 text-sm text-muted-foreground tabular-nums">
+                  {w.left < 0 ? "lost" : "left"} in the first month, from {some(w.buyers)} {w.buyers === 1 ? "buyer" : "buyers"}.{" "}
+                  {w.even === null ? "At that price it can't cover its cost." : w.even > 0 ? `It needs ${w.even < 0.1 ? "0.1" : some(w.even)} in 100 to cover its cost.` : ""}
+                </p>
+              </>
+            ) : (
+              <p className="headline text-third font-light">Put in four guesses to see.</p>
+            )}
+          </div>
+          {ifs.length > 0 && (
+            <dl className="mt-auto grid grid-cols-2 gap-6 tabular-nums">
+              {ifs.map((x) => (
+                <div key={x.says} className="flex flex-col-reverse justify-end border-t border-foreground pt-3">
+                  <dt className="pt-1.5 text-xs text-muted-foreground">{x.says}</dt>
+                  <dd className="money text-third font-light">{money(x.left)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+        <form onSubmit={(e) => { e.preventDefault(); void keep(); }} className="min-w-0 space-y-4">
+          <div>
+            {FIELDS.map((f) => (
+              <div key={f.k} className="border-t border-foreground">
+                <div className="flex items-center gap-3">
+                  <label htmlFor={`${id}${f.k}`} className="flex-1 text-sm text-foreground">{f.label}</label>
+                  <div className="flex min-w-0 items-center text-third font-light tabular-nums">
+                    {f.money && <span aria-hidden="true">$</span>}
+                    <input id={`${id}${f.k}`} inputMode="decimal" autoComplete="off" aria-invalid={wrong(f.k) || undefined} value={text(f.k)} onChange={(e) => set(f.k, e.target.value)} className="field-sizing-content h-14 max-w-48 min-w-12 bg-transparent text-right hover:bg-muted aria-invalid:line-through" />
+                  </div>
+                </div>
+                {f.k === "buy" && sums && <input type="range" aria-label="Slide how many of 100 buy" min={0} max={Math.max(most, Math.ceil(sums.buy))} step={0.5} value={sums.buy} onChange={(e) => set("buy", e.target.value)} className="press-slide mb-3 w-full" />}
+              </div>
+            ))}
+          </div>
+          {!moved && from && <p className="border-t border-foreground pt-3 text-xs leading-relaxed wrap-anywhere text-muted-foreground">{from}</p>}
+          {moved && sums && (
+            <div className="space-y-3 border-t border-foreground pt-3">
+              <label htmlFor={`${id}b`} className="text-sm text-foreground">Where they come from <span className="text-muted-foreground">(if you like)</span></label>
+              <Input id={`${id}b`} value={because} maxLength={600} onChange={(e) => setBecause(e.target.value)} className="pointer-coarse:h-11" />
+              <div className="flex gap-2">
+                <Button type="submit" size="sm" aria-disabled={busy} className="aria-disabled:opacity-50 pointer-coarse:min-h-11">{busy ? "Keeping…" : "Keep these numbers"}</Button>
+                <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => { setTyped({}); setNote(null); }}>Put them back</Button>
               </div>
             </div>
-            {f.k === "buy" && sums && <input type="range" aria-label="Slide how many of 100 buy" min={0} max={Math.max(most, Math.ceil(sums.buy))} step={0.5} value={sums.buy} onChange={(e) => set("buy", e.target.value)} className="mt-2 h-4 w-full accent-foreground pointer-coarse:h-11" />}
-          </div>
-        ))}
-        {sums && sums.buy > 0 && (
-          <dl className="grid grid-cols-[1fr_auto] gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums">
-            {[["If half as many buy", sums.buy / 2], ["If twice as many buy", Math.min(100, sums.buy * 2)]].map(([says, buy]) => {
-              const left = workOut({ ...sums, buy: Number(buy) }).left;
-              return [<dt key={`${String(says)}t`}>{says}</dt>, <dd key={`${String(says)}d`} className={cn("text-right", left < 0 ? "text-destructive" : "text-foreground")}>{money(left)}</dd>];
-            })}
-          </dl>
-        )}
-        {!moved && from && <p className="border-t border-border pt-3 text-xs wrap-anywhere text-muted-foreground">{from}</p>}
-        {moved && sums && (
-          <div className="space-y-2 border-t border-border pt-3">
-            <label htmlFor={`${id}b`} className="text-sm text-foreground">Where they come from <span className="text-muted-foreground">(if you like)</span></label>
-            <Input id={`${id}b`} value={because} maxLength={600} onChange={(e) => setBecause(e.target.value)} className="pointer-coarse:h-11" />
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" aria-disabled={busy} className="aria-disabled:opacity-50 pointer-coarse:min-h-11">{busy ? "Keeping…" : "Keep these numbers"}</Button>
-              <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => { setTyped({}); setNote(null); }}>Put them back</Button>
-            </div>
-          </div>
-        )}
-        <p role="status" className={cn("text-xs empty:hidden", note?.bad ? "text-destructive" : "text-muted-foreground")}>{note?.says}</p>
-      </form>
+          )}
+          <p role="status" className={cn("text-xs empty:hidden", note?.bad ? "text-destructive" : "text-muted-foreground")}>{note?.says}</p>
+        </form>
+      </div>
     </section>
   );
 }

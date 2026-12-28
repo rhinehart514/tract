@@ -107,9 +107,9 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
     </>
   );
   return (
-    <section aria-labelledby={id} data-kind={kind} className={open ? "pb-5" : ""}>
-      <h2 id={id} tabIndex={-1} className="text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="group/h -mx-2 flex min-h-9 w-[calc(100%+1rem)] items-center rounded-item px-2 text-left outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
+    <section aria-labelledby={id} data-kind={kind} className={cn("border-t border-foreground", open && "pb-10")}>
+      <h2 id={id} tabIndex={-1} className="text-sm font-semibold text-foreground">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="group/h flex min-h-11 w-full items-center text-left outline-none hover:underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
           <span className="flex-1">{heading}</span>
           <ChevronRight aria-hidden="true" className={cn("size-3.5 text-muted-foreground transition duration-150", open ? "rotate-90 opacity-0 group-hover/h:opacity-100 group-focus-visible/h:opacity-100 pointer-coarse:opacity-100" : "")} />
         </button>
