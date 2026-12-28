@@ -1,6 +1,6 @@
 name: Constitution
 
-# The five files and the suite that runs them change on their own, never beside the code they judge
+# The six files and the suite that runs them change on their own, never beside the code they judge
 # (PRINCIPLES.md). pull_request_target runs this file as it is on main, so a pull request can't
 # loosen the rule it's held to. It lists names of changed files and runs nothing from the pull request.
 on:
@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           names=$(gh api --paginate "$FILES" --jq '.[] | .filename, (.previous_filename // empty)')
-          kept='^((VISION|PRINCIPLES|CAPABILITIES|EVALS|BENCHMARKS)\.md|evals/.*|\.github/workflows/constitution\.yml|\.github/CODEOWNERS)$'
+          kept='^((VISION|PRODUCT|PRINCIPLES|CAPABILITIES|EVALS|BENCHMARKS)\.md|evals/.*|\.github/workflows/constitution\.yml|\.github/CODEOWNERS)$'
           ours=$(grep -E "$kept" <<<"$names" || true)
           rest=$(grep -vE "$kept" <<<"$names" || true)
           if [ -n "$ours" ] && [ -n "$rest" ]; then
