@@ -18,6 +18,8 @@ export const standingFor = async (said: Said, from: Speaker, space: string, act:
   const yeses = wants.flatMap((k) => { const s = settled.get(k.seq); return s?.yes && s.state === "done" ? [{ k, s }] : []; }).sort((a, b) => b.s.order - a.s.order);
   const stopped = yeses.find((y) => y.k.s.act === "stop-allowing" && y.k.s.input?.act === act)?.s.order ?? 0;
   const pack = Object.hasOwn(ACTS, act) ? undefined : (await said.packs()).find((g) => g.pack.acts?.some((a) => a.id === act));
+  // So many times a day is no limit on money: only a goal's dollars cover what spends it (./handover.ts).
+  if (pack?.pack.acts?.some((a) => a.id === act && a.spends)) return null;
   for (const { k, s } of yeses) {
     if (k.s.act !== "allow" || s.order < stopped) continue;
     const a = AllowIn.safeParse(k.s.input);

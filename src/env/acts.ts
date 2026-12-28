@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { doing, type AgentRunner } from "../canvas/runner.ts";
 import { fillBranches } from "../canvas/schedule.ts";
-import { localDay, realDay, shortDay } from "../core/dates.ts";
+import { fullDay, localDay, realDay, shortDay } from "../core/dates.ts";
 import { EVERY } from "../core/lists.ts";
 import { kindWords, moneyWords, MONEY_KINDS, OUTCOME_KINDS, totalsLine } from "../core/outcomes.ts";
 import { ASSET_KINDS, STAGES } from "../core/types.ts";
@@ -15,7 +15,9 @@ import type { Address, Can, Pack, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
+import { HANDOVER_ACTS } from "./handover.ts";
 import { IDEA_ACTS } from "./ideas.ts";
+import { packActWords, type GrantedPack } from "./said.ts";
 import { addressOf } from "../protocol/client.ts";
 
 const PackId = z.string().max(100).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "A pack's id is a domain its maker holds: citewatch.example");
@@ -29,7 +31,7 @@ export const PackIn = z
     name: Few,
     says: Sentence,
     metrics: z.array(z.strictObject({ id: Id, one: Few, many: Few, good: z.enum(["up", "down", "neither"]), adds: z.enum(["sum", "latest"]) })).max(20).optional(),
-    acts: z.array(z.strictObject({ id: Id, label: Few, input: z.record(z.string(), z.unknown()).optional(), then: Sentence, undo: Sentence.nullable() })).max(20).optional(),
+    acts: z.array(z.strictObject({ id: Id, label: Few, input: z.record(z.string(), z.unknown()).optional(), then: Sentence, undo: Sentence.nullable(), spends: z.boolean().optional() })).max(20).optional(),
     channels: z.array(z.strictObject({ id: Id, label: Few, says: Sentence.optional(), aka: z.array(Few).max(20).optional(), act: Id.optional() })).max(20).optional(),
   })
   .superRefine((p, c) => {
@@ -51,7 +53,8 @@ export interface Act {
   // A sentence for the person: what a yes starts.
   then: string;
   undo: string | null;
-  shows(input: Record<string, unknown>, by: Who): string;
+  // `packs`: so a pack's act is said by its own name, never by its id.
+  shows(input: Record<string, unknown>, by: Who, packs: GrantedPack[]): string;
   // "nothing": it's done when it's said. Left out: it waits for a yes.
   needs?: "nothing" | ((input: Record<string, unknown>) => "nothing" | "yes");
   // False when no standing yes can cover it: a person reads each one.
@@ -150,6 +153,8 @@ const words = (v: unknown): string => (typeof v === "string" ? v : "");
 export const ACTS: Record<string, Act> = {
   // ---- what it could do next (./ideas.ts)
   ...IDEA_ACTS,
+  // ---- a goal agents work on by themselves, inside limits (./handover.ts)
+  ...HANDOVER_ACTS,
 
   work: {
     label: "Ask an agent",
@@ -193,9 +198,9 @@ export const ACTS: Record<string, Act> = {
     async run(i, d) {
       const c = Code.parse(i);
       const made = await d.gtm.changes.propose(d.space, { ...c, why: c.why || d.why, by: d.by.name });
-      if (!doing(d.runner, "change")) return "Kept with the changes to start. No agent can start from here.";
+      if (!doing(d.runner, "change")) return `Kept with the changes to start, as change ${made.id}. No agent can start from here.`;
       await d.gtm.changes.start(made.id, d.runner);
-      return "Started. It ends in a pull request, and merging that is yours.";
+      return `Started, as change ${made.id}. It ends in a pull request, and merging that is yours.`;
     },
   },
   pack: {
@@ -213,7 +218,7 @@ export const ACTS: Record<string, Act> = {
         p.metrics?.length ? `It counts ${p.metrics.map((m) => m.many).join(", ")}.` : "",
         judge && counts.length ? `Its ${counts.map((m) => m.many).join(" and ")} will be used to say whether a change worked, so say yes only if you trust whoever files them.` : "Its numbers are shown, and never used to say whether a change worked.",
         p.channels?.length ? `Agents are told they can reach people through ${p.channels.map((x) => x.label).join(", ")}.` : "",
-        ...(p.acts ?? []).map((a) => `It can be asked to: ${a.label}. ${a.then}`),
+        ...(p.acts ?? []).map((a) => `It can be asked to: ${a.label}. ${a.then}${a.spends ? " It spends real money, and each time says the most it may cost." : ""}`),
         "None of its code runs inside Tract.",
       ].filter(Boolean).join("\n\n");
     },
@@ -247,7 +252,7 @@ export const ACTS: Record<string, Act> = {
     covers: ["put branches/:page/prediction"],
     then: "It's what this version is held to: Tract says how it's going against it.",
     undo: "Write another. The first one stays in the file's history.",
-    shows: (i) => ((p) => `${p.says}\n\nIt passes at ${p.pass}, by ${shortDay(p.by)}, ${p.by.slice(0, 4)}.`)(Predict.parse(i)),
+    shows: (i) => ((p) => `${p.says}\n\nIt passes at ${p.pass}, by ${fullDay(p.by)}.`)(Predict.parse(i)),
     check: async (_, d) => { await versionOn(d); },
     async run(i, d) {
       const p = Predict.parse(i);
@@ -382,7 +387,7 @@ export const ACTS: Record<string, Act> = {
     shows(i) {
       const r = ResultIn.parse(i);
       const what = r.currency ? `${moneyWords(r.currency, r.value)} ${r.kind}` : kindWords(r.kind, r.value);
-      return [`${what} on ${shortDay(r.on)}, ${r.on.slice(0, 4)}, for “${r.ref}”.`, r.source_ref ? `${r.source} is said to show it, as ${r.source_ref}. Look it up there before you say yes.` : `It's said to be from ${r.source}, with nothing to look it up by.`, ...(r.person ? ["It's tied to someone in your people."] : [])].join("\n\n");
+      return [`${what} on ${fullDay(r.on)}, for “${r.ref}”.`, r.source_ref ? `${r.source} is said to show it, as ${r.source_ref}. Look it up there before you say yes.` : `It's said to be from ${r.source}, with nothing to look it up by.`, ...(r.person ? ["It's tied to someone in your people."] : [])].join("\n\n");
     },
     async check(i, d) {
       const r = ResultIn.parse(i);
@@ -520,16 +525,18 @@ export const ACTS: Record<string, Act> = {
     ahead: false,
     then: "Inside the limits it happens without asking again. Past them, it asks.",
     undo: "Ask to stop allowing it. What was already done stays done.",
-    shows(i, by) {
+    shows(i, by, packs) {
       const a = AllowIn.parse(i);
-      return `${by.is === "agent" ? by.name : "Any agent"} may do this in this product without asking each time: ${ACTS[a.act]?.label ?? a.act}${ACTS[a.act] ? "" : ", which a pack does"}.\n\nUp to ${a.times === 1 ? "once" : `${a.times} times`} in any ${a.per === "day" ? "24 hours" : "7 days"}, until ${shortDay(a.until)}, ${a.until.slice(0, 4)}. Agents on this computer are told apart by the name they give.`;
+      return `${by.is === "agent" ? by.name : "Any agent"} may do this in this product without asking each time: ${ACTS[a.act]?.label ?? packActWords(packs, a.act)}.\n\nUp to ${a.times === 1 ? "once" : `${a.times} times`} in any ${a.per === "day" ? "24 hours" : "7 days"}, until ${fullDay(a.until)}. Agents on this computer are told apart by the name they give.`;
     },
     async check(i, d) {
       const { act, until } = AllowIn.parse(i);
       if (until < localDay()) throw new GtmError(`${until} has passed.`, 400, "invalid");
       const own = actOf(act);
       if (own?.ahead === false) throw new GtmError(`A person reads each “${own.label}” before it happens, so it can't be allowed ahead.`, 403, "not_allowed");
-      if (!own && !(await d.gtm.statements.packs()).some((g) => g.pack.acts?.some((a) => a.id === act))) throw new GtmError(`Nothing here does ${act}.`, 404, "not_found");
+      const theirs = own ? undefined : (await d.gtm.statements.packs()).flatMap((g) => g.pack.acts ?? []).find((a) => a.id === act);
+      if (!own && !theirs) throw new GtmError(`Nothing here does ${act}.`, 404, "not_found");
+      if (theirs?.spends) throw new GtmError(`“${theirs.label}” spends money, so a number of times isn't enough of a limit. Hand a goal over with an amount instead.`, 403, "not_allowed");
     },
     run: async (i) => ((a) => `Allowed until ${shortDay(a.until)}.`)(AllowIn.parse(i)),
   },

@@ -1,12 +1,14 @@
 // Goals, ideas and evidence as the things every client is shown (src/env/ideas.ts reads them back).
 
-import { siteOf, workOut } from "../core/ideas.ts";
+import { money, siteOf, workOut } from "../core/ideas.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Link, State } from "../protocol/types.ts";
 import { canDo } from "./acts.ts";
+import { handedMore, handedState, handedValues, handInput, progressWords, readHanded, type Handed } from "./handover.ts";
 import { backing, readThinking, type Base, type EvidenceRead, type GoalRead, type IdeaRead, type Thinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
+import type { GrantedPack } from "./said.ts";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -15,6 +17,8 @@ const working = (ids: number[], rs: AgentRequest[]): AgentRequest | undefined =>
 interface All extends Thinking {
   requests: AgentRequest[];
   versions: Set<string>;
+  handed: Map<string, Handed>;
+  packs: GrantedPack[];
 }
 // Read once per look, however many kinds ask.
 const reads = new WeakMap<Ctx, Promise<All>>();
@@ -23,9 +27,9 @@ const allOf = (c: Ctx): Promise<All> => {
   if (!r)
     reads.set(c, (r = (async () => {
       const t = await readThinking(c.gtm, c.product);
-      if (!t.goals.length && !t.ideas.length) return { ...t, requests: [], versions: new Set<string>() };
-      const [requests, branches] = await Promise.all([c.gtm.requests.list(c.product), t.ideas.some((i) => i.tried) ? c.gtm.branches(c.product) : []]);
-      return { ...t, requests, versions: new Set(branches.map((b) => addressOf(c.product, "version", b.id))) };
+      if (!t.goals.length && !t.ideas.length) return { ...t, requests: [], versions: new Set<string>(), handed: new Map<string, Handed>(), packs: [] };
+      const [requests, branches, handed, packs] = await Promise.all([c.gtm.requests.list(c.product), t.ideas.some((i) => i.tried) ? c.gtm.branches(c.product) : [], readHanded(c.gtm, c.product, t.goals), c.said.packs()]);
+      return { ...t, requests, handed, packs, versions: new Set(branches.map((b) => addressOf(c.product, "version", b.id))) };
     })()));
   return r;
 };
@@ -79,13 +83,18 @@ const goalThing = (g: GoalRead, all: All): Draft => {
   const tried = mine.filter((i) => i.tried && all.versions.has(i.tried)).length;
   const busy = working(g.work, all.requests);
   const last = all.requests.filter((r) => g.work.includes(r.id)).sort((a, b) => b.id - a.id)[0];
-  const state: State = g.away ? AWAY : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is looking", tone: "wait" } : last?.status === "failed" ? { id: "failed", label: "The last look didn't finish", tone: "bad" } : { id: "open", label: "Open", tone: "quiet" };
+  const h = all.handed.get(g.at);
+  const going = h?.is === "going";
+  const give = canDo("hand-over");
+  const handOver = { ...give, ...(give.input ? { input: handInput(give.input, all.packs) } : {}) };
+  const state: State = g.away ? AWAY : h && h.is !== "stopped" ? (going && busy?.status === "running" ? { id: "handed", label: "An agent is on it", tone: "wait" } : handedState(h)) : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is looking", tone: "wait" } : last?.status === "failed" ? { id: "failed", label: "The last look didn't finish", tone: "bad" } : { id: "open", label: "Open", tone: "quiet" };
   return {
     at: g.at, kind: "goal", name: clip(g.says, 140), day: g.day, by: g.by, state,
-    says: mine.length ? `${plural(mine.length, "idea")}${tried ? `, ${tried} being tried` : ""}.` : busy ? (busy.status === "running" ? busy.progress || "Starting." : "The next agent that connects picks it up.") : "No ideas yet.",
-    more: [...(g.says.length > 140 ? [g.says] : []), ...(g.away ? [`Put away by ${g.away.by}: ${g.away.why}`] : []), ...(!busy && last?.response ? [last.response] : [])],
+    says: h && h.is !== "stopped" && !g.away ? `${progressWords(h)}, ${money(h.spent)} of ${money(h.spend)} spent.${going ? "" : " Hand it over again to go on."}` : mine.length ? `${plural(mine.length, "idea")}${tried ? `, ${tried} being tried` : ""}.` : busy ? (busy.status === "running" ? busy.progress || "Starting." : "The next agent that connects picks it up.") : "No ideas yet.",
+    more: [...(g.says.length > 140 ? [g.says] : []), ...(h && !g.away ? handedMore(h, all.packs) : []), ...(g.away ? [`Put away by ${g.away.by}: ${g.away.why}`] : []), ...(!busy && last?.response ? [last.response] : [])],
+    ...(h ? { values: handedValues(h) } : {}),
     ...(busy ? { links: doing(g, busy) } : {}),
-    can: g.away ? [canDo("bring-back")] : [canDo("explore"), canDo("idea"), canDo("put-away")],
+    can: g.away ? [canDo("bring-back")] : [...(going ? [...(busy ? [] : [canDo("round")]), canDo("take-back")] : mine.length || h ? [handOver] : []), canDo("explore"), ...(going || mine.length || h ? [] : [handOver]), canDo("idea"), canDo("put-away")],
   };
 };
 // What's in front of you first, what was put away last.

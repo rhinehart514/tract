@@ -896,6 +896,7 @@ describe("Finding your repos", () => {
     };
     const app = repo("Projects/app");
     repo("Projects/old");
+    repo("Desktop/Game.app"); // an app, which macOS makes slow to look inside
     mkdirSync(join(home, "Projects", "notes")); // not a repo
     const wt = join(home, ".t3", "worktrees", "app-x");
     mkdirSync(wt, { recursive: true });

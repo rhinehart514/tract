@@ -11,8 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
 import type { Budget } from "./budget.ts";
-import { IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
-import { ANSWER_SCHEMA, BUDGETS_USD, CLI, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, type AgentRunner } from "./runner.ts";
+import { ANSWER_SCHEMA, BUDGETS_USD, CLI, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, verbsEnv, verbsFor, type AgentRunner } from "./runner.ts";
 import type { AgentRequest } from "../core/types.ts";
 import type { AgentRequests } from "./requests.ts";
 
@@ -80,7 +79,8 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
       const dir = mkdtempSync(join(tmpdir(), "tract-codex-"));
       const schema = join(dir, "answer.json");
       writeFileSync(schema, JSON.stringify(ANSWER_SCHEMA));
-      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...(isIdeas(instruction) ? { TRACT_SAYS: IDEAS_SAYS.join(",") } : {}) }, ...(isIdeas(instruction) ? { tools: IDEAS_TOOLS } : {}) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+      const verbs = verbsFor(instruction);
+      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv(verbs ?? {}) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
       running.set(id, child);
       let buffer = "";
       let err = "";
@@ -90,7 +90,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
       const timer = setTimeout(() => {
         late = true;
         child.kill("SIGTERM");
-      }, opts.limitMs ?? (isIdeas(instruction) ? IDEAS_LIMIT_MS : LIMIT_MS));
+      }, opts.limitMs ?? (verbs ? IDEAS_LIMIT_MS : LIMIT_MS));
       const line = (l: string) => {
         let e: { type?: string; message?: string; error?: { message?: string }; item?: { type?: string; text?: string; server?: string; tool?: string } };
         try {

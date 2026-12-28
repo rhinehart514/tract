@@ -45,9 +45,9 @@ Every statement has an `id` you make up (any text up to 200 characters), unique 
 | | |
 | --- | --- |
 | `saw` | You read something: `numbers` by day, or `words` with their `url`. Never what they mean. |
-| `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out; with `"failed": true` it couldn't be, and `says` is why. |
+| `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out; with `"failed": true` it couldn't be, and `says` is why. `spent` is what it really cost, in dollars, when the want had `spends`. |
 | `think` | Your view `about` one address. Shown as yours, never as fact. |
-| `want` | An act, from some thing's `can`, with its `input`. |
+| `want` | An act, from some thing's `can`, with its `input`. `for` is the goal it's done for; `spends` is the most it may cost, in dollars. |
 | `answer` | A person's yes or no. |
 | `unsay` | Take back one of your own. It stays on record and stops counting. |
 
@@ -75,6 +75,8 @@ The first answer is the answer. If the plan has changed since it was read the re
 
 **A yes given ahead.** `{"is": "want", "act": "allow", "input": {"act": "work", "times": 2, "per": "day", "until": "2027-01-31"}}` asks to do one act within limits without waiting each time. A person answers it like anything else. Then the same speaker's wants inside the limits are `done` at once, and the receipt's `says` names it; past the limit they wait again. `stop-allowing` with the `act` ends it. Some acts can't be allowed ahead; `~` says which.
 
+**A goal handed over.** `hand-over`, on a goal, asks for one yes over all of it: how many `sales` (or dollars to `earn`) reach it, the most to `spend`, the last day (`until`), which acts it `may` include, how many `a_day`, and `rules`. After that, any speaker's want with `"for": <the goal's address>` that fits inside is `done` at once. One that doesn't is `waiting` as ever, and the receipt's `says` is which limit it met. The goal's `values` say what's spent, set aside and left. What an act could cost is set aside until it's known, and one nobody reported cost all of it. `take-back` ends it, needs no yes, and calls off what wasn't done.
+
 **Money.** A `result` of kind `payment` or `donation` from an agent waits, and counts once a person says it happened or Tract sees Stripe's own receipt for it. Tell of it once, with the tool's own id as `source_ref`.
 
 A person's key comes from the app they're using: it makes one in the browser that can't be taken out of it, and gives Tract the public half (`POST /api/key` with `{"public", "name"}`, which only a page Tract itself served can do; how else a person might enrol a key isn't part of version 0). `tract key add` makes keys that can read and say, and can't answer.
@@ -96,6 +98,8 @@ A pack teaches Tract new meaning without changing it: numbers it has never heard
 ```
 
 A person says yes to it. From then on your numbers show under their own name everywhere, and your acts are offered everywhere. `judge` asks for more: that your numbers may say whether a change worked. That needs numbers that add up over days and pages (`adds: "sum"`), where up is good, filed by page as well as for the whole site, by the key that asked for the pack.
+
+An act that costs real money says `"spends": true`. Every want for it then needs `spends`, and it can't be allowed by a number of times, only inside a goal with an amount. Stop at that amount: Tract doesn't hold the money, so it's trusting you to. Then say what it cost with `spent`.
 
 A pack can also name `channels`: somewhere the product can reach people, with `act` saying which of its acts goes out there. Tract never sends to one itself.
 
