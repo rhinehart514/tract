@@ -454,7 +454,6 @@ const waitingAll = async (c: Ctx, run: RunPort): Promise<Draft[]> => {
 };
 export const createKinds = (run: RunPort): Kind[] => [
   { id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.", list: (c) => waitingAll(c, run) },
-  standsKind({ waiting: (c) => waitingAll(c, run), said: (c) => said(c) }),
   GOALS,
   IDEAS,
   EVIDENCE,
@@ -509,4 +508,5 @@ export const createKinds = (run: RunPort): Kind[] => [
   ITEMS,
   CAPABILITIES,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
+  standsKind({ waiting: (c) => waitingAll(c, run), said: (c) => said(c) }),
 ];
