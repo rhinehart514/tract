@@ -15,17 +15,28 @@ export interface Read extends PaymentRead {
   at: Address;
   read: Day;
 }
-// The latest reading of each, newest first, less the ones already counted. Ids are a tool's own, so two
-// tools' payments are never taken for one; `confirmed` is the ids results carry.
-export const paymentsRead = async (c: Ctx, confirmed: ReadonlySet<string>): Promise<Read[]> => {
+// "cs_live_a1B2c3" is one payment wherever it's read, and agents name the same place differently ("Stripe",
+// "stripe.csv"). "1001" could be anybody's, so that one is only itself within where it was read.
+const ownId = (id: string): boolean => id.length >= 10 && /[a-z]/i.test(id) && /\d/.test(id);
+export const paymentMark = (id: string, from: string): string => JSON.stringify(ownId(id) ? [id] : [id, from.trim().toLowerCase()]);
+// The latest reading of each, newest first, less the ones already counted: `confirmed` is the marks of
+// what results carry. `told` is every statement these came from, so none is told again as it once was.
+export const paymentsRead = async (c: Ctx, confirmed: ReadonlySet<string>): Promise<{ open: Read[]; told: Set<Address> }> => {
   const people = allows(c.from.people, c.product);
   const by = new Map<string, Read>();
+  const seen = new Set<string>();
+  const told = new Set<Address>();
   for (const k of await c.said.list(c.product, { is: ["saw"], payments: true })) {
     if (k.s.is !== "saw") continue;
+    told.add(saidAt(c.product, k.seq));
     for (const { who, ...p } of [...(k.s.payments ?? [])].reverse()) {
-      if (by.has(p.id) || (confirmed.has(p.id) && p.state === "paid")) continue;
-      by.set(p.id, { ...p, ...(who && people ? { who } : {}), from: k.s.from, at: saidAt(c.product, k.seq), read: k.day });
+      const mark = paymentMark(p.id, k.s.from);
+      // Seen first, so an older reading never stands in for a latest one that's already counted.
+      if (seen.has(mark)) continue;
+      seen.add(mark);
+      if (confirmed.has(mark) && p.state === "paid") continue;
+      by.set(mark, { ...p, ...(who && people ? { who } : {}), from: k.s.from, at: saidAt(c.product, k.seq), read: k.day });
     }
   }
-  return [...by.values()];
+  return { open: [...by.values()], told };
 };

@@ -81,7 +81,7 @@ The first answer is the answer. If the plan has changed since it was read the re
 
 **A goal handed over.** `hand-over`, on a goal, asks for one yes over all of it: how many `sales` (or dollars to `earn`) reach it, the most to `spend`, the last day (`until`), which acts it `may` include, how many `a_day`, and `rules`. After that, any speaker's want with `"for": <the goal's address>` that fits inside is `done` at once. One that doesn't is `waiting` as ever, and the receipt's `says` is which limit it met. The goal's `values` say what's spent, set aside and left. What an act could cost is set aside until it's known, and one nobody reported cost all of it. `take-back` ends it, needs no yes, and calls off what wasn't done.
 
-**Payments read.** `payments` lists each one a tool or its export shows: the tool's own `id`, `amount`, `currency`, `state` (`paid`, `refunded`, `failed`), and if you have them the `refund`'s id, `who` and the `day`. They're kept as evidence, need no yes and are never counted as money earned. The same `id` again is the same payment, read as the latest.
+**Payments read.** `payments` lists each one a tool or its export shows: the tool's own `id`, `amount`, `currency`, `state` (`paid`, `refunded`, `failed`), and if you have them the `refund`'s id, `who` and the `day`. They're kept as evidence, need no yes and are never counted as money earned. The same `id` again is the same payment, read as the latest; a short one like `1001` only within the same `from`.
 
 **Money.** A `result` of kind `payment` or `donation` from an agent waits, and counts once a person says it happened or Tract sees Stripe's own receipt for it. Tell of it once, with the tool's own id as `source_ref`.
 

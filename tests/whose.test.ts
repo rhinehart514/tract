@@ -169,10 +169,26 @@ describe("payments as they were read", () => {
     expect(JSON.stringify((await env.look({ at: P }, agent)).thing?.values ?? [])).not.toContain("Earned");
   });
   it("leave the list once they're confirmed, and come back if they're then refunded", async () => {
-    await gtm.recordOutcome({ product: P, ref: "rosa", kind: "payment", value: 30, currency: "USD", observedAt: "2026-12-01", source: "Stripe", sourceRef: "cs_1", createdBy: "you" } as never);
+    await gtm.recordOutcome({ product: P, ref: "rosa", kind: "payment", value: 30, currency: "USD", observedAt: "2026-12-01", source: "stripe.csv", sourceRef: "cs_1", createdBy: "you" } as never);
     expect((await stands()).match(/not confirmed.*\((\d)\)/)?.[1]).toBe("1");
     await say({ payments: [pay("cs_1", { state: "refunded", refund: "re_1" })] });
     expect(await stands()).toContain("cs_1: $30 refunded (refund re_1)");
+  });
+  it("show nothing older once the latest reading is one already counted", async () => {
+    const id = "cs_live_a1B2c3";
+    await say({ payments: [pay(id, { state: "failed" })] });
+    expect(await stands()).toContain(`${id}: $30 failed`);
+    await say({ from: "Stripe", payments: [pay(id)] });
+    await gtm.recordOutcome({ product: P, ref: "lars", kind: "payment", value: 30, currency: "USD", observedAt: "2026-12-01", source: "Stripe", sourceRef: id, createdBy: "you" } as never);
+    expect(await stands()).not.toMatch(/a1B2c3: /);
+  });
+  it("take a short id for one payment only where it was read", async () => {
+    await say({ from: "Shop", payments: [pay("1001")] });
+    await say({ from: "PayPal", payments: [pay("1001", { amount: 12 })] });
+    await say({ from: "shop", payments: [pay("1001", { state: "refunded" })] });
+    const all = await stands();
+    for (const x of ["1001: $12 paid", "1001: $30 refunded"]) expect(all).toContain(x);
+    expect(all).not.toContain("1001: $30 paid");
   });
   it("tell nobody's name to whoever may not see people, and take no address or day to come", async () => {
     await say({ payments: [pay("cs_3", { who: "Imre" })] });

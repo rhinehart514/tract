@@ -13,7 +13,7 @@ import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { PEOPLE } from "./peoplekinds.ts";
 import { allows } from "./said.ts";
 import { signalsIn } from "./signals.ts";
-import { paymentsRead, paymentWords } from "./receiptsread.ts";
+import { paymentMark, paymentsRead, paymentWords } from "./receiptsread.ts";
 import { someonesIn } from "./whose.ts";
 
 // Long enough for a note in full, short enough that a pasted page doesn't push the rest out.
@@ -59,9 +59,8 @@ export const standsKind = (from: { waiting(c: Ctx): Promise<Draft[]>; said(c: Ct
       .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
       .map((o) => row(`${shortDay(o.observedAt.slice(0, 10))}: ${o.currency ? `${moneyWords(o.currency, o.value)} ${o.kind}` : kindWords(o.kind, o.value)}, for “${o.ref}”, from ${o.source}${o.sourceRef ? ` (${o.sourceRef})` : ""}`));
     // Read and not counted: told apart from money that came back, and never added up.
-    const read = await paymentsRead(c, new Set(came.outcomes.flatMap((o) => (o.sourceRef ? [o.sourceRef] : []))));
+    const { open: read, told: shownRead } = await paymentsRead(c, new Set(came.outcomes.flatMap((o) => (o.sourceRef ? [paymentMark(o.sourceRef, o.source)] : []))));
     const unconfirmed = read.map((p) => row(`${paymentWords(p)}, read in ${p.from}`, p.at));
-    const shownRead = new Set(read.map((p) => p.at));
     const who = persons.map((p) => row(`${p.name}. ${p.state?.label ?? ""}. ${(p.more ?? []).slice(-4).join(" / ")}`, p.at));
     // Told under whoever said it, so not again below.
     const theirs = new Set((people ? await someonesIn(c.gtm, c.product) : []).flatMap((p) => p.all.map((s) => s.at)));
