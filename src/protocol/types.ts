@@ -191,7 +191,20 @@ export interface Happening {
   // What a rule in a flow can go by: { plan: "pro", rooms: 14 }.
   facts?: Record<string, string | number | boolean>;
 }
-// Read somewhere: numbers, words someone else wrote, or something that happened. One of the three, and
+// A payment as a tool or its export shows it. Kept as read: it's evidence, and never counts as money earned.
+export interface PaymentRead {
+  // The tool's own id for it: the same one again is the same payment, read as the latest.
+  id: string;
+  amount: number;
+  currency: string;
+  state: "paid" | "refunded" | "failed";
+  // The tool's own id for the refund.
+  refund?: string;
+  // As the tool names them. Shown only to whoever may see people. Never an email address.
+  who?: string;
+  day?: Day;
+}
+// Read somewhere: numbers, words someone else wrote, something that happened, or payments. One of the four, and
 // never what it means.
 export interface Saw extends Said {
   is: "saw";
@@ -202,6 +215,7 @@ export interface Saw extends Said {
   // whoever may see people. `note` is why it matters, in the speaker's own words.
   words?: { text: string; url: string; who?: string; note?: string; about?: Address };
   event?: Happening;
+  payments?: PaymentRead[];
 }
 
 // Done already, and not visible in the product's code.

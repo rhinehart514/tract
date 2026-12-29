@@ -13,6 +13,7 @@ import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { PEOPLE } from "./peoplekinds.ts";
 import { allows } from "./said.ts";
 import { signalsIn } from "./signals.ts";
+import { paymentMark, paymentsRead, paymentWords } from "./receiptsread.ts";
 import { someonesIn } from "./whose.ts";
 
 // Long enough for a note in full, short enough that a pasted page doesn't push the rest out.
@@ -57,12 +58,15 @@ export const standsKind = (from: { waiting(c: Ctx): Promise<Draft[]>; said(c: Ct
     const money = [...came.outcomes]
       .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
       .map((o) => row(`${shortDay(o.observedAt.slice(0, 10))}: ${o.currency ? `${moneyWords(o.currency, o.value)} ${o.kind}` : kindWords(o.kind, o.value)}, for “${o.ref}”, from ${o.source}${o.sourceRef ? ` (${o.sourceRef})` : ""}`));
+    // Read and not counted: told apart from money that came back, and never added up.
+    const { open: read, told: shownRead } = await paymentsRead(c, new Set(came.outcomes.flatMap((o) => (o.sourceRef ? [paymentMark(o.sourceRef, o.source)] : []))));
+    const unconfirmed = read.map((p) => row(`${paymentWords(p)}, read in ${p.from}`, p.at));
     const who = persons.map((p) => row(`${p.name}. ${p.state?.label ?? ""}. ${(p.more ?? []).slice(-4).join(" / ")}`, p.at));
     // Told under whoever said it, so not again below.
     const theirs = new Set((people ? await someonesIn(c.gtm, c.product) : []).flatMap((p) => p.all.map((s) => s.at)));
     // What's waiting is told above; moving through a statement's own words, then who said it.
     const open = new Set(waiting.map((w) => w.at));
-    const spoken = said.filter((s) => !open.has(s.at) && !theirs.has(s.at)).map((s) => ({ day: s.day ?? "", words: `${s.state ? `${s.state.label}: ` : ""}${s.more?.find((m) => m.startsWith(s.name.replace(/…$/, ""))) ?? s.name}${s.state && s.says ? ` ${s.says}` : ""}${s.open && s.more?.length ? ` ${s.more.at(-1) ?? ""}` : ""}${s.open ? ` ${s.open.url}` : ""}${s.by ? ` (${s.by.name})` : ""}`, at: s.at }));
+    const spoken = said.filter((s) => !open.has(s.at) && !theirs.has(s.at) && !shownRead.has(s.at)).map((s) => ({ day: s.day ?? "", words: `${s.state ? `${s.state.label}: ` : ""}${s.more?.find((m) => m.startsWith(s.name.replace(/…$/, ""))) ?? s.name}${s.state && s.says ? ` ${s.says}` : ""}${s.open && s.more?.length ? ` ${s.more.at(-1) ?? ""}` : ""}${s.open ? ` ${s.open.url}` : ""}${s.by ? ` (${s.by.name})` : ""}`, at: s.at }));
     // Found by a tool or an older client, so never said here.
     const found = [...signals.values()].filter((s) => s.id.startsWith("find-") && !theirs.has(s.at) && (people || !s.person)).map((s) => ({ day: s.day, words: [s.who, s.says, s.words && s.words !== s.says ? `“${s.words}”` : "", `(${s.from})`].filter(Boolean).join(" "), at: s.at }));
     const commits = happened.history.filter((t) => !/^s\d+$/.test(t.id)).slice(0, COMMITS).map((t) => ({ day: t.day, words: t.says, at: addressOf(c.product, "change", t.id) }));
@@ -77,6 +81,7 @@ export const standsKind = (from: { waiting(c: Ctx): Promise<Draft[]>; said(c: Ct
         ...part("Waiting for the person", waits, ROOM.waiting, "waiting"),
         ...part("Rules", offer.rules.map((r) => row(ruleWords(r))), Infinity, "stands"),
         ...part("What came back", money, ROOM.money, "signal"),
+        ...part("Payments read, not confirmed: not money earned until the person or the tool says so", unconfirmed, ROOM.money, "said"),
         ...part("People", who, ROOM.people, "person"),
         ...part("Said and done, newest first", lately, ROOM.lately, "said"),
       ],

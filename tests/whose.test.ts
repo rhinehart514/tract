@@ -137,3 +137,70 @@ describe("a person kept any way", () => {
     expect(b?.was === "refused" ? b.says : "").toContain(a?.was === "kept" ? a.at : "?");
   });
 });
+
+describe("payments as they were read", () => {
+  let gtm: Gtm;
+  let env: Env;
+  let dir: string;
+  beforeAll(async () => {
+    ({ dir } = kitshop());
+    gtm = await createGtm(await memoryStore(), () => Promise.resolve([]));
+    await gtm.truth.register(dir);
+    env = createEnv(gtm);
+  });
+  afterAll(async () => {
+    await gtm.store.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const say = async (s: object) => (await env.say([{ id: newId(), space: P, is: "saw", from: "stripe.csv", ...s }], agent))[0];
+  const stands = async (from = agent) => (await env.look({ at: P, kind: "stands" }, from)).groups[0]?.things[0]?.more?.join("\n") ?? "";
+  const pay = (id: string, o: object = {}) => ({ id, amount: 30, currency: "USD", state: "paid", ...o });
+
+  it("keep their ids, once each at the latest, and are never money earned", async () => {
+    expect(await say({ payments: [pay("cs_1", { who: "Rosa" }), pay("cs_2")] })).toMatchObject({ was: "kept" });
+    expect(await say({ payments: [pay("cs_2", { state: "refunded", refund: "re_2" })] })).toMatchObject({ was: "kept" });
+    const all = await stands();
+    expect(all).toMatch(/Payments read, not confirmed.*\(2\)/);
+    expect(all).toContain("cs_1: $30 paid, Rosa");
+    expect(all).toContain("cs_2: $30 refunded (refund re_2)");
+    expect(all.split("cs_2").length).toBe(2);
+    expect(all).not.toContain("What came back");
+    expect((await gtm.results(P)).outcomes).toEqual([]);
+    expect(JSON.stringify((await env.look({ at: P }, agent)).thing?.values ?? [])).not.toContain("Earned");
+  });
+  it("leave the list once they're confirmed, and come back if they're then refunded", async () => {
+    await gtm.recordOutcome({ product: P, ref: "rosa", kind: "payment", value: 30, currency: "USD", observedAt: "2026-12-01", source: "stripe.csv", sourceRef: "cs_1", createdBy: "you" } as never);
+    expect((await stands()).match(/not confirmed.*\((\d)\)/)?.[1]).toBe("1");
+    await say({ payments: [pay("cs_1", { state: "refunded", refund: "re_1" })] });
+    expect(await stands()).toContain("cs_1: $30 refunded (refund re_1)");
+  });
+  it("show nothing older once the latest reading is one already counted", async () => {
+    const id = "cs_live_a1B2c3";
+    await say({ payments: [pay(id, { state: "failed" })] });
+    expect(await stands()).toContain(`${id}: $30 failed`);
+    await say({ from: "Stripe", payments: [pay(id)] });
+    await gtm.recordOutcome({ product: P, ref: "lars", kind: "payment", value: 30, currency: "USD", observedAt: "2026-12-01", source: "Stripe", sourceRef: id, createdBy: "you" } as never);
+    expect(await stands()).not.toMatch(/a1B2c3: /);
+  });
+  it("take a short id for one payment only where it was read", async () => {
+    await say({ from: "Shop", payments: [pay("1001")] });
+    await say({ from: "PayPal", payments: [pay("1001", { amount: 12 })] });
+    await say({ from: "shop", payments: [pay("1001", { state: "refunded" })] });
+    const all = await stands();
+    for (const x of ["1001: $12 paid", "1001: $30 refunded"]) expect(all).toContain(x);
+    expect(all).not.toContain("1001: $30 paid");
+  });
+  it("tell nobody's name to whoever may not see people, and take no address or day to come", async () => {
+    await say({ payments: [pay("cs_3", { who: "Imre" })] });
+    const blind = { ...agent, people: [] };
+    expect(await stands(blind)).toContain("cs_3");
+    for (const kind of ["stands", "said"]) expect(JSON.stringify(await env.look({ at: P, kind }, blind))).not.toMatch(/Imre|Rosa/);
+    expect(await say({ payments: [pay("cs_4", { who: "a@b.co" })] })).toMatchObject({ was: "refused" });
+    expect(await say({ payments: [pay("cs_4", { day: "2999-01-01" })] })).toMatchObject({ was: "refused" });
+    expect(await say({ payments: [pay("cs_4")], event: { sort: "asked", says: "x" } })).toMatchObject({ was: "refused" });
+  });
+  it("lets a view about nothing in particular be about the product", async () => {
+    const t = (buildTwo(gtm, { cwd: dir }) as unknown as { _registeredTools: Record<string, { handler: (a: unknown, x: unknown) => Promise<{ content: { text: string }[] }>; inputSchema: { parse(v: unknown): unknown } }> })._registeredTools.say;
+    expect((await t?.handler(t.inputSchema.parse({ say: [{ is: "think", id: "t1", says: "Prices don't match" }] }), {}))?.content[0]?.text).toMatch(/^Kept/);
+  });
+});
