@@ -14,6 +14,7 @@ import { GtmError } from "./shared/errors.ts";
 import { MIGRATIONS } from "./shared/schema.ts";
 import { migrate } from "./shared/store.ts";
 import { num, str } from "./shared/sql.ts";
+import { readPath } from "./truth/files.ts";
 
 const FORMAT = "cofork-business/1";
 // Where businesses' files go under the folder a workspace is unpacked in.
@@ -53,7 +54,8 @@ export const pack = async (store: WorkspaceStore, o: { fileOf(product: string): 
     const product = str(p.id as string);
     const path = await o.fileOf(product);
     for (const at of [path, path.replace(/\.tract$/, ".canvas")]) {
-      const text = read(at);
+      // The one in use: a dev build's own copy, when it made one (src/truth/files.ts).
+      const text = read(readPath(at));
       if (text !== null) files.push({ product, name: basename(at), text });
     }
   }

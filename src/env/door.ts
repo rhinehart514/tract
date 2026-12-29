@@ -14,8 +14,8 @@ export const DOOR = "/tract/v0";
 const MOST = 2_000_000;
 
 // `mcp`: the same two verbs for an agent that speaks MCP, at /mcp, as whoever the key is.
-export const createDoor = (env: Env, said: Said, mcp?: (req: Request, from: Speaker) => Promise<Response>) => {
-  const app = new Hono<{ Variables: { from: Speaker } }>();
+export const createDoor = (env: Env, said: Said, mcp?: (req: Request, from: Speaker, still: () => Promise<Speaker>) => Promise<Response>) => {
+  const app = new Hono<{ Variables: { from: Speaker; still: () => Promise<Speaker> } }>();
   app.onError((e, c) => {
     if (e instanceof GtmError) return c.json({ code: e.code, says: e.message }, e.status as 400);
     return c.json({ code: "internal", says: "Something went wrong in Tract. Try again.", detail: e.message.slice(0, 500) }, 500);
@@ -28,6 +28,12 @@ export const createDoor = (env: Env, said: Said, mcp?: (req: Request, from: Spea
     const from = await said.speaker(token);
     if (!from) return c.json({ code: "no_key", says: token ? "This key isn't one of ours, or it has been ended." : "A key goes with every request: Authorization: Bearer <key>. A person makes one with `tract key add <name>`." }, 401);
     c.set("from", from);
+    // Asked again by whatever goes on answering after this has begun: a stream, a look that waits.
+    c.set("still", async () => {
+      const now = await said.speaker(token);
+      if (!now) throw new GtmError(ENDED.says, 401, ENDED.code);
+      return now;
+    });
     if (Number(c.req.header("content-length") ?? 0) > MOST) return c.json({ code: "invalid", says: "That's too much at once: 2 MB at most." }, 413);
     await next();
     // A look can wait a while for something to change. Ended meanwhile, the key gets none of it.
@@ -51,7 +57,7 @@ export const createDoor = (env: Env, said: Said, mcp?: (req: Request, from: Spea
   if (mcp) app.all("/mcp", async (c) => {
     // A person's key signs answers, and an agent never holds one.
     if (c.get("from").who.is === "person") return c.json({ code: "not_allowed", says: "This is a person's key. An agent needs one of its own." }, 403);
-    return mcp(c.req.raw, c.get("from"));
+    return mcp(c.req.raw, c.get("from"), c.get("still"));
   });
   app.all("*", (c) => c.json({ code: "not_found", says: "There are two verbs: POST look and POST say." }, 404));
   return app;

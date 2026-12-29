@@ -209,6 +209,25 @@ describe("agents, from anywhere", () => {
     expect(r.text).not.toContain("Something new");
     expect((await list()).find((x) => x.name === "Short stay")).toMatchObject({ endedAt: expect.any(String) as string });
   }, 30_000);
+  it("lose a stream and a waiting look over MCP with it", async () => {
+    const key = await access(ann, "Streamer", null);
+    const abort = new AbortController();
+    const post = (id: number, method: string, params: Record<string, unknown>) => fetch(`${origin}/w/${a}/mcp`, { method: "POST", signal: abort.signal, headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });
+    const q = { at: "candle-shop", kind: "said" };
+    const v = (await look(a, key, q)).json.version;
+    const stream = await post(1, "events/stream", { name: "work.ready", heartbeatMs: 1000 });
+    const waited = post(2, "tools/call", { name: "look", arguments: { ...q, unless: v, wait: 20 } }).then((r) => r.text());
+    await new Promise((r) => setTimeout(r, 500));
+    const mine = ((await call("GET", "/workspace/access", { cookie: ann })).json.access as { key: string; name: string }[]).find((x) => x.name === "Streamer");
+    await call("POST", `/workspace/access/${mine?.key ?? ""}/end`, { cookie: ann, body: {} });
+    await say(a, annKey, { id: "after-end", space: "candle-shop", is: "think", about: "candle-shop", says: "Only for those let in" });
+    expect(await waited).not.toContain("Only for those let in");
+    // It was open, and closes by itself: nobody has to hang up.
+    const told = await stream.text();
+    expect(told).toContain("notifications/events/active");
+    expect(told).toContain("ended");
+    abort.abort();
+  }, 30_000);
   it("leave a trail of what they read and said", async () => {
     const access = (await call("GET", "/workspace/access", { cookie: ann })).json.access as { key: string; name: string }[];
     const far = access.find((x) => x.name === "Far agent")?.key ?? "";
