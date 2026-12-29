@@ -11,11 +11,11 @@ import { SMALLEST_RUN_USD } from "../canvas/budget.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { BUDGETS_USD, doing } from "../canvas/runner.ts";
 import { noteJob } from "../canvas/schedule.ts";
-import { daysFrom, localDay } from "../core/dates.ts";
+import { addDays, daysFrom, localDay, shortDay } from "../core/dates.ts";
 import { boxAt, next, outs, readFlow, ruleOf, setOff, walk, type Box, type Facts, type Flow, type Link, type Next, type Walker } from "../core/flow.ts";
 import { atMs, type OutcomeKind } from "../core/outcomes.ts";
 import { announces, startsFrom } from "../core/growth.ts";
-import { isResult, sortOf, type Cost } from "../core/signals.ts";
+import { isClock, isResult, sortOf, type Cost } from "../core/signals.ts";
 import { wakeAsk, wakeHead, wakeOf } from "../core/wakes.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { addressOf, newId } from "../protocol/client.ts";
@@ -319,6 +319,19 @@ const callOff = async (p: Pass, w: Wake): Promise<void> => {
 
 // ---- what happened
 
+// The clock, for flows that go by it: a day begins at 6 in the morning here and a week on Monday. The one
+// that's going counts for a flow turned on in the middle of it, so watching something starts with a look.
+const DAWN = 6 * HOUR;
+export const ticks = (product: string, now: number, starts: Set<string>): Sig[] => {
+  const day = localDay(now - DAWN);
+  const monday = addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+  return [...starts].filter(isClock).map((sort) => {
+    const on = sort === "week" ? monday : day;
+    const id = `tick-${sort}-${on}`;
+    return { id, at: addressOf(product, "signal", id), sort, name: `${sort === "week" ? "Week of" : "The morning of"} ${shortDay(on)}`, says: "", words: "", day: on, recordedAt: `${on} 06:00:00`, url: null, who: null, ref: null, about: null, facts: { sort }, from: "Tract", by: TRACT.who, proven: "confirmed", person: false };
+  });
+};
+
 const COST: Record<Cost, number> = { money: 0, words: 1, click: 2, number: 3 };
 // New signals for every flow that's on, inside its day's limit. A signal goes through a flow once.
 const intake = async (p: Pass, flows: FlowRead[], sigs: Sig[]): Promise<void> => {
@@ -335,7 +348,7 @@ const intake = async (p: Pass, flows: FlowRead[], sigs: Sig[]): Promise<void> =>
         // What this flow's own link brought back is about the one that's already in it.
         const ours = s.ref === null ? null : itemOfRef(s.ref);
         // Too old to matter isn't acted on, however late it's read.
-        return box && !had.has(s.id) && atMs(s.recordedAt) >= since && daysFrom(s.day, p.today) <= sortOf(s.sort).fresh ? [{ s, box, ours }] : [];
+        return box && !had.has(s.id) && (isClock(s.sort) || atMs(s.recordedAt) >= since) && daysFrom(s.day, p.today) <= sortOf(s.sort).fresh ? [{ s, box, ours }] : [];
       })
       // What cost the sender most goes first, then whatever has waited longest.
       .sort((a, b) => COST[sortOf(a.s.sort).cost] - COST[sortOf(b.s.sort).cost] || a.s.recordedAt.localeCompare(b.s.recordedAt));
@@ -461,7 +474,9 @@ const startOne = async (p: Pass): Promise<void> => {
       return;
     }
     const open = opensUp(item, (await signalsOf(p.gtm, p.product)).get(item.signal));
-    const instruction = wakeAsk({ open, sent: (item.walker.posted ?? []).map((x) => x.words), space: p.product, wake: addressOf(p.product, "wake", String(w.id)), flow: on.f.name, who: box.title, work: w.ask, signal: item.name, words: typeof item.walker.facts.said === "string" ? item.walker.facts.said : "" });
+    // What it said the last time this box ran, so "what changed since" has something to go by.
+    const past = isClock(item.sort) ? (await p.gtm.flows.wakes(p.product, { flow: w.flow, state: ["back"] })).filter((x) => x.box === w.box && x.id < w.id && x.back && !x.back.failed).at(-1)?.back?.says : undefined;
+    const instruction = wakeAsk({ ...(past ? { past } : {}), open, sent: (item.walker.posted ?? []).map((x) => x.words), space: p.product, wake: addressOf(p.product, "wake", String(w.id)), flow: on.f.name, who: box.title, work: w.ask, signal: item.name, words: typeof item.walker.facts.said === "string" ? item.walker.facts.said : "" });
     const job = "job" in w.ask ? w.ask.job : "say which way it goes";
     // Filed and taken together, with the money counted as it's taken: all of it or none.
     const taken = await p.gtm.store
@@ -545,7 +560,7 @@ const passOne = async (p: Pass, flows: FlowRead[]): Promise<void> => {
     // Since the oldest turn-on or the oldest still on the way, whichever is earlier.
     const [since] = [...on.map((f) => f.on?.at ?? ""), ...live.map((i) => i.startedAt)].sort((a, b) => atMs(a) - atMs(b));
     const starts = new Set(on.flatMap((f) => ((d) => (d ? startsFrom(d).flatMap((b) => (b.sort ? [b.sort.toLowerCase()] : [])) : []))(drawing(f.on?.text ?? ""))));
-    const sigs = await readSignals(p.gtm, p.product, { ...(since ? { since } : {}), today: p.today, starts });
+    const sigs = [...ticks(p.product, p.now, starts), ...(await readSignals(p.gtm, p.product, { ...(since ? { since } : {}), today: p.today, starts }))];
     await intake(p, on, sigs);
     for (const id of await dueNow(p, on, sigs)) await moveOn(p, id, sigs);
   }

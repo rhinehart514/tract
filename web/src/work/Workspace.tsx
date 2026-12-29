@@ -26,7 +26,7 @@ import { ActForm, needsWords } from "./ActForm";
 import { ask, madeAt, press, why } from "./ask";
 import { Bar, type Armed, type BarHandle, type Chip, type Done } from "./Bar";
 import { Card, HEAD, type CardHandlers } from "./Card";
-import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap, type Box } from "./grid";
+import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap, type Box, needOf } from "./grid";
 import { Inspector, type Working } from "./Inspector";
 import { KINDS, VERB_IDS, VERBS, type Command, type VerbId } from "./intent";
 import { keepWorkspace } from "./last";
@@ -37,6 +37,8 @@ import { pickKey, type Picked } from "./types";
 import { canOf, fitted, useActs, type Act } from "./useActs";
 import { dataOf, useWorkspace } from "./useWorkspace";
 
+// The words as they were on screen when these were written over them.
+const overOf = (patch: Record<string, unknown>, s: Surface | undefined): { over?: string } => (typeof patch.text === "string" && s?.text !== undefined ? { over: s.text } : {});
 const goTo = (hash: string): void => void (window.location.hash = hash);
 const NONE: Thing[] = [];
 const INSPECTOR = "tract:inspector";
@@ -82,6 +84,7 @@ const commandsOf = (space: string): Command[] => [
   { id: "everything", label: "Go to everything" },
   { id: "map", label: "Open the map" },
   { id: "start", label: "Start a business" },
+  { id: "bring", label: "Bring in a business you have" },
   { id: "settings", label: "Settings" },
   { id: "rail", label: "Show or hide the rail" },
   { id: "inspector", label: "Show or hide the inspector" },
@@ -218,13 +221,17 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [full, setFull] = useState<string | null>(null);
   const [scroll, setScroll] = useState(0);
+  const holds = useMemo(() => new Map(groups.map((g) => [g.kind, g.total || g.things.length])), [groups]);
+  const needs = useMemo(() => new Map((view?.surfaces ?? []).flatMap((s) => ((n) => (n === null ? [] : [[s.id, n] as const]))(needOf(s, holds.get(s.id) ?? 0)))), [view, holds]);
   const surfaces = useMemo(() => {
     let s: (Surface & { long?: true })[] = view?.surfaces ?? [];
+    // Before anybody has arranged a business's own, only what has something in it is there.
+    if (view?.n === 0) s = s.filter((x) => holds.get(x.id));
     if (order) s = moved(s, order.id, order.after);
     if (sizing) s = s.map((x) => (x.id === sizing.id ? { ...x, w: sizing.w, h: sizing.h } : x));
     return s;
-  }, [view, order, sizing]);
-  const laid = useMemo(() => boxes(surfaces, size.w || 1, across), [surfaces, size.w, across]);
+  }, [view, order, sizing, holds]);
+  const laid = useMemo(() => boxes(surfaces, size.w || 1, across, needs), [surfaces, size.w, across, needs]);
   const [glide, setGlide] = useState(false);
   const placed = size.w > 0 && surfaces.length > 0;
   useEffect(() => {
@@ -278,7 +285,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
           busy: w.state?.id === "running",
           says: w.says,
           // Holding it, going on and stopping are done from here; the rest is on the run itself.
-          can: (w.can ?? []).filter((c) => ["pause", "resume", "stop"].includes(c.act)),
+          can: (w.can ?? []).filter((c) => ["pause", "resume-run", "stop"].includes(c.act)),
         })),
     [work, wsAt],
   );
@@ -463,6 +470,11 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     if (d.is === "command") {
       if (d.id === "inspector") return showInspector(!inspecting);
       if (d.id === "keys") return setHelp(true);
+      if (d.id === "bring") {
+        const act = of("bring-in");
+        if (act) setForm({ act, on: "~" });
+        return;
+      }
       goCommand(space, d.id, shell);
       return;
     }
@@ -630,7 +642,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
         live.current.pick(p);
         setPinned((x) => (x === false ? null : x));
       },
-      change: (s, patch, o) => live.current.ws.arrange([{ set: { ...patch, id: s } }], o?.key === undefined ? undefined : `${s}:${o.key}`),
+      change: (s, patch, o) => live.current.ws.arrange([{ set: { ...patch, id: s }, ...overOf(patch, live.current.view?.surfaces.find((x) => x.id === s)) }], o?.key === undefined ? undefined : `${s}:${o.key}`),
       arrange: (ops) => live.current.ws.arrange(ops),
       // A surface's asking is never its own yes: what needs one is read by a person first.
       ask: async (act, on, input) => {
@@ -765,7 +777,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
             {view?.goal && <span className="ml-2 min-w-0 truncate text-foreground/70 max-md:hidden">{view.goal}</span>}
           </nav>
           {agents.length > 0 && (
-            <ul aria-label="Agents here" className="flex min-w-0 shrink gap-1">
+            <ul aria-label="Agents here" className="flex min-w-0 shrink gap-1 max-sm:hidden">
               {agents.slice(0, 3).map((a) => (
                 <li key={a} className={cn("max-w-40 truncate rounded-full rounded-bl-none px-2 py-0.5 text-xs text-primary-foreground", /claude/i.test(a) ? "bg-claude" : "bg-(--agent-1)")}>{a}</li>
               ))}
@@ -839,7 +851,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
               })}
             </div>
           )}
-          {view && view.surfaces.length === 0 && (
+          {view && surfaces.length === 0 && (
             <ul aria-label="Start with" className="absolute inset-x-0 top-1/3 mx-auto w-full max-w-sm px-4">
               {STARTING.map((s) => (
                 <li key={s.label}>
@@ -854,7 +866,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
           <Bar ref={bar} space={space} chips={chips} armed={armed} onDisarm={() => setArmed(null)} acts={acts} commands={commandsOf(space)} businesses={businesses.filter((b) => b.at !== space)} picked={picks.size} first={false} busy={busy} onDo={onDo} onEscape={() => setPicks(new Map())}>
             {form ? (
               <div className="mb-2">
-                <ActForm key={`${form.act.id} ${form.on}`} act={form.act} about={`About ${nameOf(form.on)}`} busy={busy} onClose={() => setForm(null)} onSend={(input) => {
+                <ActForm key={`${form.act.id} ${form.on}`} act={form.act} about={form.on === "~" ? "A repo on GitHub, a folder on this computer, or a website" : `About ${nameOf(form.on)}`} busy={busy} onClose={() => setForm(null)} onSend={(input) => {
                   setForm(null);
                   // The form showed what it does beside the button: pressing it is the yes.
                   void run(form.act.label, () => press({ space: partsOfAddress(form.on).space, act: form.act.id, on: form.on, input }));

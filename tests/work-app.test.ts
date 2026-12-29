@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { firstWorkspace, type Op, type Workspace } from "../src/core/workspace.ts";
 import { addressIn, hashOf, workspaceIn } from "../web/src/now/where.ts";
-import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap } from "../web/src/work/grid.ts";
+import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap, needOf } from "../web/src/work/grid.ts";
 import { read, verbIn, VERB_IDS, workspaceIn as workspaceSaid, type Context, type VerbId } from "../web/src/work/intent.ts";
 import { changed, touched, when } from "../web/src/work/presence.ts";
 import { createSync, joinOps, mergePatch, replay, RETRY, SETTLE, type Wire } from "../web/src/work/sync.ts";
@@ -67,7 +67,7 @@ describe("changes before the server has them", () => {
 
   it("passes over what somebody else has since taken away", () => {
     const w = replay(base(), [{ id: "a", ops: [{ set: { id: "gone", name: "x" } }, { drop: "work" }], holding: false, sent: false }]);
-    expect(ids(w)).toEqual(["ideas", "waiting", "loops"]);
+    expect(ids(w)).toEqual(["ideas", "waiting", "loops", "numbers"]);
   });
 
   it("makes one change of a gesture", async () => {
@@ -144,12 +144,19 @@ describe("a hand on a card", () => {
     expect(snap(ideas, 1200, 12)).toEqual({ w: 8, h: 7 });
     expect(snap({ w: ideas.w + 100, h: ideas.h + 100 }, 1200, 12)).toEqual({ w: 9, h: 8 });
   });
+  it("gives an empty list a line's room, and never more than a few rows", () => {
+    const list = { id: "l", shows: "list", name: "L" } as const;
+    expect([needOf(list, 0), needOf(list, 1), needOf(list, 200)]).toEqual([2, 2, 5]);
+    expect(needOf({ ...list, shows: "document" }, 0)).toBeNull();
+    // A height somebody chose stands.
+    expect(boxes([{ ...list, h: 9 }], 1200, 12, new Map([["l", 2]])).boxes[0]?.h).toBe(9 * 98 - 14);
+  });
   it("goes before or after the card under it", () => {
     const [ideas, waiting] = all as [(typeof all)[number], (typeof all)[number]];
     expect(dropAt(all, "waiting", { x: ideas.x + 10, y: ideas.y + 10 })?.after).toBeNull();
     expect(dropAt(all, "ideas", { x: waiting.x + waiting.w - 5, y: waiting.y + 5 })?.after).toBe("waiting");
     expect(dropAt(all, "ideas", { x: -500, y: 10 })).toBeUndefined();
-    expect(dropAt(all, "ideas", { x: 10, y: 5000 })?.after).toBe("loops");
+    expect(dropAt(all, "ideas", { x: 10, y: 5000 })?.after).toBe("numbers");
     const list = base().surfaces;
     expect(moved(list, "loops", null).map((s) => s.id)[0]).toBe("loops");
     expect(afterOf(list, "waiting")).toBe("ideas");

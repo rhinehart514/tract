@@ -22,7 +22,7 @@ export const isVerb = (s: string): s is Verb => Object.hasOwn(VERBS, s);
 
 // All a run like this may say. None of it approves, sends, spends or turns anything on: the ones that
 // need a yes wait for one, exactly as if any other agent had asked.
-export const WORK_SAYS = ["workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with"];
+export const WORK_SAYS = ["workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse"];
 export const workOf = (instruction: string): { says: string[]; into: string } | null => {
   const m = /^\[tract:work\] into (\S+)/.exec(instruction);
   return m?.[1] ? { says: WORK_SAYS, into: m[1] } : null;
@@ -78,16 +78,16 @@ export const takenBrief = (o: { at: string; instruction: string; steps: string[]
 
 export const surfaceHelp = `A workspace is surfaces, changed with the act "arrange" on its address: { ops: [...] }.
 Ops: { put: surface, after?: id } adds one or replaces the one with that id. { set: { id, ...only what changes } }: lists of things with ids are matched by id ({ id, gone: true } takes one out), null takes a field away. { move: id, after }. { drop: id }. { call: { name, goal } }.
-Every surface: id, shows, name, and maybe says (why it's here, one line), w (of 12 across), h (rows), at (addresses it shows) and look ({ kind, space?, text?, where?, order?, limit? }: read live).
+Every surface: id, shows, name, and maybe says (why it's here, one line), w (of 12 across: leave w and h out and it fits itself in, or make each row add up to 12 and share one h), h (rows), at (addresses it shows) and look ({ kind, space?, text?, where?, order?, limit? }: read live).
 shows is one of: ${Object.entries(SHOWS).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(", ")}.
 - canvas: at or look, notes [{ id, says }], lines [{ id, a, b, says? }] between addresses or notes, place { "address or note id": [x, y] } in pixels (a card is about 240 by 110; leave it out and it's laid out).
-- document: text, in Markdown. An address in [[double brackets]] shows as that thing.
+- document: text, in Markdown. An address in [[double brackets]] shows as that thing. To change text somebody may be writing in, send the words you read beside it: { set: { id, text }, over: "the text as you read it" }, and both changes are kept.
 - compare: at for things Tract has and options [{ id, name, url? }] for others; rows [{ id, name, good?: "up"|"down", unit? }]; cells { "option.row": { value, why?, url? } } (for a thing in at, option is its address); pick.
 - model: model { months, inputs [{ id, name, value, min, max, unit?, from? }], outputs [{ id, name, is, unit?, start? }], goal? { out, at, under? }, cases? [{ id, name, set }] }. A formula has + - * / ^, comparisons, min, max, round, floor, ceil, abs, sqrt, if(test, a, b), month, and was.x for x the month before. Ids are letters, numbers and _.
 - preview: html (one self-contained page), or url, or at one piece of copy.
 - run: look { kind: "work" }. proof: at one thing. loop: at one flow.
 - list: look, and as: rows, cards or chart.
-- made: html you wrote for this, when nothing above does. It runs alone, with no network. It reads through the MCP Apps bridge (tools/call "look", only what \`reads\` lists) and keeps its own state in \`keeps\`.
+- made: html you wrote for this, when nothing above does. It runs alone, with no network. List what it may read in \`reads\`. In the page: \`await tract.ready()\`, then \`await tract.look({ kind })\` gives the things (only what \`reads\` covers), \`tract.keep({ ... })\` saves its own state for everyone and \`tract.kept\` is what was saved, \`tract.ask(act, on, input)\` asks for any act (the person sees it and says yes), and \`tract.on("kept", f)\` runs f when that changes. It's also an ordinary MCP App, so one written for another client runs.
 Never copy into a surface what an address can show. Few words: a name, a number, a line.`;
 
 export const workAsk = (o: { verb: Verb; into: string; space: string; words: string; on: string[] }): string =>

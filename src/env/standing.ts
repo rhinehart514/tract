@@ -24,6 +24,9 @@ export const standingFor = async (said: Said, from: Speaker, space: string, act:
     if (k.s.act !== "allow" || s.order < stopped) continue;
     const a = AllowIn.safeParse(k.s.input);
     if (!a.success || a.data.act !== act || (k.by.is === "agent" && k.key !== from.key)) continue;
+    const only = Object.entries(a.data.only ?? {});
+    // One that names what it's for says nothing about the rest. One given before that had to be named covers nothing.
+    if (only.some(([k2, v]) => input[k2] !== v) || (act === "do-with" && !(a.data.only?.capability && a.data.only.tool))) continue;
     // A pack put in again since then may mean something else by it.
     if (pack && ((await said.settledBy([pack.want])).get(pack.want)?.order ?? 0) > s.order) return null;
     // The latest one for this agent is the one that holds: a tighter limit replaces a looser one.

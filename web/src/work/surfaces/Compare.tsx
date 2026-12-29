@@ -25,7 +25,7 @@ export function Compare(p: SurfaceProps) {
   const t = tableOf(p.surface, p.things);
   const narrow = p.width < 520;
   const head = narrow ? Math.round(Math.min(150, p.width * 0.36)) : 168;
-  const col = narrow ? p.width - head : Math.max(168, Math.min(280, Math.floor((p.width - head - 44) / Math.max(1, t.cols.length))));
+  const col = narrow ? Math.floor((p.width - head) / Math.max(1, Math.min(t.cols.length, Math.floor((p.width - head) / 104)))) : Math.max(168, Math.min(280, Math.floor((p.width - head - 44) / Math.max(1, t.cols.length))));
   const same = t.cols.length > 1 ? t.rows.filter((r) => allSame(t, r)) : [];
   const rows = differ ? t.rows.filter((r) => !same.includes(r)) : t.rows;
   const blanks = rows.flatMap((r) => t.cols.filter((c) => !t.cell(c, r.id)).map((c) => ({ r, c })));

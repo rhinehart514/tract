@@ -17,6 +17,15 @@ export function useVersions(at: string, v: Version | null): Version | null {
   return before === null ? null : (JSON.parse(before) as Version);
 }
 
+// An address inside this computer or this house: opening one can do something there, so an agent putting
+// it here isn't enough. A person says to show it.
+export const inside = (url: string): boolean => {
+  const h = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return !h.includes(".") || /^(127|10|0)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || /\.(local|localhost|internal|lan|home|arpa)$/.test(h);
+};
+// Said yes to since the page was opened.
+export const shownInside = new Set<string>();
+
 // Only the web, and never Tract's own page: framed with its own origin, that would be the app inside itself.
 export const framable = (url: string, app: { hostname: string; port: string }): string | null => {
   let u: URL;

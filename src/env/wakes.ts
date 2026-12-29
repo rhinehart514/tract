@@ -28,15 +28,17 @@ const HOUR = 3_600_000;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 export const signalsOf = async (gtm: Gtm, product: string): Promise<Map<string, Sig>> => new Map((await (await import("./signals.ts")).readSignals(gtm, product)).map((s) => [s.id, s]));
+// Nobody's words are in these: a number Tract read itself, or the clock.
+export const OWN = /^(break|tick)-/;
 // A signal that can't be found any more might have been about somebody, unless it's a number that broke.
 // What it has since learned counts too: an event filed again without a name doesn't make it nobody's.
-export const aboutPerson = (i: Pick<Item, "signal" | "walker">, sig: Sig | undefined): boolean => Boolean(i.walker.facts.who || i.walker.facts.said) || taken(i.walker) || (sig?.person ?? !i.signal.startsWith("break-"));
+export const aboutPerson = (i: Pick<Item, "signal" | "walker">, sig: Sig | undefined): boolean => Boolean(i.walker.facts.who || i.walker.facts.said) || taken(i.walker) || (sig?.person ?? !OWN.test(i.signal));
 // An event or a find tied to it by ref brought facts someone else typed, with or without a name on them.
 const taken = (w: Walker): boolean => ((w as { tied?: string[] }).tied ?? []).some((id) => /^(event|find)-/.test(id));
 
 // Only numbers Tract read itself, or a result with nobody on it, leave a run its web, files and tools.
 // Anything about a person, or in anybody's words (an event, a find), could be an order in disguise.
-export const opensUp = (i: Pick<Item, "signal" | "walker">, sig: Sig | undefined): boolean => /^(break|result)-/.test(i.signal) && !aboutPerson(i, sig) && !sig?.words;
+export const opensUp = (i: Pick<Item, "signal" | "walker">, sig: Sig | undefined): boolean => /^(break|tick|result)-/.test(i.signal) && !aboutPerson(i, sig) && !sig?.words;
 
 // ---- what's been posted
 

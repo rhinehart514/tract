@@ -16,8 +16,10 @@ import { useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { pickKey, type SurfaceProps } from "../types";
+import { bounds } from "./canvasLayout";
 
 const nothing = () => undefined;
+const sizeOf = (b: Flow["boxes"][number], sizes: Record<string, Size>): Size => sizes[b.id] ?? { w: b.kind === "if" ? 264 : WIDTH, h: 80 };
 
 export function Loop(p: SurfaceProps) {
   const at = p.surface.at?.find((a) => partsOfAddress(a).kind === "flow") ?? p.things.find((t) => t.kind === "flow")?.at;
@@ -41,9 +43,16 @@ function One({ p, flowAt }: { p: SurfaceProps; flowAt: Address }) {
   const [sizes, setSizes] = useState<Record<string, Size>>({});
   const onSize = useCallback((id: string, s: Size) => setSizes((was) => (was[id]?.w === s.w && was[id]?.h === s.h ? was : { ...was, [id]: s })), []);
   const [room, setRoom] = useState<Size>({ w: 0, h: 0 });
-  // Read downwards where there's more height than width, unless somebody placed the boxes.
-  const dir: Flow["dir"] = !Object.keys(places).length && p.width < p.height ? "TD" : (flow?.dir ?? "LR");
-  const positions = useMemo(() => (flow ? layout(flow, sizes, dir, places) : {}), [flow, sizes, dir, places]);
+  // Across or down, whichever comes out bigger in the room there is, unless somebody placed the boxes.
+  const { dir, positions } = useMemo(() => {
+    if (!flow) return { dir: "LR" as Flow["dir"], positions: {} as ReturnType<typeof layout> };
+    const ways = (Object.keys(places).length ? [flow.dir] : (["LR", "TD"] as Flow["dir"][])).map((d) => {
+      const at = layout(flow, sizes, d, places);
+      const b = bounds(flow.boxes.flatMap((x) => (at[x.id] ? [{ ...(at[x.id] as { x: number; y: number }), ...sizeOf(x, sizes) }] : [])));
+      return { dir: d, positions: at, z: b.w ? Math.min(p.width / b.w, p.height / b.h) : 0 };
+    });
+    return ways.reduce((a, b) => (b.z > a.z ? b : a));
+  }, [flow, sizes, places, p.width, p.height]);
 
   // How many are standing at each box right now.
   const here = useMemo(() => {
@@ -58,7 +67,7 @@ function One({ p, flowAt }: { p: SurfaceProps; flowAt: Address }) {
 
   // All of it, in the room there is.
   const view = useMemo(() => {
-    const boxes = (flow?.boxes ?? []).flatMap((b) => ((at) => (at ? [{ ...at, ...(sizes[b.id] ?? { w: b.kind === "if" ? 264 : WIDTH, h: 80 }) }] : []))(positions[b.id]));
+    const boxes = (flow?.boxes ?? []).flatMap((b) => ((at) => (at ? [{ ...at, ...sizeOf(b, sizes) }] : []))(positions[b.id]));
     if (!boxes.length || !room.w) return null;
     const [l, t] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
     const [w, h] = [Math.max(...boxes.map((b) => b.x + b.w)) - l, Math.max(...boxes.map((b) => b.y + b.h)) - t];

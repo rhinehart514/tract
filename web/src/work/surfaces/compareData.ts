@@ -50,10 +50,10 @@ export const tableOf = (surface: Pick<Surface, "options" | "rows" | "cells">, th
       if (was) was.n++;
       else derived.set(id, { id, name: v.label, n: 1, from: v.id, ...(v.unit ? { unit: v.unit } : {}) });
     }
-  const things2 = cols.filter((c) => c.thing).length;
   const own = surface.rows ?? [];
   const rows: Row[] = own.map((r) => ({ ...derivedRow(derived.get(r.id)), ...r }));
-  for (const [id, r] of derived) if (!own.some((x) => x.id === id) && (things2 < 2 || r.n >= 2) && rows.length < 60) rows.push(derivedRow(r) as Row);
+  // What one thing says about itself is no comparison beside options that say nothing.
+  for (const [id, r] of derived) if (!own.some((x) => x.id === id) && (cols.length < 2 || r.n >= 2) && rows.length < 60) rows.push(derivedRow(r) as Row);
 
   const cell = (col: Col, row: string): Said | null => {
     const written = surface.cells?.[`${col.id}.${row}`] ?? (col.at ? surface.cells?.[`${col.at}.${row}`] : undefined);

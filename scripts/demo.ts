@@ -49,6 +49,7 @@ const { createEnv } = await import("../src/env/index.ts");
 const { addDays, localDay } = await import("../src/core/dates.ts");
 const { newId } = await import("../src/protocol/client.ts");
 const { makeKey, signAnswer } = await import("../src/protocol/sign.ts");
+const { fillWorkspace } = await import("./demo-workspace.ts");
 const { connectStore, stopHost } = await import("../src/shared/storehost.ts");
 type Speaker = import("../src/env/said.ts").Speaker;
 type Item = import("../src/env/flowstore.ts").Item;
@@ -323,6 +324,7 @@ for (const b of BUSINESSES) {
   asks += (await waiting(b.id)).filter((t) => t.waits && t.asks?.act === "go-on").length;
 }
 console.log(`${BUSINESSES.length} made-up businesses, ${plans.size} loops, ${people} people, ${asks} yeses, ${posts} to post.`);
+await fillWorkspace(want, async (at, kind) => (await tract.look({ at, kind }, person)).groups[0]?.things.map((t) => t.at) ?? [], yes, bot, person);
 await gtm.close();
 await stopHost(env.TRACT_STORE);
 
@@ -337,4 +339,5 @@ mkdirSync(empty);
 const server = spawn(process.execPath, [join(app, "bin/tract.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => server.kill());
 server.on("exit", (code) => process.exit(code ?? 0));
+console.log(`A workspace: http://127.0.0.1:${port}/#/in/demo-bakery?at=workspace%2Ffive-thousand-a-month`);
 console.log(`The map: http://127.0.0.1:${port}/#/map (Ctrl-C to stop; the folder is ${root})`);

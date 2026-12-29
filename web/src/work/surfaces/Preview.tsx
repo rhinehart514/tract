@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { pickKey, type SurfaceProps } from "../types";
 import { useHtml } from "./Made";
 import { Locked } from "./Made.Locked";
-import { framable, useVersions, type Version } from "./Preview.data";
+import { framable, inside, shownInside, useVersions, type Version } from "./Preview.data";
 
 const WIDE = 1280;
 const PHONE = 390;
@@ -31,6 +31,7 @@ export function Preview(p: SurfaceProps) {
   const [old, setOld] = useState(false);
   const [size, setSize] = useState<"desk" | "phone" | null>(null);
   const [point, setPoint] = useState(false);
+  const [okay, setOkay] = useState(false);
   const shown = old && before ? before : version;
 
   const isPhone = (size ?? (width < 520 ? "phone" : "desk")) === "phone";
@@ -113,6 +114,11 @@ export function Preview(p: SurfaceProps) {
             <div className="origin-top-left" style={{ width: inner.w, height: inner.h, transform: `scale(${scale})` }}>
               {"html" in shown ? (
                 <Locked key={old ? "before" : "now"} html={shown.html} title={`${surface.name}, a preview`} bare point={point && !old} picked={parts} onPointed={onPointed} onPointDone={done} width={inner.w} height={inner.h} />
+              ) : site && inside(site) && !okay && !shownInside.has(site) ? (
+                <div className="flex flex-col items-start gap-3 p-4">
+                  <p className="text-sm text-foreground">This one is on your own network.</p>
+                  <Button size="sm" variant="secondary" className="pointer-coarse:min-h-11" onClick={() => { shownInside.add(site); setOkay(true); }}>Show it</Button>
+                </div>
               ) : site ? (
                 // A real site needs its own origin to work; it isn't Tract's, and it can't move this page.
                 <iframe src={site} title={`${surface.name}, the live site`} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" style={{ width: inner.w, height: inner.h, border: 0, display: "block" }} />
@@ -122,7 +128,7 @@ export function Preview(p: SurfaceProps) {
             </div>
           </div>
         )}
-        {"url" in shown && site && (
+        {"url" in shown && site && !(inside(site) && !okay && !shownInside.has(site)) && (
           // Whether a site refuses to be framed can't be read from outside it, so the way out is always here.
           <a href={site} target="_blank" rel="noreferrer noopener" className="absolute right-2 bottom-2 rounded-full bg-background px-3 py-1.5 text-xs shadow-float ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-selection">
             Blank? Open it

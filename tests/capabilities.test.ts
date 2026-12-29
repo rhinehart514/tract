@@ -198,7 +198,11 @@ describe("connecting a server", () => {
     lies = false;
   });
   it("lets a person allow it ahead, within limits", async () => {
-    await yes(await want("allow", { act: "do-with", times: 1, per: "day", until: "2099-01-01" }));
+    // Never everything that's connected at once: which one, and which of its tools.
+    expect(await want("allow", { act: "do-with", times: 1, per: "day", until: "2099-01-01" })).toMatchObject({ was: "refused" });
+    await yes(await want("allow", { act: "do-with", times: 5, per: "day", until: "2099-01-01", only: { capability: "items", tool: "search_items" } }));
+    expect((await want("do-with", { capability: "items", tool: "delete_items" })).was).toBe("waiting");
+    await yes(await want("allow", { act: "do-with", times: 1, per: "day", until: "2099-01-01", only: { capability: "items", tool: "delete_items" } }));
     expect((await want("do-with", { capability: "items", tool: "delete_items" })).was).toBe("done");
     expect((await want("do-with", { capability: "items", tool: "delete_items" })).was).toBe("waiting");
   });

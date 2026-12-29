@@ -75,7 +75,7 @@ export const createWorkStore = (db: Sql) => {
       db.tx(async () => {
         const w = await read(space, id);
         const r = n === undefined
-          ? await db.one("select * from env_workspace_changes where space = ? and id = ? and key = ? and undone_by is null and undoes is null and n > 1 order by n desc limit 1", space, id, who.key)
+          ? await db.one("select * from env_workspace_changes where space = ? and id = ? and key = ? and undone_by is null and undoes is null and back <> '[]' order by n desc limit 1", space, id, who.key)
           : await db.one("select * from env_workspace_changes where space = ? and id = ? and n = ?", space, id, n);
         const back = r ? (JSON.parse(str(r.back)) as Op[]) : [];
         if (!w || !r || !back.length) throw new GtmError("There's nothing of yours to undo here.", 404, "not_found");

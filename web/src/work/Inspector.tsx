@@ -77,12 +77,14 @@ export function Inspector({ picks, verbs, onVerb, onDrop, onAct, onAskAbout, wor
                     <li key={w.at} className="flex items-start gap-2 py-1.5">
                       <Shape tone="wait" className="mt-1" />
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-sm wrap-anywhere text-foreground">{w.name}</p>
+                        <p className="line-clamp-3 text-sm wrap-anywhere text-foreground">{w.name}</p>
                         <p className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{[w.by, w.says].filter(Boolean).join(" · ")}</p>
-                      </div>
+                        <div className="-ml-3 flex">
                       {w.can.map((c) => (
-                        <Button key={c.act} size="sm" variant="ghost" className={`${rowButton} -mr-2`} aria-label={`${c.label}: ${w.name}`} onClick={() => onRun(w.at, c)}>{c.act === "stop" ? "Stop" : c.label}</Button>
+                        <Button key={c.act} size="sm" variant="ghost" className={rowButton} aria-label={`${c.label}: ${w.name}`} onClick={() => onRun(w.at, c)}>{c.act === "stop" ? "Stop" : c.label}</Button>
                       ))}
+                        </div>
+                      </div>
                     </li>
                   ))}
                 </ul>

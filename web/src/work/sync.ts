@@ -37,12 +37,14 @@ export const mergePatch = (a: unknown, b: unknown): unknown => {
   return b;
 };
 
+// Words typed over words somebody else has since changed are a change of their own.
+const joins = (a: { set: Patch; over?: string }, b: { set: Patch; over?: string }) => a.set.text === undefined || b.over === undefined || b.over === a.set.text;
 // A set on something already being set joins it, unless a move, put or drop came between.
 export const joinOps = (had: Op[], more: Op[]): Op[] => {
   const out = [...had];
   for (const op of more) {
     const last = out.at(-1);
-    if ("set" in op && last && "set" in last && last.set.id === op.set.id) out[out.length - 1] = { set: mergePatch(last.set, op.set) as Patch };
+    if ("set" in op && last && "set" in last && last.set.id === op.set.id && joins(last, op)) out[out.length - 1] = { set: mergePatch(last.set, op.set) as Patch, ...((over) => (over === undefined ? {} : { over }))(last.over ?? op.over) };
     else if ("move" in op && last && "move" in last && last.move === op.move) out[out.length - 1] = op;
     else out.push(op);
   }

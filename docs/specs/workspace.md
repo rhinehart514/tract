@@ -42,7 +42,7 @@ something: picked, good, bad, or a small dot. Few words: a name, a number, a lin
 
 ## Keys
 
-`⌘K` or `/` the input. `V`-free: a click picks, Shift adds, Escape lets go, one level at a time. Arrows move between
+`⌘K` or `/` the input. A click picks, Shift adds, Escape lets go, one level at a time. Arrows move between
 surfaces when one has the ring; Enter goes in; `F` fills the screen; `⌘Z` undoes; Backspace takes away; `[` and `]` fold
 the rail and the inspector. `E` explore, `C` compare, `D` fork, `S` simulate, `X` execute, `W` watch, `Y` verify, `R` use
 elsewhere, `T` turn into, on whatever is picked.

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import type { AgentRunner } from "../src/canvas/runner.ts";
 import { ModelError, modelWords, ready, run, solve, spread, sways, sweep, type Model } from "../src/core/model.ts";
-import { arrange, firstWorkspace, layOut, type Op, type Surface, type Workspace } from "../src/core/workspace.ts";
+import { arrange, firstWorkspace, layOut, mergeText, type Op, type Surface, type Workspace } from "../src/core/workspace.ts";
 import type { AgentRequest } from "../src/core/types.ts";
 import { createEnv, type Env } from "../src/env/index.ts";
 import type { Speaker } from "../src/env/said.ts";
@@ -95,6 +95,25 @@ describe("changing a workspace", () => {
   });
 });
 
+describe("two people writing in one page", () => {
+  const page = (text: string): Workspace => ({ ...start, surfaces: [s("d", { shows: "document", text })] });
+  const text = (w: Workspace) => w.surfaces[0]?.text;
+  const base = "# Plan\n\nFirst.\n\nSecond.\n\nThird.";
+  it("keeps both when they changed different parts, and undoes only one", () => {
+    const theirs = arrange(page(base), [{ set: { id: "d", text: base.replace("First.", "First, by Claude.") }, over: base }]);
+    const mine = arrange(theirs.workspace, [{ set: { id: "d", text: `${base.replace("Third.", "Third, by me.")}\n\nFourth.` }, over: base }]);
+    expect(text(mine.workspace)).toBe("# Plan\n\nFirst, by Claude.\n\nSecond.\n\nThird, by me.\n\nFourth.");
+    expect(text(arrange(mine.workspace, theirs.back).workspace)).toBe("# Plan\n\nFirst.\n\nSecond.\n\nThird, by me.\n\nFourth.");
+  });
+  it("keeps both when they changed the same line, and what one took out stays out", () => {
+    expect(mergeText("a\nb\nc", "a\nmine\nc", "a\ntheirs\nc")).toBe("a\ntheirs\n\nmine\nc");
+    expect(mergeText("a\nb\nc", "a\nc", "a\nb\nc\nd")).toBe("a\nc\nd");
+    expect(mergeText("a\nb", "a\nb\nsame", "a\nb\nsame")).toBe("a\nb\nsame");
+    expect(mergeText("", "mine", "theirs")).toBe("theirs\n\nmine");
+  });
+  it("without what it was written over, the last word stands", () => expect(text(arrange(page(base), [{ set: { id: "d", text: "New" } }]).workspace)).toBe("New"));
+});
+
 describe("through the protocol", () => {
   const root = mkdtempSync(join(tmpdir(), "tract-workspace-"));
   let gtm: Gtm;
@@ -128,10 +147,13 @@ describe("through the protocol", () => {
 
   it("every business has one before anybody makes it, and it's kept once it's changed", async () => {
     const w = await env.look({ at: "kit/workspace/main" }, claude);
-    expect(w.thing?.data?.surfaces).toHaveLength(4);
-    expect(w.groups.map((g) => g.kind)).toEqual(["ideas", "waiting", "work", "loops"]);
+    expect(w.thing?.data?.surfaces).toHaveLength(5);
+    expect(w.groups.map((g) => g.kind)).toEqual(["ideas", "waiting", "work", "loops", "numbers"]);
     await done(claude, "arrange", { ops: [{ drop: "loops" }] }, "kit/workspace/main");
-    expect(await surfaces("kit/workspace/main")).toHaveLength(3);
+    expect(await surfaces("kit/workspace/main")).toHaveLength(4);
+    // The first change to it can be taken back like any other.
+    await done(claude, "undo-change", {}, "kit/workspace/main");
+    expect(await surfaces("kit/workspace/main")).toHaveLength(5);
   });
   it("an agent builds one in a single go, and another changes it", async () => {
     expect(await done(claude, "workspace", { name: "Pricing", goal: "Reach $10k a month", surfaces: [{ id: "mrr", shows: "model", name: "What it takes", model: MRR }, { id: "work", shows: "run", name: "At work", look: { kind: "work" } }] })).toContain(at);

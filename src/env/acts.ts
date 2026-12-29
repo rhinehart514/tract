@@ -135,7 +135,7 @@ export const ResultIn = z.strictObject({
 });
 const outcomeOf = (r: z.infer<typeof ResultIn>, d: Pick<Doing, "space" | "by">) => ({ product: d.space, ref: r.ref, kind: r.kind, value: r.value, currency: r.currency ?? null, observedAt: r.on, source: r.source, sourceRef: r.source_ref ?? null, key: r.key ?? null, event: r.event ?? null, createdBy: d.by.name });
 const ActId = z.string().trim().min(1).max(160);
-export const AllowIn = z.strictObject({ act: ActId.describe("What may happen without asking"), times: z.number().int().min(1).max(1000), per: z.enum(["day", "week"]), until: Day.describe("The last day it holds") });
+export const AllowIn = z.strictObject({ act: ActId.describe("What may happen without asking"), times: z.number().int().min(1).max(1000), per: z.enum(["day", "week"]), until: Day.describe("The last day it holds"), only: z.record(z.string().max(60), z.string().max(300)).optional().describe("Only when these parts of the ask are exactly this. What's connected needs its capability and tool named: { capability, tool }") });
 
 const onlyOn = (d: Doing, kind: string, what: string): string => {
   const p = partsOfAddress(d.on ?? "");
@@ -566,10 +566,12 @@ export const ACTS: Record<string, Act> = {
     undo: "Ask to stop allowing it. What was already done stays done.",
     shows(i, by, packs) {
       const a = AllowIn.parse(i);
-      return `${by.is === "agent" ? by.name : "Any agent"} may do this in this product without asking each time: ${ACTS[a.act]?.label ?? packActWords(packs, a.act)}.\n\nUp to ${a.times === 1 ? "once" : `${a.times} times`} in any ${a.per === "day" ? "24 hours" : "7 days"}, until ${fullDay(a.until)}. Agents on this computer are told apart by the name they give.`;
+      return `${by.is === "agent" ? by.name : "Any agent"} may do this in this product without asking each time: ${ACTS[a.act]?.label ?? packActWords(packs, a.act)}.${a.only ? `\n\nOnly when ${Object.entries(a.only).map(([k, v]) => `${k} is ${v}`).join(" and ")}. Whatever else it sends with it isn't read first.` : ""}\n\nUp to ${a.times === 1 ? "once" : `${a.times} times`} in any ${a.per === "day" ? "24 hours" : "7 days"}, until ${fullDay(a.until)}. Agents on this computer are told apart by the name they give.`;
     },
     async check(i, d) {
-      const { act, until } = AllowIn.parse(i);
+      const { act, until, only } = AllowIn.parse(i);
+      // One yes never covers everything that was ever connected.
+      if (act === "do-with" && !(only?.capability && only.tool)) throw new GtmError("Say which one: `only` with its capability and its tool.", 400, "invalid");
       if (until < localDay()) throw new GtmError(`${until} has passed.`, 400, "invalid");
       const own = actOf(act);
       if (own?.ahead === false) throw new GtmError(`A person reads each “${own.label}” before it happens, so it can't be allowed ahead.`, 403, "not_allowed");

@@ -60,7 +60,7 @@ export const announce = async (gtm: Gtm, item: Item, sort: string, says: string,
       hops: up.hops + 1,
       refs: [...up.refs, refOfItem(item.id)].join(" "),
       // A chain that began with anything but a number that broke may be about somebody.
-      person: up.person || !item.signal.startsWith("break-") || ((item.walker as { tied?: string[] }).tied ?? []).some((id) => /^(event|find)-/.test(id)),
+      person: up.person || !/^(break|tick)-/.test(item.signal) || ((item.walker as { tied?: string[] }).tied ?? []).some((id) => /^(event|find)-/.test(id)),
     },
   };
   try {

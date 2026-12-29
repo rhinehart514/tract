@@ -26,10 +26,14 @@ export const SORTS: Record<string, Sort> = {
   signup: { says: "Someone signs up", cost: "words", fresh: 7 },
   subscriber: { says: "Someone subscribes", cost: "click", fresh: 7 },
   install: { says: "Someone installs it", cost: "click", fresh: 7 },
+  day: { says: "A new day", cost: "number", fresh: 1 },
+  week: { says: "A new week", cost: "number", fresh: 7 },
   visit: { says: "Someone visits", cost: "click", fresh: 2 },
 };
 const OTHER: Omit<Sort, "says"> = { cost: "words", fresh: 7 };
 export const sortOf = (sort: string): Sort => (Object.hasOwn(SORTS, sort) ? SORTS[sort] : undefined) ?? { ...OTHER, says: sort.split("/").pop()?.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()) ?? sort };
+// The clock, not anything anyone did: worked out as each pass needs it, never kept or listed.
+export const isClock = (sort: string): sort is "day" | "week" => sort === "day" || sort === "week";
 export const isResult = (sort: string): sort is OutcomeKind => (OUTCOME_KINDS as readonly string[]).includes(sort);
 export const isTracts = (sort: string): boolean => Object.hasOwn(SORTS, sort) || isResult(sort);
 export const SORT = /^(?:[a-z][a-z0-9-]{0,39}|[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[a-z0-9-]{1,60})$/;

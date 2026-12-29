@@ -64,6 +64,7 @@ export const handOff = async (d: Doing, h: HandOff): Promise<string> => {
   // Checking goes to another agent where there is one. It's a new run either way, never the maker's.
   const makers = h.verb === "verify" ? makersOf(await d.gtm.requests.list(d.space), h.on) : [];
   const r = await d.gtm.requests.file(d.space, [], instruction, (h.words || VERBS[h.verb].label).slice(0, 300));
+  await (await import("./workspaces.ts")).showWork(d, h.into);
   if (r.status !== "open") return `Someone is already on it: ${workAt(d, r.id)}.`;
   const made = (a: string) => makers.some((m) => sameAgent(m, a));
   const other = d.runner && made(d.runner.name) ? d.runner.agents?.find((a) => !made(a)) : undefined;

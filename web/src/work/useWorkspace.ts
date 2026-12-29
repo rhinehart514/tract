@@ -104,13 +104,7 @@ export function useWorkspace(space: string, id: string) {
   const undo = useCallback(
     async (n?: number): Promise<string> => {
       if (!(await sync.flush())) return "Not saved yet, so there's nothing to undo.";
-      let r = await ask({ space, act: "undo-change", on: at, input: n === undefined ? {} : { n } });
-      // Tract leaves the first change out of "my last one" (it's how a made workspace came to be), and
-      // for a business's own workspace that first change was somebody's. It can still be named.
-      if (n === undefined && r.was === "refused") {
-        const first = dataOf((await (await client()).look({ at })).thing)?.history?.find((h) => h.n === 1);
-        if (first && !first.undone && first.by.is === "person" && first.says !== "Made it.") r = await ask({ space, act: "undo-change", on: at, input: { n: 1 } });
-      }
+      const r = await ask({ space, act: "undo-change", on: at, input: n === undefined ? {} : { n } });
       await sync.refresh();
       return why(r);
     },

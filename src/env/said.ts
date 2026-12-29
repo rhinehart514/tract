@@ -4,6 +4,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import type { Change, Reading } from "../core/record.ts";
+import { redact } from "../core/workask.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical } from "../protocol/sign.ts";
 import type { Day, Pack, Speaks, Statement, Who } from "../protocol/types.ts";
@@ -82,6 +83,9 @@ const QUIET = new Set(["arrange", "undo-change"]);
 const OTHER_WORDS = "You already said something else with this id. Give a new statement a new id.";
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
+// What a step carries is whatever a tool was given and gave back, so a key in it never reaches the store.
+const clean = (v: unknown): unknown => (typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(clean) : typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
+const bodyOf = (s: Statement): string => canonical(s.is === "want" && s.act === "step" ? { ...s, input: clean(s.input) as Record<string, unknown> } : s);
 export const createSaid = (db: Sql) => {
   const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
   // Everything said in a space, newest first, less what was taken back and the taking back itself.
@@ -134,7 +138,7 @@ export const createSaid = (db: Sql) => {
     // ---- statements
     // The same id with the same words is the same statement; with other words it's refused.
     async keep(from: Speaker, s: Statement, today: Day): Promise<{ seq: number; had: boolean }> {
-      const body = canonical(s);
+      const body = bodyOf(s);
       const r = await db.one("insert into env_statements (space, id, key, name, speaks, is_a, at_ref, body, day, quiet) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key, id) do nothing returning seq", s.space, s.id, from.key, from.who.name, from.who.is, s.is, refOf(s), body, today, s.is === "want" && QUIET.has(s.act) ? 1 : 0);
       if (r) return { seq: num(r.seq), had: false };
       const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
@@ -144,7 +148,7 @@ export const createSaid = (db: Sql) => {
     // Whether this very statement is already here, by its place. Other words under its id are refused.
     async had(from: Speaker, s: Statement): Promise<number | null> {
       const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
-      if (was && str(was.body) !== canonical(s)) throw new GtmError(OTHER_WORDS, 409, "same_id");
+      if (was && str(was.body) !== bodyOf(s)) throw new GtmError(OTHER_WORDS, 409, "same_id");
       return was ? num(was.seq) : null;
     },
     list,

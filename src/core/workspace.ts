@@ -114,7 +114,8 @@ export type Op =
   | { put: Surface; after?: string | null }
   // Only what changes. In lists of things with an id each is matched by it, and { id, gone: true } takes
   // one away. In records each key is matched. null takes a field away.
-  | { set: Patch }
+  // `over`: the text it was written over, so what somebody else wrote since is kept beside it.
+  | { set: Patch; over?: string }
   | { move: string; after: string | null }
   | { drop: string }
   | { call: { name?: string; goal?: string; away?: boolean } };
@@ -160,6 +161,49 @@ const unmerge = (was: unknown, to: unknown): unknown => {
   return was;
 };
 
+// Two people's changes to the same words, line by line. Where both changed the same lines, both stay:
+// what's there now, then what was just written.
+export const mergeText = (base: string, mine: string, theirs: string): string => {
+  const [o, a, b] = [base, mine, theirs].map((t) => t.split("\n")) as [string[], string[], string[]];
+  const [toA, toB] = [sameLines(o, a), sameLines(o, b)];
+  const out: string[] = [];
+  let [i, x, y] = [0, 0, 0];
+  const put = (n: number, ax: number, by: number) => {
+    const [was, ours, now] = [o.slice(i, n).join("\n"), a.slice(x, ax), b.slice(y, by)];
+    const same = ours.join("\n") === now.join("\n");
+    if (ours.join("\n") === was && ours.length === n - i) out.push(...now);
+    else if ((now.join("\n") === was && now.length === n - i) || same) out.push(...ours);
+    else out.push(...now, ...(now.length && ours.length ? [""] : []), ...ours);
+  };
+  for (let n = 0; n < o.length; n++) {
+    const [ax, by] = [toA.get(n), toB.get(n)];
+    if (ax === undefined || by === undefined) continue;
+    put(n, ax, by);
+    out.push(o[n] as string);
+    [i, x, y] = [n + 1, ax + 1, by + 1];
+  }
+  put(o.length, a.length, b.length);
+  return out.join("\n");
+};
+// Which line of `b` each line of `a` still is.
+const sameLines = (a: string[], b: string[]): Map<number, number> => {
+  const out = new Map<number, number>();
+  let [from, ea, eb] = [0, a.length, b.length];
+  while (from < ea && from < eb && a[from] === b[from]) out.set(from, from++);
+  while (ea > from && eb > from && a[ea - 1] === b[eb - 1]) out.set(--ea, --eb);
+  const [n, m] = [ea - from, eb - from];
+  // Too much changed to line up: it's read as one change.
+  if (!n || !m || n * m > 4_000_000) return out;
+  const long = new Uint16Array((n + 1) * (m + 1));
+  const at = (i: number, j: number) => i * (m + 1) + j;
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) long[at(i, j)] = a[from + i] === b[from + j] ? (long[at(i + 1, j + 1)] ?? 0) + 1 : Math.max(long[at(i + 1, j)] ?? 0, long[at(i, j + 1)] ?? 0);
+  for (let i = 0, j = 0; i < n && j < m; )
+    if (a[from + i] === b[from + j]) out.set(from + i++, from + j++);
+    else if ((long[at(i + 1, j)] ?? 0) >= (long[at(i, j + 1)] ?? 0)) i++;
+    else j++;
+  return out;
+};
+
 // One change after another. All of them happen or none do. `back` undoes them.
 export const arrange = (w: Workspace, ops: Op[]): { workspace: Workspace; back: Op[] } => {
   let s = [...w.surfaces];
@@ -193,8 +237,11 @@ export const arrange = (w: Workspace, ops: Op[]): { workspace: Workspace; back: 
     } else if ("set" in op) {
       const i = at(op.set.id);
       const was = s[i] as Surface;
-      back.unshift({ set: { ...(unmerge(was, op.set) as object), id: was.id } });
-      s = s.map((x, j) => (j === i ? { ...(merge(was, op.set) as Surface), id: was.id } : x));
+      const mine = op.set.text;
+      const set: Patch = typeof mine === "string" && op.over !== undefined && was.text !== undefined && was.text !== op.over ? { ...op.set, text: mergeText(op.over, mine, was.text) } : op.set;
+      // Undone, only these words go back: what's written after them stays.
+      back.unshift({ set: { ...(unmerge(was, set) as object), id: was.id }, ...(typeof set.text === "string" && was.text !== undefined ? { over: set.text } : {}) });
+      s = s.map((x, j) => (j === i ? { ...(merge(was, set) as Surface), id: was.id } : x));
     } else if ("move" in op) {
       if (op.after === op.move) continue;
       const i = at(op.move);
@@ -238,7 +285,7 @@ export const newIdIn = (w: Workspace, name: string): string => {
 
 // ---- the room each gets, when nobody said
 
-const ROOM: Record<Shows, [w: number, h: number]> = { canvas: [8, 7], document: [5, 5], list: [4, 5], compare: [8, 5], model: [8, 7], preview: [6, 7], run: [4, 5], proof: [4, 5], loop: [8, 5], made: [6, 6] };
+const ROOM: Record<Shows, [w: number, h: number]> = { canvas: [8, 7], document: [5, 5], list: [4, 5], compare: [8, 5], model: [12, 6], preview: [6, 7], run: [4, 5], proof: [4, 5], loop: [8, 5], made: [6, 6] };
 export interface Placed {
   id: string;
   x: number;
@@ -248,7 +295,8 @@ export interface Placed {
 }
 // Left to right, then down: a row that would be left with a gap is stretched to fill it. `across` is 12
 // on a wide screen and fewer on a narrow one, so the same workspace is recomposed, never scrolled sideways.
-export const layOut = (surfaces: Surface[], across: number): { placed: Placed[]; tall: number } => {
+// `needs`: rows enough for what each holds now, for those nobody gave a height.
+export const layOut = (surfaces: Surface[], across: number, needs?: ReadonlyMap<string, number>): { placed: Placed[]; tall: number } => {
   const rows: { x: Surface; w: number; h: number; set: boolean }[][] = [];
   let used = 0;
   for (const x of surfaces) {
@@ -258,7 +306,7 @@ export const layOut = (surfaces: Surface[], across: number): { placed: Placed[];
     // On a narrow screen anything over half goes the whole way across.
     const w = across >= 12 ? Math.min(12, ask) : across <= 4 ? across : ask > 6 ? across : Math.max(Math.ceil(across / 2), Math.min(across, ask));
     const row = rows.at(-1);
-    const item = { x, w, h: Math.max(2, Math.min(24, x.h ?? dh)), set: x.w !== undefined };
+    const item = { x, w, h: Math.max(2, Math.min(24, x.h ?? needs?.get(x.id) ?? dh)), set: x.w !== undefined };
     if (row && used + w <= across) {
       row.push(item);
       used += w;
@@ -294,9 +342,10 @@ export const firstWorkspace = (name: string): Workspace => ({
   from: null,
   n: 0,
   surfaces: [
-    { id: "ideas", shows: "canvas", name: "Where it could go", look: { kind: "idea", limit: 60 }, w: 8, h: 7 },
-    { id: "waiting", shows: "list", name: "Waiting on you", look: { kind: "waiting", limit: 50 }, w: 4, h: 7 },
-    { id: "work", shows: "run", name: "Agents at work", look: { kind: "work", limit: 30 }, w: 6, h: 5 },
-    { id: "loops", shows: "list", name: "What happens by itself", look: { kind: "flow", limit: 30 }, w: 6, h: 5 },
+    { id: "ideas", shows: "canvas", name: "Where it could go", look: { kind: "idea", limit: 60 }, w: 8 },
+    { id: "waiting", shows: "list", name: "Waiting on you", look: { kind: "waiting", limit: 50 }, w: 4 },
+    { id: "work", shows: "run", name: "Agents at work", look: { kind: "work", limit: 30 } },
+    { id: "loops", shows: "list", name: "What happens by itself", look: { kind: "flow", limit: 30 } },
+    { id: "numbers", shows: "list", name: "Who is looking", look: { kind: "page", limit: 12 }, as: "chart" },
   ],
 });

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -29,6 +29,20 @@ const launchKey = (): Plugin => ({
 // before the server last moved is version skew.
 const COMMIT = spawnSync("git", ["-C", r(".."), "rev-parse", "--short=10", "HEAD"], { encoding: "utf8" }).stdout?.trim() ?? "";
 
+const SAME: ProxyOptions = {
+  target: API,
+  // The server only answers its own Host, and only writes whose Origin is its own: the dev page's
+  // origin is passed on as the server's. Any other origin goes through as it is, and is refused.
+  changeOrigin: true,
+  configure: (proxy) => {
+    proxy.on("proxyReq", (req, incoming) => {
+      const origin = incoming.headers.origin;
+      const host = incoming.headers.host;
+      if (origin && host && /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) && origin === `http://${host}`) req.setHeader("origin", API);
+    });
+  },
+};
+
 export default defineConfig({
   root: r("."),
   define: { __TRACT_COMMIT__: JSON.stringify(COMMIT) },
@@ -42,19 +56,9 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": {
-        target: API,
-        // The server only answers its own Host, and only writes whose Origin is its own: the dev page's
-        // origin is passed on as the server's. Any other origin goes through as it is, and is refused.
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on("proxyReq", (req, incoming) => {
-            const origin = incoming.headers.origin;
-            const host = incoming.headers.host;
-            if (origin && host && /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) && origin === `http://${host}`) req.setHeader("origin", API);
-          });
-        },
-      },
+      "/tract": SAME,
+      "/frame": SAME,
+      "/api": SAME,
     },
   },
 });

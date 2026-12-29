@@ -10,7 +10,7 @@ import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical, digestOf, verifyAnswer } from "../protocol/sign.ts";
-import { isResult, isTracts, SORT } from "../core/signals.ts";
+import { isClock, isResult, isTracts, SORT } from "../core/signals.ts";
 import { PROTOCOL, type Group, type Look, type Receipt, type Refusal, type Seen, type Statement, type Thing } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial, type Serial } from "../shared/serial.ts";
@@ -147,6 +147,8 @@ export interface Env {
   say(statements: unknown[], from: Speaker): Promise<Receipt[]>;
 }
 
+// The things a page of words points at, so each is shown by name.
+const mentioned = (text: string): string[] => [...new Set([...text.matchAll(/\[\[([^\]\n]{1,500})\]\]/g)].map((m) => m[1] as string))].filter((a) => URL.canParse(a) || /^[~\w./#-]+$/.test(a)).slice(0, 60);
 export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; today?: () => string; turn?: Serial } = {}): Env => {
   // Answers go one at a time, in the same line as anything else that settles what's waiting.
   const turn = o.turn ?? serial();
@@ -261,7 +263,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       }
     };
     return Promise.all(surfaces.map(async (s): Promise<[{ id: string; many: string }, Draft[]]> => {
-      const named = await Promise.all((s.at ?? []).map(one));
+      const named = await Promise.all([...(s.at ?? []), ...(s.shows === "document" ? mentioned(s.text ?? "") : [])].map(one));
       const q = s.look;
       const k = q ? kindOf(q.kind) : undefined;
       // "*" is every business the reader may see.
@@ -506,7 +508,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (s.event) {
             const e = s.event;
             // Money, numbers and finds come with their own proof, so an event can't claim to be one.
-            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? 'File it as a result: ask for "result".' : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
+            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? 'File it as a result: ask for "result".' : isClock(e.sort) ? "The clock starts those by itself." : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
             pageIn(s.space, e.about);
             if (e.day !== undefined && e.day > today()) throw new No("invalid", `${e.day} hasn't happened yet.`);
             if ([e.says, e.who, e.key, ...Object.values(e.facts ?? {})].some((v) => typeof v === "string" && EMAIL.test(v))) throw new No("invalid", "Leave email addresses out. Use the source's own id for them.");

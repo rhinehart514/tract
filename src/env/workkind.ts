@@ -39,7 +39,7 @@ const actsOn = (r: AgentRequest): Can[] => {
 // What a list carries: enough to place it, nothing that grows.
 const brief = (space: string, r: AgentRequest) => {
   const asked = readWorkAsk(r.instruction);
-  return { id: r.id, into: asked?.into ?? null, verb: asked?.verb ?? null, parent: r.parent ? addressOf(space, "work", String(r.parent)) : null, queued: r.status === "open" && Boolean(r.queued) };
+  return { id: r.id, into: asked?.into ?? null, verb: asked?.verb ?? null, parent: r.parent ? addressOf(space, "work", String(r.parent)) : null, queued: r.status === "open" && Boolean(r.queued), started: r.createdAt, ms: r.durationMs };
 };
 const draft = (c: Ctx, r: AgentRequest): Draft => ({
   at: addressOf(c.product, "work", String(r.id)), kind: "work", name: clip(r.asked, 140), day: r.createdAt.slice(0, 10), state: stateOf(r),
@@ -82,7 +82,6 @@ const whole = async (c: Ctx, r: AgentRequest): Promise<Draft> => {
       resumes: Boolean(r.session),
       cost: r.costUsd,
       tokens: r.tokens ?? null,
-      ms: r.durationMs,
       response: r.response,
       made: (r.made ?? []).filter((m) => !m.asks).map((m) => ({ at: m.at, says: m.says })),
       waits,

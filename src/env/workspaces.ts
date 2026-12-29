@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { localDay } from "../core/dates.ts";
 import { ModelError, modelWords, MOST_MONTHS, MOST_RUNS, ready, type Model } from "../core/model.ts";
-import { firstWorkspace, newIdIn, SHOWS, type Op, type Shows, type Surface, type Workspace } from "../core/workspace.ts";
+import { firstWorkspace, MOST_SURFACES, newIdIn, SHOWS, type Op, type Shows, type Surface, type Workspace } from "../core/workspace.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Address, Can } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -69,7 +69,7 @@ export const SurfaceIn = z.strictObject({
 });
 const OpIn = z.union([
   z.strictObject({ put: SurfaceIn, after: Id.nullable().optional() }),
-  z.strictObject({ set: z.looseObject({ id: Id }) }),
+  z.strictObject({ set: z.looseObject({ id: Id }), over: z.string().max(100_000).optional().describe("With text: the text as you read it, so what somebody wrote since stays") }),
   z.strictObject({ move: Id, after: Id.nullable() }),
   z.strictObject({ drop: Id }),
   z.strictObject({ call: z.strictObject({ name: Name.optional(), goal: z.string().trim().max(1000).optional(), away: z.boolean().optional() }) }),
@@ -208,6 +208,12 @@ const add = async (d: Doing, into: unknown, s: Omit<Surface, "id">, beside?: str
   const id = newIdIn(w, s.name);
   await change(d, ws, [{ put: { ...s, id }, ...(beside && w.surfaces.some((x) => x.id === beside) ? { after: beside } : {}) }]);
   return surfaceAt(d.space, ws, id);
+};
+// Somewhere to watch from, wherever work was handed over. It's Tract's own doing, so nobody's undo meets it.
+export const showWork = async (d: Doing, ws: string): Promise<void> => {
+  const w = await readWorkspace(d.gtm, d.space, ws);
+  if (!w || w.surfaces.length >= MOST_SURFACES || w.surfaces.some((s) => s.shows === "run" || s.look?.kind === "work")) return;
+  await d.gtm.workspaces.change(d.space, ws, [{ put: { id: newIdIn(w, "Agents at work"), shows: "run", name: "Agents at work", look: { kind: "work", limit: 30 } } }], { key: "tract", by: { name: "Tract", is: "agent" }, day: localDay() });
 };
 const surfaceOn = async (d: Doing): Promise<{ w: Workspace; s: Surface } | null> => ((p) => (p.kind === "surface" ? surfaceOf(d.gtm, d.space, p.id) : null))(partsOfAddress(d.on ?? ""));
 const withWords = (i: Record<string, unknown>): "nothing" | "yes" => (i.how ? "yes" : "nothing");

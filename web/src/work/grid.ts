@@ -17,8 +17,15 @@ export interface Box {
 // open beside it, so opening the inspector makes cards narrower and never rearranges them.
 export const acrossFor = (width: number, room = width): number => (width < 600 ? 1 : room >= 1040 && width >= 700 ? 12 : 6);
 
-export const boxes = (surfaces: Surface[], width: number, across: number): { boxes: Box[]; height: number } => {
-  const { placed, tall } = layOut(surfaces, across);
+// Rows enough for what a surface holds, so one line isn't given a whole screen. Left out: its kind's own room.
+export const needOf = (s: Surface, n: number): number | null => {
+  if (s.shows === "list" && s.as !== "chart" || s.shows === "run") return n === 0 ? 2 : Math.max(2, Math.min(5, Math.ceil((60 + n * 56) / (ROW + GAP))));
+  if (s.shows === "canvas") return n + (s.notes?.length ?? 0) === 0 ? 3 : n + (s.notes?.length ?? 0) <= 4 ? 4 : null;
+  if (s.shows === "compare" && !s.cells && !s.rows?.length) return 3;
+  return null;
+};
+export const boxes = (surfaces: Surface[], width: number, across: number, needs?: ReadonlyMap<string, number>): { boxes: Box[]; height: number } => {
+  const { placed, tall } = layOut(surfaces, across, needs);
   const col = (width - GAP * (across - 1)) / across;
   return {
     boxes: placed.map((p) => ({ id: p.id, x: Math.round(p.x * (col + GAP)), y: p.y * (ROW + GAP), w: Math.round(p.w * (col + GAP) - GAP), h: p.h * (ROW + GAP) - GAP })),

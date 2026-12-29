@@ -419,6 +419,33 @@ describe("Tract's own agent", () => {
     expect((await gtm.flows.oneWake(w?.id ?? 0))).toMatchObject({ cost: 0.2, held: 0, request: null });
     expect(ran).toHaveLength(2);
   });
+  it("watches by the clock: a look when it's turned on, then once a day, told what it found last time", async () => {
+    const WATCH = `flowchart LR
+  s(["signal: A new morning / day"])
+  w[["agent: Watcher / Look at rivals and say what changed since last time / as they come / on its own"]]
+  n["note: You read what changed"]
+  s --> w
+  w --> n`;
+    const at = clock;
+    await expect(say(claude, { is: "saw", from: "me", event: { sort: "day", says: "It is morning" } })).rejects.toThrow(/clock/);
+    await turnOn(WATCH, { until: addDays(TODAY, 30) });
+    await pass(at);
+    await pass(at + 60_000);
+    expect(ran).toHaveLength(1);
+    // Nobody's words started it, so it may read the web.
+    const first = (await request()).instruction;
+    expect(wakeOf(first)?.open).toBe(true);
+    expect(first).not.toContain("the last time");
+    await say(tracts, { is: "want", act: "hand-back", input: { says: "Acme charges $49.", spent: 0 }, on: wakeOf(first)?.wake });
+    await end(0.1);
+    await pass(at + 60_000);
+    expect(ran).toHaveLength(1);
+    await pass(at + DAY);
+    expect(ran).toHaveLength(2);
+    expect((await gtm.requests.get(ran[1]?.id ?? 0)).instruction).toContain("Acme charges $49.");
+    // The clock isn't something that happened to anybody.
+    expect((await env.look({ at: "shop", kind: "signal" }, person)).groups[0]?.things.filter((t) => /morning/i.test(t.name)) ?? []).toEqual([]);
+  });
   it("counts a cost nobody knows as all of it, and stops starting when the money is gone", async () => {
     await turnOn(OWN, { spend: 1.5 });
     for (const k of ["1", "2", "3"]) await happens(k);
