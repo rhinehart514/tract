@@ -15,6 +15,8 @@ real. They measure Cofork itself, not how any one business built with it is doin
 
 ## The three environments
 
+The regression test. The primary evaluations are in [EVALS.md](EVALS.md).
+
 The same ten businesses, run three ways:
 
 1. Plain agents with notes.
