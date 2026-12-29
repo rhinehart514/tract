@@ -25,6 +25,10 @@ const todo = args.includes("--pilot") ? [PILOT] : BUSINESSES.filter((b) => !only
 const why = ready("claude");
 if (why) throw new Error(why);
 
+// One way run again after a change (--ways cofork --against a,b): the other ways stand as they were, and a
+// comment those runs judged keeps its verdict, so only new ones are judged.
+const ways = WAYS.filter((w) => !opt("ways") || opt("ways")?.split(",").includes(w));
+const against = opt("against")?.split(",") ?? [];
 let spent = Number(opt("spent") ?? 0);
 let held = 0;
 const claude = async (a: { prompt: string; cwd: string; env: Record<string, string>; config: string; tools: string[]; model: string; turns: number; log: string }): Promise<{ s: Stream; seconds: number }> => {
@@ -159,10 +163,13 @@ try {
   for (const [i, b] of todo.entries()) {
     if (stop) break;
     // The folders don't say which way it is: the agents can see them.
-    const halves = await Promise.all(WAYS.map((w, j) => run(b, w, prefix, `shop-${i * 3 + ((i + j) % 3) + 1}`)));
+    const halves = await Promise.all(ways.map((w, j) => run(b, w, prefix, `shop-${i * 3 + ((i + j) % 3) + 1}`)));
     try {
       const posts = postsKept();
-      const yes = await judge(b, [...new Set(halves.flatMap((h) => claimed(h.answer).map((p) => p.id)))].sort(), posts);
+      const had = new Map(against.flatMap((n) => readRun(n).cells).filter((c) => c.business === b.id && !c.broke).flatMap((c) => c.people.filter((p) => p.not === "" || p.not === "not a buyer").map((p) => [p.id, p.not === ""] as const)));
+      const ids = [...new Set(halves.flatMap((h) => claimed(h.answer).map((p) => p.id)))].sort();
+      const fresh = await judge(b, ids.filter((id) => !had.has(id)), posts);
+      const yes = new Set([...fresh, ...ids.filter((id) => had.get(id))]);
       for (const h of halves) h.cell.people = check(claimed(h.answer), posts, (id) => yes.has(id));
     } catch (e) {
       for (const h of halves) h.cell.broke ??= (e as Error).message;
@@ -178,4 +185,5 @@ try {
   if (args.includes("--keep")) console.log(`Kept ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }
-console.log(`\n${told(cells)}\n\n$${spent.toFixed(2)} of $${CAP}. runs/${name}.json`);
+const others = against.flatMap((n) => finished(readRun(n).cells)).filter((c) => !ways.includes(c.way) && cells.some((x) => x.business === c.business));
+console.log(`\n${told([...others, ...cells])}\n\n$${spent.toFixed(2)} of $${CAP}. runs/${name}.json`);
