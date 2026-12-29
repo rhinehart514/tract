@@ -22,6 +22,8 @@ const box = async (page: Page, id: string) => {
   return b;
 };
 const input = (page: Page) => page.getByRole("combobox", { name: "Ask, find or do" });
+// What the input offers. Cards hold lists of their own, so it's asked for by name.
+const meant = (page: Page) => page.getByRole("listbox", { name: "What that could mean" }).getByRole("option").first();
 const open = async (page: Page, hash = "/#/in/acme") => {
   await page.goto(hash);
   await expect(card(page, "ideas")).toBeVisible();
@@ -82,8 +84,9 @@ test("a business opens on its workspace, and the rail opens its workspaces", asy
 
 test("a surface is added from the input, and undone", async ({ page }) => {
   await open(page);
+  await expect(card(page, "waiting").getByRole("option").first()).toBeVisible();
   await input(page).fill("add a note");
-  await expect(page.getByRole("option").first()).toContainText("Add page of notes");
+  await expect(meant(page)).toContainText("Add page of notes");
   await page.keyboard.press("Enter");
   await expect.poll(() => order()).toContain("notes");
   await expect(card(page, "notes")).toBeVisible();
@@ -166,7 +169,7 @@ test("said plainly, it's done here and undone, with no agent", async ({ page }) 
   await open(page);
   const price = page.getByRole("textbox", { name: "Price of a box value" });
   await input(page).fill("what if we charged 60");
-  await expect(page.getByRole("option").first()).toHaveText("Price of a box: $42 to $60");
+  await expect(meant(page)).toHaveText("Price of a box: $42 to $60");
   await page.keyboard.press("Enter");
   await expect(price).toHaveValue("$60");
   await expect(card(page, "sums")).toBeInViewport();
@@ -227,7 +230,7 @@ test("a change that can't be said waits, and says so", async ({ page }) => {
 test("a sentence makes a workspace, which starts empty", async ({ page }) => {
   await open(page);
   await input(page).fill("a workspace for reaching schools");
-  await expect(page.getByRole("option").first()).toContainText("New workspace: Reaching schools");
+  await expect(meant(page)).toContainText("New workspace: Reaching schools");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/workspace%2Freaching-schools/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reaching schools");
