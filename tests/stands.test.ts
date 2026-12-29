@@ -50,6 +50,12 @@ describe("where things stand", () => {
     expect(all.split("Never post in r/smallbusiness").length).toBe(2);
   });
 
+  it("tells one thing whole when its kind is given too", async () => {
+    const t = over();
+    const at = /\[(.*)\]/.exec(await t.say({ is: "think", says: `Second. ${LONG}`, about: P }))?.[1];
+    expect(await t.look({ at, kind: "said" })).toContain("Nobody has answered Dana.");
+  });
+
   it("says how much it left out, and where that is", async () => {
     const t = over();
     await t.say(...Array.from({ length: 40 }, (_, i) => ({ is: "think", says: `Note ${i}. ${"word ".repeat(120)}`, about: P })));

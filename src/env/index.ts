@@ -42,7 +42,7 @@ export const LookIn = z.strictObject({
 const base = { id: z.string().min(1).max(200), space: z.string().min(1).max(100) };
 const Says = z.string().trim().min(1).max(2000);
 const Happening = z.strictObject({
-  sort: z.string().regex(SORT, "one lowercase word like cancelled, or a pack's id and a slash"),
+  sort: z.string().regex(SORT, "one lowercase word like cancelled, or a pack's id and a slash").describe("What sort of thing happened: asked, complained, cancelled. Not money, a visit or a reply: those are results, so want the act `result`"),
   says: z.string().trim().min(1).max(8000),
   key: z.string().min(1).max(200).optional(),
   url: z.url({ protocol: /^https?$/ }).optional(),
@@ -65,7 +65,7 @@ export const StatementIn = z.discriminatedUnion("is", [
     words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), about: At.optional() }).optional(),
     event: Happening.optional(),
   }),
-  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional(), spent: z.number().min(0).max(1_000_000).optional() }),
+  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional().describe("Only with `for`"), spent: z.number().min(0).max(1_000_000).optional().describe("Only with `for`. Otherwise put what it cost in `says`") }),
   z.strictObject({ ...base, is: z.literal("think"), says: Says, about: At, because: z.array(At).max(20).optional() }),
   z.strictObject({ ...base, is: z.literal("want"), act: z.string().min(1).max(160), on: At.optional(), input: z.record(z.string(), z.unknown()).optional(), why: z.string().trim().max(1000).optional(), for: At.optional(), spends: z.number().positive().max(1_000_000).optional(), read: z.string().max(80).optional() }),
   z.strictObject({ ...base, is: z.literal("answer"), to: At, yes: z.boolean(), digest: z.string().max(200), words: z.string().trim().max(1000).optional(), signed: z.string().max(400) }),

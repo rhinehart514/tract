@@ -119,9 +119,10 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   const answer = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], ...(isError ? { isError } : {}) });
   // Both servers that have the two verbs also say when there's work to take (events.ts).
   registerEvents(server, gtm, from);
+  // Listing one kind of a product, the product itself is told in a line. One thing looked at is told whole.
   server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
     try {
-      return answer(tell(await env.look(q, await from()), { length: q.brief ? "line" : "full", ...(q.kind ? { head: "line" as const } : {}), addresses: true }));
+      return answer(tell(await env.look(q, await from()), { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
     } catch (e) {
       return answer((e as Error).message, true);
     }
