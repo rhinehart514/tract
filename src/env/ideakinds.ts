@@ -37,13 +37,14 @@ const allOf = (c: Ctx): Promise<All> => {
 // Where a run on it is, to follow it or stop it.
 const doing = (x: Base, r: AgentRequest | undefined): Link[] => (r ? [{ as: "an agent is on it", to: addressOf(partsOfAddress(x.at).space, "work", String(r.id)), name: "follow it or stop it" }] : []);
 
-const evidenceThing = (e: EvidenceRead, c: Ctx): Draft => {
-  const own = e.record !== undefined;
-  const there = own ? "record" : "page";
+// What's quoted from something brought in is seen by whoever may see what was brought in.
+const shown = (c: Ctx, es: EvidenceRead[]): EvidenceRead[] => live(es.filter((e) => e.record === undefined || allows(c.from.people, c.product)));
+const evidenceThing = (e: EvidenceRead): Draft => {
+  const there = e.record !== undefined ? "record" : "page";
   const ok = e.check?.state;
   const state: State = e.away ? AWAY : !e.check ? { id: "unchecked", label: "Not checked yet", tone: "wait" } : ok === "found" ? { id: e.way, label: e.way === "for" ? "For it" : "Against it", tone: e.way === "for" ? "good" : "bad" } : ok === "missing" ? { id: "missing", label: `The ${there} doesn't say this, so it doesn't count`, tone: "bad" } : { id: "unread", label: "Couldn't be checked, so it doesn't count", tone: "quiet" };
   return {
-    at: e.at, kind: "evidence", name: e.says, says: own && !allows(c.from.people, c.product) ? "Quoted from something brought in here, which this key can't read." : `“${e.words}”`, day: e.day, by: e.by, state,
+    at: e.at, kind: "evidence", name: e.says, says: `“${e.words}”`, day: e.day, by: e.by, state,
     more: [...(ok === "unread" && e.check?.why ? [`Tract tried the ${there}: ${e.check.why}.`] : []), ...(e.away ? [`Put away by ${e.away.by}: ${e.away.why}`] : [])],
     values: [{ id: "way", label: "Brought as", value: e.way === "for" ? "for it" : "against it" }, { id: "site", label: "From", value: e.url ? siteOf(e.url) : (e.source?.name ?? "Something taken out") }, ...(e.source ? [{ id: "brought", label: "Brought in by", value: e.source.by }] : [])],
     links: [{ as: "about", to: e.idea, name: "The idea" }, ...(e.record && e.source ? [{ as: "quoted from", to: e.record, name: e.source.name }] : [])],
@@ -121,12 +122,12 @@ export const IDEAS: Kind = {
     const x = all.ideas.find((i) => String(i.seq) === id);
     if (!x) return [];
     const grew = all.ideas.filter((i) => i.from === x.at);
-    return [{ kind: "evidence", things: live(x.evidence).map((e) => evidenceThing(e, c)) }, ...(grew.length ? [{ kind: "idea", things: live(grew).map((i) => ideaThing(i, all)) }] : [])];
+    return [{ kind: "evidence", things: shown(c, x.evidence).map(evidenceThing) }, ...(grew.length ? [{ kind: "idea", things: live(grew).map((i) => ideaThing(i, all)) }] : [])];
   },
 };
 export const EVIDENCE: Kind = {
   id: "evidence", one: "Piece of evidence", many: "What pages say", says: "Words quoted from a page, for or against an idea. It counts once Tract has opened the page and found them.",
-  list: async (c) => (await allOf(c)).ideas.flatMap((i) => live(i.evidence).map((e) => evidenceThing(e, c))),
+  list: async (c) => (await allOf(c)).ideas.flatMap((i) => shown(c, i.evidence).map(evidenceThing)),
 };
 // How a business with nothing to read yet is doing: what it's working out. Null when it isn't.
 export const exploring = async (c: Ctx): Promise<{ says: string; state: State } | null> => {

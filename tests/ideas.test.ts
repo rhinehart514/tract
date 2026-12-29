@@ -183,6 +183,10 @@ describe("ideas are brought by anyone, and count for what's behind them", () => 
     expect([value(x, "for"), value(x, "own-for")]).toEqual([0, 1]);
     const e = await named("evidence", "People search for it");
     expect([e.state?.id, value(e, "site"), e.links?.some((l) => l.to === row)]).toEqual(["for", "searches.csv", true]);
+    // A key that can't see people can't read the quote, here or where it was said.
+    const blind = { ...agent, key: "mcp:Blind", people: [] };
+    for (const q of [{ at: B, kind: "evidence" }, { at: B, kind: "said" }, { at }]) expect(JSON.stringify(await env.look(q, blind))).not.toContain("bakery order list Clicks");
+    expect(JSON.stringify(await env.look({ at: B, kind: "said" }, blind))).not.toContain("cake order form");
     // Words that aren't in it, a record that isn't there, both kinds of place, or a key that can't see it.
     expect(await say(agent, "evidence", { way: "for", says: "x", words: "ten thousand people a day", record: src }, at)).toMatchObject({ was: "refused" });
     expect(await say(agent, "evidence", { way: "for", says: "x", words: "bakery order list 9", record: `${B}/source/nothing` }, at)).toMatchObject({ was: "refused" });

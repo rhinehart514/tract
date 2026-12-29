@@ -287,7 +287,7 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
         kind: "find" as const,
         title: `${ids.length} people asked about ${themeWords(said.get(theme) ?? theme)}${state}`,
         sub: first ? `“${(first.evidence || first.title).slice(0, 140)}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
-        ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
+        ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}), ...(covered && covered < ids.length ? { undrafted: ids.filter((id) => !mine.some((d) => d.replies.includes(id))) } : {}) },
       };
     });
   // A find with a theme can be built on its own too: its theme rides along.

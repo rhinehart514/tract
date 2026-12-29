@@ -348,7 +348,7 @@ const waitingThing = async (c: Ctx, t: GateItem, run: RunPort, approvals: Approv
       ...(lines.length || settle?.shows ? { more: [...lines, ...(settle?.shows ? [settle.shows] : [])] } : {}),
       ...(plan ? { waits: { plan, digest: await digestOf(plan) } } : {}),
       ...(can.length ? { can } : {}),
-      ...(t.id === TO_ANSWER ? { links: (await waitingHere(c)).items.filter((x) => x.kind === "find" && !x.ref?.asset && x.ref?.change === undefined).map((x) => ({ as: "one of these", to: addressOf(c.product, "waiting", x.id), name: x.title })) } : {}),
+      ...(t.id === TO_ANSWER ? { links: (await waitingHere(c)).items.filter((x) => unanswered(x).length).map((x) => ({ as: "one of these", to: addressOf(c.product, "waiting", x.id), name: x.title })) } : {}),
       ...(t.ref?.url ? { open: { label: "Open the pull request", url: t.ref.url } } : {}),
     },
   };
@@ -370,16 +370,22 @@ const waitingHere = async (c: Ctx): Promise<{ items: GateItem[]; approvals: Appr
 // can do well is left for the next yes.
 export const TO_ANSWER = "finds-to-answer";
 const MOST_REPLIES = 50;
+const unanswered = (t: GateItem): number[] => {
+  if (t.kind !== "find" || t.ref?.change !== undefined) return [];
+  if (t.ref?.asset) return t.ref.undrafted ?? [];
+  return t.ref?.signals ?? (t.ref?.signal === undefined ? [] : [t.ref.signal]);
+};
 export const oneYes = (items: GateItem[]): GateItem[] => {
-  const open = items.filter((t) => t.kind === "find" && !t.ref?.asset && t.ref?.change === undefined);
-  if (open.length < 2) return items;
-  const ids = [...new Set(open.flatMap((t) => t.ref?.signals ?? (t.ref?.signal === undefined ? [] : [t.ref.signal])))];
+  const open = items.filter((t) => unanswered(t).length);
+  // One group or one person nobody has drafted for is already one yes.
+  if (!open.length || (open.length === 1 && !open[0]?.ref?.asset)) return items;
+  const ids = [...new Set(open.flatMap(unanswered))];
   const now = ids.slice(0, MOST_REPLIES);
-  const about = open.flatMap((t) => (t.ref?.signals && t.ref.theme ? [`${t.ref.theme.replace(/[-_]+/g, " ").trim()} (${t.ref.signals.length})`] : []));
+  const about = open.flatMap((t) => (t.ref?.signals && t.ref.theme ? [`${t.ref.theme.replace(/[-_]+/g, " ").trim()} (${unanswered(t).length})`] : []));
   const sub = [about.length ? `About ${about.slice(0, 4).join(", ")}${about.length > 4 ? ` and ${about.length - 4} more` : ""}.` : "", ids.length > now.length ? `This does the first ${now.length}.` : ""].filter(Boolean).join(" ");
-  const one: GateItem = { id: TO_ANSWER, kind: "find", title: `${ids.length} people said something you could answer`, sub, ref: { signals: now } };
-  const gone = new Set(open);
-  return items.flatMap((t) => (t === open[0] ? [one] : gone.has(t) ? [] : [t]));
+  const one: GateItem = { id: TO_ANSWER, kind: "find", title: ids.length === 1 ? "1 more person said something you could answer" : `${ids.length} people said something you could answer`, sub, ref: { signals: now } };
+  // A group with some replies drafted stays too: those wait for their own yes.
+  return items.flatMap((t) => [...(t === open[0] ? [one] : []), ...(unanswered(t).length && !t.ref?.asset ? [] : [t])]);
 };
 export const waitingItem = async (c: Ctx, id: string, run: RunPort) => {
   const { items, approvals } = await waitingHere(c);
