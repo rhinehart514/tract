@@ -8,12 +8,13 @@ import { verdictOf } from "../evals/types.ts";
 const ok = { tried: "x", ok: true, saw: "" };
 describe("the eval suite", () => {
   it("has one check for each row of EVALS.md", () => {
-    expect(criteria()).toHaveLength(21);
+    // How many rows there are is EVALS.md's to say; it never gets shorter than it first was.
+    expect(criteria().length).toBeGreaterThanOrEqual(21);
     expect(mismatch(criteria(), Object.keys(CHECKS))).toBeNull();
   });
   it("won't run with a check dropped or made up", () => {
     const ids = Object.keys(CHECKS);
-    expect(mismatch(criteria(), ids.slice(1))).toMatch(/No check: Agent equivalence/);
+    expect(mismatch(criteria(), ids.slice(1))).toContain(`No check: ${ids[0] ?? ""}`);
     expect(mismatch(criteria(), [...ids, "Easy one"])).toMatch(/No row: Easy one/);
   });
   it("passes only what was all tried and all held", () => {
