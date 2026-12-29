@@ -1,4 +1,4 @@
-// Portfolio scale, experimentation, knowledge transfer, evidence integrity, and their targets.
+// A hundred businesses, strategies side by side, what one business teaches another, and made-up money.
 
 import type { Check, Found, Probe } from "../types.ts";
 import { localDay } from "../../src/core/dates.ts";
@@ -44,7 +44,6 @@ const hundred = () =>
 
 const MADE_UP = "The hundred are copies of one made-up business: real ones differ";
 export const portfolioScale: Check = async (): Promise<Found> => ({ probes: (await hundred()).probes, untested: [MADE_UP, "Setting up a hundred real ones: each still needs its first draft read and agreed"] });
-export const businesses: Check = async () => ({ probes: (await hundred()).probes, untested: [MADE_UP] });
 export const experiments: Check = async () => ({ probes: [(await hundred()).apart], untested: ["A hundred within one business", "Real people answering them"] });
 
 export const experimentation: Check = async () => {
@@ -116,4 +115,3 @@ const madeUp = async (): Promise<Probe[]> => {
   }
 };
 export const evidenceIntegrity: Check = async () => ({ probes: await madeUp(), untested: [] });
-export const outcomeTraceability: Check = async () => ({ probes: (await madeUp()).slice(0, 2), untested: [] });

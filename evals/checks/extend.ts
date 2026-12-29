@@ -1,4 +1,4 @@
-// Capability extension, composability, minimal primitives, modularity, and the target of no core changes.
+// What someone else can add without changing Tract, and what can be swapped.
 
 import type { Check, Probe } from "../types.ts";
 import { addDays, localDay } from "../../src/core/dates.ts";
@@ -49,10 +49,10 @@ export const capabilityExtension: Check = async () => {
     await w.close();
   }
 };
-export const noCoreChanges: Check = async () => {
+export const newChannel: Check = async () => {
   const w = await world();
   try {
-    return { probes: [...(await added(w)), await channel(w)], untested: [] };
+    return { probes: [await channel(w)], untested: [] };
   } finally {
     await w.close();
   }
@@ -92,7 +92,7 @@ export const minimalPrimitives: Check = async () => {
     const loose = tools.filter((t) => !(t in TOOL_PRIMITIVES));
     return {
       probes: [{ tried: "Every agent tool sits on one of the four primitives", ok: !loose.length, saw: loose.length ? loose.join(", ") : `${tools.length} tools, ${new Set(Object.values(TOOL_PRIMITIVES).map((t) => t.primitive)).size} primitives` }, ...(await added(w)).slice(2)],
-      untested: [`Whether ${tools.length} tools beside a two-verb contract is more than there should be: EVALS.md says "where appropriate", which is Jacob's to judge`],
+      untested: [`Whether ${tools.length} tools beside a two-verb contract is more than there should be, which is Jacob's to judge`],
     };
   } finally {
     await w.close();

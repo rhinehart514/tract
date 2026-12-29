@@ -1,4 +1,4 @@
-// Persistent execution, commercial closure, human leverage, economics, distribution, runtimes, resumability.
+// Work picked up by another agent, work carried through to a payment, a yes given ahead, money, and channels.
 
 import { readdirSync, readFileSync } from "node:fs";
 import type { Check, Probe } from "../types.ts";
@@ -43,11 +43,6 @@ const interrupted = async (): Promise<Probe[]> => {
   }
 };
 export const persistentExecution: Check = async () => ({ probes: await interrupted(), untested: ["Real agents doing the resuming, which costs money to run"] });
-export const resumability: Check = async () => {
-  const p = await interrupted();
-  const n = p.filter((x) => x.ok).length;
-  return { probes: [...p, { tried: "All of them resume", ok: n === p.length, saw: `${n} of ${p.length}, ${Math.round((100 * n) / p.length)}%` }], untested: ["The list of supported workflows: EVALS.md doesn't name them, so these three are the suite's own"] };
-};
 
 const sent = async (w: World, P: string, id: string, to: string) => {
   const a = await w.gtm.assets.save(P, id, { kind: "email", title: "Your question", body: "You said leases get lost. How do you keep them today?", to });
@@ -98,16 +93,25 @@ export const humanLeverage: Check = async () => {
   }
 };
 
-export const economicEfficiency: Check = async () => {
+export const dayBudget: Check = async () => {
   const w = await world();
   try {
     const [P = ""] = w.businesses;
     await w.gtm.budget.setDaily(2);
-    const g = await w.gtm.budget.take(P, "board", 1.5);
-    await g.done(1.5);
+    await (await w.gtm.budget.take(P, "board", 1.5)).done(1.5);
     const rest = await w.gtm.budget.take(P, "board", 5);
     await rest.done(0.5);
     const none = await w.gtm.budget.take(P, "board", 1);
+    return { probes: [{ tried: "Work Tract runs can't spend past the day's budget", ok: rest.cap === 0.5 && none.cap === 0, saw: `$0.50 left gave $${rest.cap}, then $${none.cap}` }], untested: [] };
+  } finally {
+    await w.close();
+  }
+};
+
+export const economicEfficiency: Check = async () => {
+  const w = await world();
+  try {
+    const [P = ""] = w.businesses;
     const r = await w.gtm.requests.file(P, [], "Work", "Work");
     await w.gtm.requests.start(r.id, "claude");
     await w.gtm.requests.spent(r.id, { costUsd: 1.5, durationMs: 90_000, model: "test" });
@@ -122,7 +126,6 @@ export const economicEfficiency: Check = async () => {
     const runs = JSON.stringify(await w.tool("get_runs", { product: P })).toLowerCase();
     return {
       probes: [
-        { tried: "Work Tract runs can't spend past the day's budget", ok: rest.cap === 0.5 && none.cap === 0, saw: `$0.50 left gave $${rest.cap}, then $${none.cap}` },
         { tried: "Each piece of Tract's own work keeps its cost and time", ok: kept.costUsd === 1.5 && kept.durationMs === 90_000, saw: `$${kept.costUsd}, ${(kept.durationMs ?? 0) / 1000}s` },
         { tried: "A business shows what it cost beside what it earned", ok: values.some((v) => /cost|spent/.test(v)) && values.some((v) => /earn|revenue|paid|money/.test(v)), saw: values.length ? `It shows ${values.join(", ")}` : "It shows neither." },
         { tried: "Work by an agent Tract didn't start (Codex, over MCP) has a cost", ok: runs.includes("0.37"), saw: runs.includes("0.37") ? "kept" : "No cost is kept for it." },
@@ -144,10 +147,11 @@ export const distribution: Check = async () => {
   };
 };
 
-export const agentRuntimes: Check = async () => {
+// Which agents have finished a real job on their own, from the scored runs on record. Nothing is run here.
+export const finishers = (): string[] => {
   const dir = new URL("../../runs/", import.meta.url);
   const won = new Set<string>();
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".json")))
     for (const s of (JSON.parse(readFileSync(new URL(f, dir), "utf8")) as { scores: { agent: string; finished: boolean }[] }).scores) if (s.finished) won.add(s.agent);
-  return { probes: [{ tried: "Three different agents have each finished a real job on their own, on record", ok: won.size >= 3, saw: `${won.size}: ${[...won].join(", ")}` }], untested: [] };
+  return [...won].sort();
 };
