@@ -9,6 +9,26 @@ interaction model, execution, economics and ability to evolve should all assume 
 Eight protected categories. The executable suite in `evals/` tries what a machine can try today; the levels in
 [BENCHMARKS.md](BENCHMARKS.md) are run for real.
 
+## What Cofork must prove
+
+**Cofork is not a better memory system. Memory is infrastructure, not the product.** The question is whether an
+agent operating through Cofork becomes substantially more capable than the same agent operating independently.
+
+| Evaluation | What Cofork must prove |
+|---|---|
+| Execution | Completes more real-world work per dollar |
+| Coordination | Multiple agents produce complementary work without duplication |
+| Continuity | Agents resume unfinished work without human intervention |
+| Compounding | The 100th operation is easier and more effective than the first |
+| Interoperability | Works across Claude, Codex, T3 Code and other clients |
+| Expansion | New capabilities become available without rebuilding the core |
+| Economics | Produces more verified economic value per dollar spent |
+| Human leverage | One person can operate substantially more businesses |
+
+**The threshold: at least 3x the verified output per dollar, or 10x less human coordination, on complex
+workloads.** If Cofork cannot demonstrate that kind of leverage, we reconsider the architecture rather than add
+more features.
+
 ## 01. Native environment
 
 Intelligence operates directly on the product's underlying world.
@@ -173,6 +193,9 @@ This is the most important category. Everything else exists to serve it.
 
 Estimated 2027-native maturity: **56/100**, foundation stage. Judgment based on the repository review, not
 executed evals.
+
+Improving that score is part of Cofork's public development. The method, its limits and the first results are in
+[evals/BASELINE.md](evals/BASELINE.md).
 
 ## What Cofork protects at the root
 
