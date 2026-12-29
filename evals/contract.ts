@@ -5,20 +5,20 @@ import { readFileSync } from "node:fs";
 
 export interface Criterion {
   id: string;
+  category: string;
   required: string;
-  failure: string;
 }
-const rowsUnder = (md: string, heading: string): string[][] => {
-  const part = md.split(/^## /m).find((s) => s.startsWith(heading));
-  if (!part) throw new Error(`EVALS.md has no "${heading}".`);
-  return part.split("\n").filter((l) => l.startsWith("|")).slice(2).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
-};
+// Each "## 01. Name": the rows of its table, then its killer (or fundamental) test.
 export const criteria = (path = new URL("../EVALS.md", import.meta.url)): Criterion[] => {
-  const md = readFileSync(path, "utf8");
-  return [
-    ...rowsUnder(md, "Product evals").map(([id = "", required = "", failure = ""]) => ({ id, required, failure })),
-    ...rowsUnder(md, "Capability targets").map(([n = "", what = "", how = ""]) => ({ id: `Target: ${what}`, required: `${n} ${what.toLowerCase()}. ${how}.`, failure: "" })),
-  ];
+  const parts = readFileSync(path, "utf8").split(/^## /m).filter((s) => /^\d\d\. /.test(s));
+  if (parts.length !== 8) throw new Error(`EVALS.md has ${parts.length} numbered categories, not eight.`);
+  return parts.flatMap((part) => {
+    const category = (part.split("\n")[0] ?? "").slice(4).trim();
+    const rows = part.split("\n").filter((l) => l.startsWith("|")).slice(2).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+    const [, kind, says] = /^\*\*(Killer|Fundamental) test:\*\* (.+)$/m.exec(part) ?? [];
+    if (!rows.length || !kind || !says) throw new Error(`${category} in EVALS.md needs its table and its killer test.`);
+    return [...rows.map(([id = "", required = ""]) => ({ id, category, required })), { id: `${kind} test: ${category}`, category, required: says }];
+  });
 };
 // What each row has to have and no more, or null.
 export const mismatch = (rows: Criterion[], checks: string[]): string | null => {
