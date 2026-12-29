@@ -2,7 +2,7 @@
 // handle or a profile link, or someone's words with their name on them. People live in the local store;
 // the file holds the market. Allowed: the product's own addresses (a role like hello@ or support@, or
 // its own domain), its own handle, teammates' names on a yes, and excerpts of the product's own code
-// (proof, already in git). Pure: `tract check` reads the file and asks this.
+// (proof, already in git). Pure: `cofork check` reads the file and asks this.
 
 export interface PeopleFinding {
   // Where in the file, like "assets.reply-1.body".
@@ -23,7 +23,7 @@ const SKIP = new Set(["excerpt", "print", "hash", "proof", "image", "file", "bas
 // Addresses for a role, not a person.
 const ROLES = /^(hello|hi|hey|support|help|contact|team|info|sales|press|media|founders?|admin|billing|security|privacy|legal|abuse|no-?reply|feedback|partners?|careers|jobs|hiring|ops|dev|developers?|community|marketing|office|enquiries|inquiries|mail|webmaster|postmaster|git)$/i;
 // Words that start "X said" without naming a person.
-const NOT_A_NAME = new Set(["they", "he", "she", "we", "i", "you", "it", "someone", "somebody", "people", "users", "user", "customers", "customer", "buyers", "buyer", "founders", "founder", "everyone", "nobody", "one", "many", "most", "some", "who", "the", "a", "an", "this", "that", "claude", "codex", "tract", "agent", "agents", "owners", "agencies", "clients", "teams", "devs", "developers", "folks", "members", "readers", "parents", "landlords", "renters", "homeowners", "sellers", "makers", "creators", "engineers", "designers", "marketers", "admins", "managers", "operators", "students", "teachers", "hosts", "maintainers", "contributors", "commenters", "redditors", "posters", "others", "both", "all", "several", "few", "neighbors", "parents", "pros"]);
+const NOT_A_NAME = new Set(["they", "he", "she", "we", "i", "you", "it", "someone", "somebody", "people", "users", "user", "customers", "customer", "buyers", "buyer", "founders", "founder", "everyone", "nobody", "one", "many", "most", "some", "who", "the", "a", "an", "this", "that", "claude", "codex", "tract", "cofork", "agent", "agents", "owners", "agencies", "clients", "teams", "devs", "developers", "folks", "members", "readers", "parents", "landlords", "renters", "homeowners", "sellers", "makers", "creators", "engineers", "designers", "marketers", "admins", "managers", "operators", "students", "teachers", "hosts", "maintainers", "contributors", "commenters", "redditors", "posters", "others", "both", "all", "several", "few", "neighbors", "parents", "pros"]);
 
 const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g;
 // @handle, not inside an address, a path or a package scope (@types/node), and not a CSS or code at-rule.
@@ -90,4 +90,4 @@ export const peopleData = (doc: unknown, own: OwnIdentity): PeopleFinding[] => {
 
 // One line per finding, for the commit hook.
 export const peopleFindingLine = (f: PeopleFinding): string =>
-  `${f.kind === "email" ? "An email address" : f.kind === "handle" ? "What may be a person's handle" : "What may be a quote with a person's name on it"} in the .tract file (${f.path}): ${f.found.length > 80 ? `${f.found.slice(0, 77)}…` : f.found}. People stay out of git: keep them in Tract, and leave the file to the market.`;
+  `${f.kind === "email" ? "An email address" : f.kind === "handle" ? "What may be a person's handle" : "What may be a quote with a person's name on it"} in the .tract file (${f.path}): ${f.found.length > 80 ? `${f.found.slice(0, 77)}…` : f.found}. People stay out of git: keep them in Cofork, and leave the file to the market.`;

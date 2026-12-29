@@ -36,7 +36,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
             {product.name} lost its .tract file
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Tract kept it in {tildeDir(product.dir)} and it isn't there any more. Your other products are fine.
+            Cofork kept it in {tildeDir(product.dir)} and it isn't there any more. Your other products are fine.
           </p>
         </div>
         {lost && (
@@ -66,7 +66,7 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
         <div className="flex items-center justify-between border-t border-border pt-4 text-xs">
           <span className="text-muted-foreground">Not working on it any more?</span>
           <button type="button" disabled={busy} onClick={() => setSure(true)} className="font-medium text-destructive outline-none hover:underline focus-visible:underline">
-            Remove from Tract
+            Remove from Cofork
           </button>
         </div>
       </section>
@@ -74,8 +74,8 @@ export function Recovery({ product, onDone, onDraft }: { product: ProductSummary
         open={sure}
         onOpenChange={setSure}
         title={`Stop tracking ${product.name}?`}
-        description="It leaves Tract's list. Its repo is left alone; add it back any time from Start."
-        confirm="Remove from Tract"
+        description="It leaves Cofork's list. Its repo is left alone; add it back any time from Start."
+        confirm="Remove from Cofork"
         onConfirm={() => act(api.forget(product.id))}
       />
     </main>

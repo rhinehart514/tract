@@ -1,4 +1,4 @@
-// The agents Tract can start on its own, by vendor. The person's choice is TRACT_AGENT; without one it's
+// The agents Cofork can start on its own, by vendor. The person's choice is TRACT_AGENT; without one it's
 // the first that's installed. A new vendor is a line here and a file that makes an AgentRunner.
 
 import { GtmError } from "../shared/errors.ts";
@@ -10,7 +10,7 @@ import type { AgentRequest } from "../core/types.ts";
 import type { Grant } from "./budget.ts";
 import type { Connectors } from "../signal/connectors.ts";
 
-// How many of Tract's own runs go at once. The rest wait their turn, first asked first; each still takes
+// How many of Cofork's own runs go at once. The rest wait their turn, first asked first; each still takes
 // its cap from the day's budget when it starts.
 export const MOST_AT_ONCE = 3;
 const EVERY_MS = 2000;

@@ -8,7 +8,7 @@ const item = (id: string, kind: GateItem["kind"], o: Partial<GateItem> = {}): Ga
 
 // The portfolio on Dec 6, 2026, as the design drew it: three products, every bet uncounted.
 const portfolio: DecisionSource[] = [
-  { product: "tract", name: "Tract", daysLeft: 57, items: [item("ship", "ship"), item("count", "count")] },
+  { product: "tract", name: "Cofork", daysLeft: 57, items: [item("ship", "ship"), item("count", "count")] },
   {
     product: "rodentradar",
     name: "RodentRadar",

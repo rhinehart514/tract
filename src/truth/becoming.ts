@@ -8,7 +8,7 @@ import { localDay } from "../core/dates.ts";
 import { peopleData, peopleFindingLine } from "../core/peopledata.ts";
 import { foldAccents, slugify } from "../core/text.ts";
 import { GtmError } from "../shared/errors.ts";
-import { readDoc, updateDoc, type Tract } from "./files.ts";
+import { readDoc, updateDoc, type Cofork } from "./files.ts";
 
 export const LineIn = z.object({
   today: z.string().trim().min(10).max(240),
@@ -31,11 +31,11 @@ const LINES_KEPT = 8;
 const need: (ok: unknown, message: string, code?: string) => asserts ok = (ok, message, code = "invalid") => {
   if (!ok) throw new GtmError(message, 422, code);
 };
-const noPeople = (d: Tract, words: unknown): void => {
+const noPeople = (d: Cofork, words: unknown): void => {
   const person = peopleData(words, { names: [d.product, d.name], domains: [] })[0];
   need(!person, `Nobody's name, handle or address goes here: write the role (“a café owner”). ${person ? peopleFindingLine(person) : ""}`, "people_in_file");
 };
-const mine = (d: Tract): Becoming => (d.becoming ??= structuredClone(NOTHING_YET));
+const mine = (d: Cofork): Becoming => (d.becoming ??= structuredClone(NOTHING_YET));
 const freeId = (says: string, taken: { id: string }[]): string => {
   const base = slugify(foldAccents(says.split(/\s+/).slice(0, 5).join(" ")), 40).replace(/-$/, "") || "idea";
   let id = base;

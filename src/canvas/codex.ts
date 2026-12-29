@@ -1,5 +1,5 @@
-// Tract's own work on Codex: the same requests Claude answers (runner.ts), through the Codex CLI the
-// person already has and is signed in to. It gets Tract's tools, the same ones a Claude board run gets,
+// Cofork's own work on Codex: the same requests Claude answers (runner.ts), through the Codex CLI the
+// person already has and is signed in to. It gets Cofork's tools, the same ones a Claude board run gets,
 // and web search, and nothing else: no shell, no files, none of the person's Codex settings or apps.
 // Codex reports no cost, so each run is charged its whole cap against the day's budget and its own cost
 // is kept as unknown. What it can't do (change code, Gmail, pull results, prove facts, start a product)
@@ -40,24 +40,24 @@ export const codexArgs = (o: { cwd: string; schema: string; model?: string | und
   "-c",
   `approval_policy="never"`,
   "-c",
-  `mcp_servers.tract.command=${toml(process.execPath)}`,
+  `mcp_servers.cofork.command=${toml(process.execPath)}`,
   "-c",
-  `mcp_servers.tract.args=[${toml(CLI)},"mcp"]`,
+  `mcp_servers.cofork.args=[${toml(CLI)},"mcp"]`,
   "-c",
-  `mcp_servers.tract.env={${Object.entries(o.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`,
+  `mcp_servers.cofork.env={${Object.entries(o.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`,
   "-c",
-  `mcp_servers.tract.enabled_tools=[${(o.tools ?? TOOLS).map(toml).join(",")}]`,
+  `mcp_servers.cofork.enabled_tools=[${(o.tools ?? TOOLS).map(toml).join(",")}]`,
   // exec never asks, so a tool that needs a yes would be refused. None of these approves or sends.
   "-c",
-  `mcp_servers.tract.default_tools_approval_mode="approve"`,
+  `mcp_servers.cofork.default_tools_approval_mode="approve"`,
   "-c",
-  "mcp_servers.tract.startup_timeout_sec=60",
+  "mcp_servers.cofork.startup_timeout_sec=60",
   "-",
 ];
 
-const NOTE = "You have Tract's tools and web search here, and nothing else: you can't open the product's code, and the find_people, read_post and Reddit tools named above aren't here. Find people with web search instead, and say in your answer that the code wasn't read when that matters.";
-const BARE = "You have Tract's two tools here and nothing else: no web, no files, no connected tools.";
-const NEEDS = (what: string) => new GtmError(`${what} needs Claude Code on this computer. Codex can't do it from Tract yet.`, 409, "no_runner");
+const NOTE = "You have Cofork's tools and web search here, and nothing else: you can't open the product's code, and the find_people, read_post and Reddit tools named above aren't here. Find people with web search instead, and say in your answer that the code wasn't read when that matters.";
+const BARE = "You have Cofork's two tools here and nothing else: no web, no files, no connected tools.";
+const NEEDS = (what: string) => new GtmError(`${what} needs Claude Code on this computer. Codex can't do it from Cofork yet.`, 409, "no_runner");
 
 export interface CodexOptions {
   bin?: string;

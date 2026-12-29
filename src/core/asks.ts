@@ -3,7 +3,7 @@
 // agent reads them through its own read-only tools instead (get_shipped for what shipped).
 
 // What Claude is told when an empty board asks it to draft one: the app's "Draft from the code",
-// and `tract start` in a repo that already has a .tract file.
+// and `cofork start` in a repo that already has a .tract file.
 export const DRAFT_BOARD =
   "Draft our go-to-market board: read the code, the offer and the connected tools, then propose who we're for, what they need, where they'd find us, our promise and how they sign up. Keep it small and plain.";
 export const DRAFT_ASKED = "Draft from the code";
@@ -24,7 +24,7 @@ export const shipAsk = (commits: { sha: string }[]): string =>
 export const CATCH_UP_ASKED = "Read what's already out there";
 export const catchUpAsk = (): string =>
   [
-    `Catch up on the go-to-market this product already has. Read what's out there and write it down in Tract. Change nothing outside Tract and contact no one.`,
+    `Catch up on the go-to-market this product already has. Read what's out there and write it down in Cofork. Change nothing outside Cofork and contact no one.`,
     `1. Pages: read the live site at the product's real address (look with kind "card", the code's links). Mark each page card live with its url; propose cards for public pages that are missing.`,
     `2. Where it has gone out: search the web for the product's name and domain (launches, directories, posts, press, communities, its own social profiles). Propose a Distribution card per place, live, and pin what you found there with add_signal and card.`,
     `3. Market: real people, companies and questions asking for this, pinned with add_signal to the audience or demand card they fit. Rivals people compare it with, as rival cards with their url.`,

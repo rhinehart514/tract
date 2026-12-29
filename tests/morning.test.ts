@@ -47,7 +47,7 @@ describe("the morning", () => {
     startRepo(dir, { draft: { name: "Quiet", promise: "Boxes in a day.", buyer: "Shops", offer: "Boxes", audiences: [{ id: "shops", who: "Shops" }], claims: [] } });
     await gtm.truth.register(dir);
     const env = createEnv(gtm);
-    // Tract's own offer to guard commits is answered first: it waits until it's taken.
+    // Cofork's own offer to guard commits is answered first: it waits until it's taken.
     const person = (await gtm.statements.speaker((await gtm.statements.addKey({ name: "You", is: "person", publicKey: k.person.publicKey })).token)) as Speaker;
     for (const t of (await env.look({ at: "" }, person)).groups.find((g) => g.kind === "waiting")?.things ?? []) {
       if (!t.waits) continue;
@@ -94,7 +94,7 @@ describe("the morning", () => {
     await k.draw();
     await k.turnOn();
     const { item } = await k.arrive("Dana");
-    await k.gtm.flows.save(item, { state: "done", why: "Done.", walker: item.walker, due: null }, { to: "n", why: "Done", by: "Tract" });
+    await k.gtm.flows.save(item, { state: "done", why: "Done.", walker: item.walker, due: null }, { to: "n", why: "Done", by: "Cofork" });
     await k.say(k.claude, { is: "did", says: "Posted the changelog.", day: localDay() });
     const done = group(await see(), "done");
     expect(done.map((t) => t.name)).toEqual(expect.arrayContaining([expect.stringContaining("“Welcome” finished for Dana"), "Claude Code: Posted the changelog."]));
@@ -108,7 +108,7 @@ describe("the morning", () => {
     await k.draw();
     await k.turnOn();
     const { item } = await k.arrive("Dana");
-    await k.gtm.flows.save(item, { state: "done", why: "Done.", walker: item.walker, due: null }, { to: "n", why: "Done", by: "Tract" });
+    await k.gtm.flows.save(item, { state: "done", why: "Done.", walker: item.walker, due: null }, { to: "n", why: "Done", by: "Cofork" });
     expect(group(await see(), "done")).not.toEqual([]);
     const input = { item: item.id, step: item.step, says: "Stops for your yes." };
     const s = { id: newId(), space: "shop", is: "want" as const, act: "go-on", input };

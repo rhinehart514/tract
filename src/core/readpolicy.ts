@@ -115,7 +115,7 @@ export const commandRefusal = (p: ReadPolicy, command: string): string | null =>
   const [, flags = "", tool = "", rest = ""] = m;
   const bad = flags.trim().split(/\s+/).filter((f) => f && f !== "--json");
   if (bad.length) return `${bad.join(" ")} isn't allowed: nothing here is confirmed or changed.`;
-  if (!p.calls.includes(tool)) return `${tool} isn't a read Tract allows. Only: ${p.calls.join(", ")}.`;
+  if (!p.calls.includes(tool)) return `${tool} isn't a read Cofork allows. Only: ${p.calls.join(", ")}.`;
   let input: unknown = {};
   if (rest.trim()) {
     try {
@@ -142,5 +142,5 @@ export const readRefusal = (tool: string, input: Record<string, unknown>): strin
   const command = input[p.field];
   if (typeof command !== "string") return `Pass the command as "${p.field}".`;
   const why = commandRefusal(p, command);
-  return why ? `Tract only reads here. ${why}` : null;
+  return why ? `Cofork only reads here. ${why}` : null;
 };

@@ -1,5 +1,5 @@
 // A piece of work, as anyone reads it: in a list, only how it stands; on its own, everything that happened
-// in it, so a person or another agent can look inside, and steer (./runs.ts). Whoever ran it, Tract's own
+// in it, so a person or another agent can look inside, and steer (./runs.ts). Whoever ran it, Cofork's own
 // agent or one that connected, it reads the same.
 
 import { quiet } from "../canvas/requests.ts";

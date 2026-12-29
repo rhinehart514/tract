@@ -1,6 +1,6 @@
 // Checks on the whole GTM, the way CI checks code: run on every write, one status (pass, warn,
 // fail), each red or amber line saying what's wrong and which card it's on. Agents read the same
-// list over MCP (get_checks) and fix their own reds; `tract ci` exits 1 on a red.
+// list over MCP (get_checks) and fix their own reds; `cofork ci` exits 1 on a red.
 //
 // The checks: the bet has a stop rule and a date; copy passes its own checks and isn't out with
 // a fact the code no longer backs; facts have proof; every card's link loads; live cards have a
@@ -164,7 +164,7 @@ export const createLinkCheck = (fetcher: typeof fetch = fetch) => {
   const check = (url: string): Promise<LinkState> => {
     const p =
       pending.get(url) ??
-      fetcher(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(6000), headers: { "user-agent": "Tract link check" } })
+      fetcher(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(6000), headers: { "user-agent": "Cofork link check" } })
         .then((r) => ({ ok: r.ok, status: r.status, at: Date.now() }))
         .catch(() => ({ ok: false, status: null, at: Date.now() }))
         .then((s) => {

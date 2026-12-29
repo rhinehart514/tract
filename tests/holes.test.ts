@@ -21,7 +21,7 @@ import { memoryStore } from "../src/shared/store.ts";
 import { connectStore, stopHost } from "../src/shared/storehost.ts";
 import { fakeGh, kitshop } from "./kitshop.ts";
 
-const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
 // A product called `id`, in its own repo folder.
@@ -111,7 +111,7 @@ describe("one product's agent and another product", () => {
   });
   it("can't write to it, by run or by repo, but reads it", async () => {
     for (const call of [agentIn({ product: "acme" }), agentIn({ cwd: acme })]) {
-      await expect(call("save_checkpoint", { product: "birch", name: "Vets" })).rejects.toThrow(/works on "acme", so it can't change "birch".*tract share acme birch/s);
+      await expect(call("save_checkpoint", { product: "birch", name: "Vets" })).rejects.toThrow(/works on "acme", so it can't change "birch".*cofork share acme birch/s);
       await expect(call("add_signal", { product: "birch", kind: "person", title: "x" })).rejects.toThrow(/can't change "birch"/);
       expect(await call("get_offer", { product: "birch" })).toHaveProperty("claims");
       await call("save_checkpoint", { product: "acme", name: "Vets" });

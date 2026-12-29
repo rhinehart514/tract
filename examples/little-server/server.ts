@@ -1,5 +1,5 @@
-// A whole Tract server in one file: look, say, a person's yes, packs. It was written from
-// src/protocol/README.md and shares no code with Tract, only its types. Everything is in memory.
+// A whole Cofork server in one file: look, say, a person's yes, packs. It was written from
+// src/protocol/README.md and shares no code with Cofork, only its types. Everything is in memory.
 // Read it top to bottom to build your own: what's said, what follows from it, look, say, the door.
 
 import { createHash, randomBytes, verify } from "node:crypto";
@@ -479,7 +479,7 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
     try {
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
       const verb = /^\/tract\/v0(?:\/(\w*))?$/.exec(new URL(req.url).pathname)?.[1] ?? "";
-      if (req.method === "GET" && !verb) return json(200, { protocol: "tract/0", says: "A little server that speaks the Tract protocol. POST look to read and POST say to add, with a key." });
+      if (req.method === "GET" && !verb) return json(200, { protocol: "tract/0", says: "A little server that speaks the Cofork protocol. POST look to read and POST say to add, with a key." });
       const key = keys.get(/^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ?? "");
       if (!key) throw new Wrong(401, "no_key", "A key goes with every request: Authorization: Bearer <key>.");
       if (req.method !== "POST" || (verb !== "look" && verb !== "say")) throw new Wrong(404, "not_found", "There are two verbs: POST look and POST say.");

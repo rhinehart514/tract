@@ -1,6 +1,6 @@
 // What an agent's own tools just told it, read as readings. An agent looks up a site's numbers to do
-// some job; the job ends and the numbers are gone. Tract keeps them, so nobody has to file a result
-// and no key or integration is Tract's to hold. One reader per kind of tool; a tool nobody has a
+// some job; the job ends and the numbers are gone. Cofork keeps them, so nobody has to file a result
+// and no key or integration is Cofork's to hold. One reader per kind of tool; a tool nobody has a
 // reader for is ignored, never guessed at. Only days, pages and counts are kept: never a search
 // someone typed, a person, or anything else in the reply.
 

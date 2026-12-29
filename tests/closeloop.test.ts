@@ -45,7 +45,7 @@ describe("a post leaves in one click", () => {
 
 describe("the proof page and badge", () => {
   const facts = [
-    { text: "tract check fails when a fact's code changes", status: "verified" as const, anchor: { kind: "file" as const, raw: "src/cli.ts", path: "src/cli.ts" } },
+    { text: "cofork check fails when a fact's code changes", status: "verified" as const, anchor: { kind: "file" as const, raw: "src/cli.ts", path: "src/cli.ts" } },
     { text: "Agents never send", status: "unverified" as const, anchor: null },
   ];
   it("counts what the code proves", () => {
@@ -55,11 +55,11 @@ describe("the proof page and badge", () => {
   it("is green only when every fact holds", () => {
     expect(proofBadge({ facts: facts.slice(0, 1) })).toContain("#2f9e44");
     expect(proofBadge({ facts })).not.toContain("#2f9e44");
-    expect(proofBadge({ facts })).toMatch(/^<svg [^>]*aria-label="tract: 1 of 2 facts proven by code"/);
+    expect(proofBadge({ facts })).toMatch(/^<svg [^>]*aria-label="cofork: 1 of 2 facts proven by code"/);
   });
   it("puts each fact beside its proof, and the bet's number", () => {
-    const md = proofPage({ name: "Tract", facts, bet: { says: "Results become visible", n: 0, pass: "3 products", by: "2027-02-01" }, commit: "abc1234", today: "2026-12-07" });
-    expect(md).toContain("| tract check fails when a fact's code changes | [src/cli.ts](src/cli.ts) | ✓ |");
+    const md = proofPage({ name: "Cofork", facts, bet: { says: "Results become visible", n: 0, pass: "3 products", by: "2027-02-01" }, commit: "abc1234", today: "2026-12-07" });
+    expect(md).toContain("| cofork check fails when a fact's code changes | [src/cli.ts](src/cli.ts) | ✓ |");
     expect(md).toContain("| Agents never send | none yet | not proven yet |");
     expect(md).toContain("0 so far, against 3 products by 2027-02-01.");
     expect(md).toContain("at abc1234");
@@ -73,7 +73,7 @@ describe("the proof page and badge", () => {
   });
 });
 
-describe("a thread Tract opens", () => {
+describe("a thread Cofork opens", () => {
   it("is a web address, never a script", () => {
     expect(isWebUrl("https://news.ycombinator.com/item?id=1")).toBe(true);
     expect(isWebUrl("http://example.com")).toBe(true);

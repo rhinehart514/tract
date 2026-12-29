@@ -32,7 +32,7 @@ const no = (why: string): GtmError => new GtmError(why, 422, "not_allowed");
 // ---- the network
 
 const hostOf = (u: URL): string => u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-// Tract's own doors. Its page carries the key that can say yes, so no capability ever reads it.
+// Cofork's own doors. Its page carries the key that can say yes, so no capability ever reads it.
 const ownPorts = (): Set<string> => new Set([process.env.TRACT_PORT, process.env.GTM_PORT, process.env.TRACT_WEB_PORT, "4317", "4327", "5173"].flatMap((p) => (p ? [p] : [])));
 const literalPrivate = (u: URL): boolean => ((h) => h === "localhost" || (isIP(h) !== 0 && !isPublic(h)))(hostOf(u));
 
@@ -44,7 +44,7 @@ export const addressRefusal = (u: URL, named: string | null): string | null => {
   const h = hostOf(u);
   const local = h === "localhost" || h.endsWith(".localhost") || h === "0.0.0.0" || h === "::" || (isIP(h) !== 0 && !isPublic(h));
   if (!local) return null;
-  if (ownPorts().has(u.port || (u.protocol === "https:" ? "443" : "80"))) return "That's Tract itself, which nothing connected may reach.";
+  if (ownPorts().has(u.port || (u.protocol === "https:" ? "443" : "80"))) return "That's Cofork itself, which nothing connected may reach.";
   return u.host === named ? null : `${u.host} is on this computer or its network, and no yes named it.`;
 };
 
@@ -102,12 +102,12 @@ export const guardedFetch =
   async (input: string | URL, init: RequestInit = {}): Promise<Response> => {
     const u = new URL(input);
     // A server can't point the rest of a conversation somewhere else.
-    if (u.origin !== origin) throw no(`It tried to send Tract to ${u.origin}.`);
+    if (u.origin !== origin) throw no(`It tried to send Cofork to ${u.origin}.`);
     const res = await ask(u, { method: init.method, headers: { ...Object.fromEntries(new Headers(init.headers)), "accept-encoding": "identity" }, body: typeof init.body === "string" ? init.body : undefined, signal: init.signal }, named);
     const status = res.statusCode ?? 502;
     if (REDIRECT.has(status)) {
       res.destroy();
-      throw no("It tried to send Tract somewhere else, and Tract doesn't follow that.");
+      throw no("It tried to send Cofork somewhere else, and Cofork doesn't follow that.");
     }
     const headers = new Headers(Object.entries(res.headers).flatMap(([k, v]): [string, string][] => (v === undefined ? [] : (Array.isArray(v) ? v : [v]).map((x) => [k, x]))));
     const empty = NOTHING.has(status) || init.method === "HEAD";
@@ -123,11 +123,11 @@ const textOf = async (res: IncomingMessage): Promise<string> => {
 const plain = (html: string): string => without(html, ["script", "style", "svg"]).replace(TAG, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
 
 export const callApi = async (o: { url: URL; named: string | null; method: string; headers: Record<string, string>; body?: string | undefined }): Promise<{ status: number; text: string }> => {
-  const res = await ask(o.url, { method: o.method, headers: { "user-agent": "tract (+local)", "accept-encoding": "identity", ...o.headers, ...(o.body === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(o.body)) }) }, body: o.body, signal: AbortSignal.timeout(TIME) }, o.named);
+  const res = await ask(o.url, { method: o.method, headers: { "user-agent": "cofork (+local)", "accept-encoding": "identity", ...o.headers, ...(o.body === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(o.body)) }) }, body: o.body, signal: AbortSignal.timeout(TIME) }, o.named);
   const status = res.statusCode ?? 502;
   if (REDIRECT.has(status)) {
     res.destroy();
-    throw no(`It answered ${status}, sending Tract somewhere else, and Tract doesn't follow that.`);
+    throw no(`It answered ${status}, sending Cofork somewhere else, and Cofork doesn't follow that.`);
   }
   return { status, text: await textOf(res) };
 };
@@ -137,7 +137,7 @@ export const visit = async (start: URL): Promise<{ status: number; text: string 
   let at = start;
   const signal = AbortSignal.timeout(TIME);
   for (let hop = 0; hop < 6; hop++) {
-    const res = await ask(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; tract)", accept: "text/html,*/*;q=0.8", "accept-encoding": "identity" }, signal }, null);
+    const res = await ask(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; cofork)", accept: "text/html,*/*;q=0.8", "accept-encoding": "identity" }, signal }, null);
     const status = res.statusCode ?? 502;
     if (REDIRECT.has(status) && res.headers.location) {
       res.destroy();
@@ -158,7 +158,7 @@ export const readSite = async (start: URL, named: string | null, headers: Record
   let at = start;
   const signal = AbortSignal.timeout(TIME);
   for (let hop = 0; hop < 5; hop++) {
-    const res = await ask(at, { headers: { "user-agent": "tract (+local)", accept: "text/html,text/plain,application/json,text/csv;q=0.8", "accept-encoding": "identity", ...(at.origin === start.origin ? headers : {}) }, signal }, named);
+    const res = await ask(at, { headers: { "user-agent": "cofork (+local)", accept: "text/html,text/plain,application/json,text/csv;q=0.8", "accept-encoding": "identity", ...(at.origin === start.origin ? headers : {}) }, signal }, named);
     const status = res.statusCode ?? 502;
     if (REDIRECT.has(status) && res.headers.location) {
       res.destroy();
@@ -174,10 +174,10 @@ export const readSite = async (start: URL, named: string | null, headers: Record
       throw no("That's a file, not something to read.");
     }
     const body = await textOf(res);
-    if (/<meta name=["']tract-key["']/i.test(body)) throw no("That's Tract itself, which nothing connected may reach.");
+    if (/<meta name=["']tract-key["']/i.test(body)) throw no("That's Cofork itself, which nothing connected may reach.");
     return /html/i.test(res.headers["content-type"] ?? "text/html") ? plain(body) : body;
   }
-  throw no("The page keeps sending Tract on.");
+  throw no("The page keeps sending Cofork on.");
 };
 
 // ---- MCP servers
@@ -191,7 +191,7 @@ export interface Tool {
 export type McpAt = { url: string; named: string | null; headers: Record<string, string> } | { program: string; args: string[]; env: Record<string, string>; cwd: string };
 
 const withServer = async <T>(at: McpAt, run: (c: Client) => Promise<T>): Promise<T> => {
-  const client = new Client({ name: "tract", version: "1.0.0" });
+  const client = new Client({ name: "cofork", version: "1.0.0" });
   const transport =
     "url" in at
       ? new StreamableHTTPClientTransport(new URL(at.url), { fetch: guardedFetch(at.named, new URL(at.url).origin), requestInit: { headers: at.headers }, reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1000, maxReconnectionDelay: 1000, reconnectionDelayGrowFactor: 1 } })
@@ -241,7 +241,7 @@ export const onPath = (program: string): string | null => {
   }
   return null;
 };
-// Without a shell, so a word is only ever a word, and with none of what Tract itself was started with.
+// Without a shell, so a word is only ever a word, and with none of what Cofork itself was started with.
 export const runProgram = (o: { program: string; args: string[]; cwd: string; env: Record<string, string>; ms?: number }): Promise<{ ok: boolean; text: string }> =>
   new Promise((done, fail) => {
     const child = spawn(o.program, o.args, { cwd: o.cwd, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...getDefaultEnvironment(), ...o.env } });
@@ -262,7 +262,7 @@ export const runProgram = (o: { program: string; args: string[]; cwd: string; en
       stream.on("data", (d: Buffer) => {
         if (size < 1_000_000) parts.push(d.subarray(0, 1_000_000 - size));
         size += d.length;
-        if (size > 1_000_000) stop("It said more than Tract keeps, so it was stopped.");
+        if (size > 1_000_000) stop("It said more than Cofork keeps, so it was stopped.");
       });
     child.once("error", (e) => {
       clearTimeout(timer);

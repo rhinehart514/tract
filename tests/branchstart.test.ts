@@ -1,4 +1,4 @@
-// `tract start` drafts main and up to three branches, and each branch starts finding its people at
+// `cofork start` drafts main and up to three branches, and each branch starts finding its people at
 // once (docs/done.md steps 1 and 4). The pure parts first, then the .tract file, then a whole start
 // with the agent stubbed: its MCP calls are the real tools, its finds land pinned to each branch's card.
 
@@ -89,9 +89,9 @@ describe("a branch's own people", () => {
 
 describe("what a start says it's doing", () => {
   it("counts branches once main is drafted", () => {
-    expect(startStep("mcp__tract__start_product", 0)).toBe("Writing the .tract file");
-    expect(startStep("mcp__tract__propose_architecture", 0)).toBe("Drafting main");
-    expect(startStep("mcp__tract__branch_from_main", 2)).toBe("Main drafted · 2 branches");
+    expect(startStep("mcp__cofork__start_product", 0)).toBe("Writing the .tract file");
+    expect(startStep("mcp__cofork__propose_architecture", 0)).toBe("Drafting main");
+    expect(startStep("mcp__cofork__branch_from_main", 2)).toBe("Main drafted · 2 branches");
     // It may branch; nothing it holds approves, commits, confirms or sends.
     expect(START_TOOLS).toContain("branch_from_main");
     expect(START_TOOLS.some((t) => /approve|confirm|commit|send|merge|kill|bet/.test(t))).toBe(false);
@@ -226,7 +226,7 @@ describe("a start with the agent stubbed", () => {
   it("drafts main and three branches with their own offers and find cards, then fills each branch's card with people pinned to it", async () => {
     const dir = bareRepo();
     const base = { uuid: "00000000-0000-0000-0000-000000000000", session_id: "s", parent_tool_use_id: null };
-    const used = (name: string) => ({ ...base, type: "assistant", message: { content: [{ type: "tool_use", id: name, name: `mcp__tract__${name}`, input: {} }] } }) as unknown as SDKMessage;
+    const used = (name: string) => ({ ...base, type: "assistant", message: { content: [{ type: "tool_use", id: name, name: `mcp__cofork__${name}`, input: {} }] } }) as unknown as SDKMessage;
     const done = (answer: string) => ({ ...base, type: "result", subtype: "success", is_error: false, duration_ms: 1000, duration_api_ms: 900, num_turns: 3, result: "", total_cost_usd: 0.01, usage: {}, modelUsage: {}, permission_denials: [], stop_reason: null, structured_output: { answer, changed: [] } }) as unknown as SDKMessage;
     const prompts: string[] = [];
     // The agent: a start writes the file, the board and three branches through the real tools; a fill
@@ -235,7 +235,7 @@ describe("a start with the agent stubbed", () => {
       const said = String(prompt);
       prompts.push(said);
       return (async function* () {
-        if (said.includes("Set up Tract for the repo")) {
+        if (said.includes("Set up Cofork for the repo")) {
           yield used("start_product");
           const { product } = (await call(gtm, "start_product", { dir, ...DRAFT })) as { product: string };
           yield used("propose_architecture");

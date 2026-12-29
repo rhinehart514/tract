@@ -24,7 +24,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Tests make throwaway git repos and commit in them.
-      - run: git config --global user.name "Tract CI" && git config --global user.email "ci@users.noreply.github.com" && git config --global init.defaultBranch main
+      - run: git config --global user.name "Cofork CI" && git config --global user.email "ci@users.noreply.github.com" && git config --global init.defaultBranch main
       - run: pnpm exec playwright install --with-deps chromium
       # The gate: typecheck, lint, unit tests, build, browser tests.
       - run: pnpm check

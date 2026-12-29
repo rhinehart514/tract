@@ -79,7 +79,7 @@ const Draw = z.strictObject({ id: Id.optional().describe("Left out, it's made fr
 const TurnOn = z.strictObject({
   text: z.string().min(1).max(MOST_TEXT).describe("The drawing as it stands now"),
   a_day: z.number().int().min(1).max(500).describe("The most things it may take in a day").meta({ title: "Most things in a day" }),
-  spend: z.number().min(0).max(100_000).describe("The most Tract's own agent may spend on it in all, in dollars").meta({ title: "Most it may spend" }),
+  spend: z.number().min(0).max(100_000).describe("The most Cofork's own agent may spend on it in all, in dollars").meta({ title: "Most it may spend" }),
   until: Day.describe("The last day it runs, like 2027-01-31").meta({ title: "Last day" }),
 });
 const Nothing = z.strictObject({});
@@ -277,8 +277,8 @@ export const FLOW_ACTS: Record<string, Act> = {
       return [
         from ? `Turn on “${from}”.` : "Turn this on.",
         ...flowWords(f),
-        `It takes at most ${x.a_day} ${x.a_day === 1 ? "thing" : "things"} in any 24 hours, ${x.spend ? `Tract's own agent spends at most ${money(x.spend)} on it in all` : "Tract's own agent spends nothing on it"}, and ${fullDay(x.until)} is its last day.`,
-        "Tract sends nothing. An agent that shows you first waits for your yes over its exact words, and posting them is yours.",
+        `It takes at most ${x.a_day} ${x.a_day === 1 ? "thing" : "things"} in any 24 hours, ${x.spend ? `Cofork's own agent spends at most ${money(x.spend)} on it in all` : "Cofork's own agent spends nothing on it"}, and ${fullDay(x.until)} is its last day.`,
+        "Cofork sends nothing. An agent that shows you first waits for your yes over its exact words, and posting them is yours.",
         "An agent that doesn't show you first can read, write drafts and decide which way something goes without asking. It can't approve, send or spend your money.",
       ].join("\n\n");
     },
@@ -304,7 +304,7 @@ export const FLOW_ACTS: Record<string, Act> = {
     input: Nothing,
     where: "a flow that's on",
     needs: "nothing",
-    then: "Everything on the way stops, and so do the agents Tract started for it.",
+    then: "Everything on the way stops, and so do the agents Cofork started for it.",
     undo: "Turn it on again. What was stopped stays stopped.",
     shows: () => "Turn it off",
     check: async (_, d) => {

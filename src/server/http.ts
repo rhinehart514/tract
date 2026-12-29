@@ -192,7 +192,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   };
   // A .tract file that changed and nobody here wrote it (a git checkout, a hand edit, an agent
   // editing the YAML): once writes settle, the feed says what changed. Writers that record their
-  // own line (this server, tract mcp) leave nothing new to say.
+  // own line (this server, cofork mcp) leave nothing new to say.
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
   let watching = false;
   const watchOutside = async () => {
@@ -214,7 +214,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         setTimeout(() => {
           settling.delete(p);
           // A file mid-edit or broken says so on the board; the feed waits for a readable one.
-          gtm.observe(p, "file", { lead: "The file changed outside Tract" }).catch(() => undefined);
+          gtm.observe(p, "file", { lead: "The file changed outside Cofork" }).catch(() => undefined);
         }, 1500),
       );
     });
@@ -228,9 +228,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       if (err instanceof z.core.$ZodError) return c.json({ error: issues(err), code: "invalid" }, 400);
       if (err instanceof GtmError) return c.json({ error: err.message, code: err.code }, err.status as 400);
       if (err instanceof HTTPException) return c.json({ error: err.message, code: "invalid" }, err.status);
-      // Anything else is Tract's own fault (a query, the store, an SDK): a plain line for the screen,
+      // Anything else is Cofork's own fault (a query, the store, an SDK): a plain line for the screen,
       // and the raw text in `detail`, which the app folds away.
-      return c.json({ error: "Something went wrong in Tract. Try again; if it keeps happening, the details say why.", code: "internal", detail: (err.message || String(err)).slice(0, 2000) }, 500);
+      return c.json({ error: "Something went wrong in Cofork. Try again; if it keeps happening, the details say why.", code: "internal", detail: (err.message || String(err)).slice(0, 2000) }, 500);
     })
     .use("/api/*", guard(door))
     .use("/api/*", emptyJson)
@@ -253,13 +253,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       if (browser || c.res.status >= 400) return;
       const products = await touchedBy(yes.route, decodeURIComponent(yes.path.exec(c.req.path)?.[1] ?? ""), () => c.req.json<{ products: string[] }>()).catch(() => []);
       for (const product of products)
-        await gtm.activity.record(product, { page: await pageOf(product).catch(() => undefined), who: "Not the app", kind: yes.what.kind, said: `${yes.what.said} through Tract's API, not from the app's page. If that wasn't you, undo it and look at what can reach Tract on this computer.` }).catch(() => undefined);
+        await gtm.activity.record(product, { page: await pageOf(product).catch(() => undefined), who: "Not the app", kind: yes.what.kind, said: `${yes.what.said} through Cofork's API, not from the app's page. If that wasn't you, undo it and look at what can reach Cofork on this computer.` }).catch(() => undefined);
     })
 
     // lean=1: the menu only (what the app reads); without it, every find and person too, as before.
     .get("/api/state", valid("query", z.object({ lean: z.string().optional() })), async (c) => c.json(await gtm.state({ lean: c.req.valid("query").lean === "1" })))
 
-    // Which code this server runs, which code every other Tract process runs when it differs, and the
+    // Which code this server runs, which code every other Cofork process runs when it differs, and the
     // products a dev build wrote a copy of instead of the real file (src/shared/build.ts, src/truth/files.ts).
     .get("/api/build", async (c) => {
       const all = running();
@@ -333,12 +333,12 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     // A person's edit: cards they change become theirs, and Claude leaves those alone.
     // With `base`, the board the edit was made on, only what the edit changed is written.
-    // `by: "tract"`: the app did it on its own (the first-open layout), so Activity credits Tract.
+    // `by: "tract"`: the app did it on its own (the first-open layout), so Activity credits Cofork.
     .put("/api/products/:product/architecture", valid("json", z.object({ architecture: ArchitectureSchema, base: ArchitectureSchema.optional(), by: z.literal("tract").optional() })), async (c) => {
       const b = c.req.valid("json");
       await gtm.baseline(c.req.param("product"));
       await gtm.truth.saveProduction(c.req.param("product"), b.architecture, b.base);
-      await gtm.observe(c.req.param("product"), b.by === "tract" ? "Tract" : "you");
+      await gtm.observe(c.req.param("product"), b.by === "tract" ? "Cofork" : "you");
       return c.json(await ws(c.req.param("product")));
     })
     // A product whose .tract file was deleted: put it back from git (working tree only), or stop tracking it.
@@ -446,7 +446,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     )
     // A request that waited (filed while no agent could run) can be started later.
     .post("/api/requests/:id/run", async (c) => {
-      if (!runner) throw new GtmError("No local agent: install Claude Code, or answer it from an agent on tract mcp.", 409, "no_runner");
+      if (!runner) throw new GtmError("No local agent: install Claude Code, or answer it from an agent on cofork mcp.", 409, "no_runner");
       const r = await gtm.requests.get(id(c.req.param("id")));
       await runner.run(r, await gtm.truth.repoOf(r.product));
       return c.json(await gtm.requests.get(r.id));
@@ -463,7 +463,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
     // The portfolio: you across every product, and where each one stands.
-    // `runner`: the agent Tract can start here, or null when only an agent on tract mcp answers asks.
+    // `runner`: the agent Cofork can start here, or null when only an agent on cofork mcp answers asks.
     .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today(), runner: runner?.name ?? null }))
     // Setup for many products in one step, for the products the person chose.
     .post("/api/portfolio/commit-check", valid("json", z.object({ products: z.array(z.string().min(1).max(120)).min(1).max(1000) })), async (c) => {
@@ -630,8 +630,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         return c.json({ branches: await gtm.branches(P) });
       },
     )
-    // Find people for each new branch's own card now, once, within the day's budget. Tract only finds
-    // and saves; nothing is sent. `tract start` asks for it once the board answers.
+    // Find people for each new branch's own card now, once, within the day's budget. Cofork only finds
+    // and saves; nothing is sent. `cofork start` asks for it once the board answers.
     .post("/api/products/:product/branches/fill", async (c) => {
       const P = c.req.param("product");
       if (!runner) throw new GtmError("Finding people needs Claude Code on this computer.", 409, "no_runner");
@@ -703,7 +703,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       ),
       async (c) => {
         const { dir } = c.req.valid("json");
-        if (!runner || !doing(runner, "start")) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `tract init` in the repo.", 409, "no_runner");
+        if (!runner || !doing(runner, "start")) throw new GtmError("Starting from the app needs Claude Code on this computer. Or run `cofork init` in the repo.", 409, "no_runner");
         checkStartable(dir);
         // Once main and its branches are drafted, each branch starts finding its people.
         runner.start(dir, async (s) => {
@@ -761,7 +761,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json({ ok: true as const });
     })
 
-    // A secret something connected needs. Kept in a file beside Tract's own state, never in the store,
+    // A secret something connected needs. Kept in a file beside Cofork's own state, never in the store,
     // a statement or an answer (src/signal/capabilities.ts). It only goes in: nothing here reads it back.
     .post("/api/capabilities/secret", valid("json", z.object({ capability: z.string().min(1).max(60), name: z.string().min(1).max(40), value: z.string().min(6).max(4000).regex(/^[^\r\n\0]*$/) })), async (c) => {
       await setSecret(gtm, c.req.valid("json"));
@@ -801,7 +801,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   };
   // Not built (the Vite dev server serves the app): a plain page that still carries the key, which
   // web/vite.config.ts reads and puts in the page it serves.
-  const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
+  const unbuilt = withKey("<!doctype html><html><head><title>Cofork</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
   // Where a page an agent wrote runs, alone and with no network (./frame.ts). The same for everybody.
   app.get(FRAME_PATH, (c) => c.body(FRAME_HTML, 200, FRAME_HEADERS));
   app.get("*", async (c, next) => {
@@ -817,7 +817,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
 export type AppType = ReturnType<typeof createApp>;
 
-// `tract start` asks for each branch's people as it ends (askForPeople, ./launch.ts). Whichever server
+// `cofork start` asks for each branch's people as it ends (askForPeople, ./launch.ts). Whichever server
 // takes the ask off the store runs it, so two never both do. Returns what stops the watching.
 export const watchFills = async (gtm: Gtm, runner: AgentRunner): Promise<() => Promise<void>> => {
   const once = serial();
@@ -836,7 +836,7 @@ export const watchFills = async (gtm: Gtm, runner: AgentRunner): Promise<() => P
   return off;
 };
 
-// Rejects when the port can't be had (EADDRINUSE: another program, or Tract already running there).
+// Rejects when the port can't be had (EADDRINUSE: another program, or Cofork already running there).
 export const startServer = (gtm: Gtm, port: number, runner: AgentRunner | null = null): Promise<string> =>
   new Promise((resolve, reject) => {
     // The home asks this of every product first thing: worked out now, it's there when the app opens.

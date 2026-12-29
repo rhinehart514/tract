@@ -1,4 +1,4 @@
-// What backs one thing and what doesn't: pages for it and against it in their own words, whether Tract
+// What backs one thing and what doesn't: pages for it and against it in their own words, whether Cofork
 // found them there, what is only somebody's view, what nobody has checked, and what the numbers did.
 
 import { useState } from "react";

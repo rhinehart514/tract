@@ -1,8 +1,8 @@
-// Results come back on their own while Tract runs: once a day, for each product with a granted
+// Results come back on their own while Cofork runs: once a day, for each product with a granted
 // tool, the local server pulls what came back by ref (src/canvas/results.ts). On startup it
 // pulls any product whose last pull is more than a day old, a few products at a time, then checks
 // every hour. Nothing runs when no tool is granted, once the portfolio's daily budget for agent work
-// is spent (src/canvas/budget.ts). While Tract is closed, `tract digest` (a LaunchAgent, each
+// is spent (src/canvas/budget.ts). While Cofork is closed, `cofork digest` (a LaunchAgent, each
 // morning) runs the same passes once (runJobsOnce).
 //
 // Two processes can run a pass at once (the app's server and the digest): a lease in the store
@@ -65,7 +65,7 @@ export const noteJob = async (gtm: Gtm, product: string, key: string, line: stri
   const stamp = `${localDay(now)}|${line}`;
   if ((await gtm.activity.setting(product, k)) === stamp) return false;
   await gtm.activity.setSetting(product, k, stamp);
-  await gtm.activity.record(product, { who: "Tract", kind: key.startsWith("results") ? "number" : "advice", said: line });
+  await gtm.activity.record(product, { who: "Cofork", kind: key.startsWith("results") ? "number" : "advice", said: line });
   return true;
 };
 export const TICK_MS = 60 * 60 * 1000;
@@ -180,7 +180,7 @@ export const startResultsSchedule = (gtm: Gtm, runner: AgentRunner, o: { every?:
   };
 };
 
-// ---- The code, while Tract runs ----
+// ---- The code, while Cofork runs ----
 
 // Every ten minutes (and once at startup): pull requests Claude prepared are read back from gh, so a
 // merge marks its change done; and facts only docs back are re-proved against the code when it moved
@@ -242,7 +242,7 @@ export const startCodeSchedule = (gtm: Gtm, runner: AgentRunner | null, o: { eve
   };
 };
 
-// ---- Cards' lists, while Tract runs ----
+// ---- Cards' lists, while Cofork runs ----
 
 // Every half hour (and once at startup): each card whose job the person turned on, and whose last run
 // is a day or a week old, files the request that fills its list and starts Claude on it, one at a
@@ -356,9 +356,9 @@ export const fillBranches = async (gtm: Gtm, runner: AgentRunner, product: strin
   return out;
 };
 
-// ---- Once, while Tract is closed ----
+// ---- Once, while Cofork is closed ----
 
-// Every job the server runs on its ticks, one pass each, for `tract digest`: results pulled, the code
+// Every job the server runs on its ticks, one pass each, for `cofork digest`: results pulled, the code
 // read (merges noticed, facts re-proved), and due lists filled. The same guards hold (once a day,
 // the day's budget, the leases), so a digest and a running server never double up.
 export interface JobsReport {

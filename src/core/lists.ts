@@ -71,9 +71,9 @@ export const FILL = "Fill the list on card";
 export const fillPrefix = (card: string) => `${FILL} ${card}:`;
 // The most a run adds: a run is a batch, and the person reads what came.
 export const FILL_MAX = 25;
-// Tract's own readers for people (src/signal/sources.ts, served to runs by src/canvas/runner.ts),
+// Cofork's own readers for people (src/signal/sources.ts, served to runs by src/canvas/runner.ts),
 // and how recent a post has to be to be worth answering.
-export const FIND_SERVER = "tract_find";
+export const FIND_SERVER = "cofork_find";
 export const FIND_PEOPLE = `mcp__${FIND_SERVER}__people`;
 export const FIND_READ = `mcp__${FIND_SERVER}__read`;
 export const FRESH_DAYS = 60;

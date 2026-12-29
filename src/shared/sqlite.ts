@@ -1,6 +1,6 @@
 // The SQLite file people data lived in before Postgres (docs/adr/0011). Kept only to read an old
 // file once, on a copy, when its rows move into Postgres (src/shared/import.ts), and to write one
-// back for the way back (`tract store export`). Nothing in the app reads or writes it any more.
+// back for the way back (`cofork store export`). Nothing in the app reads or writes it any more.
 // These are the old migrations, unchanged, so a file from any earlier version reads the same.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -95,7 +95,7 @@ create table if not exists runs (id integer primary key, product text not null, 
 create table if not exists clicks (id integer primary key, product text not null, target text not null, action text not null, reason text, created_at text not null default (datetime('now')));
 
 -- Every write to a product, in words, with the board after it (so the day can be replayed).
--- who: you, an agent (Claude Code, Codex, Cursor), a tool, or the file (changed outside Tract).
+-- who: you, an agent (Claude Code, Codex, Cursor), a tool, or the file (changed outside Cofork).
 create table if not exists activity (
   id integer primary key, product text not null, page text not null default '', at text not null,
   who text not null, kind text not null, said text not null, cards text not null default '[]',
@@ -134,13 +134,13 @@ export const openSqlite = (path: string): DatabaseSync => {
   if (!hasColumn(db, "agent_requests", "agent")) db.exec("alter table agent_requests add column agent text not null default ''");
   if (!hasColumn(db, "agent_requests", "steps")) db.exec("alter table agent_requests add column steps text not null default '[]'");
   if (!hasColumn(db, "agent_requests", "asked")) db.exec("alter table agent_requests add column asked text not null default ''");
-  // v4.1: what each run Tract started cost, how long it took and on which model (Agent SDK runner).
+  // v4.1: what each run Cofork started cost, how long it took and on which model (Agent SDK runner).
   if (!hasColumn(db, "agent_requests", "cost_usd")) db.exec("alter table agent_requests add column cost_usd real");
   if (!hasColumn(db, "agent_requests", "duration_ms")) db.exec("alter table agent_requests add column duration_ms integer");
   if (!hasColumn(db, "agent_requests", "model")) db.exec("alter table agent_requests add column model text not null default ''");
   // v5: a signal points at the evidence it came with.
   if (!hasColumn(db, "signals", "evidence_id")) db.exec("alter table signals add column evidence_id integer references evidence(id)");
-  // v3: Tract never sends. The outbound ledger, batches, buyer objections and results are gone.
+  // v3: Cofork never sends. The outbound ledger, batches, buyer objections and results are gone.
   for (const t of ["batch_items", "batches", "touches", "exclusions", "accounts", "buyer_signals", "results"]) db.exec(`drop table if exists ${t}`);
   migrateV4(db, path);
   db.exec("insert or replace into meta (key, value) values ('schema', '5')");

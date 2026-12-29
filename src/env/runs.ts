@@ -26,9 +26,9 @@ export interface HandOff {
 }
 
 export const sameAgent = (a: string, b: string): boolean => Boolean(a && b) && (a.toLowerCase().includes(b.toLowerCase()) || b.toLowerCase().includes(a.toLowerCase()));
-// Runs that somebody else in Tract is counting on as they are: they can be stopped, and nothing else.
+// Runs that somebody else in Cofork is counting on as they are: they can be stopped, and nothing else.
 export const fixed = (r: AgentRequest): string | null =>
-  wakeOf(r.instruction) || roundOf(r.instruction) ? "This is a turn Tract is taking for a flow or a goal. Stop it, or let it finish." : r.asked === GMAIL_ASKED || r.instruction.startsWith("Change the product: ") ? "This one can only be stopped." : null;
+  wakeOf(r.instruction) || roundOf(r.instruction) ? "This is a turn Cofork is taking for a flow or a goal. Stop it, or let it finish." : r.asked === GMAIL_ASKED || r.instruction.startsWith("Change the product: ") ? "This one can only be stopped." : null;
 // Who put these on record: whoever checks them starts from scratch, and is somebody else where it can be.
 const makersOf = (all: AgentRequest[], on: string[]): string[] => [...new Set(all.filter((r) => r.agent && r.made?.some((m) => on.includes(m.at))).map((r) => r.agent))];
 export const madeByIt = async (d: Pick<Doing, "gtm" | "space">, r: AgentRequest, agent: string): Promise<boolean> => {
@@ -38,7 +38,7 @@ export const madeByIt = async (d: Pick<Doing, "gtm" | "space">, r: AgentRequest,
 
 const workAt = (d: Doing, id: number) => addressOf(d.space, "work", String(id));
 const installed = (d: Doing, name: string): boolean => (d.runner?.agents ?? (d.runner ? [d.runner.name] : [])).includes(name);
-// Starts Tract's own agent on an open one, when one here may have it; else it waits for whoever takes it.
+// Starts Cofork's own agent on an open one, when one here may have it; else it waits for whoever takes it.
 const go = async (d: Doing, id: number): Promise<string> => {
   const r = await d.gtm.requests.get(id);
   const at = workAt(d, id);
@@ -46,7 +46,7 @@ const go = async (d: Doing, id: number): Promise<string> => {
   if (r.assignee && !installed(d, r.assignee)) return r.assignee === "anyone" ? `The next agent that connects picks it up: ${at}.` : `It waits for ${r.assignee} to connect and take it: ${at}.`;
   const repo = await d.gtm.truth.repoOf(d.space);
   if (!d.runner) {
-    // Tract ran it before and this process runs no agents: the one serving the app starts it.
+    // Cofork ran it before and this process runs no agents: the one serving the app starts it.
     if (r.model) await d.gtm.requests.queue(id, repo);
     return `Saved as ${at}. No agent can start from here, so the next one that connects picks it up.`;
   }

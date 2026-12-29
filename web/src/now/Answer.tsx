@@ -10,9 +10,9 @@ import { LINK } from "./link";
 
 export type Settled = { thing: Thing; says: string; undo: string | null; at: string; yes: boolean; input: Record<string, unknown> };
 
-// Said once by Tract on every go-on, so it isn't news.
-const SENDS = "Tract sends nothing. If these words are for somebody, posting them is yours.";
-// Yeses that only start Tract's own upkeep: their name says enough, and the rest is a tap away.
+// Said once by Cofork on every go-on, so it isn't news.
+const SENDS = "Cofork sends nothing. If these words are for somebody, posting them is yours.";
+// Yeses that only start Cofork's own upkeep: their name says enough, and the rest is a tap away.
 const UPKEEP = new Set(["work", "check-commits", "advice"]);
 const hostOf = (url: string): string => {
   try {
@@ -36,7 +36,7 @@ export const cardOf = (p: Plan) => {
     for (const part of [says, words && `The words, exactly:\n${words}`, who && `For: ${who}`, url, SENDS]) if (part) left = left.replace(part, () => "");
     left = left.replace(/\n{2,}/g, "\n").trim();
     const link = url && /^https?:\/\//i.test(url) ? url : null;
-    const odd = Boolean(left) || Boolean(url && !url.startsWith("https://")) || p.by.name !== "Tract" || p.spends !== undefined;
+    const odd = Boolean(left) || Boolean(url && !url.startsWith("https://")) || p.by.name !== "Cofork" || p.spends !== undefined;
     return { words, who, main: words ? null : says, rest: [...(words ? [says] : []), ...(left ? [left] : [])], link, odd, sends: true, boxes: [] };
   }
   const parts = p.shows.split("\n\n");
@@ -126,7 +126,7 @@ export function Answer({ thing, onSettled, quiet = false, named = false }: { thi
                 </a>
               </p>
             )}
-            {card.sends && <p>Tract sends nothing.</p>}
+            {card.sends && <p>Cofork sends nothing.</p>}
             <p>
               {read.plan.by.is === "source" || card.sends ? "" : `Asked for by ${read.plan.by.name}. `}
               {read.plan.undo ? `To undo: ${read.plan.undo}` : "It can't be undone."}

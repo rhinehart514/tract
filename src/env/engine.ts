@@ -1,6 +1,6 @@
 // What moves a flow (docs/adr/0042, docs/specs/flows.md). A pass takes in what happened, ties what came
 // back to whoever it was about, takes each one as far as `next` says, asks a person where a box stops,
-// and starts Tract's own agent on the work nobody else has taken. It can run twice at once, die anywhere
+// and starts Cofork's own agent on the work nobody else has taken. It can run twice at once, die anywhere
 // and be a week late: every step is taken from the step that was read (flowstore.ts), and everything a
 // pass needs is read again from the store.
 
@@ -39,10 +39,10 @@ const HOUR = 3_600_000;
 const PASS_MS = 2 * 60_000;
 // A flow ends itself going round long before this.
 const MOST_STEPS = 200;
-// A yes whose step never finished (Tract was killed) is taken as given after this long.
+// A yes whose step never finished (Cofork was killed) is taken as given after this long.
 const YES_SETTLES_MS = 60_000;
 const TRIES = 2;
-const TRACT: Speaker = { key: TRACTS, who: { name: "Tract", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
+const TRACT: Speaker = { key: TRACTS, who: { name: "Cofork", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
 
 // What came back, and when it was folded in: kept beside the walker, so nothing is counted twice.
 // `early`: they were heard from before the wait for it began.
@@ -140,7 +140,7 @@ const running = async (p: Pass, item: Pick<Item, "flow" | "turn">): Promise<{ f:
   return f && drawn ? { f, drawn } : null;
 };
 type Change = Pick<Item, "state" | "why" | "walker" | "due">;
-const move = (p: Pass, item: Item, to: Change, by = "Tract"): Promise<Item | null> =>
+const move = (p: Pass, item: Item, to: Change, by = "Cofork"): Promise<Item | null> =>
   p.gtm.flows.save(item, to, to.walker.at !== item.walker.at || to.state === "done" || to.state === "stopped" || to.state === "person" || to.state === "post" || to.state === "agent" ? { to: to.walker.at, why: to.why, by } : undefined);
 
 // One step, in one transaction. The item as it is after, or null when there's nothing more to do now.
@@ -235,7 +235,7 @@ const takeIn = async (p: Pass, id: number): Promise<void> => {
   });
 };
 
-// Tract's standing ask over the step it's at.
+// Cofork's standing ask over the step it's at.
 const askFor = (asks: Kept[], item: Item): Kept | undefined => asks.find((k) => k.key === TRACTS && k.s.is === "want" && k.s.input?.item === item.id && k.s.input.step === item.step);
 
 // Where one waiting on a person stands: asked if it hasn't been, and moved once it's answered.
@@ -274,7 +274,7 @@ const carryOver = async (p: Pass, flows: FlowRead[]): Promise<void> => {
     latest = await readFlows(p.gtm, p.product, p.today);
     f = latest.find((x) => x.id === item.flow);
     if (!f?.on) {
-      await stopItem(p.gtm, p.runner, item, f?.away ? "It was put away" : "It was turned off", "Tract");
+      await stopItem(p.gtm, p.runner, item, f?.away ? "It was put away" : "It was turned off", "Cofork");
       continue;
     }
     if (f.on.turn === item.turn) continue;
@@ -282,7 +282,7 @@ const carryOver = async (p: Pass, flows: FlowRead[]): Promise<void> => {
     if (!drawn) continue;
     const box = boxAt(drawn, item.walker.at);
     if (!box) {
-      await stopItem(p.gtm, p.runner, item, "Its box is gone from the drawing that's running now.", "Tract");
+      await stopItem(p.gtm, p.runner, item, "Its box is gone from the drawing that's running now.", "Cofork");
       continue;
     }
     const before = (await p.gtm.statements.one(p.product, item.turn))?.s;
@@ -328,7 +328,7 @@ export const ticks = (product: string, now: number, starts: Set<string>): Sig[] 
   return [...starts].filter(isClock).map((sort) => {
     const on = sort === "week" ? monday : day;
     const id = `tick-${sort}-${on}`;
-    return { id, at: addressOf(product, "signal", id), sort, name: `${sort === "week" ? "Week of" : "The morning of"} ${shortDay(on)}`, says: "", words: "", day: on, recordedAt: `${on} 06:00:00`, url: null, who: null, ref: null, about: null, facts: { sort }, from: "Tract", by: TRACT.who, proven: "confirmed", person: false };
+    return { id, at: addressOf(product, "signal", id), sort, name: `${sort === "week" ? "Week of" : "The morning of"} ${shortDay(on)}`, says: "", words: "", day: on, recordedAt: `${on} 06:00:00`, url: null, who: null, ref: null, about: null, facts: { sort }, from: "Cofork", by: TRACT.who, proven: "confirmed", person: false };
   });
 };
 
@@ -368,13 +368,13 @@ const intake = async (p: Pass, flows: FlowRead[], sigs: Sig[]): Promise<void> =>
   }
 };
 
-// ---- Tract's own agent
+// ---- Cofork's own agent
 
 const ofWake = (w: Wake): string => wakeHead(addressOf(w.space, "wake", String(w.id)));
 const finished = (r: AgentRequest | null): boolean => r === null || r.status === "done" || r.status === "failed";
 
-// What Tract's runs came to: priced once they're over, let go when they ended with nothing, and started
-// again when Tract stopped under them.
+// What Cofork's runs came to: priced once they're over, let go when they ended with nothing, and started
+// again when Cofork stopped under them.
 const reconcile = async (p: Pass): Promise<void> => {
   // Turned off from a process that runs no agents (an agent's own MCP, the CLI): the one here is stopped now.
   if (p.runner)
@@ -395,7 +395,7 @@ const reconcile = async (p: Pass): Promise<void> => {
       await p.gtm.flows.letGo(w.id, w.held);
       await p.gtm.requests.cancel(r.id);
     } else if (r.status === "open") {
-      // Filed and taken, and Tract stopped before the agent began. Past the last day, it never begins.
+      // Filed and taken, and Cofork stopped before the agent began. Past the last day, it never begins.
       const on = await running(p, w);
       // Filed to read the web, and it has since learned of somebody: it's filed again without.
       const item = wakeOf(r.instruction)?.open ? await p.gtm.flows.item(w.item) : null;
@@ -438,8 +438,8 @@ const giveUp = async (p: Pass): Promise<void> => {
   for (const w of open) {
     if (asked.filter((r) => r.instruction.startsWith(ofWake(w)) && finished(r)).length < TRIES) continue;
     const item = await p.gtm.flows.item(w.item);
-    const why = "Tract's agent tried twice and didn't hand it back.";
-    if (item?.state === "agent" && (await stopItem(p.gtm, p.runner, item, why, "Tract"))) p.out.push({ product: p.product, flow: item.flow, did: "stopped", says: `${item.name}: ${why}` });
+    const why = "Cofork's agent tried twice and didn't hand it back.";
+    if (item?.state === "agent" && (await stopItem(p.gtm, p.runner, item, why, "Cofork"))) p.out.push({ product: p.product, flow: item.flow, did: "stopped", says: `${item.name}: ${why}` });
   }
 };
 
@@ -481,13 +481,13 @@ const startOne = async (p: Pass): Promise<void> => {
     // Filed and taken together, with the money counted as it's taken: all of it or none.
     const taken = await p.gtm.store
       .tx(async () => {
-        // Looked at again here: another Tract may have started one since.
+        // Looked at again here: another Cofork may have started one since.
         const now = (await busy(p)) ? null : await running(p, item);
         const cap = now?.f.on && !now.f.ended ? Math.min(grant.cap, now.f.on.spend - now.f.spent - now.f.held) : 0;
         if (cap < SMALLEST_RUN_USD) return null;
         const r = await p.gtm.requests.file(p.product, [], instruction, `${box.title}: ${job}`.slice(0, 200));
         // Somebody took it in the meantime: the request filed for it goes too.
-        if (!(await p.gtm.flows.take(w.id, { key: TRACTS, by: "Tract", ms: HOUR, request: r.id, held: cap }))) throw new Taken();
+        if (!(await p.gtm.flows.take(w.id, { key: TRACTS, by: "Cofork", ms: HOUR, request: r.id, held: cap }))) throw new Taken();
         return { r, cap };
       })
       .catch((e: unknown) => {

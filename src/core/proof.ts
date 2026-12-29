@@ -1,5 +1,5 @@
 // The proof page and badge: a product's facts, each with the code that proves it, and its bet's
-// number, written into its own repo by `tract proof` so a README can show them. Nothing is hosted:
+// number, written into its own repo by `cofork proof` so a README can show them. Nothing is hosted:
 // the files live next to the code they describe, and the commit that changes them is the person's.
 // Pure: no Node, so the app could render the same thing.
 
@@ -35,9 +35,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 // Verdana 11px, near enough: shields' widths without a font file.
 const textWidth = (s: string) => Math.round([...s].reduce((w, ch) => w + (/[il.,:;|!' ]/.test(ch) ? 3.6 : /[mwMW]/.test(ch) ? 9.5 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0)) + 12;
 
-// A flat badge: "tract" on the left, the proof line on the right, green when every fact holds.
+// A flat badge: "cofork" on the left, the proof line on the right, green when every fact holds.
 export const proofBadge = (p: Pick<ProofInput, "facts">): string => {
-  const left = "tract";
+  const left = "cofork";
   const right = proofLine(p);
   const all = p.facts.length > 0 && p.facts.every(proven);
   const lw = textWidth(left);
@@ -70,6 +70,6 @@ export const proofPage = (p: ProofInput): string => {
     const cell = f.anchor ? `[${where(f.anchor, f.line).replace(/\|/g, "\\|")}](${link(f.anchor, f.line)})` : "none yet";
     lines.push(`| ${f.text.replace(/\|/g, "\\|").replace(/\n/g, " ")} | ${cell} | ${proven(f) ? "✓" : STATUS_WORD[f.status]} |`);
   }
-  lines.push("", `Checked ${p.today}${p.commit ? ` at ${p.commit}` : ""} by [Tract](https://github.com/rhinehart514/tract). A ✓ means the linked code still reads as it did when the fact was last checked. \`tract check\` stops a commit that changes or removes that line (or those lines, or that file); it doesn't read the code around it, so a change elsewhere can still make a fact untrue. \`tract proof\` writes this page again.`, "");
+  lines.push("", `Checked ${p.today}${p.commit ? ` at ${p.commit}` : ""} by [Cofork](https://github.com/rhinehart514/cofork). A ✓ means the linked code still reads as it did when the fact was last checked. \`cofork check\` stops a commit that changes or removes that line (or those lines, or that file); it doesn't read the code around it, so a change elsewhere can still make a fact untrue. \`cofork proof\` writes this page again.`, "");
   return lines.join("\n");
 };

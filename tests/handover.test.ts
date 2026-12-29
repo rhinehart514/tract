@@ -117,7 +117,7 @@ describe("handing a goal over", () => {
       expect((await want(claude, "hand-over", input, { on: goal })).was).toBe("refused");
     }
   });
-  it("knows only acts Tract has, none a person has to read each time", () => {
+  it("knows only acts Cofork has, none a person has to read each time", () => {
     for (const act of Object.keys(MAY)) {
       expect(ACTS[act], act).toBeDefined();
       expect(ACTS[act]?.ahead, act).not.toBe(false);

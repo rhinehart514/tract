@@ -313,21 +313,21 @@ alter table agent_runs add column branch text not null default '';
 alter table agent_runs add column ended_at text;
 `;
 
-// Every person's yes Tract recorded (src/truth/yeses.ts): what it was to (copy by its words' hash, a fact,
+// Every person's yes Cofork recorded (src/truth/yeses.ts): what it was to (copy by its words' hash, a fact,
 // a merge), and where it came from (app, api, terminal; "before" for approvals already in a file when
 // recording began). An approval in the .tract file with no row here doesn't count: the file can be
-// edited by anyone, this can only be written by Tract. `flagged`: it came over the API without the
+// edited by anyone, this can only be written by Cofork. `flagged`: it came over the API without the
 // browser's marks, so it may not have been the person. Not in TABLES: the old SQLite schema had none.
 const YESES = `
 create table truth_yeses (id ${ID}, product text not null, kind text not null, target text not null, hash text not null, via text not null, flagged integer not null default 0, at text not null default ${NOW});
 create unique index truth_yeses_once on truth_yeses (product, kind, target, hash);
 create trigger truth_yeses_changed after insert or update or delete on truth_yeses for each statement execute function tract_changed();
--- Products Tract already knew: the approvals their files hold now are kept once, as "before", the
+-- Products Cofork already knew: the approvals their files hold now are kept once, as "before", the
 -- first time their copy is read. A product registered after this never had an unrecorded yes.
 insert into truth_yeses (product, kind, target, hash, via) select id, 'adopt', '', '', 'before' from products;
 `;
 
-// Traces (src/canvas/traces.ts): one row per tool call an agent made over tract mcp, so the person
+// Traces (src/canvas/traces.ts): one row per tool call an agent made over cofork mcp, so the person
 // sees the paths agents walk. The names of a call's arguments, never their values: values can hold
 // people's words. Kept 90 days. No trigger: nothing on screen follows it live. Not in TABLES: it's
 // a record of how tools were used, not something a person or agent wrote.
@@ -345,7 +345,7 @@ create index trace_steps_by_time on trace_steps (started_at);
 // The record (src/record): numbers read about a site from outside, and what was done that git doesn't
 // know (a price, a post, an email). Both only ever gain rows: a number read again with a different
 // value is a new row, so what was believed on a day can always be read back. Keyed by site, not
-// product: a number is about a site whoever Tract thinks owns it.
+// product: a number is about a site whoever Cofork thinks owns it.
 const RECORD = `
 create table record_readings (
   id ${ID}, site text not null, source text not null, metric text not null, about text not null default '',
@@ -388,7 +388,7 @@ end $$;
 `;
 
 // Which answer came after which (a standing yes and the word that stops it can land in one second), and
-// what an agent Tract didn't start said its run cost.
+// what an agent Cofork didn't start said its run cost.
 const STANDING = `
 create sequence env_settled_seq;
 alter table env_settled add column seq bigint not null default nextval('env_settled_seq');

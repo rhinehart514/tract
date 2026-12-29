@@ -10,7 +10,7 @@
 // itself, when no person is known) and whoever its address names.
 //
 // For the batch, someone who wrote to you first (an inbound find: an email, a support message) is in a
-// conversation too, though nothing went to them yet: answering them isn't cold. Someone Tract found in a
+// conversation too, though nothing went to them yet: answering them isn't cold. Someone Cofork found in a
 // community, who never heard from you, is not.
 
 export interface TouchCopy {
@@ -38,7 +38,7 @@ const keyOf = (s: TouchSignal | undefined, id: number): string => (s?.entityId !
 const reachedBy = (c: Pick<TouchCopy, "to" | "replies">, signals: Map<number, TouchSignal>, byEmail: Map<string, number>): Set<string> => {
   const who = new Set<string>();
   for (const id of c.replies) who.add(keyOf(signals.get(id), id));
-  // An address Tract can't tie to a known person is still someone: a stranger, until copy reached them.
+  // An address Cofork can't tie to a known person is still someone: a stranger, until copy reached them.
   const to = address(c.to);
   const e = byEmail.get(to ?? "");
   if (e !== undefined) who.add(`e:${e}`);
@@ -76,7 +76,7 @@ export const inConversation = (a: TouchCopy, copy: TouchCopy[], signals: TouchSi
 };
 
 // A template's items to people not in a conversation with you: nobody delivered anything to them and
-// they never wrote to you first. An address Tract can't tie to a known person counts too: nothing shows
+// they never wrote to you first. An address Cofork can't tie to a known person counts too: nothing shows
 // a conversation. Items already sent aren't asked about again. A template that answers nobody isn't a
 // reply, so none of its items is a first touch (as in PR #70).
 export const firstTouchItems = (a: Omit<TouchCopy, "items"> & { items: (TouchCopy["items"][number] & { key: string })[] }, copy: TouchCopy[], signals: TouchSignal[], people: TouchPerson[] = []): string[] => {

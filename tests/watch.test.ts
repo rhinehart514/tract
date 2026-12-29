@@ -22,7 +22,7 @@ beforeEach(async () => {
   cpSync(EXAMPLE, dir, { recursive: true });
   gtm = await createGtm(await memoryStore());
   await gtm.truth.register(dir);
-  // The board as Tract first sees it is where the feed starts.
+  // The board as Cofork first sees it is where the feed starts.
   await gtm.observe(P, "you");
 });
 afterEach(async () => {
@@ -58,14 +58,14 @@ describe("the feed", () => {
     expect(sayDiff(diffBoards(before, renamed), before, renamed)).toBe("Changed “Agency owners who ship”");
   });
 
-  it("records a person's edit as theirs, and a change made outside Tract as the file's", async () => {
+  it("records a person's edit as theirs, and a change made outside Cofork as the file's", async () => {
     await gtm.truth.saveProduction(P, await withCards(card("pros", "Pest pros")));
     await gtm.observe(P, "you");
     await gtm.truth.saveProduction(P, await withCards(card("pros", "Pest pros"), card("vets", "Vets")));
-    await gtm.observe(P, "file", { lead: "The file changed outside Tract" });
+    await gtm.observe(P, "file", { lead: "The file changed outside Cofork" });
     const [last, prev] = await gtm.activity.list(P);
     expect(prev).toMatchObject({ who: "you", said: "Added “Pest pros”", cards: ["pros"] });
-    expect(last).toMatchObject({ who: "file", said: "The file changed outside Tract: added “Vets”" });
+    expect(last).toMatchObject({ who: "file", said: "The file changed outside Cofork: added “Vets”" });
     // Nothing new to say when nothing changed.
     await gtm.observe(P, "file");
     expect((await gtm.activity.list(P))[0]?.id).toBe(last?.id);

@@ -1,6 +1,6 @@
 // A product shared through its repo (adr 0027 point 5): a teammate who clones it gets the same market,
-// their coding agent gets Tract from the repo's .mcp.json, and two people's edits to the .tract file
-// merge in git through Tract's merge rule. Who said yes is recorded by the teammate's git name.
+// their coding agent gets Cofork from the repo's .mcp.json, and two people's edits to the .tract file
+// merge in git through Cofork's merge rule. Who said yes is recorded by the teammate's git name.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,17 +28,18 @@ export const teammateName = (repo: string): string => {
 
 // ---- The MCP, for everyone who clones the repo ----
 
-// Runs the Tract this computer has (setup puts `tract` on PATH), else the published one, so the
+// Runs the Cofork this computer has (setup puts `cofork` on PATH), else the published one, so the
 // founder's own build and a teammate's fresh clone both work and talk to the same store format.
-export const PROJECT_MCP_COMMAND = "command -v tract >/dev/null 2>&1 && exec tract mcp || exec npx -y tract-gtm mcp";
+export const PROJECT_MCP_COMMAND = "command -v cofork >/dev/null 2>&1 && exec cofork mcp || exec npx -y cofork mcp";
+const BEFORE_RENAME = { type: "stdio", command: "sh", args: ["-c", "command -v tract >/dev/null 2>&1 && exec tract mcp || exec npx -y tract-gtm mcp"] };
 export const PROJECT_MCP = { type: "stdio", command: "sh", args: ["-c", PROJECT_MCP_COMMAND] } as const;
 export const MCP_FILE = ".mcp.json";
 
 // Codex reads a trusted project's .codex/config.toml (its [mcp_servers] too). Printed, not written.
-export const CODEX_PROJECT = `[mcp_servers.tract]\ncommand = "sh"\nargs = ["-c", ${JSON.stringify(PROJECT_MCP_COMMAND)}]`;
+export const CODEX_PROJECT = `[mcp_servers.cofork]\ncommand = "sh"\nargs = ["-c", ${JSON.stringify(PROJECT_MCP_COMMAND)}]`;
 
-// Adds tract to the repo's .mcp.json, keeping every other server and setting. A tract entry that's
-// already there, or a file that isn't JSON, is left exactly as it is.
+// Adds cofork to the repo's .mcp.json, keeping every other server and setting. A cofork entry that's
+// already there, or a file that isn't JSON, is left exactly as it is. The entry written before the rename is replaced.
 export const writeProjectMcp = (repo: string): "added" | "already" | "kept" | "unreadable" => {
   const path = join(repo, MCP_FILE);
   let doc: Record<string, unknown> = {};
@@ -53,17 +54,19 @@ export const writeProjectMcp = (repo: string): "added" | "already" | "kept" | "u
   }
   const servers = doc.mcpServers ?? {};
   if (typeof servers !== "object" || Array.isArray(servers)) return "unreadable";
-  const had = (servers as Record<string, unknown>).tract;
+  const { tract: old, ...rest } = servers as Record<string, unknown>;
+  const had = rest.cofork;
   if (had) return JSON.stringify(had) === JSON.stringify(PROJECT_MCP) ? "already" : "kept";
-  writeFileSync(path, `${JSON.stringify({ ...doc, mcpServers: { ...servers, tract: PROJECT_MCP } }, null, 2)}\n`);
+  if (old && JSON.stringify(old) !== JSON.stringify(BEFORE_RENAME)) return "kept";
+  writeFileSync(path, `${JSON.stringify({ ...doc, mcpServers: { ...rest, cofork: PROJECT_MCP } }, null, 2)}\n`);
   return "added";
 };
 
 // ---- The merge rule ----
 
 export const ATTRIBUTES_LINE = "*.tract merge=tract";
-// What a teammate runs once in their clone, when Tract hasn't set it up for them already.
-export const TEAMMATE_DRIVER = "npx -y tract-gtm merge-file %O %A %B";
+// What a teammate runs once in their clone, when Cofork hasn't set it up for them already.
+export const TEAMMATE_DRIVER = "npx -y cofork merge-file %O %A %B";
 export const teammateCommand = (): string => `git config merge.tract.driver "${TEAMMATE_DRIVER}"`;
 
 // The line in .gitattributes that sends .tract files to the merge rule (committed, so every clone has it).
@@ -84,7 +87,7 @@ export const configureDriver = (repo: string, node: string, bin: string): "added
   const now = spawnSync("git", ["-C", repo, "config", "--local", "merge.tract.driver"], { encoding: "utf8" });
   if (now.status === 0 && now.stdout.trim()) return "already";
   const set = (k: string, v: string) => spawnSync("git", ["-C", repo, "config", "--local", k, v], { stdio: "ignore" }).status === 0;
-  if (!set("merge.tract.name", "Tract: merge two branches' .tract files field by field")) return "no-git";
+  if (!set("merge.tract.name", "Cofork: merge two branches' .tract files field by field")) return "no-git";
   set("merge.tract.driver", `${sh(node)} ${sh(bin)} merge-file %O %A %B`);
   return "added";
 };
@@ -97,14 +100,14 @@ export const driverMissing = (repo: string): boolean => {
   return !(now.status === 0 && now.stdout.trim());
 };
 
-// A teammate's yes, pulled through git. Their Tract recorded it in their own store, which this machine
+// A teammate's yes, pulled through git. Their Cofork recorded it in their own store, which this machine
 // can't read, so it counts here when the approval names who gave it (`by`, not this machine's person)
 // and git shows it arrived in a commit by that same name. An approval written into this clone's file by
 // hand or by an agent isn't in such a commit, so it still waits for the person's look. Committing under
 // someone else's name gets past this; that's a deliberate act, and the commit says who made it. So does
-// an agent on the teammate's own machine that writes the approval and commits as them: their Tract
+// an agent on the teammate's own machine that writes the approval and commits as them: their Cofork
 // never recorded that yes, and this clone can't see their store. Their deny rules and their own
-// Tract's "approved outside Tract" are what stop it there.
+// Cofork's "approved outside Cofork" are what stop it there.
 const authors = new Map<string, string>();
 export const teammateYes = (repo: string, file: string, id: string, hash: string, by: string | undefined): boolean => {
   if (!by || by === teammateName(repo)) return false;

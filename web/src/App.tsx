@@ -1,4 +1,4 @@
-// The Tract shell. A business opens on its workspace (work/), and everything else is one screen all the
+// The Cofork shell. A business opens on its workspace (work/), and everything else is one screen all the
 // way down (now/Now.tsx), both beside the rail. A flow and the map are canvases of their own, and two
 // sheets go over any of them: settings and starting a product. A product whose file is gone gets the recovery
 // screen in their place. Everything has an address (lib/route.ts, now/where.ts), so Back works.
@@ -88,7 +88,7 @@ export function App() {
     [refresh],
   );
 
-  if (error && !state) return <ErrorState message={`Can't reach Tract: ${error}`} detail={detailOf(stateQuery.error)} onRetry={refresh} />;
+  if (error && !state) return <ErrorState message={`Can't reach Cofork: ${error}`} detail={detailOf(stateQuery.error)} onRetry={refresh} />;
 
   const products = state?.products ?? [];
   const at = addressIn(place);
@@ -170,7 +170,7 @@ export function App() {
 // The recovery screen with its title and a way out.
 function Lost({ name, children }: { name: string; children: ReactNode }) {
   useEffect(() => {
-    document.title = `${name} · Tract`;
+    document.title = `${name} · Cofork`;
   }, [name]);
   return (
     <>

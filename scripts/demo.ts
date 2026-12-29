@@ -18,7 +18,7 @@ const arg = (name: string): string | undefined => {
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const port = Number(arg("port") ?? 4455);
-if (port === 4317) throw new Error("4317 is your own Tract. Pick another port.");
+if (port === 4317) throw new Error("4317 is your own Cofork. Pick another port.");
 
 // ---- only ever a throwaway folder
 
@@ -29,7 +29,7 @@ if (asked) mkdirSync(resolve(asked), { recursive: true });
 const root = realpathSync(asked ? resolve(asked) : mkdtempSync(join(tmpdir(), "tract-demo-")));
 if (!temps.some((t) => (root + sep).startsWith(t))) throw new Error(`${root} isn't under the temp folder. The demo only fills a throwaway store.`);
 if (readdirSync(root).length) throw new Error(`${root} isn't empty. The demo only fills a new folder.`);
-writeFileSync(join(root, MARK), "A made-up Tract. Safe to delete.\n");
+writeFileSync(join(root, MARK), "A made-up Cofork. Safe to delete.\n");
 writeFileSync(join(root, "you.tract"), "");
 const env = {
   TRACT_DB: join(root, "tract.db"),
@@ -336,7 +336,7 @@ if (process.argv.includes("--no-serve")) {
 // From an empty folder, so no product file where it starts is put beside the made-up ones.
 const empty = join(root, "empty");
 mkdirSync(empty);
-const server = spawn(process.execPath, [join(app, "bin/tract.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
+const server = spawn(process.execPath, [join(app, "bin/cofork.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => server.kill());
 server.on("exit", (code) => process.exit(code ?? 0));
 console.log(`A workspace: http://127.0.0.1:${port}/#/in/demo-bakery?at=workspace%2Ffive-thousand-a-month`);

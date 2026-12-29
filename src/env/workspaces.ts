@@ -230,11 +230,11 @@ export const addSurface = async (d: Doing, into: unknown, s: Omit<Surface, "id">
   await change(d, ws, [{ put: { ...s, id }, ...(beside && w.surfaces.some((x) => x.id === beside) ? { after: beside } : {}) }], copied);
   return surfaceAt(d.space, ws, id);
 };
-// Somewhere to watch from, wherever work was handed over. It's Tract's own doing, so nobody's undo meets it.
+// Somewhere to watch from, wherever work was handed over. It's Cofork's own doing, so nobody's undo meets it.
 export const showWork = async (d: Doing, ws: string): Promise<void> => {
   const w = await readWorkspace(d.gtm, d.space, ws);
   if (!w || w.surfaces.length >= MOST_SURFACES || w.surfaces.some((s) => s.shows === "run" || s.look?.kind === "work")) return;
-  await d.gtm.workspaces.change(d.space, ws, [{ put: { id: newIdIn(w, "Agents at work"), shows: "run", name: "Agents at work", look: { kind: "work", limit: 30 } } }], { key: "tract", by: { name: "Tract", is: "agent" }, day: localDay() });
+  await d.gtm.workspaces.change(d.space, ws, [{ put: { id: newIdIn(w, "Agents at work"), shows: "run", name: "Agents at work", look: { kind: "work", limit: 30 } } }], { key: "tract", by: { name: "Cofork", is: "agent" }, day: localDay() });
 };
 const surfaceOn = async (d: Doing): Promise<{ w: Workspace; s: Surface } | null> => ((p) => (p.kind === "surface" ? surfaceOf(d.gtm, d.space, p.id) : null))(partsOfAddress(d.on ?? ""));
 const goesInto = (into: string | undefined): string => (into ? `Into: ${into}` : "");

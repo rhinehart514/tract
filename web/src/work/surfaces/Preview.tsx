@@ -120,10 +120,10 @@ export function Preview(p: SurfaceProps) {
                   <Button size="sm" variant="secondary" className="pointer-coarse:min-h-11" onClick={() => { shownInside.add(site); setOkay(true); }}>Show it</Button>
                 </div>
               ) : site ? (
-                // A real site needs its own origin to work; it isn't Tract's, and it can't move this page.
+                // A real site needs its own origin to work; it isn't Cofork's, and it can't move this page.
                 <iframe src={site} title={`${surface.name}, the live site`} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" style={{ width: inner.w, height: inner.h, border: 0, display: "block" }} />
               ) : (
-                <p className="p-4 text-sm text-muted-foreground">Tract won’t frame this address.</p>
+                <p className="p-4 text-sm text-muted-foreground">Cofork won’t frame this address.</p>
               )}
             </div>
           </div>

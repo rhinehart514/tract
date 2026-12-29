@@ -1,5 +1,5 @@
 // The smallest client: look, say, and the two things built from them that everyone writes wrong once
-// (waiting for a change, and saying yes). Everything Tract's own app does goes through here.
+// (waiting for a change, and saying yes). Everything Cofork's own app does goes through here.
 
 import { signAnswer } from "./sign.ts";
 import type { Look, Receipt, Seen, Statement, Told } from "./types.ts";
@@ -25,8 +25,8 @@ export const newId = (): string => crypto.randomUUID();
 export const createClient = (o: ClientOptions) => {
   const send = async <T>(verb: "look" | "say", body: unknown, signal?: AbortSignal): Promise<T> => {
     const r = await (o.fetch ?? fetch)(`${o.url.replace(/\/$/, "")}/${verb}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${o.token}` }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
-    const v = (await r.json().catch(() => ({ says: `Tract answered ${r.status}.` }))) as T & { says?: string };
-    if (!r.ok) throw new Refused(v.says ?? `Tract answered ${r.status}.`, r.status);
+    const v = (await r.json().catch(() => ({ says: `Cofork answered ${r.status}.` }))) as T & { says?: string };
+    if (!r.ok) throw new Refused(v.says ?? `Cofork answered ${r.status}.`, r.status);
     return v;
   };
   const look = (q: Look = {}, signal?: AbortSignal) => send<Seen>("look", q, signal);
@@ -59,7 +59,7 @@ export const createClient = (o: ClientOptions) => {
       if (!o.key) throw new Refused("This client has no key of a person's, so it can't answer for one.", 403);
       const a = { to: w.at, yes, digest: w.digest };
       const [r] = await say({ id: newId(), space: w.space, is: "answer", ...a, ...(words ? { words } : {}), signed: await signAnswer(o.key, a) });
-      if (!r) throw new Refused("Tract gave no receipt.", 502);
+      if (!r) throw new Refused("Cofork gave no receipt.", 502);
       return r;
     },
   };

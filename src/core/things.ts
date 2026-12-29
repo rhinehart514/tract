@@ -17,10 +17,10 @@ export interface ThingShot {
 }
 
 export interface ThingSnapshot {
-  // When Tract read the page, and when it last answered.
+  // When Cofork read the page, and when it last answered.
   at: string;
   title: string;
-  // How many versions Tract has kept.
+  // How many versions Cofork has kept.
   versions: number;
 }
 
@@ -109,7 +109,7 @@ export const claimSentences = (text: string, claims: Claim[], max = 12): PageSen
 
 // What proves a fact, as the canvas says it under a sentence.
 // code: the code backs it. docs: only your docs say it, so only you can vouch for it. page: a live page
-// backs it. stale: its proof changed. removed: its proof is gone. unchecked: Tract couldn't check it
+// backs it. stale: its proof changed. removed: its proof is gone. unchecked: Cofork couldn't check it
 // just now. none: nothing points at proof.
 export type ProofState = "code" | "docs" | "page" | "stale" | "removed" | "unchecked" | "none";
 

@@ -12,13 +12,13 @@ A person says that once and signs it. From then on nothing inside it waits, whic
 | Reached at | A number of sales, or dollars earned |
 | Money | The most it may spend in all, agents' own work included |
 | Last day | A date |
-| May | Named acts, Tract's own and packs' |
+| May | Named acts, Cofork's own and packs' |
 | A day | The most things in any 24 hours |
 | Rules | Words every agent is given each time |
 
 ## Promises
 
-1. **The limit is checked by Tract, in the same step that uses it up.** Two agents asking at once can't both
+1. **The limit is checked by Cofork, in the same step that uses it up.** Two agents asking at once can't both
    have the last dollar.
 2. **Money is set aside at the most an act could cost** and corrected when it's known. An unknown cost counts as
    all of it.
@@ -31,14 +31,14 @@ A person says that once and signs it. From then on nothing inside it waits, whic
 
 ## A round
 
-Once a day while Tract is open, or when asked: look at where it stands, find the one thing in the way, do something
+Once a day while Cofork is open, or when asked: look at where it stands, find the one thing in the way, do something
 about it, say what to look at next. Doing nothing is a fine answer. Work left without an agent is started
 again.
 
 ## Not yet
 
 - **It stops when the laptop sleeps.** Needs an always-on home ([live.md](live.md)).
-- **Money outside Tract is trusted.** A pack reports what it spent. Holding it takes a limit on the other side
+- **Money outside Cofork is trusted.** A pack reports what it spent. Holding it takes a limit on the other side
   too: an ad platform's own campaign cap, or a card with one.
 - **Refunds aren't taken off.** Dollars earned counts US dollars only.
 - **No most-per-sale limit.** Derived from the two numbers, it's $15 in Jacob's example. It should hold back new

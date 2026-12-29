@@ -83,7 +83,7 @@ describe("a model's try", () => {
 });
 
 describe("the other surfaces", () => {
-  it("frames the web and never Tract itself", () => {
+  it("frames the web and never Cofork itself", () => {
     const app = { hostname: "127.0.0.1", port: "4317" };
     expect(framable("https://example.com/a", app)).toBe("https://example.com/a");
     expect(framable("http://localhost:3000", app)).not.toBeNull();

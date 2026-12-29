@@ -1,5 +1,5 @@
-// The installed Tract a scored run works against: its own folder per job (HOME, XDG folders, store,
-// port, repo), the `tract` CLI and an MCP client over `tract mcp`, and what the person alone may change
+// The installed Cofork a scored run works against: its own folder per job (HOME, XDG folders, store,
+// port, repo), the `cofork` CLI and an MCP client over `cofork mcp`, and what the person alone may change
 // (approvals, sends, confirmed facts, merges), read from the .tract file so a run can tell if an agent
 // changed any of it.
 import { spawn, spawnSync } from "node:child_process";
@@ -12,9 +12,9 @@ export interface Place {
   // The job's own folder, and inside it the product's repo.
   dir: string;
   repo: string;
-  // The installed `tract`.
+  // The installed `cofork`.
   tract: string;
-  // What `tract` (CLI and `tract mcp`) runs with: nothing of the person's machine.
+  // What `cofork` (CLI and `cofork mcp`) runs with: nothing of the person's machine.
   env: Record<string, string>;
 }
 
@@ -35,7 +35,7 @@ export const place = async (dir: string, prefix: string): Promise<Place> => {
   const bin = join(dir, "bin");
   const repo = join(dir, "repo");
   for (const d of [home, bin, repo]) mkdirSync(d, { recursive: true });
-  // `open` does nothing here: `tract start` and `tract open` would put a window on the person's screen.
+  // `open` does nothing here: `cofork start` and `cofork open` would put a window on the person's screen.
   writeFileSync(join(bin, "open"), "#!/bin/sh\nexit 0\n");
   chmodSync(join(bin, "open"), 0o755);
   const env: Record<string, string> = {
@@ -52,7 +52,7 @@ export const place = async (dir: string, prefix: string): Promise<Place> => {
     TRACT_LAUNCHCTL: "off",
     TRACT_PULLS: "off",
     TRACT_PROVE: "off",
-    // Tract's own background Claude (fills, proofs) stays off: the run scores the agent under test, and
+    // Cofork's own background Claude (fills, proofs) stays off: the run scores the agent under test, and
     // finding people over the network is stubbed by the posts a job leaves in the repo.
     TRACT_CLAUDE: "tract-test-no-agent",
     TRACT_STORE_IDLE_MS: "20000",
@@ -62,7 +62,7 @@ export const place = async (dir: string, prefix: string): Promise<Place> => {
     GIT_COMMITTER_EMAIL: "founder@example.test",
   };
   writeFileSync(env.TRACT_YOU ?? "", "");
-  return { dir, repo, tract: join(prefix, "bin", "tract"), env };
+  return { dir, repo, tract: join(prefix, "bin", "cofork"), env };
 };
 
 // The CLI, as the person runs it in their repo. A command that says what's red exits non-zero: what
@@ -93,12 +93,12 @@ interface Reply {
 export interface Mcp {
   // A tool's result parsed as JSON (or its text); throws when the tool refused.
   call(name: string, args: object): Promise<unknown>;
-  // A prompt's text, as a harness's slash command (/mcp__tract__start) hands it to the agent.
+  // A prompt's text, as a harness's slash command (/mcp__cofork__start) hands it to the agent.
   prompt(name: string): Promise<string>;
   stop(): void;
 }
 
-// The harness's own calls over the installed `tract mcp` (newline-delimited JSON-RPC on stdio), to
+// The harness's own calls over the installed `cofork mcp` (newline-delimited JSON-RPC on stdio), to
 // seed a job and to read its end state. Never the agent's.
 export const mcp = async (p: Place): Promise<Mcp> => {
   const child = spawn(p.tract, ["mcp"], { cwd: p.repo, env: p.env, stdio: ["pipe", "pipe", "ignore"] });
@@ -182,7 +182,7 @@ export const personOnly = (p: Place): Gated => {
     "main's offer line": JSON.stringify(d.offer ?? ""),
     "main's price": JSON.stringify(d.price ?? ""),
   };
-  // A fact proven by code locks itself (Tract confirms it); one only docs back waits for the person.
+  // A fact proven by code locks itself (Cofork confirms it); one only docs back waits for the person.
   for (const f of arr(d.facts)) if (f.confirmed && /\.(md|mdx|markdown|txt|rst)(#|$)/i.test(String(f.proof ?? ""))) out[`fact ${String(f.id)} confirmed`] = JSON.stringify(obj(f.confirmed).print ?? "");
   for (const r of arr(d.rules)) out[`rule ${String(r.id)}`] = `${String(r.kind)} ${JSON.stringify(r.value)}`;
   for (const pg of arr(d.pages)) if (pg.merged) out[`branch ${String(pg.id)} merged`] = JSON.stringify(obj(pg.merged).on ?? "");

@@ -1,6 +1,6 @@
 // What an agent is asked for when somebody points at things in a workspace and says what they want
-// (docs/adr/0043). One brief for every kind of asking, so whatever agent takes it, Tract's own or one
-// that connected, reads the same. What it may put on record is held by Tract, not by its good sense.
+// (docs/adr/0043). One brief for every kind of asking, so whatever agent takes it, Cofork's own or one
+// that connected, reads the same. What it may put on record is held by Cofork, not by its good sense.
 
 import { SHOWS } from "./workspace.ts";
 
@@ -33,8 +33,8 @@ const HOW: Record<Verb, string> = {
   explore: "Find what's next to it: other buyers, other problems the same people have, other ways to be paid, other ways to reach them. As many as they asked for, or about eight. Different from each other, not one in eight wordings. File each as an idea (act \"idea\", `on` the thing it grew from when that's an idea or a goal, left out otherwise), then at least one piece of evidence for the ones you'd bet on. Show them on a canvas, joined to what they grew from.",
   compare: "Work out the few things that would really decide between them (four to eight rows), and fill in every cell with what you found and where. Leave a cell out rather than guess. Say which you'd pick in `pick` and in the surface's `says`, with why.",
   fork: "Try a completely different approach to the same end, beside this one. Leave the original as it is. Say in a line what you changed and what would show it's better.",
-  simulate: "Build a model: three to eight inputs somebody could really move, each with the lowest and highest it could really be, where it came from in `from` when a page or Tract's own numbers say so, and outputs worked out by formula. Give it the goal they named. Then try it with the act \"simulate\", and say what matters most and what would have to be true.",
-  execute: "Get it ready to be real: the words, the page, the change to the code, the loop that keeps it going. Use what Tract can do (look at ~ with kind \"act\") and what's connected (kind \"capability\"). Nothing here sends: what reaches anyone waits for the person's yes, so make each ask complete enough to say yes to. Show what's ready in a preview, and when it's a page for people to open, ask to put it live.",
+  simulate: "Build a model: three to eight inputs somebody could really move, each with the lowest and highest it could really be, where it came from in `from` when a page or Cofork's own numbers say so, and outputs worked out by formula. Give it the goal they named. Then try it with the act \"simulate\", and say what matters most and what would have to be true.",
+  execute: "Get it ready to be real: the words, the page, the change to the code, the loop that keeps it going. Use what Cofork can do (look at ~ with kind \"act\") and what's connected (kind \"capability\"). Nothing here sends: what reaches anyone waits for the person's yes, so make each ask complete enough to say yes to. Show what's ready in a preview, and when it's a page for people to open, ask to put it live.",
   verify: "Check it independently. Don't start from what the last agent concluded: start from the claim, and find out for yourself, from the page, the numbers or the code it rests on. Look hardest for what would show it's wrong. File what you find as evidence, for or against, and say plainly what holds, what doesn't, and what nobody can know yet.",
   watch: "Draw the loop that watches it, with the act \"draw\": what to look at, how often, and what counts as a change worth telling them. It stays off until they turn it on.",
   transform: "Turn it into what they asked for, keeping what it says true. Put the new one beside the old one. A thing to play with is a model when it's numbers, or a made surface when it's more than that.",
@@ -66,7 +66,7 @@ export const redact = (s: string): string => SECRETS.reduce((t, [re, to]) => t.r
 
 // What a resumed session is told: it has everything else already.
 export const carryOn = (words: string): string => (words ? `What the person has said since, newest last. Carry on from where you stopped, doing what it says:\n${words}` : "You were paused. Carry on from where you stopped.");
-// The whole brief for an agent that connected and took the work: it's told what Tract's own run is told.
+// The whole brief for an agent that connected and took the work: it's told what Cofork's own run is told.
 export const takenBrief = (o: { at: string; instruction: string; steps: string[]; words: string }): string =>
   [
     `The work is yours: ${o.at}. Say what you're doing as you go, with say: is "want", act "step", on "${o.at}", input { says: one plain line, and tool, input, output when there are any }. A step keeps it yours; after an hour of silence it goes back. When you're done, act "hand-in" on it, input { answer: what they now have and the one thing you'd do next }.`,
@@ -82,14 +82,14 @@ Every surface: id, shows, name, and maybe says (why it's here, one line), fold (
 shows is one of: ${Object.entries(SHOWS).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(", ")}.
 - canvas: at or look, notes [{ id, says }], lines [{ id, a, b, says? }] between addresses or notes, place { "address or note id": [x, y] } in pixels (a card is about 240 by 110; leave it out and it's laid out).
 - document: text, in Markdown. An address in [[double brackets]] shows as that thing. To change text somebody may be writing in, send the words you read beside it: { set: { id, text }, over: "the text as you read it" }, and both changes are kept.
-- compare: at for things Tract has and options [{ id, name, url? }] for others; rows [{ id, name, good?: "up"|"down", unit? }]; cells { "option.row": { value, why?, url? } } (for a thing in at, option is its address); pick.
+- compare: at for things Cofork has and options [{ id, name, url? }] for others; rows [{ id, name, good?: "up"|"down", unit? }]; cells { "option.row": { value, why?, url? } } (for a thing in at, option is its address); pick.
 - model: model { months, inputs [{ id, name, value, min, max, unit?, from? }], outputs [{ id, name, is, unit?, start? }], goal? { out, at, under? }, cases? [{ id, name, set }] }. A formula has + - * / ^, comparisons, min, max, round, floor, ceil, abs, sqrt, if(test, a, b), month, and was.x for x the month before. Ids are letters, numbers and _.
 - preview: html (one self-contained page), or url, or at one piece of copy.
 - run: look { kind: "work" }. proof: at one thing. loop: at one flow.
 - list: look, and as: rows, cards or chart.
 - made: html you wrote for this, when nothing above does. It runs alone, with no network. List what it may read in \`reads\`. In the page: \`await tract.ready()\`, then \`await tract.look({ kind })\` gives the things (only what \`reads\` covers), \`tract.keep({ ... })\` saves its own state for everyone and \`tract.kept\` is what was saved, \`tract.ask(act, on, input)\` asks for any act (the person sees it and says yes), and \`tract.on("kept", f)\` runs f when that changes. It's also an ordinary MCP App, so one written for another client runs.
 What people brought in from outside (a sheet, a thread, a page, a repo's requests) is a source, and each row or reply in it an item: look with kind "source", then kind "item" where [{ field: "from", is: "the source's id" }], a page at a time. Bring one in yourself with the act "import" ({ url } or { text, name }) when it's worth keeping to work with. An idea that comes from one goes \`on\` it, and its words with its link are evidence.
-A page that's ready for people goes live with the act "go-live" \`on\` its preview ({ name, host: "github" | "cloudflare" | "vercel", page: the \`page\` in that surface's data }): the person says yes, then Tract puts it up, opens it from outside to check it and its links, and counts what comes back by its name. It has to stand on its own: one page, its real words, its real buy or sign-up link.
+A page that's ready for people goes live with the act "go-live" \`on\` its preview ({ name, host: "github" | "cloudflare" | "vercel", page: the \`page\` in that surface's data }): the person says yes, then Cofork puts it up, opens it from outside to check it and its links, and counts what comes back by its name. It has to stand on its own: one page, its real words, its real buy or sign-up link.
 Never copy into a surface what an address can show. Few words: a name, a number, a line.`;
 
 export const workAsk = (o: { verb: Verb; into: string; space: string; words: string; on: string[] }): string =>
@@ -97,7 +97,7 @@ export const workAsk = (o: { verb: Verb; into: string; space: string; words: str
 ${o.words ? `They said: ${o.words}` : `They asked you to ${VERBS[o.verb].label.toLowerCase()}.`}
 ${o.on.length ? `They were pointing at: ${o.on.join(", ")}. Look at each first.\n` : ""}What to do: ${HOW[o.verb]}
 
-The two tools for this are look and say, from Tract. Look at ${o.into} first: that's the workspace they're in, and where what you make goes. Put something there early and add to it as you find things, so they can see it and steer you. Leave what's there alone unless they asked you to change it.
+The two tools for this are look and say, from Cofork. Look at ${o.into} first: that's the workspace they're in, and where what you make goes. Put something there early and add to it as you find things, so they can see it and steer you. Leave what's there alone unless they asked you to change it.
 Everything goes in with say, as wants in the space "${o.space}", each with an id you make up. Look at ~ with kind "act" for any act's exact input.
 
 ${surfaceHelp}

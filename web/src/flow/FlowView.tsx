@@ -54,7 +54,7 @@ export function FlowView({ at, embed }: { at: Address; embed?: Embed }) {
   const thing = seen?.thing ?? null;
   const drawing = thing && textOf(thing) !== null ? drawingFor(thing) : null;
   useEffect(() => {
-    document.title = `${thing?.name ?? "Flow"} · Tract`;
+    document.title = `${thing?.name ?? "Flow"} · Cofork`;
   }, [thing?.name]);
   if (seen && thing && drawing) return <Board key={at} at={at} thing={thing} groups={seen.groups} tick={tick} drawing={drawing} {...(embed ? { embed } : {})} />;
   return (
@@ -98,7 +98,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
   // Leaving says whatever hasn't been said yet.
   useEffect(() => () => void drawing.flush(), [drawing]);
 
-  // The text can't be unreadable here: Tract refuses one that is, and so does the text panel.
+  // The text can't be unreadable here: Cofork refuses one that is, and so does the text panel.
   const flow = useMemo<Flow>(() => {
     try {
       return readFlow(state.text);
@@ -288,7 +288,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
 
   // ---- words said yes to, which are theirs to post
 
-  // Kept by Tract until the person says they went out, so they're here after a reload and on any device.
+  // Kept by Cofork until the person says they went out, so they're here after a reload and on any device.
   const posts = useMemo(() => (waiting ?? []).filter((w) => w.state?.id === "post" && w.links?.some((l) => l.as === "in" && l.to === at)), [waiting, at]);
   const sent = async (t: Thing, posted: boolean) => {
     const r = await sayPosted(space, t, posted);
@@ -651,7 +651,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
             </>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">It acts on what happens from now on, inside these three limits. Tract sends nothing.</p>
+              <p className="text-sm text-muted-foreground">It acts on what happens from now on, inside these three limits. Cofork sends nothing.</p>
               <LimitsForm start={limits} busy={busy || !ready} onSend={(l) => ready && void turnOn(l)} />
               {!ready && <p role="status" className="text-xs text-muted-foreground">Saving your last change.</p>}
             </>

@@ -1,5 +1,5 @@
 // What you shipped that nobody has heard about yet: commits since the changelog was last
-// published, read straight from git. Only work since Tract started following the product counts:
+// published, read straight from git. Only work since Cofork started following the product counts:
 // the commit that added its .tract file and everything before it is the product's history, not news
 // (a five-year-old repo would otherwise open on "50+ changes"). A .tract file not committed yet
 // counts from when it was written. Merges, housekeeping (chore, tests, ci, formatting,
@@ -23,7 +23,7 @@ const gtmOnly = (files: string[]): boolean => files.length > 0 && files.every((f
 // Enough for a changelog entry; older work was either announced or isn't news any more.
 const MAX = 50;
 
-// The git log arguments for "since the changelog, and only since Tract started following".
+// The git log arguments for "since the changelog, and only since Cofork started following".
 const sinceArgs = (repo: string, since: string | null): string[] => {
   const f = followedSince(repo);
   // A bare day means from its start: git reads "2026-12-08" alone as that day at the current time of
@@ -37,7 +37,7 @@ const sinceArgs = (repo: string, since: string | null): string[] => {
   return [`--since=${new Date(from).toISOString()}`];
 };
 
-// Where Tract started following a repo: the commit that first added a .tract file at its root, or
+// Where Cofork started following a repo: the commit that first added a .tract file at its root, or
 // (not committed yet) when the file was written. Null when the repo has no .tract file at all.
 export interface Followed {
   // The commit that added the file; commits after it are news. Null while the file isn't committed.
@@ -107,7 +107,7 @@ const listSince = (repo: string, since: string | null): Listed<Shipped> => {
 };
 
 // The same commits with what an agent needs to write them up: a short body and the files each
-// touched. Read here, by Tract, so a run that has no shell still sees what changed, and the list
+// touched. Read here, by Cofork, so a run that has no shell still sees what changed, and the list
 // never rides in the person's capped ask.
 export interface ShippedDetail extends Shipped {
   body: string;

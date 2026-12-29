@@ -1,4 +1,4 @@
-// Whether words somebody quoted are really on the page they gave. Tract opens the link itself and looks,
+// Whether words somebody quoted are really on the page they gave. Cofork opens the link itself and looks,
 // so an agent can't back an idea with something nobody wrote. Only what came of it is kept, never the page.
 //
 // The links come from agents, so this reads only the public web: never this computer, never the network
@@ -62,7 +62,7 @@ export const readPublic = async (url: string): Promise<string> => {
     }
     if (code !== 200) {
       res.destroy();
-      throw new Error(code === 404 || code === 410 ? "the page isn't there" : code === 401 || code === 403 || code === 429 ? "the site doesn't let Tract read it" : `the site answered ${code}`);
+      throw new Error(code === 404 || code === 410 ? "the page isn't there" : code === 401 || code === 403 || code === 429 ? "the site doesn't let Cofork read it" : `the site answered ${code}`);
     }
     if (!/^(text\/|application\/(xhtml|json|ld\+json|xml))/i.test(res.headers["content-type"] ?? "text/html")) {
       res.destroy();

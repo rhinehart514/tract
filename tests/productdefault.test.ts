@@ -42,7 +42,7 @@ describe("the product an agent means", () => {
     expect(out.status).toBeTruthy();
   });
 
-  it("is the only one Tract knows, from any folder", async () => {
+  it("is the only one Cofork knows, from any folder", async () => {
     const out = JSON.parse(await call(gtm, { cwd: tmpdir() }, "get_offer", {})) as { product: string };
     expect(out.product).toBe("strelva");
   });
@@ -54,7 +54,7 @@ describe("the product an agent means", () => {
   });
 
   it("says which products exist when the name is wrong", async () => {
-    await expect(call(gtm, {}, "get_offer", { product: "nope" })).rejects.toThrow(/Unknown product "nope". Tract knows strelva/);
+    await expect(call(gtm, {}, "get_offer", { product: "nope" })).rejects.toThrow(/Unknown product "nope". Cofork knows strelva/);
   });
 
   it("is the main checkout's from a git worktree of it", () => {

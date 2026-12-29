@@ -81,7 +81,7 @@ test.beforeAll(async ({ playwright }) => {
   await gtm.close();
   bot = createClient({ url: `${BASE}/tract/v0`, token });
   you = await enrol("Someone");
-  // `tract open` also adds the repo it's run from: not one of these.
+  // `cofork open` also adds the repo it's run from: not one of these.
   await request.delete("/api/products/tract");
 });
 
@@ -132,7 +132,7 @@ test("what needs a yes leads, costliest first, and is filled by other clients", 
   await expect(rows(page).first().getByRole("button", { name: "Yes" })).toBeVisible();
   // The rest of what a yes covers is a tap away, in the row, before the yes.
   await rows(page).first().getByText("Details").click();
-  await expect(rows(page).first()).toContainText("Tract sends nothing.");
+  await expect(rows(page).first()).toContainText("Cofork sends nothing.");
   await expect(rows(page).first()).toContainText("Wrote a first hello.");
   await expect(rows(page).first().getByRole("link", { name: "example.com" })).toHaveAttribute("href", /example\.com\/thread/);
   await rows(page).first().getByText("Details").click();

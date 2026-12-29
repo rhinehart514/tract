@@ -1,4 +1,4 @@
-// The protocol from a terminal: tract look, say, answer and key. It prints what the generic teller
+// The protocol from a terminal: cofork look, say, answer and key. It prints what the generic teller
 // says (src/protocol/words.ts), one plain line after another, so a pipe and a screen reader get the
 // same thing a person sees; --json prints the answer itself.
 
@@ -39,15 +39,15 @@ class Wrong extends Error {
   }
 }
 const EXAMPLES: Record<string, string> = {
-  look: "tract look --kind change --where state=worked",
-  did: 'tract say did "Posted on the forum" --day 2026-12-20 --about /prices',
-  think: 'tract say think "The price is hard to find" --about /prices',
-  saw: 'tract say saw "Too dear for a kit" --url https://forum.example/t/12 --from "The forum"',
-  want: 'tract say want work "Find why search fell"',
-  unsay: "tract say unsay acme/said/12",
-  signal: 'tract signal "Cancelled the Pro plan" --sort cancelled --from Stripe',
-  json: `tract say '{"id":"post-1","space":"acme","is":"did","says":"Posted on the forum","day":"2026-12-20"}'`,
-  answer: "tract answer acme/said/12",
+  look: "cofork look --kind change --where state=worked",
+  did: 'cofork say did "Posted on the forum" --day 2026-12-20 --about /prices',
+  think: 'cofork say think "The price is hard to find" --about /prices',
+  saw: 'cofork say saw "Too dear for a kit" --url https://forum.example/t/12 --from "The forum"',
+  want: 'cofork say want work "Find why search fell"',
+  unsay: "cofork say unsay acme/said/12",
+  signal: 'cofork signal "Cancelled the Pro plan" --sort cancelled --from Stripe',
+  json: `cofork say '{"id":"post-1","space":"acme","is":"did","says":"Posted on the forum","day":"2026-12-20"}'`,
+  answer: "cofork answer acme/said/12",
 };
 const SAY_HOW = `Say what you did, think, saw or want:\n${["did", "think", "saw", "want", "unsay", "json"].map((k) => `  ${EXAMPLES[k] ?? ""}`).join("\n")}\nIn a product's repo it's about that product; elsewhere add --product acme.`;
 
@@ -77,7 +77,7 @@ const parse = (cmd: Verb, args: string[]): Given => {
     }
     const [name = "", inline] = a.slice(2).split(/=(.*)/s);
     const takes = known[name];
-    if (takes === undefined) throw new Wrong(`tract ${cmd} has no --${name}. It has ${Object.keys(known).map((k) => `--${k}`).join(", ")}.`, EXAMPLES[cmd]);
+    if (takes === undefined) throw new Wrong(`cofork ${cmd} has no --${name}. It has ${Object.keys(known).map((k) => `--${k}`).join(", ")}.`, EXAMPLES[cmd]);
     let value = "";
     if (takes) {
       const next = inline ?? args[++i];
@@ -92,7 +92,7 @@ const parse = (cmd: Verb, args: string[]): Given => {
 // state=worked, "views before>100", clicks<5
 const whereOf = (s: string): NonNullable<Look["where"]>[number] => {
   const [, field = "", op, value = ""] = /^([^=<>]+)([=<>])(.+)$/.exec(s.trim()) ?? [];
-  if (!op || (op !== "=" && !Number.isFinite(Number(value)))) throw new Wrong(`--where takes name, day, state or a number's id, then =, > or <. It got "${s}".`, "tract look --kind page --where 'views before>100'");
+  if (!op || (op !== "=" && !Number.isFinite(Number(value)))) throw new Wrong(`--where takes name, day, state or a number's id, then =, > or <. It got "${s}".`, "cofork look --kind page --where 'views before>100'");
   return op === "=" ? { field: field.trim(), is: value.trim() } : { field: field.trim(), [op === ">" ? "over" : "under"]: Number(value) };
 };
 const dayGiven = (s: string): string => {
@@ -157,7 +157,7 @@ export const changesBetween = (was: Seen, is: Seen, addresses = false): string[]
 const receipt = (r: Receipt): string => {
   switch (r.was) {
     case "waiting":
-      return `Waiting for a yes: ${r.at}\n\n${planWords(r.plan)}\n\nAnswer it with: tract answer ${r.at}`;
+      return `Waiting for a yes: ${r.at}\n\n${planWords(r.plan)}\n\nAnswer it with: cofork answer ${r.at}`;
     case "done":
       return r.says;
     case "kept":
@@ -192,7 +192,7 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
     });
   const pageAt = (at: string, space: string | null): string => {
     if (!at.startsWith("/")) return at;
-    if (!space) throw new Wrong(`Which product is ${at} in? Say it with its product.`, `tract look ${addressOf("acme", "page", at)}`);
+    if (!space) throw new Wrong(`Which product is ${at} in? Say it with its product.`, `cofork look ${addressOf("acme", "page", at)}`);
     return addressOf(space, "page", at);
   };
 
@@ -200,7 +200,7 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
     const [kind, text, after, order, limit] = ["kind", "text", "after", "order", "limit"].map(g.one);
     const watching = g.has("watch");
     const where = g.every("where").map(whereOf);
-    if (g.words.length > 1) throw new Wrong(`One place at a time: it got ${g.words.join(" and ")}. To find words, use --text.`, 'tract look acme --text "price"');
+    if (g.words.length > 1) throw new Wrong(`One place at a time: it got ${g.words.join(" and ")}. To find words, use --text.`, 'cofork look acme --text "price"');
     const asked: Look = {
       at: g.words[0] === undefined ? (g.has("all") ? "" : (o.here ?? "")) : pageAt(g.words[0], o.here),
       ...(kind ? { kind } : {}),
@@ -212,7 +212,7 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
       ...(after ? { after } : {}),
       ...(g.has("brief") ? { brief: true } : {}),
     };
-    if (limit !== undefined && !(Number.isInteger(Number(limit)) && Number(limit) > 0 && Number(limit) <= 200)) throw new Wrong(`--limit is a whole number, 200 at most. It got "${limit}".`, "tract look --kind change --limit 20");
+    if (limit !== undefined && !(Number.isInteger(Number(limit)) && Number(limit) > 0 && Number(limit) <= 200)) throw new Wrong(`--limit is a whole number, 200 at most. It got "${limit}".`, "cofork look --kind change --limit 20");
     const fits = LookIn.safeParse(asked);
     if (!fits.success) throw new Wrong(fits.error.issues.map((i) => `--${i.path.join(".")}: ${i.message}`).join("\n"), EXAMPLES.look);
     const q: Look = fits.data;
@@ -230,7 +230,7 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
     o.out(color ? painted(words, s) : words);
     // An address is what an answer takes, and a person isn't shown them otherwise.
     const waits = addresses ? undefined : s.groups.flatMap((x) => x.things).find((t) => t.waits);
-    if (waits) o.out(`\nTo hear all of “${flat(waits.name)}” and answer it: tract answer ${waits.at}\nFor every address: --addresses`);
+    if (waits) o.out(`\nTo hear all of “${flat(waits.name)}” and answer it: cofork answer ${waits.at}\nFor every address: --addresses`);
     const state = where.find((w) => w.field === "state");
     if (state && s.groups.every((x) => x.total === 0)) {
       const states = new Map((await env.look({ ...q, where: undefined, after: undefined, limit: 200 }, from)).groups.flatMap((x) => x.things).flatMap((t) => (t.state ? [[t.state.id, t.state.label] as const] : [])));
@@ -244,7 +244,7 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
     const json = (s: Seen) => o.out(JSON.stringify(s));
     if (f.json) json(first);
     else o.out(`${first.thing ? thingWords(first.thing, { length: "line", addresses: f.addresses }).join(" ") : ""}\nFollowing it. What changes shows here, a line each. Press Control C to stop.`);
-    // Whatever was reading this has gone (tract look --watch | head -3): nothing is left to say, or to say it to.
+    // Whatever was reading this has gone (cofork look --watch | head -3): nothing is left to say, or to say it to.
     const gone = (e: NodeJS.ErrnoException) => {
       if (e.code === "EPIPE") process.exit(0);
       throw e;
@@ -332,13 +332,13 @@ const factGiven = (s: string): [string, string | number | boolean] => {
           try {
             input = JSON.parse(given);
           } catch {
-            throw new Wrong("--input has to be JSON.", `tract say want ${act} --input '{"title":"Put the price first"}'`);
+            throw new Wrong("--input has to be JSON.", `cofork say want ${act} --input '{"title":"Put the price first"}'`);
           }
         } else if (text) {
           const c = can.find((x) => x.act === act);
           const field = c && actInWords([c])?.field;
           const takes = Object.keys(c?.input?.properties ?? {});
-          if (c && !field) throw new Wrong(takes.length ? `${act} takes more than one line of words: ${takes.join(", ")}. Give it with --input.` : `${act} takes no words of its own. Say why with --why.`, takes.length ? `tract say want ${act} --input '${JSON.stringify(Object.fromEntries(takes.map((k) => [k, "…"])))}'` : `tract say want ${act} --on ${on ?? "acme/work/3"}`);
+          if (c && !field) throw new Wrong(takes.length ? `${act} takes more than one line of words: ${takes.join(", ")}. Give it with --input.` : `${act} takes no words of its own. Say why with --why.`, takes.length ? `cofork say want ${act} --input '${JSON.stringify(Object.fromEntries(takes.map((k) => [k, "…"])))}'` : `cofork say want ${act} --on ${on ?? "acme/work/3"}`);
           if (!field) throw new Wrong(`${act} can't be asked for there. ${offered ? `What can:\n${offered}` : ""}`.trim(), EXAMPLES.want);
           input = { [field]: text };
         }
@@ -388,11 +388,11 @@ const factGiven = (s: string): [string, string | number | boolean] => {
   const answer = async (g: Given): Promise<number> => {
     const [given, word] = g.words;
     if (o.harness) throw new Wrong(`Answering is the person's call, and this is running inside ${o.harness}. Ask them to run it in their own terminal.`);
-    if (!given || g.words.length > 2) throw new Wrong("Say which one, by its address. What's waiting is in tract look --kind waiting --addresses.", EXAMPLES.answer);
-    if (word !== undefined && word !== "yes" && word !== "no") throw new Wrong(`An answer is yes or no. It got "${word}".`, `tract answer ${given} yes`);
+    if (!given || g.words.length > 2) throw new Wrong("Say which one, by its address. What's waiting is in cofork look --kind waiting --addresses.", EXAMPLES.answer);
+    if (word !== undefined && word !== "yes" && word !== "no") throw new Wrong(`An answer is yes or no. It got "${word}".`, `cofork answer ${given} yes`);
     const { thing } = await env.look({ at: pageAt(given, o.here) }, from);
     if (!thing?.waits) throw new Wrong(`Nothing there is waiting for a yes or no.${thing ? ` ${thingWords(thing, { length: "line" }).join(" ")}` : ""}`);
-    if (word === undefined && !typing) throw new Wrong("There's nobody typing here to ask. Say yes or no with it.", `tract answer ${given} yes`);
+    if (word === undefined && !typing) throw new Wrong("There's nobody typing here to ask. Say yes or no with it.", `cofork answer ${given} yes`);
     const json = g.has("json");
     if (!json || word === undefined) o.out(`${thingWords(thing, { length: "short" }).join("\n")}\n`);
     let said = word;
@@ -425,7 +425,7 @@ const factGiven = (s: string): [string, string | number | boolean] => {
       const is: Speaks = g.has("source") ? "source" : "agent";
       const spaces = g.one("spaces")?.split(",").map((x) => x.trim()).filter(Boolean) ?? null;
       const { token } = await gtm.statements.addKey({ name, is, spaces });
-      o.out(`${token}\n\nThis is shown once. It lets ${name} read and add to ${spaces ? spaces.join(", ") : "every product"}. It can't say yes to anything.\nEnd it with: tract key`);
+      o.out(`${token}\n\nThis is shown once. It lets ${name} read and add to ${spaces ? spaces.join(", ") : "every product"}. It can't say yes to anything.\nEnd it with: cofork key`);
       return 0;
     }
     if (verb === "end" && Number(rest[0])) {
@@ -433,9 +433,9 @@ const factGiven = (s: string): [string, string | number | boolean] => {
       o.out("Ended.");
       return 0;
     }
-    if (verb !== undefined) throw new Wrong(verb === "end" ? "Say which key to end, by its number." : "A key is added with a name, or ended by its number.", verb === "end" ? "tract key end 3" : 'tract key add "My client" --spaces acme');
+    if (verb !== undefined) throw new Wrong(verb === "end" ? "Say which key to end, by its number." : "A key is added with a name, or ended by its number.", verb === "end" ? "cofork key end 3" : 'cofork key add "My client" --spaces acme');
     const ks = (await gtm.statements.keys()).filter((k) => !k.endedAt);
-    o.out(ks.length ? ks.map((k) => `${k.id}  ${k.name}, ${k.is}, ${k.spaces?.join(", ") ?? "every product"}, since ${k.madeAt.slice(0, 10)}`).join("\n") + "\n\nEnd one: tract key end <number>" : "No keys. Make one: tract key add <name> [--spaces acme] [--source]");
+    o.out(ks.length ? ks.map((k) => `${k.id}  ${k.name}, ${k.is}, ${k.spaces?.join(", ") ?? "every product"}, since ${k.madeAt.slice(0, 10)}`).join("\n") + "\n\nEnd one: cofork key end <number>" : "No keys. Make one: cofork key add <name> [--spaces acme] [--source]");
     return 0;
   };
 

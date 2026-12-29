@@ -268,12 +268,12 @@ export const firstTouchChecks = (c: FirstTouchContext): Check[] => {
   checks.push(
     rule
       ? { id: "community_rules", label: `${at.label}'s rules`, value: `read ${dayWords(rule.checkedAt)}: “${rule.quote}”`, ok: true, hint: rule.source, hard: true, community: at.id }
-      : { id: "community_rules", label: `${at.label}'s rules`, value: `Tract hasn't read ${at.label}'s rules yet`, ok: false, hint: "Ask Claude to read its rules on self-promotion and record them, then check again.", hard: true, community: at.id },
+      : { id: "community_rules", label: `${at.label}'s rules`, value: `Cofork hasn't read ${at.label}'s rules yet`, ok: false, hint: "Ask Claude to read its rules on self-promotion and record them, then check again.", hard: true, community: at.id },
   );
   // An agent drafted these words, so they can't go where that's banned, whoever says yes.
   const ban = aiBanFor(at.id, c.rules);
   if (ban)
-    checks.push({ id: "community_no_ai", label: `${at.label} bans AI-written posts`, value: `“${ban.quote}”, read ${dayWords(ban.checkedAt)}`, ok: false, hint: "Write this one yourself, in the thread, in your own words. Then say what came back and Tract counts it.", hard: true, community: at.id });
+    checks.push({ id: "community_no_ai", label: `${at.label} bans AI-written posts`, value: `“${ban.quote}”, read ${dayWords(ban.checkedAt)}`, ok: false, hint: "Write this one yourself, in the thread, in your own words. Then say what came back and Cofork counts it.", hard: true, community: at.id });
   const n = c.today[at.id] ?? 0;
   if (n >= FIRST_TOUCH_CAP) checks.push({ id: "first_touch_cap", label: "First touches today", value: `${n} first touches in ${at.label} today; the next can go tomorrow`, ok: false, hint: `At most ${FIRST_TOUCH_CAP} a day into one community, so it doesn't read as a campaign.`, hard: true, community: at.id });
   return checks;

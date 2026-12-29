@@ -1,4 +1,4 @@
-// Base UI alert dialog: the one place Tract stops you to confirm, for something big and hard
+// Base UI alert dialog: the one place Cofork stops you to confirm, for something big and hard
 // to take back (undoing all of a large Claude change). Says exactly what goes; the confirm
 // button names the action. Escape or Cancel leaves everything as it was; focus returns.
 import { AlertDialog } from "@base-ui/react/alert-dialog";

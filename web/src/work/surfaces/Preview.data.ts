@@ -28,7 +28,7 @@ export const inside = (url: string): boolean => {
 // Said yes to since the page was opened.
 export const shownInside = new Set<string>();
 
-// Only the web, and never Tract's own page: framed with its own origin, that would be the app inside itself.
+// Only the web, and never Cofork's own page: framed with its own origin, that would be the app inside itself.
 export const framable = (url: string, app: { hostname: string; port: string }): string | null => {
   let u: URL;
   try {

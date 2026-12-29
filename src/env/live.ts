@@ -85,7 +85,7 @@ const surfaceFor = async (d: Doing): Promise<{ at: string; s: Surface & { html: 
   if (!x) throw new GtmError(`Say which page, in \`on\`: a preview or a made surface, ${addressOf(d.space, "surface", "main.…")}.`, 404, "not_found");
   const { html } = x.s;
   if (!html) throw new GtmError("There's no page in that one. Make a preview with `html`: one page that needs nothing else.", 400, "invalid");
-  if (!mayGoLive(x.s)) throw new GtmError("That page asks Tract for things while it's open here, and nobody out there can answer it. Make a preview that stands on its own.", 400, "invalid");
+  if (!mayGoLive(x.s)) throw new GtmError("That page asks Cofork for things while it's open here, and nobody out there can answer it. Make a preview that stands on its own.", 400, "invalid");
   return { at: d.on ?? "", s: { ...x.s, html } };
 };
 const samePage = (html: string, page: string): void => {
@@ -102,7 +102,7 @@ const the = async (d: Doing): Promise<Live> => {
   if (!l || l.space !== d.space || l.state === "away") throw new GtmError(`Say which live page, in \`on\`: ${addressOf(d.space, "live", "…")}.`, 404, "not_found");
   return l;
 };
-const PARTWAY = "Tract stopped before it went up. Put it live again.";
+const PARTWAY = "Cofork stopped before it went up. Put it live again.";
 // Opened again, and what was found kept.
 const lookAgain = async (gtm: Gtm, l: Live): Promise<string> => {
   if (!l.url) return (await gtm.live.found(l, "down", PARTWAY)) ? PARTWAY : l.says;
@@ -127,7 +127,7 @@ export const LIVE_ACTS: Record<string, Act> = {
     where: "a preview or a made surface that stands on its own",
     ahead: false,
     reaches: true,
-    then: "It goes on your own hosting, where anyone can open it. Then Tract opens it from outside to check it's there and its links work, and keeps checking.",
+    then: "It goes on your own hosting, where anyone can open it. Then Cofork opens it from outside to check it's there and its links work, and keeps checking.",
     undo: "Take it down: the page is replaced with one that says it's gone.",
     shows: (i, _by, _packs, _space, on) => ((x) => `Put this page where anyone can open it, on your ${HOSTS[x.host].label} account, as “${x.name}”.\n\n${HOSTS[x.host].says}\n\nThe page: ${on ?? ""}, version ${x.page}. If it changes before you say yes, this stops.`)(GoLive.parse(i)),
     async check(i, d) {
@@ -155,16 +155,16 @@ export const LIVE_ACTS: Record<string, Act> = {
         const urls = await putLive({ host: x.host, name: x.name, html, whose: live.whose, url: live.url, made: (whose, url) => ((made = true), (live = { ...live, whose, url }), turn.keep(live)) }, d.gtm.live.hosting);
         up = await awaitLive(urls, live, d.gtm.live.hosting);
         // Not there yet isn't broken: hosts can take minutes, and it's looked at again until it is.
-        await turn.keep({ ...live, url: up.url, state: up.found.is === "up" ? "up" : "going", says: up.found.is === "up" ? foundSays(up.found, live.links.length) : `${label} took it, but it isn't showing yet. Tract looks again every few minutes.`, checked: new Date().toISOString() });
+        await turn.keep({ ...live, url: up.url, state: up.found.is === "up" ? "up" : "going", says: up.found.is === "up" ? foundSays(up.found, live.links.length) : `${label} took it, but it isn't showing yet. Cofork looks again every few minutes.`, checked: new Date().toISOString() });
       } catch (e) {
         // Whether the page got there isn't known, so the next look says which version is up.
-        if (made) await turn.keep({ ...live, state: was ? "going" : "down", says: was ? `${label} didn't finish taking the new version. Tract is checking which one is up.` : `${label} didn't take it. Put it live again.`, ...(was ? {} : { checked: new Date().toISOString() }) });
+        if (made) await turn.keep({ ...live, state: was ? "going" : "down", says: was ? `${label} didn't finish taking the new version. Cofork is checking which one is up.` : `${label} didn't take it. Put it live again.`, ...(was ? {} : { checked: new Date().toISOString() }) });
         throw e;
       } finally {
         await turn.end(!made);
       }
       const { url, found } = up;
-      const says = found.is === "up" ? foundSays(found, live.links.length) : `${label} took it, but it isn't showing yet. Tract looks again every few minutes.`;
+      const says = found.is === "up" ? foundSays(found, live.links.length) : `${label} took it, but it isn't showing yet. Cofork looks again every few minutes.`;
       const ws = await readWorkspace(d.gtm, d.space, partsOfAddress(surface).id.split(".")[0] ?? "main");
       if (!ws?.surfaces.some((y) => y.look?.kind === "live")) await addSurface(d, addressOf(d.space, "workspace", partsOfAddress(surface).id.split(".")[0] ?? "main"), { shows: "list", name: "Live", look: { kind: "live", limit: 30 } }, partsOfAddress(surface).id.split(".")[1]).catch(() => undefined);
       return `${found.is === "up" ? `It's live at ${url}.` : `It's going up at ${url}.`} ${[says, others(live.links, live.name)].filter(Boolean).join(" ")} [${at(live)}]`;
@@ -176,7 +176,7 @@ export const LIVE_ACTS: Record<string, Act> = {
     where: "a live page",
     needs: "nothing",
     reaches: true,
-    then: "Tract opens it from outside, as anyone would, and says whether it's the page you said yes to and whether its links open.",
+    then: "Cofork opens it from outside, as anyone would, and says whether it's the page you said yes to and whether its links open.",
     undo: null,
     shows: () => "Open it and check it",
     check: async (_, d) => { await the(d); },
@@ -213,7 +213,7 @@ export const LIVE_ACTS: Record<string, Act> = {
         const { found } = await awaitLive([l.url, ...urls], down, d.gtm.live.hosting);
         const now = settle(down, found);
         await turn.keep({ ...down, ...now, checked: new Date().toISOString() });
-        return now.state === "away" ? "It's down: nobody who opens it sees the page." : `${label} took the change, but the page may still show. Tract looks every few minutes, and says it's down once it's seen to be.`;
+        return now.state === "away" ? "It's down: nobody who opens it sees the page." : `${label} took the change, but the page may still show. Cofork looks every few minutes, and says it's down once it's seen to be.`;
       } finally {
         await turn.end(true);
       }
@@ -221,7 +221,7 @@ export const LIVE_ACTS: Record<string, Act> = {
   },
 };
 
-// While Tract is on: whatever is due is opened again, so a page that breaks is known before a customer says.
+// While Cofork is on: whatever is due is opened again, so a page that breaks is known before a customer says.
 export const watchLive = (gtm: Gtm, onFound: (l: Live, says: string) => void, every = 5 * 60_000): { pass: () => Promise<void>; stop: () => void } => {
   let busy = false;
   const pass = async (): Promise<void> => {

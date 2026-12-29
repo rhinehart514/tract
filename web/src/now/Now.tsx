@@ -1,4 +1,4 @@
-// Where Tract opens, and the same screen all the way down: everything, a product, a page, one thing
+// Where Cofork opens, and the same screen all the way down: everything, a product, a page, one thing
 // done. It's a client of the protocol like any other (docs/adr/0036): what's here comes from `look`,
 // what's done goes through `say`, and nothing in it knows what kinds of thing there are. At each depth:
 // its name, its sentence, its line, what's in it, and one box that knows where you are.
@@ -95,7 +95,7 @@ export function Now({ hash, boards, menu, onTick, onStart, onSettings }: { hash:
   const answered = mine.settled ? `${mine.settled.yes ? "You said yes." : "You said no."} ${mine.settled.says}` : "";
   const settledName = mine.settled ? mine.settled.thing.name : "";
   useEffect(() => {
-    document.title = `${stale ? "Not up to date · " : ""}${settledName ? `${clip(settledName, 40)}: ${clip(answered, 70)}` : t ? `${clip(name, 40)}${t.says === name ? "" : `: ${clip(t.says, 70)}`}` : error ? `Couldn't read ${name}` : name} · Tract`;
+    document.title = `${stale ? "Not up to date · " : ""}${settledName ? `${clip(settledName, 40)}: ${clip(answered, 70)}` : t ? `${clip(name, 40)}${t.says === name ? "" : `: ${clip(t.says, 70)}`}` : error ? `Couldn't read ${name}` : name} · Cofork`;
   }, [name, t, stale, error, settledName, answered]);
 
   useKeys((e) => {
@@ -210,7 +210,7 @@ export function Now({ hash, boards, menu, onTick, onStart, onSettings }: { hash:
               <p className="flex items-baseline gap-2 text-sm font-medium text-foreground">
                 <Shape tone="bad" className="translate-y-0.5" />
                 <span>
-                  Not up to date. Tract stopped answering, so this is how things stood at {clock(old)}.{" "}
+                  Not up to date. Cofork stopped answering, so this is how things stood at {clock(old)}.{" "}
                   <button type="button" onClick={retry} className="underline underline-offset-4 outline-none focus-visible:rounded-item focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">Try now</button>
                 </span>
               </p>
@@ -374,7 +374,7 @@ function Overheard() {
       <summary className="w-fit cursor-pointer rounded-item underline decoration-border underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">Read numbers your agents already found</summary>
       <div className="space-y-2 pt-2">
         <p className="text-xs">Reads Claude Code sessions on this computer. Nothing leaves it.</p>
-        <CopyLine text="tract overhear --past" className="max-w-sm" />
+        <CopyLine text="cofork overhear --past" className="max-w-sm" />
       </div>
     </details>
   );
@@ -460,5 +460,5 @@ function Heard({ t, answered, stale, failed }: { t: Thing | null; answered: stri
   const [first] = useState(t?.says ?? null);
   const [everOld, setEverOld] = useState(false);
   if (stale && !everOld) setEverOld(true);
-  return <Say>{answered ? answered : stale ? "Not up to date: Tract stopped answering." : failed ? `Couldn't read it. ${failed}` : t && t.says !== first ? `${everOld ? "Up to date again. " : ""}${t.says}` : everOld ? "Up to date again." : ""}</Say>;
+  return <Say>{answered ? answered : stale ? "Not up to date: Cofork stopped answering." : failed ? `Couldn't read it. ${failed}` : t && t.says !== first ? `${everOld ? "Up to date again. " : ""}${t.says}` : everOld ? "Up to date again." : ""}</Say>;
 }

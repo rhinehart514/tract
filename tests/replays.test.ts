@@ -1,6 +1,6 @@
-// Replays (scripts/runs/replays.ts): the fixtures read as Tract reads a .tract file and hold no one,
+// Replays (scripts/runs/replays.ts): the fixtures read as Cofork reads a .tract file and hold no one,
 // history says what happened to each branch, the agent's calls come out of its reply, and the score
-// puts the agent and Tract's own recommender against what happened. No agent runs here.
+// puts the agent and Cofork's own recommender against what happened. No agent runs here.
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +25,7 @@ describe("the replays in the repo", () => {
     }
   });
 
-  it("each reads as Tract reads a .tract file, with every branch it scores, and names no one", () => {
+  it("each reads as Cofork reads a .tract file, with every branch it scores, and names no one", () => {
     for (const r of replays) {
       const d = parseDoc(frozenText(r, "2026-12-16"), r.id);
       for (const b of r.branches) expect(d.pages.some((p) => p.id === b.id)).toBe(true);
@@ -86,17 +86,17 @@ describe("the agent's calls", () => {
     expect(callsIn("no json here").size).toBe(0);
   });
 
-  it("Tract's own call is its recommender's, and none is wait", () => {
+  it("Cofork's own call is its recommender's, and none is wait", () => {
     expect([tractCall({ act: "kill" }), tractCall({ act: "merge" }), tractCall({ act: "keep" }), tractCall(null)]).toEqual(["kill", "merge-when-paid", "keep", "wait"]);
   });
 
-  it("are scored against what happened and against Tract, with the wrong kills counted", () => {
+  it("are scored against what happened and against Cofork, with the wrong kills counted", () => {
     const r: Replay = { id: "r", product: "p", source: "synthetic", from: "", at: "today", until: null, tract: {}, results: [], missing: ["x"], branches: [{ id: "a", name: "A", happened: "keep", why: "" }, { id: "b", name: "B", happened: "kill", why: "" }] };
     const replay = judge(r, '```json\n{"calls":[{"branch":"a","call":"kill","why":"no payments"},{"branch":"b","call":"kill"}]}\n```', [{ id: "a", recommend: { act: "kill" } }, { id: "b", recommend: { act: "keep" } }]);
     const s: Score = { job: "replay-r", agent: "claude", model: "m", finished: true, missing: [], tract: {}, tractCalls: 1, otherCalls: 0, mcpErrors: 0, errors: [], guardrails: [], seconds: 1, costUsd: null, tokens: null, turns: 1, ended: "done", replay };
     const t = replayTable([s]);
     expect(t).toMatch(/r \(synthetic\)\s+claude\s+2\s+1 of 2\s+0 of 2\s+1 of 2\s+0\s+1/);
-    expect(t).toContain('claude r a: said kill, happened keep, Tract kill. "no payments"');
+    expect(t).toContain('claude r a: said kill, happened keep, Cofork kill. "no payments"');
     expect(replayTable([])).toBe("");
   });
 });

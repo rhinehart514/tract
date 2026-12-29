@@ -1,4 +1,4 @@
-// The protocol as MCP: two tools, first among the rest (server.ts), or alone (tract mcp --two). What they read and say is
+// The protocol as MCP: two tools, first among the rest (server.ts), or alone (cofork mcp --two). What they read and say is
 // what every other client reads and says (src/env); an answer can't be given here, because no person's
 // key ever is.
 
@@ -19,7 +19,7 @@ import { build } from "../shared/build.ts";
 import { registerEvents } from "./events.ts";
 import { peopleGroups, peopleScope } from "./scope.ts";
 
-const HOW = `Tract holds what a product is, what was done to it, and what came of it. Two tools.
+const HOW = `Cofork holds what a product is, what was done to it, and what came of it. Two tools.
 
 look reads a place. Leave \`at\` out for everything, "acme" for a product, or any address in square brackets from an earlier answer. \`kind\` lists all of one kind (waiting, signal, flow, wake, break, change, page, work, version, fact, copy, said); text, where and order narrow it. Look before you start, and before repeating something: it says whether past work did anything. Those answers are worked out from the numbers, and nobody can write one.
 
@@ -58,7 +58,7 @@ export const speakerOf = async (gtm: Gtm, scope: Pick<ReturnType<typeof peopleSc
   const mine = own ? [own, ...(await peopleGroups(gtm)).filter((g) => g.includes(own)).flat()] : null;
   return { key: `mcp:${name}`, who: { name, is: "agent" }, publicKey: "", reads: null, speaks: mine, people: mine ?? [] };
 };
-// A run Tract starts to read the open web may be held to a few acts (TRACT_SAYS): anything else it says is
+// A run Cofork starts to read the open web may be held to a few acts (TRACT_SAYS): anything else it says is
 // refused here, whatever a page told it. A turn in a flow (TRACT_WAKE) hands back or lets go of that one
 // wake and no other. A run that draws (TRACT_DRAW) draws in that product or on that flow, and on a flow
 // it has itself just made there (`made`), so it can put right what would stop it.
@@ -90,7 +90,7 @@ const madeAt = (s: { space: string; act?: string | undefined }, r: { at: string;
   return r.says.split(/[\s[\]()]+/).map((w) => w.replace(/[.,;:]+$/, "")).find((w) => w.startsWith(`${s.space}/`) && w.split("/").length === 3) ?? r.at;
 };
 // What was said for a piece of work is noted on it, so a person can jump to each thing from the run: the
-// request Tract started this server for, or the one this agent took.
+// request Cofork started this server for, or the one this agent took.
 const noted = async (gtm: Gtm, me: Speaker, request: string | undefined, s: { space: string; is: string; act?: string | undefined }, got: Receipt[]): Promise<void> => {
   if (s.is === "want" && ["take-work", "step", "hand-in"].includes(s.act ?? "")) return;
   const id = request ? Number(request) : (await gtm.requests.heldBy(me.key, s.space))?.id;
@@ -98,7 +98,7 @@ const noted = async (gtm: Gtm, me: Speaker, request: string | undefined, s: { sp
   const made = got.flatMap((r) => (r.was === "waiting" ? [{ at: r.at, says: (r.says || r.plan.shows).slice(0, 200), asks: true }] : r.was === "kept" ? [{ at: r.at, says: "Put on record" }] : r.was === "done" ? [{ at: madeAt(s, r), says: r.says.slice(0, 200) }] : []));
   if (made.length) await gtm.requests.made(id, made);
 };
-// Whether this is really the run Tract started for that wake: the wake is Tract's to hand back, and the
+// Whether this is really the run Cofork started for that wake: the wake is Cofork's to hand back, and the
 // request on it is this run's. The words of a request can name any wake, so they aren't enough.
 export const ownWake = async (gtm: Gtm, wake: string, request: string | undefined): Promise<boolean> => {
   const p = partsOfAddress(wake);
@@ -130,7 +130,7 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(Sayable).min(1).max(100) }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say }) => {
     if (!say.every((s) => heldTo(says, s, wake, draw, made))) return answer(`Refused, all of it: this run can only ask for ${says?.split(",").join(", ")}, each as a want${wake ? `, and hand back or let go of ${wake} alone` : ""}${draw ? `, on ${draw}` : ""}.`, true);
     const me = await from();
-    // Only the statements about its own wake are Tract's, and only for the run the wake was taken for.
+    // Only the statements about its own wake are Cofork's, and only for the run the wake was taken for.
     const own = wake !== undefined && (await ownWake(gtm, wake, request));
     const rs: Receipt[] = [];
     for (const s of say) {
@@ -144,7 +144,7 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
       }
       const got = await env.say([sent], who);
       await noted(gtm, me, request, s, got);
-      // The new flow this run just drew in its product is its own to fix. Read from the start of Tract's
+      // The new flow this run just drew in its product is its own to fix. Read from the start of Cofork's
       // line only: what follows quotes the drawing, which could name any flow.
       for (const r of got) {
         const mine = draw !== undefined && !partsOfAddress(draw).kind && r.was === "done" ? /^It's drawn: ([a-z0-9-]+\/flow\/[a-z0-9-]+)/.exec(r.says)?.[1] : undefined;
@@ -156,7 +156,7 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   });
 };
 export const buildTwo = (gtm: Gtm, o: { product?: string | undefined; cwd?: string } = {}): McpServer => {
-  const server = new McpServer({ name: "tract", version: build().version }, { instructions: HOW });
+  const server = new McpServer({ name: "cofork", version: build().version }, { instructions: HOW });
   registerVerbs(server, gtm, peopleScope(gtm, { ...(o.product ? { product: o.product } : {}), ...(o.cwd ? { cwd: o.cwd } : {}) }));
   return server;
 };

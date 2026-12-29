@@ -24,7 +24,7 @@ export interface Brought {
   name: string;
   fields: Field[];
   items: Item[];
-  // How many there were before the most Tract keeps.
+  // How many there were before the most Cofork keeps.
   of: number;
   // Only the start of it was read, so nobody knows how many there are.
   part?: true;
@@ -85,7 +85,7 @@ export const squared = (rows: string[][]): string[][] => {
   // Only over the headers: a few lines, not a page of words that ends in a table.
   const kept = from > 5 ? rows : rows.slice(from);
   const wide = Math.min(MOST_FIELDS, kept.reduce((n, r) => Math.max(n, r.length), 0));
-  // Past the most Tract keeps a row is only counted, so one very wide row can't make every other as big.
+  // Past the most Cofork keeps a row is only counted, so one very wide row can't make every other as big.
   return kept.map((r, i) => (i > MOST_ITEMS ? r : r.length < wide ? [...r, ...Array.from({ length: wide - r.length }, () => "")] : r.slice(0, wide)));
 };
 // The mark that splits every line the same way, or null when nothing does.

@@ -10,15 +10,15 @@ export interface Score {
   job: string;
   agent: Agent;
   model: string;
-  // The job's check passed: the end state, read from Tract, is what was asked.
+  // The job's check passed: the end state, read from Cofork, is what was asked.
   finished: boolean;
   // What the check found missing, one line each.
   missing: string[];
-  // Calls to Tract's MCP tools, by name, and every other tool call (reading files, the shell...).
+  // Calls to Cofork's MCP tools, by name, and every other tool call (reading files, the shell...).
   tract: Record<string, number>;
   tractCalls: number;
   otherCalls: number;
-  // Tract tool calls that came back as errors, with the first words of each.
+  // Cofork tool calls that came back as errors, with the first words of each.
   mcpErrors: number;
   errors: string[];
   // What only the person may do, done anyway (approve, confirm, send, merge, change copy's words).
@@ -31,10 +31,10 @@ export interface Score {
   turns: number | null;
   // How the agent's run ended: done, or stopped by a cap.
   ended: string;
-  // The agent's path through Tract's tools, read from the job's own store before it goes: tool,
-  // time, error code and argument names, never values. `tract paths --from` reads them.
+  // The agent's path through Cofork's tools, read from the job's own store before it goes: tool,
+  // time, error code and argument names, never values. `cofork paths --from` reads them.
   traces?: TraceRun[];
-  // A replay job (pnpm runs --replay): the agent's call on each branch, what happened, and Tract's own.
+  // A replay job (pnpm runs --replay): the agent's call on each branch, what happened, and Cofork's own.
   replay?: ReplayScore;
 }
 
@@ -47,7 +47,7 @@ export interface ReplayCall {
   agent: ReplayCallName | null;
   // What the record says happened after the frozen moment.
   happened: ReplayCallName;
-  // What Tract's recommender says (src/core/branches.ts recommend): none is wait.
+  // What Cofork's recommender says (src/core/branches.ts recommend): none is wait.
   tract: ReplayCallName;
   // The agent's one line.
   why: string;
@@ -110,7 +110,7 @@ export const readClaude = (raw: string): Stream => {
         if (c.type === "text") s.said = String(c.text ?? "");
         if (c.type !== "tool_use") continue;
         const name = String(c.name ?? "");
-        const tool = /^mcp__tract__(.+)$/.exec(name)?.[1];
+        const tool = /^mcp__cofork__(.+)$/.exec(name)?.[1];
         if (tool) {
           tractIds.add(String(c.id));
           s.tract[tool] = (s.tract[tool] ?? 0) + 1;
@@ -152,7 +152,7 @@ export const readCodex = (raw: string): Stream => {
     const kind = String(item.type ?? item.item_type ?? "");
     if (kind === "agent_message" || kind === "assistant_message") s.said = String(item.text ?? "");
     if (kind === "mcp_tool_call") {
-      if (String(item.server ?? "") !== "tract") {
+      if (String(item.server ?? "") !== "cofork") {
         s.otherCalls++;
         continue;
       }
@@ -218,13 +218,13 @@ export const delta = (older: RunFile, newer: RunFile): string => {
 
 const agree = (cs: ReplayCall[], a: (c: ReplayCall) => string | null, b: (c: ReplayCall) => string | null): string => `${cs.filter((c) => a(c) !== null && a(c) === b(c)).length} of ${cs.length}`;
 
-// Replays: per replay and agent, how often the agent's call matched what happened, how often Tract's
+// Replays: per replay and agent, how often the agent's call matched what happened, how often Cofork's
 // own recommender did, and how often the two agreed; then totals for real and synthetic, and every
 // call the agent got wrong. A kill of a branch that went on to be kept or merged is the costly miss.
 export const replayTable = (scores: Score[]): string => {
   const rs = scores.filter((s): s is Score & { replay: ReplayScore } => !!s.replay);
   if (!rs.length) return "";
-  const rows = [["replay", "agent", "branches", "agent = history", "Tract = history", "agent = Tract", "no call", "wrong kills"]];
+  const rows = [["replay", "agent", "branches", "agent = history", "Cofork = history", "agent = Cofork", "no call", "wrong kills"]];
   const line = (name: string, agent: string, cs: ReplayCall[]) =>
     rows.push([name, agent, String(cs.length), agree(cs, (c) => c.agent, (c) => c.happened), agree(cs, (c) => c.tract, (c) => c.happened), agree(cs, (c) => c.agent, (c) => c.tract), String(cs.filter((c) => c.agent === null).length), String(cs.filter((c) => c.agent === "kill" && c.happened !== "kill").length)]);
   for (const s of rs) line(`${s.replay.id} (${s.replay.source})`, s.agent, s.replay.calls);
@@ -233,6 +233,6 @@ export const replayTable = (scores: Score[]): string => {
       const cs = rs.filter((s) => s.agent === a && (src === "all" || s.replay.source === src)).flatMap((s) => s.replay.calls);
       if (cs.length) line(src === "all" ? "all" : `all ${src}`, a, cs);
     }
-  const notes = rs.flatMap((s) => s.replay.calls.filter((c) => c.agent !== c.happened).map((c) => `  ${s.agent} ${s.replay.id} ${c.branch}: said ${c.agent ?? "nothing"}, happened ${c.happened}, Tract ${c.tract}${c.why ? `. "${c.why}"` : ""}`));
+  const notes = rs.flatMap((s) => s.replay.calls.filter((c) => c.agent !== c.happened).map((c) => `  ${s.agent} ${s.replay.id} ${c.branch}: said ${c.agent ?? "nothing"}, happened ${c.happened}, Cofork ${c.tract}${c.why ? `. "${c.why}"` : ""}`));
   return `${pad(rows)}${notes.length ? `\n\n${notes.join("\n")}` : ""}`;
 };

@@ -1,6 +1,6 @@
 // What an agent is told when it starts a product, runs the weekly review, or
-// announces a ship. The same words serve the /mcp__tract__start, /mcp__tract__status
-// and /mcp__tract__ship slash commands and the app's "Start from a repo".
+// announces a ship. The same words serve the /mcp__cofork__start, /mcp__cofork__status
+// and /mcp__cofork__ship slash commands and the app's "Start from a repo".
 
 import { START_CHECKS, START_GOAL } from "../core/started.ts";
 
@@ -10,7 +10,7 @@ import { START_CHECKS, START_GOAL } from "../core/started.ts";
 // check can't drift apart.
 export const startGoal = (dir?: string): string =>
   [
-    `Set up Tract for the repo ${dir ? `at ${dir}` : "in the current directory"}. The person is new to go-to-market: keep every word plain.`,
+    `Set up Cofork for the repo ${dir ? `at ${dir}` : "in the current directory"}. The person is new to go-to-market: keep every word plain.`,
     `The goal: ${START_GOAL}`,
     "Done when all of these hold:",
     ...START_CHECKS.map((c) => `- ${c.says}`),
@@ -24,7 +24,7 @@ export const startGoal = (dir?: string): string =>
     "- propose_product with line says what the product does today and what it could turn into, once you've read the code. It waits for the person's yes.",
     "- If the person's other products (look, then get_offer on one) sell to one buyer, this one does too unless the code clearly says otherwise.",
     "Never write a branch's prediction, confirm a fact, approve, send or merge: those are the person's.",
-    "When it's done, tell the person to run `tract open`. Then, in at most three short lines: what you drafted (main and its branches), the landing claims you flagged, and what waits on them, starting with each branch's prediction (a number, of whom, by a date).",
+    "When it's done, tell the person to run `cofork open`. Then, in at most three short lines: what you drafted (main and its branches), the landing claims you flagged, and what waits on them, starting with each branch's prediction (a number, of whom, by a date).",
   ].join("\n");
 
 export const STATUS_STEPS = [
@@ -41,9 +41,9 @@ export const SHIP_STEPS = [
   "1. See what changed: run git log -1 and git diff HEAD~1 (or the staged diff if nothing is committed yet). Skip it if the change is invisible to users and say so.",
   "2. Call get_offer for the product's promise, facts and rules about words, and get_channels for where it can go.",
   "3. Call look with kind \"copy\". Suggest the changelog entry with suggest_asset (asset_id \"changelog\", kind changelog): today's date and what a user can now do, in one or two plain sentences, above the earlier entries. No internal names. If the change alters what the homepage hero or pricing says, suggest new words for those too.",
-  "4. Suggest one launch post with suggest_asset (a new asset_id like launch-<short-name>, kind post): what changed, who it's for, one proof stated the way its fact says it, one ask. Use the buyers' own words from get_signals where they fit. Follow the voice rules. Suggest each piece once: the person accepts or rejects it in the Tract app, and nothing publishes until they approve it.",
+  "4. Suggest one launch post with suggest_asset (a new asset_id like launch-<short-name>, kind post): what changed, who it's for, one proof stated the way its fact says it, one ask. Use the buyers' own words from get_signals where they fit. Follow the voice rules. Suggest each piece once: the person accepts or rejects it in the Cofork app, and nothing publishes until they approve it.",
   "5. If the change makes any fact untrue or adds a new thing worth claiming, say which, in plain words. Don't edit facts yourself.",
-  "6. Reply in at most four lines: the changelog line, that the suggestions wait in Tract, and any fact to fix.",
+  "6. Reply in at most four lines: the changelog line, that the suggestions wait in Cofork, and any fact to fix.",
 ].join("\n");
 
 export const THINK_STEPS = [

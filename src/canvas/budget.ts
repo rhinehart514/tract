@@ -44,7 +44,7 @@ export interface Budget {
   today(now?: number): Promise<Spend>;
   // A run for `product` of `kind` asks for up to `want`.
   take(product: string, kind: string, want: number, now?: number): Promise<Grant>;
-  // What Tract's own runs for a product cost since a day (UTC).
+  // What Cofork's own runs for a product cost since a day (UTC).
   spentOn(product: string, since: string): Promise<number>;
   // Words for a run refused because the day's budget is spent.
   spentWords(daily: number): string;

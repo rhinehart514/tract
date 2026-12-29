@@ -179,7 +179,7 @@ describe("what a session starts with", () => {
   });
 });
 
-describe("tract context", () => {
+describe("cofork context", () => {
   it("is short, plain, and leads with what the product is going for", () => {
     const openings: Openings = {
       unsaid: [{ id: "keys", text: "The agent never handles a client's credentials" }],
@@ -197,7 +197,7 @@ describe("tract context", () => {
       openings,
     });
     const lines = text.split("\n");
-    expect(lines[0]).toBe("Tract: Strelva. Your agent builds each client what they need.");
+    expect(lines[0]).toBe("Cofork: Strelva. Your agent builds each client what they need.");
     expect(text).toContain("Bet: Agencies pay (pass: 3 paying, by 2027-02-01, 1 so far)");
     expect(text).toContain("- Claude on Homepage: Note 1 [Park it]");
     expect(text).toContain("True, not said anywhere yet");
@@ -207,7 +207,7 @@ describe("tract context", () => {
 
   it("leaves out what the file doesn't say yet", () => {
     const text = sessionBrief({ name: "Snowday", promise: "", buyer: "", bet: null, gtm: "Main", notes: [], openings: { unsaid: [], asks: [], loose: [], work: [] } });
-    expect(text.split("\n")[0]).toBe("Tract: Snowday.");
+    expect(text.split("\n")[0]).toBe("Cofork: Snowday.");
     expect(text).not.toMatch(/Buyer|Bet:/);
   });
 });

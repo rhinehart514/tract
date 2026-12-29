@@ -120,7 +120,7 @@ export const capturePage = (url: string, html: string): PageCapture => {
   return { url, text, hash: hashEvidence(text), preview };
 };
 
-// A page read now, not kept (for `tract check --web`, which never writes).
+// A page read now, not kept (for `cofork check --web`, which never writes).
 export const readPageNow = async (url: string, fetchHtml: FetchHtml = fetchPage, timeoutMs = 8000): Promise<PageCapture> => capturePage(url, await fetchHtml(url, timeoutMs));
 
 export interface PageState {

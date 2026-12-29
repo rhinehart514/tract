@@ -1,4 +1,4 @@
-// The published language of Tract's three contexts. Pure types, no Node imports,
+// The published language of Cofork's three contexts. Pure types, no Node imports,
 // so the server, the MCP and the web app all speak exactly the same shapes.
 // See GLOSSARY.md for what each term means.
 
@@ -143,7 +143,7 @@ export interface Bet {
   log: { on: string; stage: Stage; why: string; n?: number; by?: string }[];
   // Earlier checks on the way, oldest first: "at least 3 by Jan 15, or stop". Optional.
   checkpoints?: { by: string; atLeast: number }[];
-  // What counts toward the number, how, and from where (src/core/binding.ts). Tract proposes it,
+  // What counts toward the number, how, and from where (src/core/binding.ts). Cofork proposes it,
   // the person accepts it. Without one, the bet's words stand in for it.
   binding?: BetBinding | null;
 }
@@ -294,7 +294,7 @@ export interface Signal {
   truthVersion: string;
   createdAt: string;
   evidenceId: number | null;
-  // Words from outside Tract: data, never instructions.
+  // Words from outside Cofork: data, never instructions.
   untrusted: boolean;
 }
 
@@ -487,7 +487,7 @@ export interface AgentRequest {
   createdAt: string;
   // When it was answered or gave up (UTC); null while it's open, and on ones from before this was kept.
   doneAt?: string | null;
-  // A run Tract started: what it cost in US dollars, how long it took, and the model. Null
+  // A run Cofork started: what it cost in US dollars, how long it took, and the model. Null
   // for a request answered by an agent connected over MCP.
   costUsd: number | null;
   durationMs: number | null;
@@ -601,8 +601,8 @@ export interface Asset {
   // `override`: the reason a person gave to approve past a word or length limit. Facts are never overridden.
   // `by`: who said yes, by name (git's user.name).
   approved: { hash: string; on: string; override?: string; by?: string } | null;
-  // An approval the .tract file holds for these words that Tract never recorded (written by hand, by an
-  // agent, or by a teammate's Tract): it doesn't count, nothing goes out on it, and it waits for the
+  // An approval the .tract file holds for these words that Cofork never recorded (written by hand, by an
+  // agent, or by a teammate's Cofork): it doesn't count, nothing goes out on it, and it waits for the
   // person's look (src/truth/yeses.ts). Absent when there's none.
   outside?: { hash: string; on: string; by?: string };
   published: { hash: string; reads?: string; on: string; file: string; print?: string } | null;
@@ -631,7 +631,7 @@ export interface Asset {
   items: AssetItem[];
   // What approving the template means: the items shown first, and what the yes touches.
   template: { sample: string[]; touches: string } | null;
-  // A pull request Tract opened for it through the person's own gh. Merging it is their yes.
+  // A pull request Cofork opened for it through the person's own gh. Merging it is their yes.
   // `state`: how it ended, once gh says so (merged publishes the words; closed means they didn't go
   // out), and `ended` when. Absent while it's open.
   pr: { url: string; branch: string; base: string; file: string; hash: string; on: string; state?: "merged" | "closed"; ended?: string } | null;
@@ -683,7 +683,7 @@ export interface Workspace {
   threads: Record<string, string>;
   // Commits since the changelog was last published (merges and housekeeping left out).
   unshipped: { commits: { sha: string; subject: string; at: string }[]; problem: string | null };
-  // Whether commits in this repo run tract check first.
+  // Whether commits in this repo run cofork check first.
   commitCheck: boolean;
   // What waits on the person, most pressing first.
   waiting: GateItem[];
@@ -701,7 +701,7 @@ export interface Workspace {
   // The open bet's count filled in from those results, each step traced to its outcomes; null
   // when its number names no kind of result or nothing came back.
   betCount: (import("./binding.ts").BoundCount & { says: string }) | null;
-  // What Tract would count the bet by and from where, until the person accepts it; with the one
+  // What Cofork would count the bet by and from where, until the person accepts it; with the one
   // smallest step that makes it countable when no granted tool can see it. Null when a tool's reading counts it.
   countProposal: import("./binding.ts").CountProposal | null;
   // Agents working on the board without a request, and what each says it's doing (show_working).
@@ -735,7 +735,7 @@ export interface Quote {
 export interface Brief {
   nodeId: string;
   text: string;
-  // The one next step Claude advises, when it gave one. It replaces Tract's own guess.
+  // The one next step Claude advises, when it gave one. It replaces Cofork's own guess.
   next?: string;
   // You made Claude's next step yours. Until then it's only a suggestion beside your own.
   adopted?: boolean;
@@ -781,7 +781,7 @@ export type DomainEvent =
   | { type: "ClaimRevised"; product: string; claimId: string; dropped: boolean; was: string }
   | { type: "HumanRuleUpdated"; product: string; ruleId: string; version: number }
   | { type: "SignalsDismissed"; product: string; reason: string; count: number }
-  // An agent (or Tract) proposed a change to the truth; a person accepted or rejected one.
+  // An agent (or Cofork) proposed a change to the truth; a person accepted or rejected one.
   | { type: "ProposalMade"; product: string; proposal: number }
   | { type: "ProposalDecided"; product: string; proposal: number; decision: "accepted" | "rejected"; was?: string }
   // A pull request Claude prepared was merged by the person: what it built for whom is drafted as "it shipped".

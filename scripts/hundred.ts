@@ -1,5 +1,5 @@
 // One person, a hundred businesses: generates heterogeneous synthetic products (each a small git
-// repo with a .tract file) and registers them in an isolated Tract, with people data seeded through
+// repo with a .tract file) and registers them in an isolated Cofork, with people data seeded through
 // the same calls the app and agents use (record_outcome, signals, requests, pulls, grants).
 // Measurement only: it changes no product code. See docs/evaluation/hundred.md.
 //
@@ -7,7 +7,7 @@
 //   HUNDRED_ROOT=/tmp/x node scripts/hundred.ts seed 10        # a second store with the first 10
 //
 // Everything lives under HUNDRED_ROOT: repos/, store-<n>/ (tract.pg, tract.db, you.tract). It never
-// reads ~/.local/share/tract or port 4317. Set the env before importing Tract: the store path is
+// reads ~/.local/share/tract or port 4317. Set the env before importing Cofork: the store path is
 // read from it.
 
 import { execFileSync } from "node:child_process";
@@ -324,7 +324,7 @@ const makeRepo = (s: { kind: Kind; niche: string; name: string; id: string }, i:
     // The commit check on about a third of repos: the rest show "Check facts on every commit".
     if (chance(0.35)) {
       const hook = join(dir, ".git", "hooks", "pre-commit");
-      writeFileSync(hook, "#!/bin/sh\n# synthetic: never run\n# tract check --staged\nexit 0\n");
+      writeFileSync(hook, "#!/bin/sh\n# synthetic: never run\n# cofork check --staged\nexit 0\n");
       chmodSync(hook, 0o755);
     }
   }
@@ -334,7 +334,7 @@ const makeRepo = (s: { kind: Kind; niche: string; name: string; id: string }, i:
 
 const YAML = await import("yaml");
 
-// ------------------------------------------------------------------ people data, through Tract's calls
+// ------------------------------------------------------------------ people data, through Cofork's calls
 const CONNECTORS: Discovered[] = ["Stripe", "Vercel", "PostHog", "Gmail"].map((l) => ({ name: `claude.ai ${l}`, label: l, status: "connected", reads: [`mcp__claude_ai_${l}__list_things`], tools: 12, mailDraft: l === "Gmail" ? "mcp__claude_ai_Gmail__create_draft" : null }));
 const FIRST = ["ana", "ben", "chen", "dev", "eli", "fay", "gus", "hana", "ivan", "jo", "kai", "lea", "mo", "nia", "omar", "pia", "raj", "sam", "tess", "uma"];
 const THEMES = ["csv export", "dark mode", "weekend hours", "gift cards", "spanish", "bulk edit", "slack alerts", "faster search"];
@@ -433,7 +433,7 @@ if (cmd === "generate" || cmd === "seed") {
     signals += r.signals;
     process.stdout.write(`${m.id} `);
   }
-  // Some docs-only yeses given long ago: Tract asks for them again after 90 days.
+  // Some docs-only yeses given long ago: Cofork asks for them again after 90 days.
   for (const m of made.filter(() => chance(0.3))) {
     const file = join(m.dir, `${m.id}.tract`);
     const text = readFileSync(file, "utf8").replace(/on: (\d{4}-\d{2}-\d{2})T/g, (all, d: string) => (chance(0.5) ? `on: ${dayOffset(-int(95, 200))}T` : `on: ${d}T`));
@@ -445,7 +445,7 @@ if (cmd === "generate" || cmd === "seed") {
 }
 
 // ------------------------------------------------------------------ measure
-// Times every read the home, a product, `tract status` and an agent make, at this store's size.
+// Times every read the home, a product, `cofork status` and an agent make, at this store's size.
 // Writes store-<n>/measure.json.
 if (cmd === "measure") {
   const { spawn } = await import("node:child_process");
@@ -544,12 +544,12 @@ if (cmd === "measure") {
     factTexts[t] = (factTexts[t] ?? 0) + 1;
   }
   void factTexts;
-  // `tract status` and the MCP portfolio, as separate processes, from a folder with no .tract file.
+  // `cofork status` and the MCP portfolio, as separate processes, from a folder with no .tract file.
   const env = { ...process.env };
   const runCli = (args: string[]) =>
     new Promise<{ ms: number; out: string }>((done) => {
       const t = performance.now();
-      const c = spawn(process.execPath, [join(import.meta.dirname, "..", "bin", "tract.mjs"), ...args], { cwd: ROOT, env });
+      const c = spawn(process.execPath, [join(import.meta.dirname, "..", "bin", "cofork.mjs"), ...args], { cwd: ROOT, env });
       let out = "";
       c.stdout.on("data", (b: Buffer) => (out += b.toString()));
       c.on("close", () => done({ ms: Math.round(performance.now() - t), out }));
@@ -561,7 +561,7 @@ if (cmd === "measure") {
   writeFileSync(join(STORE, "status.txt"), st.out);
   const mcp = await new Promise<Record<string, unknown>>((done) => {
     const t0 = performance.now();
-    const c = spawn(process.execPath, [join(import.meta.dirname, "..", "bin", "tract.mjs"), "mcp"], { cwd: ROOT, env });
+    const c = spawn(process.execPath, [join(import.meta.dirname, "..", "bin", "cofork.mjs"), "mcp"], { cwd: ROOT, env });
     let buf = "";
     const got: Record<number, { at: number; size: number; body: string }> = {};
     const sent: Record<number, number> = {};
@@ -626,7 +626,7 @@ if (cmd === "measure") {
   const req = (await g.requests.list(p0))[0];
   if (req) res.boardPromptBytes = bytes(promptFor(req, (await g.requests.list(p0)).slice(1, 7), CONNECTORS));
   res.resultsPromptBytes = bytes(await resultsPrompt(g, p0, TODAY, CONNECTORS, TODAY));
-  // The daily pull schedule with a stub agent: what Tract itself spends per pass, and how it's ordered.
+  // The daily pull schedule with a stub agent: what Cofork itself spends per pass, and how it's ordered.
   let order: string[] = [];
   let concurrent = 0;
   let maxConcurrent = 0;
@@ -672,7 +672,7 @@ if (cmd === "measure") {
 
 // ------------------------------------------------------------------ real, capped agent runs
 // One results pull (Haiku, $0.10 cap) and one board request (Sonnet, $0.40 cap) on a product with
-// no granted tool, so the agent gets only Tract's MCP on this isolated store. Writes real.json.
+// no granted tool, so the agent gets only Cofork's MCP on this isolated store. Writes real.json.
 if (cmd === "real") {
   const { createAgentRunner } = await import("../src/canvas/runner.ts");
   const { resultsPrompt } = await import("../src/canvas/results.ts");

@@ -1,15 +1,15 @@
-# How today's Tract works
+# How today's Cofork works
 
-What Tract is becoming is in [VISION.md](../VISION.md), and what it's held to is in [EVALS.md](../EVALS.md).
+What Cofork is becoming is in [VISION.md](../VISION.md), and what it's held to is in [EVALS.md](../EVALS.md).
 This page describes the version that exists. Where they differ, those win.
 
-**Tract is where you work out what your product should become, and every agent you run builds and sells that
+**Cofork is where you work out what your product should become, and every agent you run builds and sells that
 same product.** The person says where it's going and agrees one line: what the product is today and what it's
 becoming. Agents think it through with them, start every job from that line, build and sell different versions
 of it as branches, and bring back what real people said, which changes the thinking. The decision is
 [adr 0032](adr/0032-what-the-product-becomes.md).
 
-Underneath, Tract is a generative agent environment: a small set of composable primitives (read the market, propose a
+Underneath, Cofork is a generative agent environment: a small set of composable primitives (read the market, propose a
 change, check it, ask the person) exposed through a well-designed agent-computer interface that any agent
 can work in, Claude Code, Codex, Cursor or T3. It is an environment in the full sense: agents observe the
 board and branches, act through MCP tools, and are rewarded by real results by `?ref`, so capabilities are
@@ -22,7 +22,7 @@ The market side works like git. Main is what you've proven about who buys and wh
 bet on a different version of the product, or on a buyer, a promise and a path, with a written prediction. Real people are the test suite: their
 replies, asks and payments are the checks. A payment is the merge.
 
-Read this before proposing what Tract should do next. Every piece of work passes one of three tests, or it
+Read this before proposing what Cofork should do next. Every piece of work passes one of three tests, or it
 waits:
 
 > 1. Which branch does this create, check or merge, and which real person's response is the check?
@@ -44,11 +44,11 @@ What "done" means against it is [docs/done.md](done.md).
 |---|---|---|
 | What agents see | The `.tract` file, the board and branches, people, checks, activity | `look` and the read tools, `get_branches` drawn inline (MCP Apps), `get_in_flight` |
 | What agents can do | Propose, find, draft, record what came back, arrange the board | `say`, the MCP tools for what it doesn't do, 5 prompts, and the CLI. Each tool sits on one of the four primitives (`src/mcp/primitives.ts`): its title and annotations say which |
-| What counts as a result | A real person's reply, ask or payment by `?ref`; for an agent's run, the job finished without breaking a guardrail | Outcomes by ref. Agent-only test runs are scored outside the repo, not as a suite Tract runs |
+| What counts as a result | A real person's reply, ask or payment by `?ref`; for an agent's run, the job finished without breaking a guardrail | Outcomes by ref. Agent-only test runs are scored outside the repo, not as a suite Cofork runs |
 | The invariant | No capability approves, confirms, sends, kills or merges (adr 0001) | The MCP test enforces tool names. The CLI an agent can run in its own shell isn't held to it yet |
 | Traces | Which tools ran, in what order, toward which job, with no people data | Runs grouped by thread and branch (adr 0025) and the local activity feed. Nothing is opt-in or leaves the machine |
 | Paving | A path agents keep walking becomes a supported feature | By hand so far: the branches view built for the app now draws inside a chat thread |
-| Sharing | A teammate clones the repo and gets the same market, and their agent gets Tract | The `.tract` file is in git. People, replies and results live on one machine. The MCP is added per user, not per repo |
+| Sharing | A teammate clones the repo and gets the same market, and their agent gets Cofork | The `.tract` file is in git. People, replies and results live on one machine. The MCP is added per user, not per repo |
 
 
 ## Why this, in 2026
@@ -62,7 +62,7 @@ else:
 3. The chain from a person's ask, to a pull request, to the "it shipped" reply, to their payment.
 4. A history of your market you can read like `git log`: what you predicted, who answered, what you merged.
 
-Tract builds those four. Everything else it borrows or leaves to the agent.
+Cofork builds those four. Everything else it borrows or leaves to the agent.
 
 ## The objects
 
@@ -93,19 +93,19 @@ flowchart LR
     G --> M
 ```
 
-- Minute 2. `tract start` drafts main and up to three branches from the repo. Within ten minutes each
+- Minute 2. `cofork start` drafts main and up to three branches from the repo. Within ten minutes each
   branch holds real people who already said they have the problem, quoted and linked. The page and the copy
   come too, but they aren't the point.
 - Minute 10. You read, edit, and say yes to each first touch. A first touch is the person's own words and one
   question: no link, no pitch, no ref. It goes out through your account (adr 0010). The first hour ends
   with strangers reached.
-- Hours to days. Replies come back to one thread per person. Tract groups objections with counts and
+- Hours to days. Replies come back to one thread per person. Cofork groups objections with counts and
   quotes, drafts the next message in your voice and the buyer's language, checks every claim against the
   code, and tracks what you promised. Replies and "it shipped" messages can be approved as a batch.
 - Days. An ask becomes a pull request. You merge it, and everyone who asked gets the reply already drafted.
   Their payment counts back to the branch.
 - Seven to fourteen days. Each branch is judged against its prediction, on named next steps and payments,
-  labelled directional when the numbers are small. Tract recommends kill or keep; you decide. A payment is
+  labelled directional when the numbers are small. Cofork recommends kill or keep; you decide. A payment is
   the merge: the branch's people, winning phrases, objections and price fold into main.
 - Weekly. Release notes for main: what the market taught you, how your predictions did.
 
@@ -122,7 +122,7 @@ Your reputation is the scarce resource, so these are the product, not settings.
 - First touch: a quote of the person and one question. No link, no pitch, no ref.
 - Each first touch gets its own yes. Replies and "it shipped" messages can go in a batch.
 - At most five first touches per community per day. No launch into a community whose self-promotion rule
-  Tract hasn't read and quoted, with the date it read it.
+  Cofork hasn't read and quoted, with the date it read it.
 - Nothing cold in your own community (your repo's issues, your own threads).
 - A removal, a flag or "is this a bot?" pauses that community for every branch until you look.
 - Sends are a budget. Across products a weekly send budget is earned with evidence, and a new branch is

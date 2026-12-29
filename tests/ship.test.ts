@@ -181,7 +181,7 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     expect(waiting).toMatchObject({ status: "waiting", pr: { url: "https://github.com/example/kitshop/pull/12", title: "Export sensor logs to CSV" } });
     expect(prompts[0]).toContain('It builds what people asked for ("csv export")');
     expect(prompts[0]).toContain("“Can I export the sensor logs to CSV?”");
-    expect(gh.bodies()).toContain('When it merges, Tract drafts "it shipped" to each of them');
+    expect(gh.bodies()).toContain('When it merges, Cofork drafts "it shipped" to each of them');
     items = await gtm.waiting(P);
     expect(items.find((t) => t.kind === "find" && t.ref?.theme === "csv export")).toMatchObject({ title: "3 people asked about csv export. Built: the pull request waits on your merge", ref: { change: started.id } });
 
@@ -224,7 +224,7 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
     expect(chain.asks[0]).toMatchObject({ people: 3, change: { status: "merged", url: "https://github.com/example/kitshop/pull/12" }, replies: [{ id: mainId, state: "drafted" }, { id: branchId, state: "drafted", branch }] });
     expect(JSON.stringify(chain)).not.toMatch(/agency\.test|Ana Ruiz/);
 
-    // The person reads one and says yes to the batch. Anyone Tract found who never heard from them is a
+    // The person reads one and says yes to the batch. Anyone Cofork found who never heard from them is a
     // first touch, so the batch leaves them out and each gets its own yes (docs/done.md step 6). Then each is sent.
     for (const id of [mainId, branchId]) {
       const a = (await gtm.assets.list(P)).find((x) => x.id === id);

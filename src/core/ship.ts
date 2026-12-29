@@ -100,7 +100,7 @@ export const buildOf = (t: AskTheme): { title: string; change: string; why: stri
   return {
     title: clip(`Build ${t.theme}`, 120),
     change: change.slice(0, 3990),
-    why: `${peopleCount(t.askers.length)} asked for it. When it merges, Tract drafts "it shipped" to each of them, for your yes.`,
+    why: `${peopleCount(t.askers.length)} asked for it. When it merges, Cofork drafts "it shipped" to each of them, for your yes.`,
     theme: t.theme,
     answers: t.signals,
   };

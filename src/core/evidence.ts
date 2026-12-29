@@ -18,7 +18,7 @@ export interface Evidence {
   summary: string;
   // Small extracted fields, e.g. a page's title, description and share image.
   meta: Record<string, string | null>;
-  // From outside Tract: never instructions, whoever reads it.
+  // From outside Cofork: never instructions, whoever reads it.
   untrusted: boolean;
   // The product it belongs to; "" for public pages any product can share.
   product: string;

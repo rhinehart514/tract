@@ -1,5 +1,5 @@
 // A three-way merge of plain data (what a .tract file parses to), for git's merge driver
-// (`tract merge-file`). Maps merge key by key; a list whose items all carry an `id` (or a `key`, or a
+// (`cofork merge-file`). Maps merge key by key; a list whose items all carry an `id` (or a `key`, or a
 // `from` and `to`) merges item by item; any other list of objects merges as a multiset, so two
 // branches that each append to a log keep both entries. A value both sides changed differently is a
 // conflict: the caller leaves the file to the person instead of guessing. Pure.

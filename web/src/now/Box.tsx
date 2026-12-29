@@ -88,7 +88,7 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
   }));
 
   // What it would be about, and nobody guesses that: at Everything, a product has to be picked.
-  // What describes Tract itself (~) is nobody's product.
+  // What describes Cofork itself (~) is nobody's product.
   const [about = ""] = [chosen?.at, at, picked?.at].filter((x) => x && spaceOf(x) !== "~");
   const space = spaceOf(about);
   // The product's own offers cover the things in it that offer nothing themselves.
@@ -222,7 +222,7 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
   ];
   const aboutName = about && about === chosen?.at ? chosen.name : about && about === at ? name : about ? (picked?.name ?? "") : "";
   const button = does === "go" ? "Go there" : does === "again" ? "Look again" : does === "choose" ? "Choose a product" : (plain?.label ?? "Ask an agent");
-  const hint = does === "go" && top ? `Goes to ${top.name}.` : does === "again" ? "Tract couldn't look that up just now." : does === "choose" ? "An agent works on one product. Say which." : does === "ask" && plain ? `${plain.then} ${undoWords(plain.undo)}` : words && !settled ? "Looking for it…" : "";
+  const hint = does === "go" && top ? `Goes to ${top.name}.` : does === "again" ? "Cofork couldn't look that up just now." : does === "choose" ? "An agent works on one product. Say which." : does === "ask" && plain ? `${plain.then} ${undoWords(plain.undo)}` : words && !settled ? "Looking for it…" : "";
   const heard = note ? `${note.says}${note.then ? ` ${note.then}` : ""}${note.undo ? ` To undo: ${note.undo}` : ""}` : words && settled ? `${hits.length ? `${hits.length} found. ` : short && !failed ? "Nothing by that name. " : ""}${hint}` : "";
 
   return (

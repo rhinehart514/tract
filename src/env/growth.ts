@@ -37,7 +37,7 @@ const filled = (can: Can, fixed: Record<string, string>, typed: Record<string, s
 // ---- one loop says it happened
 
 // Nobody else can speak under this key, so what it files can be believed about who it came through.
-export const ANNOUNCER: Speaker = { key: `${TRACTS}:loop`, who: { name: "Tract", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
+export const ANNOUNCER: Speaker = { key: `${TRACTS}:loop`, who: { name: "Cofork", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
 // Passed on this many times, it stops, so two loops can't start each other for ever.
 export const MOST_HOPS = 6;
 
@@ -64,7 +64,7 @@ export const announce = async (gtm: Gtm, item: Item, sort: string, says: string,
     },
   };
   try {
-    await gtm.statements.keep(ANNOUNCER, { id: `loop-${item.id}-${sort}`, space: item.space, is: "saw", from: "Tract", event }, today);
+    await gtm.statements.keep(ANNOUNCER, { id: `loop-${item.id}-${sort}`, space: item.space, is: "saw", from: "Cofork", event }, today);
   } catch (e) {
     // It went round and got here again: it has been said once already.
     if (!(e instanceof GtmError && e.code === "same_id")) throw e;

@@ -11,10 +11,10 @@ test("a signal goes through a flow once, and each step is taken once", async () 
   if (!i) throw new Error("not started");
   expect(await s.start(one)).toBeNull();
   const next = { state: "agent" as const, why: "", walker: { ...i.walker, at: "w" }, due: "2027-01-01T00:00:00.000Z" };
-  const moved = await s.save(i, next, { to: "w", why: "Next", by: "Tract" });
+  const moved = await s.save(i, next, { to: "w", why: "Next", by: "Cofork" });
   expect(moved?.due).toBe("2027-01-01T00:00:00.000Z");
   // Whoever read it before that step is too late.
-  expect(await s.save(i, next, { to: "w", why: "Next", by: "Tract" })).toBeNull();
+  expect(await s.save(i, next, { to: "w", why: "Next", by: "Cofork" })).toBeNull();
   expect((await s.moves([i.id])).map((m) => [m.from, m.to])).toEqual([["s", "w"]]);
   expect(await s.startedToday("a", "f")).toBe(1);
   expect((await s.items("a", { live: true })).length).toBe(1);
@@ -26,7 +26,7 @@ test("one agent has a wake at a time, and an hour that's up frees it", async () 
   if (!w) throw new Error("no wake");
   expect(await s.wake({ ...w })).toBeNull();
   expect(await s.take(w.id, { key: "1", by: "One", ms: -1 })).toBe(true);
-  expect(await s.take(w.id, { key: TRACTS, by: "Tract", ms: 60_000, held: 1 })).toBe(true);
+  expect(await s.take(w.id, { key: TRACTS, by: "Cofork", ms: 60_000, held: 1 })).toBe(true);
   expect(await s.take(w.id, { key: "1", by: "One", ms: 60_000 })).toBe(false);
   expect(await s.money("a", 7)).toEqual({ spent: 0, held: 1 });
   expect(await s.handBack(w.id, "1", { says: "Mine" })).toBe(false);

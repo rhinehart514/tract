@@ -1,12 +1,12 @@
 <!doctype html>
-<!-- Talk to Tract: a whole client of the Tract protocol (src/protocol/README.md) in one file. It has no
-     build and takes nothing from Tract: everything it knows is what that page says. Host it anywhere. -->
+<!-- Talk to Cofork: a whole client of the Cofork protocol (src/protocol/README.md) in one file. It has no
+     build and takes nothing from Cofork: everything it knows is what that page says. Host it anywhere. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Talk to Tract</title>
+<title>Talk to Cofork</title>
 <style>
   :root { color-scheme: light; --ink: #1d211c; --soft: #5b6358; --line: #d9ddd3; --paper: #f7f8f3; --card: #fff; --go: #1f5f43; --live: #a3341f; }
   * { box-sizing: border-box; }
@@ -40,14 +40,14 @@
 <body>
 <main>
   <section id="start" aria-labelledby="start-h">
-    <h1 id="start-h">Talk to Tract</h1>
+    <h1 id="start-h">Talk to Cofork</h1>
     <p>Ask what happened to your products, hear why, and say what you want done.</p>
     <form id="connect">
       <label for="url">Server address</label>
       <input id="url" type="url" required value="http://127.0.0.1:4317/tract/v0" autocomplete="off" spellcheck="false">
       <label for="token">Key</label>
       <input id="token" type="password" required autocomplete="off" spellcheck="false" aria-describedby="token-how">
-      <p class="soft" id="token-how">Make one with: tract key add "Voice". It stays in this page and is gone when you close it.</p>
+      <p class="soft" id="token-how">Make one with: cofork key add "Voice". It stays in this page and is gone when you close it.</p>
       <details>
         <summary>I have a person's key</summary>
         <label for="person">Private key</label>
@@ -129,7 +129,7 @@ const plan = (p) => `${p.shows}\n\n${p.undo ? `To undo it: ${p.undo}` : "It can'
 const names = (s) => { try { s = decodeURIComponent(s); } catch { /* as written */ } return s.replace(/[-_]+/g, " "); };
 const spoken = (s) => s
   .replace(/https?:\/\/([^\s/]+)\S*/g, (_, h) => `a page at ${h.replaceAll(".", " dot ")}`)
-  .replace(/(\s+as\s+|:\s*)?(?<![\w/.])[a-z0-9~][\w-]*\/[a-z][\w-]*\/(?![\w./-]*\.\w)[^\s,;]*[^\s,;.]/g, (_, lead) => (lead ? "" : "something in Tract"))
+  .replace(/(\s+as\s+|:\s*)?(?<![\w/.])[a-z0-9~][\w-]*\/[a-z][\w-]*\/(?![\w./-]*\.\w)[^\s,;]*[^\s,;.]/g, (_, lead) => (lead ? "" : "something in Cofork"))
   // "The /prices page" already has its "the" and its "page".
   .replace(/(^|[\s(])((?:the|an?|your|our|my|its|this|that) )?\/([\w%-]+(?:\/[\w%-]+)*)(\/\*)?( pages?\b)?/gi, (_, b, the, p, all) => `${b}${all ? `${the ?? "the "}pages under ${names(p)}` : `${the ?? "the "}${names(p.split("/").at(-1))} page`}`)
   .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b(?!:\d)/g, (_, m, d) => `${MONTHS.find((x) => x.startsWith(m))} ${nth(Number(d))}`)
@@ -183,7 +183,7 @@ const meant = (heard) => {
   const s = heard.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}'?/\s-]/gu, " ").replace(/\s+/g, " ").trim();
   if (YES.test(s)) return ["yes"];
   if (NO.test(s)) return ["no"];
-  const p = s.replace(/^((hey|hi|ok|okay|um|uh|so|well|please|now|and|tract) )+/, "").replace(/^(can|could|would|will) you (please )?/, "").replace(/ (please|thanks|thank you)$/, "");
+  const p = s.replace(/^((hey|hi|ok|okay|um|uh|so|well|please|now|and|cofork|co fork|tract) )+/, "").replace(/^(can|could|would|will) you (please )?/, "").replace(/ (please|thanks|thank you)$/, "");
   const ask = /(?:^|\b(?:please|you)\s+)(?:ask|get|have|tell|send|i want|i need|can|could)\s+(?:someone|somebody|an? agent|claude|codex)\s+(?:to\s+)?(.+?)[.?!]*$/i.exec(heard.trim());
   if (ask) return ["ask", ask[1][0].toUpperCase() + ask[1].slice(1)];
   for (const [is, re] of MEANS) if (re.test(p)) return [is];
@@ -197,7 +197,7 @@ const current = () => items[on] ?? seen?.thing;
 const HOWTO = "Say yes, no, or leave it.";
 const readPlan = (w, name, before = "") => {
   asked = { ...w, name, is: "plan", heard: false };
-  return `${before}Here's all of it.\n${plan(w.plan)}\nThat's all of it. ${person ? HOWTO : "I can't answer for you from here. Say yes or no in Tract, or run: tract answer, with its address."}`;
+  return `${before}Here's all of it.\n${plan(w.plan)}\nThat's all of it. ${person ? HOWTO : "I can't answer for you from here. Say yes or no in Cofork, or run: cofork answer, with its address."}`;
 };
 const arrive = async (to, q = {}) => {
   seen = await look({ at: to, ...q });
@@ -219,7 +219,7 @@ const sure = (yes) => {
 };
 const answer = async ([is, what]) => {
   if (asked && ["yes", "no", "unclear"].includes(is)) {
-    if (!person) return "I can't answer for you from here. Say yes or no in Tract, or in your own terminal.";
+    if (!person) return "I can't answer for you from here. Say yes or no in Cofork, or in your own terminal.";
     if (is === "unclear") { if (!asked.heard) { asked = null; return "I didn't catch that. Say read it all to hear the plan again."; } return `I didn't catch a clear answer, so nothing has happened. ${HOWTO}`; }
     if (asked.is === "plan") return asked.heard ? sure(is === "yes") : readPlan(asked, asked.name, "You haven't heard all of it yet. ");
     if (asked.is !== is) { asked = null; return "All right. Nothing was answered, and it's still waiting."; }
@@ -242,7 +242,7 @@ const answer = async ([is, what]) => {
       const open = (s) => s.groups.find((x) => x.things.some((y) => y.waits));
       let s = await look({ at: at.split("/")[0], limit: 50 });
       if (!open(s) && s.thing.at) s = await look({ limit: 50 });
-      // Some of what waits can't be answered from here (it's finished in Tract), and still waits.
+      // Some of what waits can't be answered from here (it's finished in Cofork), and still waits.
       const g = open(s) ?? s.groups.find((x) => x.things.some((y) => y.at.includes("/") && y.state?.tone === "wait"));
       if (!g) return "Nothing is waiting for a yes.";
       if (s.thing.at !== at) been.push(at);
@@ -320,7 +320,7 @@ const take = (heard) => (busy = busy.then(async () => {
   try { says = await answer(meant(heard)); } catch (e) { asked = null; says = e.message; }
   status("");
   if (!says) return;
-  last = says; write("Tract", says); speak(says);
+  last = says; write("Cofork", says); speak(says);
 }));
 
 let ear = null;
@@ -360,7 +360,7 @@ $("connect").addEventListener("submit", async (e) => {
     $("start").hidden = true; $("talk").hidden = false; $("talk-h").focus();
     if (!Hear) { hold.hidden = $("hold-how").hidden = true; status("This browser can't listen, so type what you'd say."); }
     if (!voice) { $("loud").checked = false; $("loud").parentElement.hidden = true; }
-    live(); last = says; write("Tract", says); if (Hear) speak(says);
+    live(); last = says; write("Cofork", says); if (Hear) speak(says);
   } catch (x) { $("wrong").textContent = x.message; }
 });
 </script>

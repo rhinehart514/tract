@@ -1,5 +1,5 @@
 // What agents on this computer already read, before anything was listening: Claude Code keeps each
-// session as a file of JSON lines, tool replies included. Reads only replies from tools Tract has a
+// session as a file of JSON lines, tool replies included. Reads only replies from tools Cofork has a
 // reader for, and keeps only what the reader takes from them (days, pages, counts).
 
 import { createReadStream } from "node:fs";

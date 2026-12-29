@@ -33,7 +33,7 @@ interface Waiting {
 type Said = { done: string } | { waiting: Waiting };
 const ask = async (space: string, act: string, input: Record<string, unknown>): Promise<Said> => {
   const [r] = await (await client()).say({ id: askId(), space, is: "want", act, input });
-  if (!r) throw new Error("Tract gave no answer.");
+  if (!r) throw new Error("Cofork gave no answer.");
   if (r.was === "refused" || r.was === "stale") throw new Error(r.says);
   if (r.was === "waiting") return { waiting: { space, at: r.at, digest: r.digest, shows: r.plan.shows } };
   return { done: "says" in r ? (r.says ?? "") : "" };

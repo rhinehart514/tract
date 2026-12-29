@@ -196,7 +196,7 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
   });
   s = s.replace(/[’‘]/g, "'").replace(/[“”"]/g, "");
 
-  // Web addresses, email, files, pages; then what only a program needs: addresses in Tract, ids, digests.
+  // Web addresses, email, files, pages; then what only a program needs: addresses in Cofork, ids, digests.
   s = s.replace(/\bhttps?:\/\/([^\s/?#)\]]+)([^\s)\]]*)/gi, (_, host: string, rest: string) => {
     const tail = /[.,;:!?]+$/.exec(rest)?.[0] ?? "";
     const path = rest.slice(0, rest.length - tail.length);
@@ -205,7 +205,7 @@ export const aloud = (text: string, o: Aloud = {}): Spoken => {
   s = s.replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (m) => keep(m.replace("@", " at ").replace(/\./g, " dot ")));
   s = s.replace(new RegExp(`(?<![\\w%])(?!(?:Node|Next|Nuxt|Vue|Three)\\.js\\b)/?(?:[\\w.@-]+/)*[\\w.-]*\\.(?:${FILE})(?![\\w/])(\\s+files?\\b)?`, "g"), (m, noun: string | undefined, i: number, all: string) => keep(fitted(fileSaid(noun ? m.slice(0, -noun.length) : m), all.slice(0, i), noun)));
   s = s.replace(/(?<![\w/.])([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})((?:\/[\w%~.-]*[\w%~-])+)\/?/g, (_, host: string, path: string) => keep(`${path.split("/").filter(Boolean).map(names).join(", ")}, at ${dots(host)}`));
-  s = s.replace(/(\s+(?:as|at)\s+|\s*:\s*|\s*[[(])?((?<![\w/.])(?:~|[a-z0-9][\w-]*)\/[a-z][\w-]*\/[^\s\])]*[^\s\]).,;:!?])([\])])?/gi, (_, before: string | undefined, a: string) => (before === undefined ? keep(a.startsWith("~") ? "something in Tract" : `something in ${names(a.split("/")[0] ?? "")}`) : ""));
+  s = s.replace(/(\s+(?:as|at)\s+|\s*:\s*|\s*[[(])?((?<![\w/.])(?:~|[a-z0-9][\w-]*)\/[a-z][\w-]*\/[^\s\])]*[^\s\]).,;:!?])([\])])?/gi, (_, before: string | undefined, a: string) => (before === undefined ? keep(a.startsWith("~") ? "something in Cofork" : `something in ${names(a.split("/")[0] ?? "")}`) : ""));
   s = s.replace(/\s*\[(?:~|everything)\](?=\s*$)/gm, "");
   s = s.replace(/(?:\b(?:version|id|digest|commit)\s+)?(?:\bsha256:[\w+/=-]+|\b[0-9a-f]{8}-[0-9a-f-]{27,}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b|\b(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{16,}={0,2})/g, "");
   s = s.replace(/^\s*\/\s*$/gm, () => keep(pageSaid("/")));
@@ -297,7 +297,7 @@ export const isYes = (heard: string): boolean => YES_ONLY.test(heardPlain(heard)
 export const isNo = (heard: string): boolean => NO_ONLY.test(heardPlain(heard));
 
 const SOMEONE = "(?:(?:someone|somebody|anyone)(?: else)?|an? agent|the agent|one of (?:the|my) agents|claude|codex)";
-const POLITE = /^(?:(?:hey|hi|ok|okay|um|uh|so|well|and|alright|all right|right|please|now|tract|actually|then|just|thanks|thank you)\s+)+/;
+const POLITE = /^(?:(?:hey|hi|ok|okay|um|uh|so|well|and|alright|all right|right|please|now|cofork|co fork|tract|actually|then|just|thanks|thank you)\s+)+/;
 const ASK_US = /^(?:(?:can|could|would|will) you (?:please |just )?|i(?:'d| would) like (?:you )?to |i want (?:you )?to |let's |let me |tell me (?!more)|i need to )/;
 const PATTERNS: [Exclude<Intent["is"], "go" | "ask" | "unclear" | "yes" | "no">, RegExp][] = [
   ["stop", /^(?:stop|stop (?:it|talking|there|reading|listening|now)|(?:be )?quiet|hush|shush|shut up|enough|that's enough|that's (?:all|it)(?: for now)?|i'm done|we're done|done|bye|goodbye|good night|cancel|never ?mind|pause|end|exit|quit)$/],
@@ -318,11 +318,11 @@ const GO = /^(?:go(?: over)? to|go into|go|take me(?: over)? to|take me into|jum
 export const plainWords = (heard: string): Intent => {
   if (isYes(heard)) return { is: "yes" };
   if (isNo(heard)) return { is: "no" };
-  const all = heardPlain(heard).replace(/\s+(?:please|thanks|thank you|tract)(?=\??$)/, "");
+  const all = heardPlain(heard).replace(/\s+(?:please|thanks|thank you|cofork|co fork|tract)(?=\??$)/, "");
   const polite = all.replace(POLITE, "");
   const said = polite.replace(ASK_US, "").replace(POLITE, "");
   // What's asked for is kept as it was said, capitals and all.
-  const raw = heard.replace(/[’‘]/g, "'").trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(new RegExp(POLITE.source, "i"), "").replace(/^(?:hey|ok|okay|please|tract),\s*/i, "");
+  const raw = heard.replace(/[’‘]/g, "'").trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(new RegExp(POLITE.source, "i"), "").replace(/^(?:hey|ok|okay|please|cofork|co fork|tract),\s*/i, "");
   const ask = ASK.exec(raw) ?? ASK.exec(raw.replace(/^(?:can|could|would|will) you (?:please )?/i, ""));
   const wanted = ask?.slice(1).find((x) => x)?.trim();
   if (wanted) return { is: "ask", for: wanted.charAt(0).toUpperCase() + wanted.slice(1) };
@@ -407,7 +407,7 @@ export const actInWords = (cans: Can[]): { act: Can; field: string } | null => {
 };
 
 const ANSWER_HOW = "Say yes, no, or leave it.";
-const ELSEWHERE = "I can't answer for you from here. Say yes or no in Tract, or in your own terminal.";
+const ELSEWHERE = "I can't answer for you from here. Say yes or no in Cofork, or in your own terminal.";
 export const respond = (t: Talk, event: { heard: string; meant: Intent; looked?: true } | { seen: Seen } | { receipt: Receipt } | { spoken: true } | { failed: string }, m: Manner): Step => {
   const words = (s: string, all = false) => aloud(s, { ...(m.now ? { now: m.now } : {}), all }).say;
   const step = (talk: Partial<Talk>, say: string, doing: Doing | null = null): Step => ({ talk: { ...t, ...talk, last: say || t.last }, say, do: doing });
@@ -444,7 +444,7 @@ export const respond = (t: Talk, event: { heard: string; meant: Intent; looked?:
       case "waiting": {
         const here = s.thing?.at ? s.thing.name : "";
         const open = s.groups.find((x) => x.things.some((y) => y.waits));
-        // Some of what waits can't be answered from here (it's finished in Tract), and still waits.
+        // Some of what waits can't be answered from here (it's finished in Cofork), and still waits.
         const g = open ?? s.groups.find((x) => x.things.some((y) => y.at.includes("/") && y.state?.tone === "wait"));
         // "Nothing" has to be true wherever somebody is, so everything is looked at before it's said.
         if (!open && !after.wide) return look({ is: "waiting", wide: true }, { limit: 50 });
@@ -603,11 +603,11 @@ export const converse = (client: Pick<Client, "look" | "say" | "answer">, o: Man
         if ("look" in s.do) s = respond(talk, { seen: await client.look(s.do.look) }, o);
         else if ("want" in s.do) {
           const [receipt] = await client.say({ ...s.do.want, id: newId() });
-          s = respond(talk, receipt ? { receipt } : { failed: "Tract gave no receipt." }, o);
+          s = respond(talk, receipt ? { receipt } : { failed: "Cofork gave no receipt." }, o);
         } else s = respond(talk, { receipt: await client.answer(s.do.answer, s.do.yes) }, o);
       } catch (e) {
         // An answer that got no reply may have arrived: saying it failed could be wrong.
-        s = respond(talk, { failed: s.do && "answer" in s.do && !(e instanceof Refused) ? "I lost touch with Tract before it told me what happened. Ask what's waiting, to see if that one still is." : `That didn't work. ${(e as Error).message}` }, o);
+        s = respond(talk, { failed: s.do && "answer" in s.do && !(e instanceof Refused) ? "I lost touch with Cofork before it told me what happened. Ask what's waiting, to see if that one still is." : `That didn't work. ${(e as Error).message}` }, o);
       }
     }
     return said.join(" ");

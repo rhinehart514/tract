@@ -4,7 +4,7 @@
 //     folder is watched (writes land by rename, which a watch on the file itself misses),
 //     with a cheap mtime check each second as a safety net;
 //   - the store (requests and their steps, finds, proposals, alerts), written by this
-//     server and by `tract mcp` in another process: Postgres says which table each commit
+//     server and by `cofork mcp` in another process: Postgres says which table each commit
 //     changed (a trigger's NOTIFY, src/shared/schema.ts), and only then the small per-product
 //     signatures over those tables are compared to say which product and what kind changed.
 //     Nothing is read from the store while nothing changes;
@@ -54,12 +54,12 @@ const SIGNATURES: { kind: LiveKind; table: string; sql: string }[] = [
   { kind: "offer", table: "canvas_alerts", sql: "select product, count(*) n, count(*) filter (where resolved_at is null) o from canvas_alerts group by product" },
   // Who copy goes to lives here, its words in the file: a change to either is a change to the copy.
   { kind: "file", table: "truth_recipients", sql: "select product, count(*) n, md5(string_agg(asset || '|' || item || '|' || coalesce(recipient, '') || '|' || fill || '|' || coalesce(approved, '') || '|' || held || '|' || coalesce(delivered, ''), ';' order by asset, item)) h from truth_recipients group by product" },
-  // A yes Tract recorded: an approval in the file counts from then on (src/truth/yeses.ts).
+  // A yes Cofork recorded: an approval in the file counts from then on (src/truth/yeses.ts).
   { kind: "file", table: "truth_yeses", sql: "select product, count(*) n, max(id) m from truth_yeses group by product" },
   // A change to the product's code: proposed, prepared, waiting on the merge, merged.
   { kind: "offer", table: "code_changes", sql: "select product, count(*) n, md5(string_agg(id || ':' || status || ':' || pr_url, ';' order by id)) h from code_changes group by product" },
   { kind: "products", table: "products", sql: "select id product, name, dir, truth_version from products" },
-  // The feed: lines any process wrote (an agent on tract mcp, the CLI), runs, checkpoints, switches.
+  // The feed: lines any process wrote (an agent on cofork mcp, the CLI), runs, checkpoints, switches.
   { kind: "activity", table: "activity", sql: "select product, max(id) m from activity group by product" },
   { kind: "activity", table: "agent_runs", sql: "select product, count(*) n, max(last_at) l from agent_runs group by product" },
   { kind: "activity", table: "checkpoints", sql: "select product, count(*) n from checkpoints group by product" },

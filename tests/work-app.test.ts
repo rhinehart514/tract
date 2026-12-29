@@ -240,7 +240,7 @@ describe("the one input", () => {
   it("hands anything else to an agent as said, first", () => {
     for (const said of ["why did sign-ups fall last week", "write to the three schools that asked", "I want landlords to pay for this"]) expect(read(said, ctx)[0]).toEqual({ is: "agent", words: said });
   });
-  it("offers only what Tract has", () => {
+  it("offers only what Cofork has", () => {
     expect(read("watch this", { ...ctx, acts: [{ id: "direct", label: "Ask" }] })[0]).toMatchObject({ is: "agent" });
   });
   it("starts a workspace from a sentence", () => {

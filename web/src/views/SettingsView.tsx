@@ -60,7 +60,7 @@ export function SettingsView({ product: given, products, onChanged }: { product:
       <section aria-label="Rules" className="space-y-2 px-6 py-5">
         <h2 className="text-sm font-medium">Rules your copy follows{given === null && productName ? ` in ${productName}` : ""}</h2>
         {rules.length === 0 ? (
-          <p className="text-sm text-muted-foreground">None yet. When you cut or swap words in copy, Tract offers to make it a rule.</p>
+          <p className="text-sm text-muted-foreground">None yet. When you cut or swap words in copy, Cofork offers to make it a rule.</p>
         ) : (
           <ul className="divide-y divide-border rounded-panel ring-1 ring-border">
             {rules.map((r) => (

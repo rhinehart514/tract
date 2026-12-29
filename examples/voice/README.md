@@ -1,10 +1,10 @@
-# Talk to Tract
+# Talk to Cofork
 
-One HTML file that is a whole client of the [Tract protocol](../../src/protocol/README.md). It has no build and takes no code from Tract. Copy it, change it, host it anywhere.
+One HTML file that is a whole client of the [Cofork protocol](../../src/protocol/README.md). It has no build and takes no code from Cofork. Copy it, change it, host it anywhere.
 
 ## Try it
 
-1. Run Tract, and make a key: `tract key add "Voice"`
+1. Run Cofork, and make a key: `cofork key add "Voice"`
 2. Serve this folder: `python3 -m http.server 8080 -d examples/voice`
 3. Open http://localhost:8080, paste the key, and press Connect.
 
@@ -21,13 +21,13 @@ To host it somewhere else, put `index.html` on any https site. Each person gives
 
 ## Yes and no
 
-A key from `tract key add` can read and ask, and can't answer for a person. Without a person's key the page reads you everything that's waiting and says where to answer it.
+A key from `cofork key add` can read and ask, and can't answer for a person. Without a person's key the page reads you everything that's waiting and says where to answer it.
 
 With one (paste its private half when you connect) it can answer. It reads the whole plan first, naming every mark in it ("slash", "greater than"), asks, names what will happen, and asks once more. Only a plain yes counts. If you talk over the plan, it reads it again.
 
 Give a person's key only to a copy of this page you trust: whoever runs the page could use it to answer for you.
 
-Tract has no command that hands out a person's key for a page like this yet. Its own app makes one for itself, and that one can't be taken out.
+Cofork has no command that hands out a person's key for a page like this yet. Its own app makes one for itself, and that one can't be taken out.
 
 ## With a screen reader
 

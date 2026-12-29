@@ -36,7 +36,7 @@ export interface SurfaceProps {
   change: (patch: Omit<Patch, "id">, o?: { key?: string }) => void;
   // Any other change to the workspace: a new surface beside this one.
   arrange: (ops: Op[]) => void;
-  // Asks for any act Tract has, on anything. An act that needs a yes opens its plan for the person.
+  // Asks for any act Cofork has, on anything. An act that needs a yes opens its plan for the person.
   ask: (act: string, on: Address, input?: Record<string, unknown>) => Promise<Outcome>;
   // It fills the workspace, or it has the keyboard.
   full: boolean;

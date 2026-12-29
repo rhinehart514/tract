@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 
 const xml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-// What a launchd run needs to reach the same Tract the person set up: the store and state folders,
+// What a launchd run needs to reach the same Cofork the person set up: the store and state folders,
 // when they were moved (tests, a second install), and which agents answer. Never a secret: the file is plain.
 const PASSED = ["TRACT_STORE", "TRACT_DB", "TRACT_YOU", "TRACT_FOLDER", "TRACT_AGENT", "TRACT_CLAUDE", "TRACT_CODEX", "TRACT_PORT", "XDG_DATA_HOME", "XDG_STATE_HOME"];
 export const passedOn = (env: Record<string, string | undefined>): [string, string][] => Object.entries(env).filter((e): e is [string, string] => PASSED.includes(e[0]) && Boolean(e[1]));

@@ -1,17 +1,17 @@
 {
-  "name": "tract",
-  "displayName": "Tract",
+  "name": "cofork",
+  "displayName": "Cofork",
   "version": "0.2.0",
   "description": "Work out what your product should become, and every coding agent builds and sells that same product, from a .tract file in your repo. Every claim in your copy is checked against your code, and nothing reaches a buyer without your yes.",
   "author": { "name": "Jacob Rhinehart", "url": "https://github.com/rhinehart514" },
-  "homepage": "https://github.com/rhinehart514/tract",
-  "repository": "https://github.com/rhinehart514/tract",
+  "homepage": "https://github.com/rhinehart514/cofork",
+  "repository": "https://github.com/rhinehart514/cofork",
   "license": "MIT",
   "keywords": ["go-to-market", "gtm", "marketing", "launch", "founder", "mcp"],
   "mcpServers": {
-    "tract": {
+    "cofork": {
       "command": "npx",
-      "args": ["-y", "tract-gtm", "mcp"]
+      "args": ["-y", "cofork", "mcp"]
     }
   },
   "hooks": {
@@ -21,7 +21,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "(command -v tract >/dev/null 2>&1 && tract context || npx --no-install tract-gtm context) 2>/dev/null; exit 0",
+            "command": "(command -v cofork >/dev/null 2>&1 && cofork context || npx --no-install cofork context) 2>/dev/null; exit 0",
             "timeout": 15
           }
         ]
@@ -33,7 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "(command -v tract >/dev/null 2>&1 && tract overhear || npx --no-install tract-gtm overhear) >/dev/null 2>&1; exit 0",
+            "command": "(command -v cofork >/dev/null 2>&1 && cofork overhear || npx --no-install cofork overhear) >/dev/null 2>&1; exit 0",
             "async": true,
             "timeout": 30
           }

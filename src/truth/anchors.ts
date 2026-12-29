@@ -28,7 +28,7 @@ export const parseAnchor = (raw: string | null): Anchor | null => {
 // isn't the proof being gone, so a fact keeps its last status instead of turning "removed".
 export type Read = { found: true; fingerprint: string; excerpt: string; unchecked?: string } | { found: false; why: string; unchecked?: true };
 
-// What a page says now, as far as Tract knows: its latest snapshot (`note` when the last try to
+// What a page says now, as far as Cofork knows: its latest snapshot (`note` when the last try to
 // read it failed), or why it hasn't been read.
 export type WebRead = { found: true; fingerprint: string; excerpt: string; note?: string } | { found: false; why: string };
 export type WebProof = (url: string) => WebRead;
@@ -39,7 +39,7 @@ const sha = (s: string): string => createHash("sha256").update(s).digest("hex").
 // no page to compare against yet; the first snapshot becomes its baseline.
 export const addressFingerprint = (url: string): string => sha(url);
 
-// Before a commit (`tract check --staged`), facts are checked against what is being committed,
+// Before a commit (`cofork check --staged`), facts are checked against what is being committed,
 // not against the files on disk, which may hold edits that aren't part of the commit.
 const textAt = (repo: string, rel: string, full: string): string | null => {
   if (process.env.TRACT_STAGED === "1") {

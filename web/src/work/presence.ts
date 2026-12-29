@@ -19,7 +19,7 @@ export const changed = (was: Surface[], now: Surface[]): string[] => {
   return now.filter((s) => had.get(s.id) !== JSON.stringify(s)).map((s) => s.id);
 };
 
-// The times Tract keeps have no zone on them: they're UTC.
+// The times Cofork keeps have no zone on them: they're UTC.
 export const when = (at: string): number => Date.parse(/[zZ]$|[+-]\d\d(:?\d\d)?$/.test(at) ? at : `${at.replace(" ", "T")}Z`);
 
 // Names in what a change says ("Added “Pricing”."), for what was done just before this page was open.

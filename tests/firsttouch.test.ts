@@ -115,7 +115,7 @@ const byId = (checks: ReturnType<typeof firstTouchChecks>, id: string) => checks
 
 describe("the guardrails", () => {
   it("needs the community's rule read and quoted with the day, from the index or as recorded", () => {
-    expect(byId(firstTouchChecks(ctx()), "community_rules")).toMatchObject({ ok: false, hard: true, value: "Tract hasn't read r/selfhosted's rules yet" });
+    expect(byId(firstTouchChecks(ctx()), "community_rules")).toMatchObject({ ok: false, hard: true, value: "Cofork hasn't read r/selfhosted's rules yet" });
     const read = { community: "reddit.com/r/selfhosted", label: "r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", checkedAt: "2026-12-08" };
     expect(byId(firstTouchChecks(ctx({ rules: [read] })), "community_rules")).toMatchObject({ ok: true, value: "read Dec 8: “No spam or excessive self-promotion.”", hint: read.source });
     // Hacker News is in the index already.
@@ -215,7 +215,7 @@ describe("first touches, end to end", () => {
     // A pitch with a link never reaches the person: the agent fixes it in its own run.
     await expect(draft("re-1", [s1], `${GOOD} I built Strelva for this: https://strelva.app`)).rejects.toThrow(/it has a link; it pitches/);
     // Nobody read r/selfhosted's rules: the agent is told to, and how to write them down.
-    await expect(draft("re-1", [s1])).rejects.toThrow(/Tract hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com\/r\/selfhosted/);
+    await expect(draft("re-1", [s1])).rejects.toThrow(/Cofork hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com\/r\/selfhosted/);
     const rec = await tool("record_community_rule").handler({ community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "claude" });
     expect(rec.structuredContent).toMatchObject({ rule: { community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion." } });
     await draft("re-1", [s1]);
@@ -307,7 +307,7 @@ describe("first touches, end to end", () => {
     await draft("re-2", [await find(2)]);
     expect((await checksOf("re-2")).some((c) => c.id === "community_paused")).toBe(false);
 
-    // The person records that the mods removed it, by hand (the CLI's tract outcomes add, or an agent's record_outcome).
+    // The person records that the mods removed it, by hand (the CLI's cofork outcomes add, or an agent's record_outcome).
     await gtm.recordOutcome({ product: P, ref: "re-1", kind: "removed", observedAt: localDay(), source: "you", createdBy: "you" });
     const paused = (await checksOf("re-2")).find((c) => c.id === "community_paused");
     expect(paused).toMatchObject({ ok: false, hard: true, community: "reddit.com/r/selfhosted" });

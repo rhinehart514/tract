@@ -72,7 +72,7 @@ const products = (r: Awaited<ReturnType<typeof poll>>) => r.events.map((e) => e.
 
 describe.each([
   ["the whole server", (o: { cwd?: string }) => buildServer(gtm, o)],
-  ["tract mcp --two", (o: { cwd?: string }) => buildTwo(gtm, o)],
+  ["cofork mcp --two", (o: { cwd?: string }) => buildTwo(gtm, o)],
 ])("%s", (_, build) => {
   it("says it has events, and which", async () => {
     const c = await connect(build({}));
@@ -146,7 +146,7 @@ describe.each([
 });
 
 describe("work.ready", () => {
-  it("says what was asked and has no agent, never a turn Tract is on or what waits its turn", async () => {
+  it("says what was asked and has no agent, never a turn Cofork is on or what waits its turn", async () => {
     const c = await connect(buildTwo(gtm, { cwd: strelva }));
     const heard = async (cursor?: string) => (await c.rpc("events/poll", { name: "work.ready", ...(cursor ? { cursor } : {}) })).result as { events: { eventId: string; data: Record<string, string> }[]; cursor: string };
     const first = await heard("0");

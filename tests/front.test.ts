@@ -1,4 +1,4 @@
-// `tract mcp`'s front (src/mcp/front.ts): a change to the code reaches an agent mid-session. The worker
+// `cofork mcp`'s front (src/mcp/front.ts): a change to the code reaches an agent mid-session. The worker
 // here is a stand-in that serves the tools listed in its checkout's src/tools.json, so the test can
 // change "the code" and watch the front swap workers: the agent is told the tools changed, a call in
 // flight still gets its answer, broken code never replaces working code, and stage0 serves when the
@@ -92,7 +92,7 @@ const front = (source: string, stage0: string) => {
   return { call, start, names, changes, wait, send, got };
 };
 
-describe("tract mcp's front", () => {
+describe("cofork mcp's front", () => {
   it("tells the agent its tools can change, and that they did, when the code changes", async () => {
     const src = checkout(["first"]);
     const f = front(src, join(tmp, "no-stage0"));

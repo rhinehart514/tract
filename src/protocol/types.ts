@@ -1,7 +1,7 @@
-// The Tract protocol, version 0: how anything (an app, a terminal, a voice, an agent) works on a
-// product through Tract. Two verbs. `look` reads a place. `say` adds statements; nothing is ever
+// The Cofork protocol, version 0: how anything (an app, a terminal, a voice, an agent) works on a
+// product through Cofork. Two verbs. `look` reads a place. `say` adds statements; nothing is ever
 // edited in place, and what follows from them is worked out by whoever answers `look`.
-// Pure types and small facts: no Node, no browser, no import from the rest of Tract.
+// Pure types and small facts: no Node, no browser, no import from the rest of Cofork.
 // The rules the types can't hold are in README.md, and conformance/ checks both.
 
 export const PROTOCOL = "tract/0";
@@ -288,7 +288,7 @@ export type Refusal = (typeof REFUSALS)[number];
 
 // ---- Packs -----------------------------------------------------------------------------------
 
-// New meaning without new code in Tract: what a number counts, what can be asked for, what a kind of
+// New meaning without new code in Cofork: what a number counts, what can be asked for, what a kind of
 // thing is called. Data only. A person's yes to the act "pack" adds one, and says whether the numbers
 // filed by whoever asked for it may be judged; only ones that add up over days and pages can be. Whoever asked for it does the work: it looks for approved wants of its acts and says `did`.
 export interface Pack {

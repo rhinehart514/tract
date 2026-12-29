@@ -1,7 +1,7 @@
-// `pnpm loop-speed`: how long a saved change takes to reach the Tract you're using, per path:
+// `pnpm loop-speed`: how long a saved change takes to reach the Cofork you're using, per path:
 //   - a screen: `pnpm dev`'s page shows the edit, and whether what was on screen stayed (no full reload);
 //   - the server: `pnpm dev`'s server answers again from the edited code;
-//   - Tract's tools: `tract mcp` tells the agent its tools changed, and lists the edited one.
+//   - Cofork's tools: `cofork mcp` tells the agent its tools changed, and lists the edited one.
 // Each path edits one line in this checkout, waits for it to show, and puts the line back. It runs on
 // its own store in a temp folder and free ports, and stops everything it started.
 
@@ -55,8 +55,8 @@ const edit = async (file: string, from: string, to: string, shows: () => boolean
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
 try {
-  // ---------------------------------------------------------------- Tract's tools
-  const mcp = spawn(process.execPath, [join(ROOT, "bin", "tract.mjs"), "mcp"], { cwd: ROOT, env, stdio: ["pipe", "pipe", "ignore"] });
+  // ---------------------------------------------------------------- Cofork's tools
+  const mcp = spawn(process.execPath, [join(ROOT, "bin", "cofork.mjs"), "mcp"], { cwd: ROOT, env, stdio: ["pipe", "pipe", "ignore"] });
   children.push(mcp);
   let lines: string[] = [];
   let buf = "";
@@ -90,7 +90,7 @@ try {
       return changed() || !(await titleNow()).includes("loop-speed");
     },
   );
-  say(`Tract's tools: ${tools}ms from save to the agent told its tools changed, and listing the edited one (before: only after restarting Claude Code)`);
+  say(`Cofork's tools: ${tools}ms from save to the agent told its tools changed, and listing the edited one (before: only after restarting Claude Code)`);
   mcp.kill();
 
   // ---------------------------------------------------------------- pnpm dev: the server, then a screen

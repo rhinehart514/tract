@@ -39,7 +39,7 @@ export interface ChannelRule extends Sourced {
   basis: "platform" | "convention";
 }
 
-// How a person delivers it by hand. Tract builds the link; the person sends.
+// How a person delivers it by hand. Cofork builds the link; the person sends.
 export interface DeliveryRoute extends Partial<Sourced> {
   label: string;
   // A link with {text}, {to}, {subject} filled in, or null when it's the person's own place.
@@ -89,7 +89,7 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
     id: "email",
     version: 1,
     label: "Email",
-    summary: "One person, one email from your own inbox. Tract opens Gmail with it filled in; you send it.",
+    summary: "One person, one email from your own inbox. Cofork opens Gmail with it filled in; you send it.",
     aka: ["gmail", "cold email", "outreach", "inbox", "follow-up", "intro"],
     formats: ["plain text", "one to one"],
     limits: [
@@ -447,8 +447,8 @@ export const INDEX: Record<ChannelId, ChannelRecord> = {
   },
 };
 
-// Where Tract reads people from, for find runs and list fills (src/signal/sources.ts, reddit.ts).
-// Read-only: Tract's own code calls these, never the agent's web fetch, and none of them can post.
+// Where Cofork reads people from, for find runs and list fills (src/signal/sources.ts, reddit.ts).
+// Read-only: Cofork's own code calls these, never the agent's web fetch, and none of them can post.
 // Each says what was seen when it was last checked live, so a source that stops answering is found.
 export interface ListeningSource extends Sourced {
   id: "hn" | "github" | "bluesky" | "reddit" | "reddit-public" | "reddit-archive";
@@ -496,8 +496,8 @@ export const LISTENING: ListeningSource[] = [
     id: "reddit-public",
     label: "Reddit without an account",
     endpoint: "https://www.reddit.com/r/{sub}/search.json, https://old.reddit.com/r/{sub}/new.json, https://www.reddit.com/r/{sub}/new/.rss",
-    needs: "nothing, but none of these answered this machine; Tract still tries the JSON first and moves on at once",
-    seen: "www.reddit.com JSON answered 403 with an HTML block page, with a descriptive User-Agent too. old.reddit.com JSON redirected (302) to a login page. The RSS feeds answered 429 after one request (x-ratelimit-remaining 0) and then a 404 Atom feed with no entries, search.rss included. Tract doesn't scrape around any of these; it reads the Arctic Shift archive instead.",
+    needs: "nothing, but none of these answered this machine; Cofork still tries the JSON first and moves on at once",
+    seen: "www.reddit.com JSON answered 403 with an HTML block page, with a descriptive User-Agent too. old.reddit.com JSON redirected (302) to a login page. The RSS feeds answered 429 after one request (x-ratelimit-remaining 0) and then a 404 Atom feed with no entries, search.rss included. Cofork doesn't scrape around any of these; it reads the Arctic Shift archive instead.",
     source: "https://www.redditinc.com/policies/data-api-terms",
     checkedAt: RECHECKED,
   },
@@ -515,7 +515,7 @@ export const LISTENING: ListeningSource[] = [
     label: "Reddit, from the Arctic Shift archive",
     endpoint: "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&after={day}&limit=100, then &before={oldest created_utc} for the next page",
     needs: "nothing, but a subreddit: a search without one is refused (400)",
-    seen: "The newest 100 posts in a subreddit answered in about 2 seconds, minutes behind Reddit (r/Landlord's 100 newest covered 4 days). Its title search, and any call made while several were in flight, answered 422 \"Timeout. Maybe slow down a bit\", so Tract reads one listing at a time, keeps it ten minutes for the other fills, and matches the words itself.",
+    seen: "The newest 100 posts in a subreddit answered in about 2 seconds, minutes behind Reddit (r/Landlord's 100 newest covered 4 days). Its title search, and any call made while several were in flight, answered 422 \"Timeout. Maybe slow down a bit\", so Cofork reads one listing at a time, keeps it ten minutes for the other fills, and matches the words itself.",
     source: "https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md",
     checkedAt: RECHECKED,
   },

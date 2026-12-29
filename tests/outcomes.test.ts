@@ -106,7 +106,7 @@ describe("which results a bet's number counts", () => {
 });
 
 describe("a bet that counts products with results", () => {
-  const bet = (over: Partial<Bet> = {}): Bet => ({ stage: "testing", says: "Running GTM through Tract makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }], ...over });
+  const bet = (over: Partial<Bet> = {}): Bet => ({ stage: "testing", says: "Running GTM through Cofork makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }], ...over });
 
   it("counts each product once, on the day of its first result by ref on its own copy since the test began", async () => {
     const c = portfolioCountOf(bet(), [
@@ -344,7 +344,7 @@ describe("pulling results with an agent", () => {
       seen.push(options);
       return (async function* () {
         yield toolUse("mcp__claude_ai_Stripe__list_checkout_sessions");
-        yield toolUse("mcp__tract__record_outcome");
+        yield toolUse("mcp__cofork__record_outcome");
         // What the MCP tool does in a real run.
         await gtm.recordOutcome({ product: "alpha", ref: "kit-post", kind: "payment", value: 49, currency: "USD", observedAt: "2026-12-05", source: "Stripe", sourceRef: "cs_9", createdBy: "Claude Code" });
         yield result({ structured_output: { recorded: 1, note: "1 payment came back for the kit post.", missing: ["PostHog"] } });
@@ -364,8 +364,8 @@ describe("pulling results with an agent", () => {
     expect(prompt).toContain("client_reference_id");
     const signal = new AbortController().signal;
     const may = async (t: string) => (await o.canUseTool?.(t, {}, { signal, toolUseID: "t" } as never))?.behavior;
-    for (const t of ["mcp__tract__record_outcome", "mcp__tract__get_outcomes", "mcp__claude_ai_Stripe__list_checkout_sessions"]) expect(await may(t)).toBe("allow");
-    for (const t of ["mcp__claude_ai_Stripe__create_payment_link", "mcp__tract__suggest_asset", "mcp__tract__propose_architecture", "Bash", "Read", "WebFetch"]) expect(await may(t)).toBe("deny");
+    for (const t of ["mcp__cofork__record_outcome", "mcp__cofork__get_outcomes", "mcp__claude_ai_Stripe__list_checkout_sessions"]) expect(await may(t)).toBe("allow");
+    for (const t of ["mcp__claude_ai_Stripe__create_payment_link", "mcp__cofork__suggest_asset", "mcp__cofork__propose_architecture", "Bash", "Read", "WebFetch"]) expect(await may(t)).toBe("deny");
     // The next pull starts the day before this one.
     expect((await gtm.outcomes.lastPull("alpha"))?.recorded).toBe(1);
   });

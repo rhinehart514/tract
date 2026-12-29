@@ -1,4 +1,4 @@
-// What happened that should change what's done next, as one kind over everything Tract already holds:
+// What happened that should change what's done next, as one kind over everything Cofork already holds:
 // events anyone filed, people found, results that came back and numbers that broke (docs/adr/0042).
 // All of it is worked out on read. So is what came of the last ones like it: nobody can write that.
 
@@ -30,7 +30,7 @@ export interface Sig {
   // Their exact words, or "".
   words: string;
   day: Day;
-  // When Tract learned of it (UTC, "2026-12-28 14:03:00"): what "since" compares.
+  // When Cofork learned of it (UTC, "2026-12-28 14:03:00"): what "since" compares.
   recordedAt: string;
   url: string | null;
   who: string | null;
@@ -43,7 +43,7 @@ export interface Sig {
   proven: "confirmed" | "linked" | "said";
   // About a person: only for speakers whose `people` allows the space.
   person: boolean;
-  // Another loop said it: who it came through. Only Tract's own announcing can set this.
+  // Another loop said it: who it came through. Only Cofork's own announcing can set this.
   up?: { hops: number; refs: string[]; person: boolean };
 }
 
@@ -52,7 +52,7 @@ const RESULT_DAYS = 90;
 // A late reading can move the day a number broke. Within this many days it's the same break.
 const SAME_BREAK = 7;
 const FOUND = new Set(["person", "inbound", "community"]);
-const TRACT: Who = { name: "Tract", is: "source" };
+const TRACT: Who = { name: "Cofork", is: "source" };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 // Every time written one way, so they can be compared as text.

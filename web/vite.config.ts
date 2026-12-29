@@ -6,7 +6,7 @@ import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-// The Tract server the dev app talks to (`pnpm start`, or `tract open`).
+// The Cofork server the dev app talks to (`pnpm start`, or `cofork open`).
 const API = `http://127.0.0.1:${process.env.TRACT_PORT ?? 4317}`;
 const META = /<meta name="tract-key" content="([^"]+)"/;
 

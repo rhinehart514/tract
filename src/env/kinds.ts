@@ -1,4 +1,4 @@
-// The kinds of thing in a product, each worked out from Tract's own contexts. One entry here makes a
+// The kinds of thing in a product, each worked out from Cofork's own contexts. One entry here makes a
 // kind readable, findable, watchable and speakable in every client at once: that's all there is to it.
 
 import { LIVE } from "./flowstore.ts";
@@ -269,7 +269,7 @@ export const packActs = (granted: GrantedPack[]): Can[] => granted.flatMap((g) =
 
 // ---- what waits for a person
 
-// What a yes to something Tract already had waiting does, and a no. Anything not here is finished in
+// What a yes to something Cofork already had waiting does, and a no. Anything not here is finished in
 // the app or outside: those kinds aren't open to every client yet, and README.md says which.
 export interface Settle {
   act: string;
@@ -333,7 +333,7 @@ const waitingThing = async (c: Ctx, t: GateItem, run: RunPort, approvals: Approv
   const at = addressOf(c.product, "waiting", t.id);
   const lines = [...(t.diff ?? []).map((d) => `${d.label}: ${d.was ? `“${d.was}” becomes ` : ""}“${d.now}”`), ...(t.code ?? []).map((x) => `${x.path}, line ${x.from}:\n${x.lines.join("\n")}`)];
   const shows = plainText([t.title, t.sub, ...lines, settle?.shows].filter(Boolean).join("\n\n"));
-  const plan: Plan | null = settle ? { want: at, by: { name: "Tract", is: "source" }, act: settle.act, on: at, input: {}, shows, undo: settle.undo } : null;
+  const plan: Plan | null = settle ? { want: at, by: { name: "Cofork", is: "source" }, act: settle.act, on: at, input: {}, shows, undo: settle.undo } : null;
   return {
     settle,
     thing: {
@@ -375,8 +375,8 @@ export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | n
   const own = actOf(act);
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
   const { for: goal, spends } = k.s;
-  const does = own ? own.shows(input, k.by, granted, space, on) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
-  const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${oneLine(why)}`] : [])].join("\n\n");
+  const does = own ? own.shows(input, k.by, granted, space, on) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Cofork.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
+  const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Cofork doesn't hold the money.`]), ...(why ? [`Why: ${oneLine(why)}`] : [])].join("\n\n");
   return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: plainText(shows), undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
 };
 const WANT: Record<Settled["state"] | "waiting", State> = {
@@ -492,7 +492,7 @@ export const createKinds = (run: RunPort): Kind[] => [
     list: async (c) => { const o = await c.gtm.truth.offer(c.product); return [...o.claims, ...o.held].map((f): Draft => ({ at: addressOf(c.product, "fact", f.id), kind: "fact", name: f.text, says: f.status === "verified" ? "Proven." : f.status === "stale" ? "What proved it has changed." : f.status === "removed" ? "What proved it is gone." : "Nothing proves it yet.", state: { id: f.status, label: f.status === "verified" ? "Proven" : "Not proven", tone: f.status === "verified" ? "good" : f.status === "removed" || f.status === "stale" ? "bad" : "wait" }, ...(f.confirmedOn ? { day: f.confirmedOn.slice(0, 10) } : {}), can: [...(f.status === "verified" ? [] : [prefill("confirm-fact", { says: f.text })]), prefill("drop-fact", { says: f.text })] })); },
   },
   {
-    id: "copy", one: "Piece of copy", many: "Words that go out", says: "Copy that speaks for the product. Tract never sends it.",
+    id: "copy", one: "Piece of copy", many: "Words that go out", says: "Copy that speaks for the product. Cofork never sends it.",
     list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.assets.list(c.product)).map((a): Draft => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: a.shown.title || a.id, says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), prefill("draft", { id: a.id, kind: a.kind }, { title: a.shown.title, body: a.body }), ...(a.approved ? [canDo("publish")] : []), ...(a.items.some((i) => i.state === "approved") ? [prefill("mark-sent", {}, {}, { item: a.items.filter((i) => i.state === "approved").map((i) => i.key) })] : []), canDo("rule"), canDo("drop-copy")] })) : [],
   },
   {

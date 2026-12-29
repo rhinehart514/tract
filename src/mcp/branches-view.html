@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tract: main and its branches</title>
+<title>Cofork: main and its branches</title>
 <!--
   The branches view a harness draws inline, beside get_branches (MCP Apps, ui://tract/branches.html).
   It only reads: everything it shows comes from the tool's result. Kill, merge, approve and send stay in
-  the Tract app, because a click in here reaches Tract as a tool call nobody can tell from the agent's.
+  the Cofork app, because a click in here reaches Cofork as a tool call nobody can tell from the agent's.
   Plain script, no network: the host's sandbox allows nothing else.
 -->
 <style>
@@ -120,7 +120,7 @@
     }
     if (m.method === "ui/notifications/tool-result") return show(m.params);
     if (m.method === "ui/notifications/host-context-changed") return context(m.params);
-    if (m.method === "ui/notifications/tool-cancelled") { if (!report) say("Tract didn't finish reading your branches."); return; }
+    if (m.method === "ui/notifications/tool-cancelled") { if (!report) say("Cofork didn't finish reading your branches."); return; }
     if (m.method === "ui/resource-teardown" && m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, result: {} });
     else if (m.id !== undefined && m.method) send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Not handled" } });
   });
@@ -155,7 +155,7 @@
   function show(result) {
     var r = result && result.structuredContent;
     if (!r || !r.lanes) {
-      if (result && result.isError) return say(((result.content || [])[0] || {}).text || "Tract couldn't read your branches.");
+      if (result && result.isError) return say(((result.content || [])[0] || {}).text || "Cofork couldn't read your branches.");
       return say("This result has no branches to draw.");
     }
     report = r;
@@ -210,7 +210,7 @@
     }, [
       el("div", { class: "name" }, [el("span", { class: "n", text: l.name }), el("span", { class: "chip", text: l.main ? "Main" : STATUS[l.status] || l.status })]),
       chart(l, top),
-      el("div", { class: "verdict" }, [el("span", { class: "dot t-" + tone }), el("span", { text: l.recommend ? "Tract would " + l.recommend.act + ": " + l.recommend.why : l.verdict })]),
+      el("div", { class: "verdict" }, [el("span", { class: "dot t-" + tone }), el("span", { text: l.recommend ? "Cofork would " + l.recommend.act + ": " + l.recommend.why : l.verdict })]),
       l.promise ? el("div", { class: "promise", text: l.promise + (l.price ? " · " + l.price : "") }) : null,
       el("div", { class: "stages" }, [flow(l.stages, max), el("div", { class: "stage-labels num" }, STAGES.map(function (st) { return el("span", null, [el("b", { text: String(l.stages[st[0]] || 0) }), st[1]]); }))]),
       l.blocked ? el("div", { class: "blocked", text: l.blocked.n + " draft" + (l.blocked.n === 1 ? "" : "s") + " can't go out" + (l.blocked.why ? ": " + l.blocked.why : "") }) : null,
@@ -230,11 +230,11 @@
           ]),
         ]));
       });
-      if (l.morePeople) people.appendChild(el("div", { class: "muted num", text: "+" + l.morePeople + " more in Tract" }));
+      if (l.morePeople) people.appendChild(el("div", { class: "muted num", text: "+" + l.morePeople + " more in Cofork" }));
       people.appendChild(el("div", { class: "row-acts" }, [
-        el("span", { class: "grow", text: l.main ? "Main is what's proven." : "Kill and merge are yours, in Tract." }),
+        el("span", { class: "grow", text: l.main ? "Main is what's proven." : "Kill and merge are yours, in Cofork." }),
         el("button", { class: "pill", type: "button", text: "Ask about it", onclick: function () { ask("Look at the " + (l.main ? "main" : "\"" + l.name + "\" branch") + " of " + report.product + " with get_branches and tell me what to do next."); } }),
-        el("button", { class: "pill", type: "button", text: "Open in Tract", onclick: function () { openLink(report.link); } }),
+        el("button", { class: "pill", type: "button", text: "Open in Cofork", onclick: function () { openLink(report.link); } }),
       ]));
       kids.push(people);
     }
@@ -253,7 +253,7 @@
     });
     root.appendChild(el("div", { class: "top" }, [
       el("div", { class: "grow" }, [el("h1", { text: r.name || r.product }), el("div", { class: "says", text: r.says })]),
-      el("button", { class: "pill solid", type: "button", text: "Open in Tract", onclick: function () { openLink(r.link); } }),
+      el("button", { class: "pill solid", type: "button", text: "Open in Cofork", onclick: function () { openLink(r.link); } }),
     ]));
     if (r.decisions.length) root.appendChild(el("ul", { class: "waiting", "aria-label": "What your branches need" }, r.decisions.slice(0, 5).map(function (d) {
       return el("li", null, [el("button", { class: "decision", type: "button", onclick: function () { openLanes[d.id] = true; draw(); var n = document.querySelector('[data-lane="' + CSS.escape(d.id) + '"]'); if (n) n.scrollIntoView({ block: "nearest" }); } }, [el("span", { class: "dot t-" + d.tone }), el("span", { text: d.text })])]);
@@ -270,7 +270,7 @@
   }).observe(document.documentElement);
 
   request("ui/initialize", {
-    appInfo: { name: "Tract branches", version: "1.0.0" },
+    appInfo: { name: "Cofork branches", version: "1.0.0" },
     appCapabilities: { availableDisplayModes: ["inline"] },
     protocolVersion: "2026-01-26",
   }).then(function (res) {

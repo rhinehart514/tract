@@ -1,4 +1,4 @@
-// Words a person has said yes to are theirs to post: Tract sends nothing. So they stay in front of them,
+// Words a person has said yes to are theirs to post: Cofork sends nothing. So they stay in front of them,
 // whole, with one press to copy them and go where they're posted, until they put it away.
 
 import { X } from "lucide-react";

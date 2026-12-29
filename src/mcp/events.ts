@@ -4,7 +4,7 @@
 // finds them with `look`, and an event carries nothing anyone else wrote.
 //
 // Poll and stream only, no webhook. A webhook needs a subscriber the server has signed in, and stdio has
-// none; it would also have this computer posting to whatever URL it was handed, and Tract sends nothing.
+// none; it would also have this computer posting to whatever URL it was handed, and Cofork sends nothing.
 
 import { ProtocolError, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -68,7 +68,7 @@ export const registerEvents = (server: McpServer, gtm: Gtm, from: () => Promise<
   const offers = async (name: string, ss: string[]): Promise<{ id: number; space: string; at: string; made: string; free: boolean }[]> => {
     if (name === WAKE_READY) return (await Promise.all(ss.map((s) => gtm.flows.wakes(s)))).flat().map((w) => ({ id: w.id, space: w.space, at: addressOf(w.space, "wake", String(w.id)), made: w.madeAt, free: free(w) }));
     const me = (await from()).who.name;
-    // Not what waits its turn here, what was given to someone else, or what only Tract can do.
+    // Not what waits its turn here, what was given to someone else, or what only Cofork can do.
     return (await Promise.all(ss.map((s) => gtm.requests.offered(s)))).flat().map((r) => ({ id: r.offer, space: r.product, at: addressOf(r.product, "work", String(r.id)), made: r.createdAt, free: !fixed(r) && (quiet(r) || (r.status === "open" && !r.queued && (!r.assignee || r.assignee === "anyone" || sameAgent(r.assignee, me)))) }));
   };
   // What's waiting to be taken that came after `cursor`, oldest first.

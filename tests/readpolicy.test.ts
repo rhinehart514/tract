@@ -76,7 +76,7 @@ describe("PostHog's read policy", () => {
 
   it.each(DENIED)("refuses: %s", (command, why) => {
     expect(commandRefusal(posthog, command)).toMatch(why);
-    expect(readRefusal(EXEC, { command })).toMatch(/^Tract only reads here\./);
+    expect(readRefusal(EXEC, { command })).toMatch(/^Cofork only reads here\./);
   });
 
   it("finds the policy by the tool's full name, for claude.ai's PostHog and a local one, and nothing else", () => {
@@ -103,7 +103,7 @@ describe("PostHog's read policy", () => {
 });
 
 describe("The runner enforces it on the tool's input, twice", () => {
-  const allowed = new Set([EXEC, "mcp__tract__record_outcome"]);
+  const allowed = new Set([EXEC, "mcp__cofork__record_outcome"]);
   const pre = (command: string): HookInput => ({ hook_event_name: "PreToolUse", tool_name: EXEC, tool_input: { command }, tool_use_id: "t", session_id: "s", transcript_path: "", cwd: "/" }) as unknown as HookInput;
 
   it("canUseTool allows a read and denies a write, even though exec is on the list", async () => {
@@ -112,7 +112,7 @@ describe("The runner enforces it on the tool's input, twice", () => {
     const signal = new AbortController().signal;
     const opts = { signal, toolUseID: "t" } as unknown as Parameters<typeof g>[2];
     expect(await g(EXEC, { command: 'call read-data-schema {"query": {"kind": "events"}}' }, opts)).toMatchObject({ behavior: "allow" });
-    expect(await g(EXEC, { command: 'call dashboard-create {"name": "x"}' }, opts)).toMatchObject({ behavior: "deny", message: expect.stringMatching(/Tract only reads here/) });
+    expect(await g(EXEC, { command: 'call dashboard-create {"name": "x"}' }, opts)).toMatchObject({ behavior: "deny", message: expect.stringMatching(/Cofork only reads here/) });
     expect(await g(EXEC, { command: 'call --confirm insight-delete {"id": 1}' }, opts)).toMatchObject({ behavior: "deny" });
     expect(denied).toEqual([EXEC, EXEC]);
   });
@@ -127,8 +127,8 @@ describe("The runner enforces it on the tool's input, twice", () => {
   });
 
   it("a tool off the list stays denied whatever its input", async () => {
-    const h = preGate(new Set(["mcp__tract__record_outcome"]), () => undefined);
-    expect(await h(pre("help"))).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/isn't allowed in Tract runs/) } });
+    const h = preGate(new Set(["mcp__cofork__record_outcome"]), () => undefined);
+    expect(await h(pre("help"))).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/isn't allowed in Cofork runs/) } });
   });
 });
 

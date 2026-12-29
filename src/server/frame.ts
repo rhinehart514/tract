@@ -1,6 +1,6 @@
 // The locked frame an agent's page runs in (docs/adr/0043): one static page, the same for everybody,
 // with its own policy. The app frames it sandboxed, it frames the agent's page sandboxed again, and only
-// messages pass between them (the MCP Apps sandbox proxy, with Tract's policy instead of the page's).
+// messages pass between them (the MCP Apps sandbox proxy, with Cofork's policy instead of the page's).
 //
 // How it's kept off the network:
 //   - Connection-Allowlist "()" (Chrome 152+): the browser connects to nothing for this page or any frame
@@ -51,7 +51,7 @@ const BOOT = String.raw`(() => {
   const call = async (name, args) => {
     await ready();
     const r = await request("tools/call", { name, arguments: args });
-    if (r.isError) throw new Error((r.content && r.content[0] && r.content[0].text) || "Tract refused it.");
+    if (r.isError) throw new Error((r.content && r.content[0] && r.content[0].text) || "Cofork refused it.");
     return r.structuredContent;
   };
   Object.defineProperty(w, "tract", { value: Object.freeze({

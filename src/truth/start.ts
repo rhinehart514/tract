@@ -54,10 +54,10 @@ export const checkStartable = (dir: string): void => {
 const settle = (dir: string, file: string): void => {
   const ignore = join(dir, ".ignore");
   const current = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
-  if (!current.split("\n").includes("*.tract")) appendFileSync(ignore, `${current && !current.endsWith("\n") ? "\n" : ""}# Go-to-market strategy: open it with Tract, not while coding.\n*.tract\n`);
+  if (!current.split("\n").includes("*.tract")) appendFileSync(ignore, `${current && !current.endsWith("\n") ? "\n" : ""}# Go-to-market strategy: open it with Cofork, not while coding.\n*.tract\n`);
   const agents = join(dir, "AGENTS.md");
   if (!existsSync(agents)) return;
-  const pointer = `This product's go-to-market lives in \`${file}\`. Leave it alone while coding; change it through the tract MCP.`;
+  const pointer = `This product's go-to-market lives in \`${file}\`. Leave it alone while coding; change it through the cofork MCP.`;
   const text = readFileSync(agents, "utf8")
     .split("\n")
     .filter((l) => !l.startsWith("GTM truth (offer, claims, rules) lives in `gtm/`"))
@@ -66,19 +66,19 @@ const settle = (dir: string, file: string): void => {
   if (!text.includes(file)) writeFileSync(agents, `${text}\n\n${pointer}\n`);
 };
 
-// Run tract check before every commit, so a change that makes a fact untrue can't slip in.
+// Run cofork check before every commit, so a change that makes a fact untrue can't slip in.
 // Local to this clone (git doesn't commit hooks); an existing hook keeps its own steps.
-// Checks what's being committed, with the install that wrote the hook (another `tract` on PATH may
+// Checks what's being committed, with the install that wrote the hook (another `cofork` on PATH may
 // be a different build with different data); after a Node upgrade, that install with the node on
-// PATH; when the install is gone, whatever `tract` is on PATH; with none it says so instead of
+// PATH; when the install is gone, whatever `cofork` is on PATH; with none it says so instead of
 // passing quietly.
-const BIN = fileURLToPath(new URL("../../bin/tract.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../../bin/cofork.mjs", import.meta.url));
 const sh = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 export const hookLine = (node = process.execPath, bin = BIN): string =>
-  `if [ -x ${sh(node)} ] && [ -f ${sh(bin)} ]; then ${sh(node)} ${sh(bin)} check --staged || exit 1; elif [ -f ${sh(bin)} ] && command -v node >/dev/null 2>&1; then node ${sh(bin)} check --staged || exit 1; elif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`;
+  `if [ -x ${sh(node)} ] && [ -f ${sh(bin)} ]; then ${sh(node)} ${sh(bin)} check --staged || exit 1; elif [ -f ${sh(bin)} ] && command -v node >/dev/null 2>&1; then node ${sh(bin)} check --staged || exit 1; elif command -v cofork >/dev/null 2>&1; then cofork check --staged || exit 1; else echo "cofork isn't installed, so this commit's facts weren't checked." >&2; fi`;
 // Lines earlier versions (or another install) wrote: brought up to date in place.
 const OLD_HOOKS = ["if command -v tract >/dev/null 2>&1; then tract check || exit 1; fi", `if command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi`];
-const ours = (l: string): boolean => OLD_HOOKS.includes(l) || (l.startsWith("if [ -x ") && l.includes(" check --staged || exit 1; elif command -v tract "));
+const ours = (l: string): boolean => OLD_HOOKS.includes(l) || (l.startsWith("if [ -x ") && / check --staged \|\| exit 1; elif command -v (cofork|tract) /.test(l));
 export const installHook = (dir: string): "added" | "already" | "no-git" => {
   const hooks = join(dir, ".git", "hooks");
   if (!existsSync(hooks) || !statSync(hooks).isDirectory()) return "no-git";
@@ -91,17 +91,17 @@ export const installHook = (dir: string): "added" | "already" | "no-git" => {
     writeFileSync(hook, lines.map((l) => (ours(l) ? line : l)).join("\n"));
     return "added";
   }
-  // A hook of the person's own that already runs tract check is left alone.
-  if (current.includes("tract check")) return "already";
-  writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Tract: block commits that make a fact untrue.\n${line}\n`);
+  // A hook of the person's own that already runs cofork check is left alone.
+  if (/\b(cofork|tract) check\b/.test(current)) return "already";
+  writeFileSync(hook, `${current ? current.trimEnd() : "#!/bin/sh"}\n\n# Cofork: block commits that make a fact untrue.\n${line}\n`);
   chmodSync(hook, 0o755);
   return "added";
 };
 
-// Whether this clone's commits are checked: the pre-commit hook runs tract check.
+// Whether this clone's commits are checked: the pre-commit hook runs cofork check.
 export const hookInstalled = (dir: string): boolean => {
   const hook = join(dir, ".git", "hooks", "pre-commit");
-  return existsSync(hook) && readFileSync(hook, "utf8").includes("tract check");
+  return existsSync(hook) && /\b(cofork|tract) check\b/.test(readFileSync(hook, "utf8"));
 };
 
 // What the repo already says about itself, for a blank start: the name as its README's title (or
@@ -137,7 +137,7 @@ export const plainMarkdown = (s: string): string =>
       .replace(/`/g, ""),
   );
 
-// A README's title, without what it trails ("Tract: go-to-market as code" is Tract), and its first
+// A README's title, without what it trails ("Cofork: go-to-market as code" is Cofork), and its first
 // paragraph of prose: not a badge row, an image, a heading, a list, a quote, code or HTML.
 export const readmeSays = (text: string): { title: string | null; paragraph: string | null } => {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -291,7 +291,7 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     product: slug,
     name,
     // What the repo doesn't say stays empty: hints belong in the app's empty fields, never in the
-    // file, where agents and `tract context` would read them as the product's words.
+    // file, where agents and `cofork context` would read them as the product's words.
     promise: d ? line(d.promise) : (says?.promise ?? ""),
     buyer: d ? line(d.buyer) : "",
     offer: d ? line(d.offer) : (says?.offer ?? ""),
@@ -307,9 +307,11 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
 };
 
 // A business with no code yet: a folder of its own, under git like any other, holding only its .tract
-// file and a README with its name. Never one that's there already, and never the id of a product Tract
-// knows: that would take its place. TRACT_FOLDER says where they go; otherwise ~/Tract.
-export const startFolder = (name: string, taken: string[], root = process.env.TRACT_FOLDER ?? join(homedir(), "Tract")): string => {
+// file and a README with its name. Never one that's there already, and never the id of a product Cofork
+// knows: that would take its place. TRACT_FOLDER says where they go; otherwise ~/Cofork, or ~/Tract
+// where one was started before the rename, so they stay together.
+export const businessesRoot = (home = homedir()): string => process.env.TRACT_FOLDER ?? join(home, existsSync(join(home, "Tract")) ? "Tract" : "Cofork");
+export const startFolder = (name: string, taken: string[], root = businessesRoot()): string => {
   const base = slugOf(name).slice(0, 50);
   let slug = base;
   for (let n = 2; taken.includes(slug) || existsSync(join(root, slug)); n++) slug = `${base}-${n}`;

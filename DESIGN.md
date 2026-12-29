@@ -1,4 +1,4 @@
-# Tract design system
+# Cofork design system
 
 Fills in what `~/.agents/DESIGN.md` leaves open. Target look: pen.dev (see `design/verdicts/log.md`): a cool light-gray
 canvas, white panels and white cards on a soft shadow, small quiet type, near-black ink. Colour is rare and means
@@ -55,7 +55,7 @@ Five steps, four per screen at most: `text-xs` (meta), `text-sm` (body, rows), `
 
 ## Interaction rules
 
-- Never ask for what Tract can find: repos come from Claude Code's history and your code folders; a started repo
+- Never ask for what Cofork can find: repos come from Claude Code's history and your code folders; a started repo
   gets its commit hook without asking.
 - Fields save on blur, in order, building on the latest edit; failures show inline.
 - One solid pill per screen; everything else is the dark pill or ghost.

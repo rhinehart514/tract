@@ -1,7 +1,7 @@
-# Exploring what Tract becomes
+# Exploring what Cofork becomes
 
-This document is for any agent or person deciding what Tract should do next. The README, the glossaries
-and the ADRs describe what Tract is. This document is about how to find what it could be. It gives you
+This document is for any agent or person deciding what Cofork should do next. The README, the glossaries
+and the ADRs describe what Cofork is. This document is about how to find what it could be. It gives you
 ways to look, not answers. If you finish an ideation session having only improved features that already
 exist, go back and use it again.
 
@@ -18,11 +18,11 @@ screen, ask which world it was designed for.
 
 The measure that follows from this: **human minutes per outcome.** That means the person's time spent per
 user gained, per dollar earned, or per product launched. A good change lowers it. A great change lowers
-it for every product at once, and lowers it further each time Tract is used.
+it for every product at once, and lowers it further each time Cofork is used.
 
-## Where Tract is today
+## Where Cofork is today
 
-Tract is GTM as code. Each product's promise, facts, goal, rules, board and copy live in a `.tract` file
+Cofork is GTM as code. Each product's promise, facts, goal, rules, board and copy live in a `.tract` file
 in its repo. Facts are tied to the code that proves them and are re-checked on every commit. Agents work
 it through MCP. A person approves anything that leaves. See [README](../README.md),
 [GLOSSARY-MAP](../GLOSSARY-MAP.md) and [docs/adr](./adr).
@@ -34,13 +34,13 @@ That description is a starting point, not a boundary. One possible path, treated
 3. Infrastructure that keeps a business growing without being run by hand
 4. Shared intelligence and execution infrastructure for many businesses
 
-**The test for that path:** launching your 101st product, Tract already knows the market, the audiences,
+**The test for that path:** launching your 101st product, Cofork already knows the market, the audiences,
 the channels, the experiments run before and what worked across the previous 100. The effort to launch
 and grow each new business should keep falling. Use this test to judge ideas, not to pick them.
 
 ## Explore at five levels
 
-Most product work stays at the first two levels. Every serious exploration of Tract covers all five.
+Most product work stays at the first two levels. Every serious exploration of Cofork covers all five.
 
 | Level | Question |
 |---|---|
@@ -85,7 +85,7 @@ Use several lenses in every session. Each one has a question to start from.
 - **Agent-native interaction:** If the main user of a feature is an agent, what does it need? If the
   person only reviews, what is the smallest thing they have to see?
 - **External infrastructure:** What do MCP servers, registries, data providers and platforms already offer
-  that Tract could combine instead of build?
+  that Cofork could combine instead of build?
 - **Cross-product network effects:** What does product B gain because product A ran first? What do 100
   businesses gain from each other?
 - **Compounding intelligence:** What does each action leave behind that makes the next one cheaper or
@@ -110,7 +110,7 @@ For every limit you run into, say which kind it is.
 **Inherited limits.** Question these freely.
 - Software surfaces: screens, tabs, forms, dashboards, navigation.
 - Human labor: steps that exist because a person used to do them.
-- Current architecture: how Tract happens to be built today.
+- Current architecture: how Cofork happens to be built today.
 - Conventional practice: funnels, campaigns, quarterly plans, separate teams for marketing and sales.
 
 An ADR records a decision and why it was made, not a law. You can propose overturning one. Name the ADR,

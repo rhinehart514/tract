@@ -1,4 +1,4 @@
-// A file somebody dropped, as words Tract can take apart: a spreadsheet as its rows, a document or a PDF
+// A file somebody dropped, as words Cofork can take apart: a spreadsheet as its rows, a document or a PDF
 // as its paragraphs. Read here in the browser, so the file itself never goes anywhere.
 
 import { MOST_TEXT } from "../../../src/core/brought.ts";
@@ -48,7 +48,7 @@ export const unzip = async (data: ArrayBuffer): Promise<Map<string, () => Promis
       const start = from + 30 + v.getUint16(from + 26, true) + v.getUint16(from + 28, true);
       const bytes = new Blob([new Uint8Array(data, start, packed)]);
       if (how === 0) return wordsFrom(bytes.stream(), room);
-      if (how !== 8) throw new Unread("That file is packed in a way Tract can't open.");
+      if (how !== 8) throw new Unread("That file is packed in a way Cofork can't open.");
       return wordsFrom(bytes.stream().pipeThrough(new DecompressionStream("deflate-raw")), room);
     });
     at += 46 + name + extra + note;
@@ -221,5 +221,5 @@ export const wordsOf = async (f: File): Promise<Words[]> => {
     if (e instanceof Unread) throw new Unread(`${name}: ${e.message}`);
     throw new Unread(`${name} couldn't be opened. It may be damaged or locked with a password.`);
   }
-  throw new Unread(/\.xls$/i.test(name) ? `${name} is the old Excel kind. Save it as .xlsx or CSV and drop that.` : `Tract can't read ${name}. It reads spreadsheets, PDFs, Word documents and text.`);
+  throw new Unread(/\.xls$/i.test(name) ? `${name} is the old Excel kind. Save it as .xlsx or CSV and drop that.` : `Cofork can't read ${name}. It reads spreadsheets, PDFs, Word documents and text.`);
 };

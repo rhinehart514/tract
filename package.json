@@ -1,5 +1,5 @@
 {
-  "name": "tract-gtm",
+  "name": "cofork",
   "version": "0.2.0",
   "description": "Run many small businesses with AI agents from one workspace. Bring anything in, build it on screen, put it live with your yes. Nothing reaches anyone without it.",
   "keywords": [
@@ -14,18 +14,18 @@
     "founder",
     "cli"
   ],
-  "homepage": "https://github.com/rhinehart514/tract#readme",
-  "bugs": "https://github.com/rhinehart514/tract/issues",
+  "homepage": "https://github.com/rhinehart514/cofork#readme",
+  "bugs": "https://github.com/rhinehart514/cofork/issues",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rhinehart514/tract.git"
+    "url": "git+https://github.com/rhinehart514/cofork.git"
   },
   "license": "MIT",
   "author": "Jacob Rhinehart",
-  "mcpName": "io.github.rhinehart514/tract",
+  "mcpName": "io.github.rhinehart514/cofork",
   "type": "module",
   "bin": {
-    "tract": "./bin/tract.mjs"
+    "cofork": "./bin/cofork.mjs"
   },
   "files": [
     "bin/",

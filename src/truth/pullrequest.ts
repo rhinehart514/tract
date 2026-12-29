@@ -1,7 +1,7 @@
 // Pull requests through the person's own GitHub account (docs/adr/0010): publishing copy, and
-// changes to the product's code (src/canvas/changes.ts). For copy, Tract
+// changes to the product's code (src/canvas/changes.ts). For copy, Cofork
 // writes one file on a new branch, pushes that branch, and asks the person's gh to open a pull request
-// against the default branch. Merging it is the person's yes. Tract never pushes to the default branch,
+// against the default branch. Merging it is the person's yes. Cofork never pushes to the default branch,
 // never merges, and never touches the person's working tree or their checked-out branch: the commit is
 // made in a throwaway worktree off the remote's default branch, which is removed after.
 
@@ -41,7 +41,7 @@ export const originOf = (repo: string, run: GhRun = runCommand): string | null =
   }
 };
 
-// What's missing before Tract can open a pull request, in plain words, or null when nothing is.
+// What's missing before Cofork can open a pull request, in plain words, or null when nothing is.
 export const pullRequestReady = (repo: string, run: GhRun = runCommand): string | null => {
   try {
     run("git", ["rev-parse", "--is-inside-work-tree"], repo);
@@ -153,7 +153,7 @@ export const freshWorktree = (repo: string, run: GhRun = runCommand): Worktree =
 // The one rule that matters most here: the default branch is never the one pushed.
 export const branchName = (raw: string, base: string): string => {
   const branch = raw.replace(/[^A-Za-z0-9._/-]+/g, "-").replace(/\.{2,}/g, ".").replace(/\/+$/, "");
-  if (!branch || branch === base || branch === "HEAD" || !branch.startsWith("tract/")) throw new GtmError("Tract only pushes branches of its own, never the default branch.", 409, "bad_branch");
+  if (!branch || branch === base || branch === "HEAD" || !branch.startsWith("tract/")) throw new GtmError("Cofork only pushes branches of its own, never the default branch.", 409, "bad_branch");
   return branch;
 };
 

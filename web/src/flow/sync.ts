@@ -1,4 +1,4 @@
-// The drawing on screen and the one Tract holds. Every change is shown at once and said a moment later;
+// The drawing on screen and the one Cofork holds. Every change is shown at once and said a moment later;
 // undo is just saying the one before. When someone else redrew it meanwhile, theirs is taken in and
 // yours is kept to put back. No browser or protocol in here: what saves it is handed in.
 
@@ -81,7 +81,7 @@ export class Drawing {
     this.soon();
   }
 
-  // What Tract says it is now.
+  // What Cofork says it is now.
   heard(held: Held) {
     if (held.text === this.base) {
       this.version = held.version;

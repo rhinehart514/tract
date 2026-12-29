@@ -57,12 +57,12 @@ describe("Changing the product", () => {
   it("prepares a pull request in a fresh worktree, leaving the person's copy and the default branch alone", async () => {
     const gh = fakeGh();
     const mainBefore = git(origin, "rev-parse", "refs/heads/main");
-    // The person's copy as it is: their branch, an edit Tract made to the .tract file (the bet), their notes.
+    // The person's copy as it is: their branch, an edit Cofork made to the .tract file (the bet), their notes.
     const statusBefore = git(dir, "status", "--porcelain");
     const tractBefore = readFileSync(join(dir, "kitshop.tract"), "utf8");
     const { query, seen } = fake(async function* (o) {
       const work = o.cwd ?? "";
-      // What a real run does: read, edit a file in its copy. It also tries the .tract file, which Tract puts back.
+      // What a real run does: read, edit a file in its copy. It also tries the .tract file, which Cofork puts back.
       yield toolUse("Read", { file_path: join(work, "src/checkout.php") });
       writeFileSync(join(work, "src/checkout.php"), readFileSync(join(work, "src/checkout.php"), "utf8").replace("'metadata' => ['offer' => 'kit'],", "'metadata' => ['offer' => 'kit', 'ref' => $post['ref'] ?? ''],\n        'client_reference_id' => $post['ref'] ?? null,"));
       writeFileSync(join(work, "kitshop.tract"), "tampered\n");
@@ -95,9 +95,9 @@ describe("Changing the product", () => {
     expect(await allowed(o, "Bash", { command: "git push origin HEAD:main" })).toBe("deny");
     expect(await allowed(o, "Bash", { command: "git diff" })).toBe("allow");
     expect(await allowed(o, "WebFetch", { url: "https://example.com" })).toBe("deny");
-    expect(await allowed(o, "mcp__tract__resolve_agent_request", {})).toBe("deny");
+    expect(await allowed(o, "mcp__cofork__resolve_agent_request", {})).toBe("deny");
 
-    // Origin's main is exactly where it was; Tract's branch holds the change and not the .tract edit.
+    // Origin's main is exactly where it was; Cofork's branch holds the change and not the .tract edit.
     expect(git(origin, "rev-parse", "refs/heads/main")).toBe(mainBefore);
     const branch = done.pr?.branch ?? "";
     expect(git(origin, "show", `${branch}:src/checkout.php`)).toContain("client_reference_id");
@@ -112,7 +112,7 @@ describe("Changing the product", () => {
     expect(git(dir, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(dir, "branch", "--list", "tract/*")).toBe("");
 
-    // gh opened one pull request against main from Tract's branch, and never merged or reviewed.
+    // gh opened one pull request against main from Cofork's branch, and never merged or reviewed.
     const asked = gh.asked();
     expect(asked.filter((l) => l.startsWith("pr create"))).toHaveLength(1);
     expect(asked.find((l) => l.startsWith("pr create"))).toMatch(new RegExp(`^pr create --head ${branch} --base main `));
@@ -123,7 +123,7 @@ describe("Changing the product", () => {
     expect(body).toContain("the ref is dropped before checkout");
     expect(body).toContain("Every fact in the .tract file still holds.");
     expect(body).toContain("$0.42 (cap $2.00)");
-    expect(body).toContain("Merging this is your yes. Tract never merges");
+    expect(body).toContain("Merging this is your yes. Cofork never merges");
 
     // The run is an agent request with its steps and cost, answered with the link.
     const req = await gtm.requests.get(done.request ?? 0);

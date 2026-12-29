@@ -1,4 +1,4 @@
-// Flows ready to draw: ways a small product grows that need nothing but the signals Tract already
+// Flows ready to draw: ways a small product grows that need nothing but the signals Cofork already
 // holds, so they fit any project, with code or without. Each is only text, so it's changed like any
 // other. Whatever would reach a person asks first.
 

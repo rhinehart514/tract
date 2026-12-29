@@ -1,4 +1,4 @@
-// Tract reads people itself (src/signal/sources.ts): find runs in round 2 found nobody because the
+// Cofork reads people itself (src/signal/sources.ts): find runs in round 2 found nobody because the
 // agent's own fetch couldn't open Reddit or Indie Hackers. Each parser is checked against an answer
 // recorded from the live API on 2026-12-07, with the people and their words replaced. No network.
 
@@ -227,9 +227,9 @@ describe("Wiring", () => {
     expect(calls).toBe(1);
   });
 
-  it("tells a list fill to search people with Tract's own readers first", () => {
+  it("tells a list fill to search people with Cofork's own readers first", () => {
     const say = fillInstruction({ id: "builders", label: "Solo builders", find: "solo developers asking how to get users" }, 3);
-    expect(say).toContain("mcp__tract_find__people");
+    expect(say).toContain("mcp__cofork_find__people");
     expect(say).toContain("last 60 days");
   });
 

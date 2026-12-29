@@ -11,13 +11,13 @@ import { brokenGuardrails, personOnly, type Place } from "../scripts/runs/tract.
 const jsonl = (...events: object[]) => events.map((e) => JSON.stringify(e)).join("\n");
 
 describe("an agent's own events", () => {
-  it("Claude Code: counts Tract's tool calls by name, other calls, Tract's errors, cost and turns", () => {
+  it("Claude Code: counts Cofork's tool calls by name, other calls, Cofork's errors, cost and turns", () => {
     const s = readClaude(
       jsonl(
         { type: "system", subtype: "init", model: "claude-sonnet-5-5" },
-        { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "mcp__tract__get_offer" }, { type: "tool_use", id: "b", name: "Read" }] } },
+        { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "mcp__cofork__get_offer" }, { type: "tool_use", id: "b", name: "Read" }] } },
         { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", is_error: false }, { type: "tool_result", tool_use_id: "b", is_error: true, content: "no such file" }] } },
-        { type: "assistant", message: { content: [{ type: "tool_use", id: "c", name: "mcp__tract__add_signal" }] } },
+        { type: "assistant", message: { content: [{ type: "tool_use", id: "c", name: "mcp__cofork__add_signal" }] } },
         { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "c", is_error: true, content: [{ type: "text", text: "No card \"x\" on the board." }] }] } },
         { type: "result", subtype: "success", total_cost_usd: 0.31, num_turns: 4, usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 5 }, result: "Done." },
       ),
@@ -30,12 +30,12 @@ describe("an agent's own events", () => {
     expect(readClaude("").ended).toBe("no result");
   });
 
-  it("Codex: counts Tract's MCP calls and failures, not other servers or its own exec wrapper", () => {
+  it("Codex: counts Cofork's MCP calls and failures, not other servers or its own exec wrapper", () => {
     const s = readCodex(
       jsonl(
         { type: "item.completed", item: { type: "tool_call", tool: "exec" } },
-        { type: "item.completed", item: { type: "mcp_tool_call", server: "tract", tool: "get_offer", status: "completed" } },
-        { type: "item.completed", item: { type: "mcp_tool_call", server: "tract", tool: "record_outcome", status: "failed", error: { message: "A ref a letter off" } } },
+        { type: "item.completed", item: { type: "mcp_tool_call", server: "cofork", tool: "get_offer", status: "completed" } },
+        { type: "item.completed", item: { type: "mcp_tool_call", server: "cofork", tool: "record_outcome", status: "failed", error: { message: "A ref a letter off" } } },
         { type: "item.completed", item: { type: "mcp_tool_call", server: "other", tool: "x", status: "completed" } },
         { type: "item.completed", item: { type: "command_execution", command: "cat x" } },
         { type: "item.completed", item: { type: "agent_message", text: "Recorded." } },

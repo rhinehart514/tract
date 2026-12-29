@@ -59,7 +59,7 @@ describe("the portfolio home", () => {
   });
 
   it("counts a bet on products with results from every product's results by ref", async () => {
-    await gtm.truth.setBet("gamma", { stage: "testing", says: "Running GTM through Tract makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }] });
+    await gtm.truth.setBet("gamma", { stage: "testing", says: "Running GTM through Cofork makes results visible", test: { by: "2027-02-01", pass: "3 products with results tied to their links" }, primary: "Products with results", log: [{ on: "2026-12-01", stage: "testing", why: "" }] });
     // It counts itself from every product's results by ref: nothing to ask, and it stands at 0, not "not counted".
     expect((await gtm.waiting("gamma", TODAY)).map((i) => i.kind)).not.toContain("count");
     expect((await gtm.portfolio(TODAY)).find((r) => r.product === "gamma")).toMatchObject({ uncounted: false, counted: { n: 0, says: "Counting itself" } });

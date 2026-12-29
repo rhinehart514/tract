@@ -31,7 +31,7 @@ export const registerWorkTools = (server: McpServer, gtm: Gtm, d: { who: (agent:
           .array(z.object({ id: Id, after: Id.optional().describe("For a new step: the step before it. Left out, it goes last."), does: words, who: words.describe("The role that does it, in words."), with: words.describe("The tool, form or person they use."), wrong: words.describe("What goes wrong, waits or costs."), often: words.describe("How often this step comes up."), source: SourceIn }))
           .max(30)
           .optional(),
-        roles: z.array(z.object({ id: Id, name: z.string().min(1).max(80).optional(), part: z.enum(PARTS), subject: z.string().max(60).optional().describe("A partner or other subject it is, if Tract knows it."), source: SourceIn })).max(20).optional(),
+        roles: z.array(z.object({ id: Id, name: z.string().min(1).max(80).optional(), part: z.enum(PARTS), subject: z.string().max(60).optional().describe("A partner or other subject it is, if Cofork knows it."), source: SourceIn })).max(20).optional(),
         drop: z.array(Id).max(10).optional().describe("Steps that turned out not to be part of the job."),
         view: z.object({ enter: Id.describe("The step to enter at."), says: z.string().min(5).max(240), why: z.string().min(5).max(400), unless: z.string().min(5).max(240).describe("What you'd have to hear to drop this view."), learned: z.string().max(300).optional().describe("When there's a view already: what you heard since that changes or confirms it.") }).optional(),
         agent: z.string().default("agent"),

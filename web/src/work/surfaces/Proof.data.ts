@@ -18,7 +18,7 @@ export const backingOf = (thing: Thing, inside: Thing[], also: Thing[]): Backing
   return {
     for: evidence.filter((t) => t.state?.id === "for"),
     against: evidence.filter((t) => t.state?.id === "against"),
-    // Brought, but Tract hasn't found the words on the page: it counts for nothing yet.
+    // Brought, but Cofork hasn't found the words on the page: it counts for nothing yet.
     unchecked: evidence.filter((t) => t.state?.id !== "for" && t.state?.id !== "against"),
     views: (thing.values ?? []).flatMap((v) => (VIEWS.includes(v.id) && v.value !== null && v.value !== "" ? [{ ...v, value: v.value }] : [])),
     happened: all.filter((t) => t.at !== thing.at && (t.kind === "change" || t.kind === "break" || t.kind === "lesson")),

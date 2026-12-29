@@ -1,4 +1,4 @@
-// Traces: every tool call over tract mcp is one step of its run's path, with argument names and
+// Traces: every tool call over cofork mcp is one step of its run's path, with argument names and
 // never their values; writing a step never slows or breaks the call; and the summary across runs.
 
 import { cpSync, mkdtempSync } from "node:fs";

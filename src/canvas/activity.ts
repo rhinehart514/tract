@@ -1,6 +1,6 @@
 // Everything that writes to a product, as it happens, in plain words: a person's edits, an agent's
-// (Claude Code, Codex, Cursor, anything on tract mcp), a tool's numbers, and the file changing
-// outside Tract (a git checkout, a hand edit). Each board write keeps the board after it, so a day
+// (Claude Code, Codex, Cursor, anything on cofork mcp), a tool's numbers, and the file changing
+// outside Cofork (a git checkout, a hand edit). Each board write keeps the board after it, so a day
 // can be replayed and the cards that keep changing show up.
 //
 // An agent's writes are grouped into runs, one per prompt: begin_run names it, and writes from the
@@ -112,7 +112,7 @@ export const agentName = (client: string | undefined): string => {
   const given = oneLine(client ?? "").slice(0, 60);
   const c = given.toLowerCase();
   // A client names itself, and what "You" said counts as the person's own word.
-  if (!c || ["you", "tract"].includes(c.replace(/[^\p{L}]/gu, ""))) return "An agent";
+  if (!c || ["you", "cofork", "tract"].includes(c.replace(/[^\p{L}]/gu, ""))) return "An agent";
   if (c.includes("claude")) return "Claude Code";
   if (c.includes("codex")) return "Codex";
   if (c.includes("cursor")) return "Cursor";
@@ -125,7 +125,7 @@ export const agentName = (client: string | undefined): string => {
 
 export interface Activity {
   record(product: string, e: { page?: string; who: string; kind: ActivityKind; said: string; cards?: string[]; run?: string | null; board?: Architecture }): Promise<ActivityEntry>;
-  // The board as Tract first sees a page, so the first write after it has something to compare with.
+  // The board as Cofork first sees a page, so the first write after it has something to compare with.
   baseline(product: string, page: string, board: Architecture): Promise<void>;
   // A board write: compares it with the last board seen for that page and records what changed, if anything.
   observe(product: string, page: string, who: string, board: Architecture, o?: { run?: string | null; lead?: string }): Promise<ActivityEntry | null>;
@@ -141,7 +141,7 @@ export interface Activity {
   // Says a run is done, which lets go of its branch.
   // `costUsd`: what its agent says it cost, when it knows.
   endRun(id: string, costUsd?: number): Promise<void>;
-  // What agents Tract didn't start said their runs cost since a day (UTC).
+  // What agents Cofork didn't start said their runs cost since a day (UTC).
   cost(product: string, since: string): Promise<number>;
   // Runs still open on the product, newest first.
   open(product: string): Promise<OpenRun[]>;
@@ -222,7 +222,7 @@ export const createActivity = (db: Sql): Activity => {
     record,
     baseline: (product, page, board) =>
       db.tx(async () => {
-        if (!(await lastBoard(product, page))) await record(product, { page, who: "Tract", kind: "board", said: `Started following ${cards(board.nodes.length)}`, board });
+        if (!(await lastBoard(product, page))) await record(product, { page, who: "Cofork", kind: "board", said: `Started following ${cards(board.nodes.length)}`, board });
       }),
     observe: (product, page, who, board, o = {}) =>
       db.tx(async () => {

@@ -5,7 +5,7 @@
 //   - else the registered product whose repo the harness runs in (its working directory);
 //   - else the first product whose people it reads.
 // People of any other product are refused, unless the person put both products in one group that
-// shares people (`tract share`), like three shops run as one business. Everything that isn't
+// shares people (`cofork share`), like three shops run as one business. Everything that isn't
 // people (boards, facts, copy's words, results by ref, the portfolio's counts) stays readable.
 //
 // Writing follows the same line: an agent started for one product, or in its repo, changes only that
@@ -96,12 +96,12 @@ export const peopleScope = (gtm: Gtm, o: { product?: string; cwd?: string } = {}
     async check(product) {
       if (await allows(product, true)) return;
       const bound = await known();
-      throw new GtmError(`This agent works on "${bound}", so it can't read the people of "${product}": who said what, where each person stands and who copy goes to stay with their own business. Work on "${product}" from its own run or repo. If the two are one business, the person can let them share people: tract share ${bound} ${product}.`, 403, "other_product");
+      throw new GtmError(`This agent works on "${bound}", so it can't read the people of "${product}": who said what, where each person stands and who copy goes to stay with their own business. Work on "${product}" from its own run or repo. If the two are one business, the person can let them share people: cofork share ${bound} ${product}.`, 403, "other_product");
     },
     async checkWrite(product) {
       const mine = await home();
       if (!mine || (await grouped(mine, product))) return;
-      throw new GtmError(`This agent works on "${mine}", so it can't change "${product}". Nothing was written. Work on "${product}" from its own run or repo. If the two are one business, the person can group them: tract share ${mine} ${product}.`, 403, "other_product");
+      throw new GtmError(`This agent works on "${mine}", so it can't change "${product}". Nothing was written. Work on "${product}" from its own run or repo. If the two are one business, the person can group them: cofork share ${mine} ${product}.`, 403, "other_product");
     },
   };
 };

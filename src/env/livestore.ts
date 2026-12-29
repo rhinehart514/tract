@@ -1,4 +1,4 @@
-// The pages Tract put live, and what opening each one last found. Owns env_live.
+// The pages Cofork put live, and what opening each one last found. Owns env_live.
 
 import { randomUUID } from "node:crypto";
 import type { Host } from "../core/live.ts";
@@ -21,7 +21,7 @@ export interface Live {
   mark: string;
   // The version that was there until this one, so an update that stopped halfway is told from a stranger's page.
   before: string;
-  // What the host calls the place Tract made. Only that very one is ever written to again.
+  // What the host calls the place Cofork made. Only that very one is ever written to again.
   whose: string;
   links: string[];
   state: LiveState;

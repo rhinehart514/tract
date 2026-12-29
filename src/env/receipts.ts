@@ -1,5 +1,5 @@
 // Money an agent says came in counts only once a person says so, or the tool that took it does. This is
-// the second: what Stripe itself answered while Tract read it, held against each payment that waits.
+// the second: what Stripe itself answered while Cofork read it, held against each payment that waits.
 // Everything has to match (its id, the words it came from, the amount, the currency, the day, and that
 // it was really paid); anything less keeps waiting for the person.
 

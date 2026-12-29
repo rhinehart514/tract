@@ -1,7 +1,7 @@
-// Self-hosting Tract: a dev build (TRACT_DEV=1, `pnpm dev`) is Tract's own code while it's being
+// Self-hosting Cofork: a dev build (TRACT_DEV=1, `pnpm dev`) is Cofork's own code while it's being
 // changed, so it never overwrites a product's real .tract file. It writes a copy beside the store,
-// reads its own copy back, and only `tract promote` puts its changes into the real file, merged with
-// whatever changed there since. Also expand and contract: a field a newer Tract wrote survives an
+// reads its own copy back, and only `cofork promote` puts its changes into the real file, merged with
+// whatever changed there since. Also expand and contract: a field a newer Cofork wrote survives an
 // older one writing the file, and the store's migrations only ever add.
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ describe("a dev build's copy of the .tract file", () => {
     expect(readFileSync(file, "utf8")).toBe(real);
     expect(existsSync(devCopyOf(file).copy)).toBe(true);
     expect(readDoc(file).promise).toBe("Changed by a dev build.");
-    // The Tract you use, not a dev build, still reads the real file.
+    // The Cofork you use, not a dev build, still reads the real file.
     delete process.env.TRACT_DEV;
     expect(readDoc(file).promise).not.toBe("Changed by a dev build.");
   });
@@ -47,11 +47,11 @@ describe("a dev build's copy of the .tract file", () => {
     process.env.TRACT_DEV = "1";
     updateDoc(file, (d) => void (d.promise = "From the dev build."));
     delete process.env.TRACT_DEV;
-    updateDoc(file, (d) => void (d.buyer = "From the Tract in use."));
+    updateDoc(file, (d) => void (d.buyer = "From the Cofork in use."));
     expect(promoteDevCopy(file).did).toBe("promoted");
     const d = readDoc(file);
     expect(d.promise).toBe("From the dev build.");
-    expect(d.buyer).toBe("From the Tract in use.");
+    expect(d.buyer).toBe("From the Cofork in use.");
     expect(existsSync(devCopyOf(file).copy)).toBe(false);
   });
 
@@ -77,15 +77,15 @@ describe("a dev build's copy of the .tract file", () => {
 });
 
 describe("expand and contract", () => {
-  it("keeps a field a newer Tract wrote when this one writes the file", () => {
+  it("keeps a field a newer Cofork wrote when this one writes the file", () => {
     writeFileSync(file, `${readFileSync(file, "utf8")}\nlater_field:\n  kept: true\n`);
-    updateDoc(file, (d) => void (d.buyer = "Written by this Tract."));
+    updateDoc(file, (d) => void (d.buyer = "Written by this Cofork."));
     expect(readFileSync(file, "utf8")).toMatch(/later_field:\n {2}kept: true/);
   });
 
-  // Old and new processes share one store while Tract is being changed (an older stage0, a tools
+  // Old and new processes share one store while Cofork is being changed (an older stage0, a tools
   // worker that hasn't reloaded yet), so a migration may only add what older code ignores.
-  it("migrations only add, and a new column an older Tract won't fill has a default", () => {
+  it("migrations only add, and a new column an older Cofork won't fill has a default", () => {
     for (const m of MIGRATIONS) {
       const sql = m.sql.replace(/--.*$/gm, "");
       expect(sql, `migration ${m.version}`).not.toMatch(/\bdrop\s+(table|column|index|trigger|function|view)\b|\brename\b|\balter\s+column\b|^\s*truncate\b/im);

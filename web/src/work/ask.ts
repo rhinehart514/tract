@@ -16,7 +16,7 @@ export interface Asked {
 export const ask = async ({ space, act, on, input = {} }: Asked, id: string = askId()): Promise<Outcome> => {
   const c = await client();
   const [r] = await c.say({ id, space, is: "want", act, input, ...(on ? { on } : {}) });
-  if (!r) return { was: "refused", says: "Tract gave no receipt." };
+  if (!r) return { was: "refused", says: "Cofork gave no receipt." };
   if (r.was === "refused") return { was: "refused", says: r.says };
   if (r.was === "waiting") return { was: "waiting", at: r.at, waits: { plan: r.plan, digest: r.digest } };
   if (r.was === "stale") return { was: "stale", now: r.now, says: r.says };

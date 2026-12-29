@@ -1,11 +1,11 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.rhinehart514/tract",
-  "title": "Tract",
+  "name": "io.github.rhinehart514/cofork",
+  "title": "Cofork",
   "description": "Your coding agent runs your go-to-market from a file in your repo, with facts checked against code.",
-  "websiteUrl": "https://github.com/rhinehart514/tract",
+  "websiteUrl": "https://github.com/rhinehart514/cofork",
   "repository": {
-    "url": "https://github.com/rhinehart514/tract",
+    "url": "https://github.com/rhinehart514/cofork",
     "source": "github"
   },
   "version": "0.2.0",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "tract-gtm",
+      "identifier": "cofork",
       "version": "0.2.0",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },

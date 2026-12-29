@@ -10,11 +10,11 @@ import type { Seen } from "../src/protocol/types.ts";
 const USAGE = `node scripts/conform.ts <url> --key <key>
 
   <url>            where look and say are: http://127.0.0.1:4317/tract/v0
-  --key            a key that can read and speak: \`tract key add "Conformance"\`
+  --key            a key that can read and speak: \`cofork key add "Conformance"\`
   --other          a second one, somebody else's
   --outsider       one that isn't for the product
   --space          the id of the product to use; the first one the key can see when it's left out
-  --launch-key     what the server wants before it gives out a person's key (Tract makes one each
+  --launch-key     what the server wants before it gives out a person's key (Cofork makes one each
                    time it starts). Without it, a server may still give one, and most won't
 
 ${WRITES}
@@ -67,5 +67,5 @@ for (const r of results) {
 }
 const count = (ok: boolean | null) => results.filter((r) => r.ok === ok).length;
 console.log(`\n${count(true)} passed, ${count(false)} failed, ${count(null)} couldn't be checked, in ${((Date.now() - start) / 1000).toFixed(1)} seconds.`);
-if (who) console.log("The key it was given, “Conformance check”, is no use to anyone now. End it with the rest: in Tract, `tract key`, then `tract key end <number>`.");
+if (who) console.log("The key it was given, “Conformance check”, is no use to anyone now. End it with the rest: in Cofork, `cofork key`, then `cofork key end <number>`.");
 process.exitCode = count(false) ? 1 : 0;

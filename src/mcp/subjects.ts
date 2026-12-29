@@ -1,6 +1,6 @@
 // Subjects over MCP (docs/adr/0012): the real things a product's GTM is about, each kept once with a
 // stable id, read with a typed outputSchema. Agents can say two are the same thing; only a person
-// folds them into one (docs/adr/0001), in the app or with `tract subjects merge`.
+// folds them into one (docs/adr/0001), in the app or with `cofork subjects merge`.
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -15,7 +15,7 @@ export const SubjectSchema = z.object({
   name: z.string(),
   about: z.string().optional(),
   url: z.string().optional(),
-  domain: z.string().optional().describe("A rival's or partner's domain: its id outside Tract."),
+  domain: z.string().optional().describe("A rival's or partner's domain: its id outside Cofork."),
   channel: z.enum(CHANNELS).optional().describe("A channel subject's id in the distribution index (get_channels)."),
   mergedFrom: z.array(z.object({ id: z.string(), name: z.string(), on: z.string() })).optional().describe("Subjects folded into this one; their ids still resolve to it."),
   cards: z.array(z.string()).describe("Card ids on the open GTM that show it."),
@@ -94,7 +94,7 @@ export const registerSubjectTools = (server: McpServer, gtm: Gtm, o: { who: (age
       const p = await gtm.truth.propose(product, "subject", { from, into }, rationale, o.who(agent));
       if (request_id) await gtm.requests.attach(request_id, `Suggested “${from}” and “${into}” are the same: ${rationale}`, agent);
       await o.logRun(product, agent, [`subject:${from}`, `subject:${into}`], [`proposal:${p.id}`]);
-      return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app, or runs tract subjects merge." }, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ proposed: p, next: "A person accepts or rejects it in the app, or runs cofork subjects merge." }, null, 2) }] };
     },
   );
 };

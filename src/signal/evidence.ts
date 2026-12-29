@@ -13,7 +13,7 @@ export interface EvidenceInput {
   content: string;
   summary?: string;
   meta?: Record<string, string | null>;
-  // Defaults to true: anything from outside Tract is untrusted.
+  // Defaults to true: anything from outside Cofork is untrusted.
   untrusted?: boolean;
   product?: string;
 }

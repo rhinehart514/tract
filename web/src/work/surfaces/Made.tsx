@@ -1,6 +1,6 @@
 // A surface an agent wrote. Its page runs in the locked frame (./Made.Locked.tsx) and can do three
 // things: read what the surface says it reads, keep its own state, and ask for an act. Asking runs
-// nothing: Tract says what's wanted in its own words, outside the frame, and only a press there does it.
+// nothing: Cofork says what's wanted in its own words, outside the frame, and only a press there does it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
@@ -26,7 +26,7 @@ export function useHtml(at: string, html: string | undefined, long: boolean | un
   return html ?? (typeof full === "string" ? full : undefined);
 }
 
-// Who added it, from the workspace's history: Tract's word for it, not the page's.
+// Who added it, from the workspace's history: Cofork's word for it, not the page's.
 function useMaker(at: string, space: string, name: string): string {
   const id = partsOfAddress(at).id.split(".")[0] ?? "";
   const history = useOnce(id ? { at: addressOf(space, "workspace", id) } : null).seen?.thing?.data?.history;
@@ -107,7 +107,7 @@ export function Made(p: SurfaceProps) {
         setWanted(null);
       }
     }
-    throw new Error("Tract has look, keep and say.");
+    throw new Error("Cofork has look, keep and say.");
   }, []);
 
   const data = useMemo(() => ({ kept: surface.keeps ?? {}, things: things.map(told), total, picked: things.filter((t) => picked.has(pickKey(t))).map((t) => t.at) }), [surface.keeps, things, total, picked]);

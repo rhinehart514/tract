@@ -1,4 +1,4 @@
-// Page pictures: what a page looked like when Tract took a snapshot of it, for looking at on the
+// Page pictures: what a page looked like when Cofork took a snapshot of it, for looking at on the
 // canvas. Proof never rests on a picture: it attaches to the page's text in its evidence snapshot.
 // A picture is a small JPEG, keyed by its own hash and the snapshot it goes with, and only ever
 // added. It's taken with Playwright's Chromium when that is on the machine; when it isn't, the page

@@ -40,8 +40,8 @@ Money: ${f.money}
 It ends on ${f.until}.
 ${f.rules ? `They said, and it holds for everything you do: ${f.rules}\n` : ""}
 ${f.before.length ? `What earlier rounds said, oldest first:\n${f.before.map((b) => `- ${b}`).join("\n")}\n` : "This is the first round.\n"}${f.open.length ? `Asked for and not finished, so don't ask again:\n${f.open.map((o) => `- ${o}`).join("\n")}\n` : ""}
-Your two tools for this are look and say, from Tract. Do one round:
-1. Look at "${f.space}": how it's doing, the goal, its ideas and what backs them, the changes and whether each worked, the words that are out, what waits on the person, and what was learned elsewhere (kind "lesson"). Whether something worked is Tract's answer from the numbers, never yours.
+Your two tools for this are look and say, from Cofork. Do one round:
+1. Look at "${f.space}": how it's doing, the goal, its ideas and what backs them, the changes and whether each worked, the words that are out, what waits on the person, and what was learned elsewhere (kind "lesson"). Whether something worked is Cofork's answer from the numbers, never yours.
 2. Find the one thing that most stands between here and the target. Few visitors and few sales can't tell two offers apart: until there are hundreds, go for replies and real conversations, and for differences big enough to see.
 3. Do something about it with say, as wants in the space "${f.space}", each with an id you make up. Look at ~ with kind "act" for each one's exact input. You may ask for:
 ${[...ROUND_SAYS.map((s) => `- ${s}`), ...f.may.map((m) => `- ${m.act}: ${m.says}`)].join("\n")}

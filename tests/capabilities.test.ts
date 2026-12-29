@@ -239,7 +239,7 @@ describe("the private network", () => {
     expect(await want("read-with", { capability: "moved", tool: "search_items" })).toMatchObject({ was: "refused" });
     expect(trapped).toBe(0);
   });
-  it("is never reached by a name that points into it, nor is Tract itself", async () => {
+  it("is never reached by a name that points into it, nor is Cofork itself", async () => {
     const r = await connect({ kind: "site", id: "sly", name: "Sly", url: trap.replace("127.0.0.1", "localhost.") });
     expect(r).toMatchObject({ was: "refused", code: "failed" });
     expect(await want("connect", { kind: "site", id: "self", name: "Self", url: "http://127.0.0.1:4317/" })).toMatchObject({ was: "refused", code: "invalid" });
@@ -277,7 +277,7 @@ describe("a program", () => {
     expect(await want("read-with", { capability: "fake", tool: "destroy" })).toMatchObject({ was: "refused", code: "not_found" });
     expect((await yes(await want("do-with", { capability: "fake", tool: "deploy", input: { values: ["x"] } }))).was).toBe("refused");
   });
-  it("gets its secret and nothing of Tract's, and the secret doesn't come back", async () => {
+  it("gets its secret and nothing of Cofork's, and the secret doesn't come back", async () => {
     const r = await want("read-with", { capability: "fake", tool: "list" });
     expect(says(r)).toContain("token=•••");
     expect(says(r)).not.toContain(SECRET);

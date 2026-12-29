@@ -46,7 +46,7 @@ export interface Line {
 export interface Option {
   id: string;
   name: string;
-  // The thing it stands for, when Tract has it.
+  // The thing it stands for, when Cofork has it.
   at?: Address;
   url?: string;
 }

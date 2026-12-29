@@ -1,5 +1,5 @@
 // Part of the v1 test (docs/done.md), on the real server, the real CLI and the agent tools (the same
-// handlers `tract mcp` serves): what a first touch may say and how many go out, and what `tract start`
+// handlers `cofork mcp` serves): what a first touch may say and how many go out, and what `cofork start`
 // leaves a stranger with. Step 1 installs the packed npm tarball: scripts/stranger-install.ts.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { connectStore } from "../src/shared/storehost.ts";
 
 const REPO = `${RUN_DIR}strelva`;
 const P = "strelva";
-const BIN = new URL("../bin/tract.mjs", import.meta.url).pathname;
+const BIN = new URL("../bin/cofork.mjs", import.meta.url).pathname;
 const ENV = { TRACT_DB: `${RUN_DIR}tract.db`, TRACT_STORE: `${RUN_DIR}tract.pg`, TRACT_YOU: `${RUN_DIR}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_LAUNCHCTL: "off", TRACT_PROVE: "off" };
 // The person's own terminal: no agent harness around it, so person-only commands run (src/core/guardrails.ts).
 const PERSON = withoutHarness(process.env);
@@ -25,7 +25,7 @@ const tract = (...args: string[]): string => tractIn(REPO, {}, ...args);
 const storeOf = () => connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` });
 
 type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[] }> };
-// An agent's tools, as `tract mcp` serves them.
+// An agent's tools, as `cofork mcp` serves them.
 const agent = (gtm: Gtm) => {
   const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
   return async (name: string, args: Record<string, unknown>) => JSON.parse((await (tools[name] as Tool).handler(args)).content[0]?.text ?? "{}") as Record<string, unknown>;
@@ -80,7 +80,7 @@ test("steps 5 to 7: a first touch is a quote and a question, inside the communit
     // Step 5: a pitch with a link never reaches the person; neither does a first touch into a community
     // whose rules nobody read. The agent is told how to fix each in its own run.
     await expect(draft(1, "I built Strelva for this: https://strelva.app What do you think?")).rejects.toThrow(/it has a link; it pitches/);
-    await expect(draft(1)).rejects.toThrow(/Tract hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule/);
+    await expect(draft(1)).rejects.toThrow(/Cofork hasn't read r\/selfhosted's rules yet: read its rule on self-promotion and call record_community_rule/);
     await call("record_community_rule", { community: "reddit.com/r/selfhosted", quote: "No spam or excessive self-promotion.", source: "https://www.reddit.com/r/selfhosted/about/rules", read_on: localDay(), agent: "Claude" });
     const first = await draft(1);
     const checks = (await copyOf(first)).verdict.checks;
@@ -103,7 +103,7 @@ test("steps 5 to 7: a first touch is a quote and a question, inside the communit
     // Resuming is the person's call: the same command from an agent's shell refuses and names it for them.
     const agentTry = spawnSync(process.execPath, [BIN, "communities", "resume", "r/selfhosted", "--product", P], { cwd: REPO, encoding: "utf8", env: { ...PERSON, ...ENV, CLAUDECODE: "1" } });
     expect(agentTry.status).toBe(1);
-    expect(agentTry.stderr).toContain("Ask the person to run it in their own terminal:\n  tract communities resume r/selfhosted --product strelva");
+    expect(agentTry.stderr).toContain("Ask the person to run it in their own terminal:\n  cofork communities resume r/selfhosted --product strelva");
     expect((await copyOf(sixth)).verdict.checks.find((c) => c.id === "community_paused")).toBeDefined();
     expect(tract("communities", "resume", "r/selfhosted", "--product", P)).toContain("Resumed r/selfhosted");
     expect((await copyOf(sixth)).verdict.checks.some((c) => c.id === "community_paused")).toBe(false);
@@ -115,7 +115,7 @@ test("steps 5 to 7: a first touch is a quote and a question, inside the communit
   }
 });
 
-test("steps 13 to 15: tract start says what it did with the digest, prints no dead link, and the agent's reads survive a broken product", async ({ request }) => {
+test("steps 13 to 15: cofork start says what it did with the digest, prints no dead link, and the agent's reads survive a broken product", async ({ request }) => {
   test.setTimeout(60_000);
   // A stranger's fresh repo, and a home of its own so the real digest and state are never touched.
   const repo = mkdtempSync(join(tmpdir(), "tract-stranger-repo-"));
@@ -128,12 +128,12 @@ test("steps 13 to 15: tract start says what it did with the digest, prints no de
   try {
     const said = tractIn(repo, env, "start", "--no-open");
     // Step 13: on a Mac, the digest is turned on, or the start says it was left off and how to turn it on.
-    if (process.platform === "darwin") expect(said).toContain("Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on.");
+    if (process.platform === "darwin") expect(said).toContain("Morning digest: left off (TRACT_LAUNCHCTL=off). cofork digest --on turns it on.");
     // It tells Claude Code, in the repo's own rules, not to say yes for the person.
     // The start names the file and what the rules stop; the rules themselves are in it.
     expect(said).toMatch(/\.claude\/settings\.json \(new, \d+ deny rules: agents can't confirm facts, merge, or edit the \.tract file\)/);
     const deny = (JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
-    expect(deny).toEqual(expect.arrayContaining(["Edit(**/*.tract)", "Bash(tract facts confirm *)"]));
+    expect(deny).toEqual(expect.arrayContaining(["Edit(**/*.tract)", "Bash(cofork facts confirm *)"]));
     // Step 14: every link it prints answers.
     const links = said.match(/https?:\/\/[^\s)]+/g) ?? [];
     expect(links.length).toBeGreaterThan(0);

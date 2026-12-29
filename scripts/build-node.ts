@@ -1,5 +1,5 @@
 // Compiles src/ into dist/ for the npm package. Node won't strip types from .ts files under
-// node_modules, so an installed Tract runs this JavaScript; the repo keeps running the sources.
+// node_modules, so an installed Cofork runs this JavaScript; the repo keeps running the sources.
 // dist/cli.js sits one folder under the root, like src/cli.ts, so every `new URL("../…", import.meta.url)`
 // still lands on the same file (bin/, dist/web/). The app itself is built by `pnpm build` into dist/web.
 import { spawnSync } from "node:child_process";

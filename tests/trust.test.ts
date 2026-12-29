@@ -83,7 +83,7 @@ describe("the local API's door", () => {
   });
 
   it("writes the key into the page the server serves, and only there", () => {
-    expect(withKey("<html><head><title>Tract</title></head></html>", KEY)).toContain(`<meta name="tract-key" content="${KEY}" />`);
+    expect(withKey("<html><head><title>Cofork</title></head></html>", KEY)).toContain(`<meta name="tract-key" content="${KEY}" />`);
     expect(withKey("<html><head></head></html>", null)).not.toContain("tract-key");
   });
 });

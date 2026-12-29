@@ -62,7 +62,7 @@ export function NewFlow({ space }: { space: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   useEffect(() => {
-    document.title = "New flow · Tract";
+    document.title = "New flow · Cofork";
   }, []);
   const say = async () => {
     if (!tell || !words.trim() || busy) return;

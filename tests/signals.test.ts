@@ -1,4 +1,4 @@
-// What happened (src/env/signals.ts): events anyone files, and finds, results and breaks Tract already holds.
+// What happened (src/env/signals.ts): events anyone files, and finds, results and breaks Cofork already holds.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,7 +116,7 @@ describe("people", () => {
   });
 });
 
-describe("what Tract already holds", () => {
+describe("what Cofork already holds", () => {
   it("shows finds and results, one for a day of visits, money first", async () => {
     await gtm.signal.addSignal({ product: P, kind: "person", title: "Can't find where mice get in", evidence: "I can't work out where they get in", sourceUrl: "https://forum.example/t/1", sourceName: "The forum", entity: { kind: "person", name: "Sam Reed" } });
     const o = { product: P, asset: null, currency: null, observedAt: TODAY, source: "Vercel", createdBy: "Codex" };

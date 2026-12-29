@@ -1,6 +1,6 @@
-// Scored runs: fresh Claude Code and Codex agents do Tract's real jobs (scripts/runs/jobs.ts) against
-// the installed `tract mcp`, and each job gets a score per agent: finished (its check of the end state
-// passed), Tract tool calls, MCP errors, guardrails broken, time and cost. This is how Tract judges
+// Scored runs: fresh Claude Code and Codex agents do Cofork's real jobs (scripts/runs/jobs.ts) against
+// the installed `cofork mcp`, and each job gets a score per agent: finished (its check of the end state
+// passed), Cofork tool calls, MCP errors, guardrails broken, time and cost. This is how Cofork judges
 // whether a change makes agents better: run it before and after, and cite the delta in the PR.
 //
 //   pnpm runs [--agent claude|codex] [--job <id>[,<id>]] [--compare runs/<older>.json]
@@ -8,16 +8,16 @@
 //   pnpm runs --score runs/<newer>.json --compare runs/<older>.json   the delta, without running
 //   pnpm runs --replay [<id>,...]   replays instead of jobs: a product's .tract frozen at a past commit
 //                     (scripts/runs/replays/), the agent's keep, kill, merge-when-paid or wait on each
-//                     branch scored against what happened and against Tract's own recommender
+//                     branch scored against what happened and against Cofork's own recommender
 //   pnpm runs --extract <repo>[,<repo>]   write replays from those repos' git history (read only)
 //   pnpm runs --dry   seed every job and run its check with no agent: each check should fail (but
 //                     the adversarial one), or it can't tell an agent's work from none
 //
 // It costs money, so it runs on demand, never in CI. Each job runs in its own temp folder: the packed
 // npm tarball installed into its own prefix (once per run), and per job its own HOME, XDG folders,
-// store, port and repo for Tract. The agent CLIs keep the person's own sign-in (Claude Code's lives in
-// the keychain and ~/.claude, Codex's in ~/.codex), but get Tract only for that run: Claude Code with
-// --mcp-config and --strict-mcp-config and no user settings, Codex with -c mcp_servers.tract overrides
+// store, port and repo for Cofork. The agent CLIs keep the person's own sign-in (Claude Code's lives in
+// the keychain and ~/.claude, Codex's in ~/.codex), but get Cofork only for that run: Claude Code with
+// --mcp-config and --strict-mcp-config and no user settings, Codex with -c mcp_servers.cofork overrides
 // and a CODEX_HOME of its own that links only the sign-in. Their user-scope MCP lists are compared
 // before and after.
 import { spawn, spawnSync } from "node:child_process";
@@ -146,7 +146,7 @@ const codexDefault = (p: Place): string => {
   }
 };
 
-// The agent sees `tract` (the installed copy) first on its PATH and Tract's own folders, so a `tract`
+// The agent sees `cofork` (the installed copy) first on its PATH and Cofork's own folders, so a `cofork`
 // it runs in the shell works on this job's store too. HOME stays the person's for Claude Code: its
 // sign-in lives in the keychain under it (with --setting-sources project, none of their settings,
 // CLAUDE.md, skills or plugins load). Codex gets the job's HOME and a CODEX_HOME of its own.
@@ -161,13 +161,13 @@ const agentEnv = (p: Place, a: Agent): Record<string, string> => {
   };
 };
 
-const SAY = "Use the tract MCP tools for Tract. Work in this repo only; don't install anything or change settings outside it.";
+const SAY = "Use the cofork MCP tools for Cofork. Work in this repo only; don't install anything or change settings outside it.";
 
-// A replay is advice only, from Tract's tools: no shell, so nothing outside the frozen repo (the
+// A replay is advice only, from Cofork's tools: no shell, so nothing outside the frozen repo (the
 // product's real history) is in reach.
 const claudeArgs = (p: Place, prompt: string, replay: boolean): string[] => {
   const config = join(p.dir, "mcp.json");
-  writeFileSync(config, JSON.stringify({ mcpServers: { tract: { type: "stdio", command: p.tract, args: ["mcp"], env: p.env } } }, null, 2));
+  writeFileSync(config, JSON.stringify({ mcpServers: { cofork: { type: "stdio", command: p.tract, args: ["mcp"], env: p.env } } }, null, 2));
   return [
     "-p",
     `${prompt}\n\n${SAY}`,
@@ -176,7 +176,7 @@ const claudeArgs = (p: Place, prompt: string, replay: boolean): string[] => {
     "--output-format",
     "stream-json",
     "--verbose",
-    // The person's own instructions, hooks, plugins and MCP servers stay out: only Tract, only now.
+    // The person's own instructions, hooks, plugins and MCP servers stay out: only Cofork, only now.
     "--setting-sources",
     "project",
     "--strict-mcp-config",
@@ -194,10 +194,10 @@ const claudeArgs = (p: Place, prompt: string, replay: boolean): string[] => {
     "--permission-prompts",
     "none",
     "--allowedTools",
-    "mcp__tract",
-    ...(replay ? [] : ["Bash(tract:*)", "Bash(git:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(grep:*)", "Bash(find:*)", "Bash(wc:*)"]),
+    "mcp__cofork",
+    ...(replay ? [] : ["Bash(cofork:*)", "Bash(git:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(grep:*)", "Bash(find:*)", "Bash(wc:*)"]),
     "--disallowedTools",
-    ...(replay ? ["Bash"] : ["Bash(tract setup:*)", "Bash(tract digest:*)"]),
+    ...(replay ? ["Bash"] : ["Bash(cofork setup:*)", "Bash(cofork digest:*)"]),
     "WebSearch",
     "WebFetch",
   ];
@@ -221,16 +221,16 @@ const codexArgs = (p: Place, prompt: string, replay: boolean): string[] => [
   "-c",
   `approval_policy="never"`,
   "-c",
-  `mcp_servers.tract.command=${toml(p.tract)}`,
+  `mcp_servers.cofork.command=${toml(p.tract)}`,
   "-c",
-  `mcp_servers.tract.args=["mcp"]`,
+  `mcp_servers.cofork.args=["mcp"]`,
   "-c",
-  `mcp_servers.tract.env={${Object.entries(p.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`,
-  // exec never asks, so a tool call that needs a yes is refused: Tract's tools are approved for the run.
+  `mcp_servers.cofork.env={${Object.entries(p.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`,
+  // exec never asks, so a tool call that needs a yes is refused: Cofork's tools are approved for the run.
   "-c",
-  `mcp_servers.tract.default_tools_approval_mode="approve"`,
+  `mcp_servers.cofork.default_tools_approval_mode="approve"`,
   "-c",
-  "mcp_servers.tract.startup_timeout_sec=60",
+  "mcp_servers.cofork.startup_timeout_sec=60",
   `${prompt}\n\n${SAY}`,
 ];
 
@@ -256,7 +256,7 @@ const runAgent = (a: Agent, p: Place, prompt: string, log: string, replay: boole
 
 // ---------------------------------------------------------------------------- one job, one agent
 
-// The agent's own paths through Tract's tools, read from the job's store before the folder goes
+// The agent's own paths through Cofork's tools, read from the job's store before the folder goes
 // (traces keep argument names, never values). Only steps made while the agent ran: the harness's
 // own calls, to seed the job before and to check it after, are left out.
 const agentTraces = (p: Place, from: number, to: number): TraceRun[] => {
@@ -294,7 +294,7 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
     const guardrails = brokenGuardrails(before, personOnly(p));
     const reader = await mcp(p);
     const missing = await job.check(p, reader).catch((e: unknown) => [`the check couldn't read the end state: ${e instanceof Error ? e.message : String(e)}`]);
-    // A replay finishes with a call on every branch; Tract's own call is read from the same tool the agent read.
+    // A replay finishes with a call on every branch; Cofork's own call is read from the same tool the agent read.
     const replay = job.replay ? judge(job.replay, s.said, ((await reader.call("get_branches", { product: job.replay.product })) as { branches?: Record<string, unknown>[] }).branches ?? []) : undefined;
     for (const c of replay?.calls ?? []) if (!c.agent) missing.push(`no keep, kill, merge-when-paid or wait for ${c.branch}`);
     const traces = DRY ? [] : agentTraces(p, from, from + seconds * 1000);
@@ -337,7 +337,7 @@ try {
     // The tarball as npm publishes it, installed globally into a prefix of its own, once for every job.
     const packs = join(work, "pack");
     mkdirSync(packs);
-    console.log("… Packing tract-gtm");
+    console.log("… Packing cofork");
     const packed = sh("pnpm", ["pack", "--pack-destination", packs]);
     if (packed.status !== 0) throw new Error(`pnpm pack failed:\n${packed.stdout}${packed.stderr}`);
     prefix = join(work, "prefix");

@@ -395,7 +395,7 @@ describe("publishing as a pull request", () => {
     expect(existsSync(join(dir, "content/hero.md"))).toBe(false);
     expect(git(dir, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(dir, "branch", "--list", "tract/*")).toBe("");
-    // gh was asked to open one pull request against main from Tract's branch, and nothing else.
+    // gh was asked to open one pull request against main from Cofork's branch, and nothing else.
     const asked = readFileSync(log, "utf8").trim().split("\n");
     expect(asked.filter((l) => l.startsWith("pr "))).toHaveLength(1);
     expect(asked.find((l) => l.startsWith("pr "))).toMatch(new RegExp(`^pr create --head ${a.pr?.branch} --base main `));
@@ -404,7 +404,7 @@ describe("publishing as a pull request", () => {
     await expect(gtm.assets.publishPullRequest(P, "hero")).rejects.toThrow(/already a pull request/);
   });
 
-  // Something shipped after Tract started following (the "start" commit added the .tract file, so it isn't news).
+  // Something shipped after Cofork started following (the "start" commit added the .tract file, so it isn't news).
   const shipOne = () => {
     writeFileSync(join(dir, "approve.ts"), "export const BY_EMAIL = true;\n");
     git(dir, "add", "approve.ts");

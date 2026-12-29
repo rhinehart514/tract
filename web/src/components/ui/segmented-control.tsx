@@ -1,7 +1,7 @@
 /**
  * SegmentedControl
  * Adapted from Klyv (https://github.com/Klyv-UI/klyv) via 21st.dev, © 2026 Klyv contributors, MIT License.
- * Changes: Tract tokens, one compact size, a thumb that slides between options.
+ * Changes: Cofork tokens, one compact size, a thumb that slides between options.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
  * associated documentation files (the "Software"), to deal in the Software without restriction,

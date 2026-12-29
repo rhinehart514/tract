@@ -131,7 +131,7 @@ export interface Gtm {
   // and results tied to them (core/relationships.ts). People data: for this machine only.
   relationships(product: string, today?: string): Promise<Relationship[]>;
   // Main and its branches (every GTM page), each with its people, its prediction against what came
-  // back, and what Tract would do: keep, kill or merge (core/branches.ts, adr 0023).
+  // back, and what Cofork would do: keep, kill or merge (core/branches.ts, adr 0023).
   branches(product: string, today?: string): Promise<Branch[]>;
   // What people asked for, by theme, each with the change building it and the "it shipped" replies
   // drafted when it merged (core/ship.ts, docs/done.md step 10). People data: for this machine only.
@@ -153,7 +153,7 @@ export interface Gtm {
   results(product: string, o?: { ref?: string }): Promise<{ outcomes: Outcome[]; byAsset: Record<string, Totals>; bet: (BetCount & { says: string }) | null }>;
 
   activity: Activity;
-  // Each tool call an agent made over tract mcp, read back as the path each run walked (src/canvas/traces.ts).
+  // Each tool call an agent made over cofork mcp, read back as the path each run walked (src/canvas/traces.ts).
   traces: Traces;
   // What changed, what was read about it, and what one did to the other (src/record).
   record: RecordStore;
@@ -168,13 +168,13 @@ export interface Gtm {
   live: LiveStore;
   // Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts).
   quotes: Quotes;
-  // What agents connected, and the calls Tract makes with it (src/signal/capabilities.ts).
+  // What agents connected, and the calls Cofork makes with it (src/signal/capabilities.ts).
   reach: Reach;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
   observe(product: string, who: string, o?: { run?: string | null; lead?: string }): Promise<void>;
-  // Remember the board as it is before a write, the first time Tract sees this GTM.
+  // Remember the board as it is before a write, the first time Cofork sees this GTM.
   baseline(product: string): Promise<void>;
   // The GTM's checks with what's known about links now; checksNow waits for the links first.
   checks(product: string): Promise<GtmChecks>;
@@ -185,7 +185,7 @@ export interface Gtm {
   // README and the landing page's unbacked claims not taken as the product, a branch, no red an agent
   // can fix. What's missing comes back in plain lines.
   started(product: string): Promise<StartVerdict>;
-  // What Claude judges openings, conflicts and drift from (tract context): facts nothing
+  // What Claude judges openings, conflicts and drift from (cofork context): facts nothing
   // public says yet, what people asked in the last 30 days, the person's notes nothing has answered,
   // and the last 14 days of commits. `problem`: git couldn't be read.
   openings(product: string): Promise<Openings & { problem: string | null }>;
@@ -274,11 +274,11 @@ export interface Assets {
   // Human-only: the batch approved once, after its sample and what it touches were shown (docs/adr/0010).
   // Every reply is still checked; any that fails, or turned into a first touch, comes back on its own.
   approveReplies(product: string, seen: { ids: string[]; sample: string[]; touches: string; hashes: Record<string, string>; reads: Record<string, string> }): Promise<{ approved: string[]; held: { id: string; why: string[] }[] }>;
-  // Files the request that puts an approved email in Gmail drafts. Tract never sends.
+  // Files the request that puts an approved email in Gmail drafts. Cofork never sends.
   mail(product: string, id: string): Promise<AgentRequest>;
   // The person sent an approved post or email (or one item of a template): Gmail confirmed the draft, or they copied it.
   deliver(product: string, id: string, via: "gmail" | "copied", item?: string): Promise<Asset>;
-  // `replace`: the person said to overwrite a file holding words Tract didn't write.
+  // `replace`: the person said to overwrite a file holding words Cofork didn't write.
   publish(product: string, id: string, replace?: boolean): Promise<Asset>;
   // Human-only: write the file on a new branch and open a pull request through the person's own gh.
   // Merging it is their yes. `run`: how git and gh run (tests pass a fake gh).
@@ -351,8 +351,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
   });
   // Where a product's copy lives: its words in the .tract file, who it goes to in the store.
   const copyOf = async (product: string) => ({ db, product, file: await truth.fileOf(product) });
-  // A pull request Tract opened is checked through the person's gh (cached) whenever copy is read,
-  // so a merge publishes the copy and a close says so, without anyone coming back to tell Tract.
+  // A pull request Cofork opened is checked through the person's gh (cached) whenever copy is read,
+  // so a merge publishes the copy and a close says so, without anyone coming back to tell Cofork.
   // (A test passes its own look, asked every time.)
   const prLook = pages.pullRequests ?? watchPullRequests(lookWithGh);
   const assetsOf = async (product: string): Promise<Asset[]> => {
@@ -412,8 +412,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (!p) return;
     const by = agentWord(p.proposedBy);
     // An agent's proposal joins its run, so a run that only proposes still shows in the thread.
-    const run = by === "Tract" ? null : await activity.run(e.product, p.proposedBy, null);
-    await activity.record(e.product, { page: await pageOf(e.product), who: by === "Tract" ? "Tract" : p.proposedBy, kind: "proposal", said: `Suggested ${await proposalWords(p)}`, run });
+    const run = by === "Cofork" ? null : await activity.run(e.product, p.proposedBy, null);
+    await activity.record(e.product, { page: await pageOf(e.product), who: by === "Cofork" ? "Cofork" : p.proposedBy, kind: "proposal", said: `Suggested ${await proposalWords(p)}`, run });
   });
   events.on("ProposalDecided", async (e) => {
     const p = await proposalOf(e.product, e.proposal);
@@ -424,7 +424,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
 
   events.on("CodeClaimChanged", async (e) => {
     const fact = e.text ? quoted(e.text) : "A fact";
-    await activity.record(e.product, { page: await pageOf(e.product), who: "Tract", kind: "fact", said: `${e.status === "removed" ? "Proof gone from" : "Proof changed in"} the code: ${e.text ? quoted(e.text) : e.claimId}` });
+    await activity.record(e.product, { page: await pageOf(e.product), who: "Cofork", kind: "fact", said: `${e.status === "removed" ? "Proof gone from" : "Proof changed in"} the code: ${e.text ? quoted(e.text) : e.claimId}` });
     await canvas.raise(e.product, "claim_changed", `claim:${e.product}:${e.claimId}`, "block", `${fact}: ${e.status === "removed" ? "its proof is gone from the code" : "its proof changed in the code"}. Check it still holds and confirm it, or fix its proof.`, [
       `claim:${e.claimId}`,
     ]);
@@ -923,7 +923,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       const what = g.shipped.kind === "copy" ? quoted(assets.find((a) => a.id === g.shipped.id)?.title.trim() || g.shipped.id) : quoted(g.shipped.text);
       const signals = g.people.flatMap((p) => p.signals);
       if (!g.sure)
-        return { id: maybeShippedId(g.theme), kind: "asked", title: maybeShippedTitle(g.theme), sub: `${what} went out ${day(g.shipped.on)} and names it; ${who} asked for it. Say so and Tract drafts "it shipped" to ${n === 1 ? "them" : "each of them"}.`, ref: { signals, theme: g.theme } };
+        return { id: maybeShippedId(g.theme), kind: "asked", title: maybeShippedTitle(g.theme), sub: `${what} went out ${day(g.shipped.on)} and names it; ${who} asked for it. Say so and Cofork drafts "it shipped" to ${n === 1 ? "them" : "each of them"}.`, ref: { signals, theme: g.theme } };
       const id = askedAssetId(g.theme);
       const draft = assets.find((a) => a.id === id && !a.delivered && (a.suggested || a.body.trim()));
       const noEmail = g.people.filter((p) => !p.email).length;
@@ -1030,7 +1030,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const ids = drafts.map((d) => d.id);
     await changes.drafted(c.id, ids);
     const n = drafts.reduce((t, d) => t + d.people, 0);
-    await activity.record(product, { page: await pageOf(product), who: "Tract", kind: "copy", said: `${quoted(c.pr?.title ?? c.title)} merged: drafted "it shipped" for ${peopleCount(n)} who asked for ${c.theme}. Nothing goes out without your yes.` });
+    await activity.record(product, { page: await pageOf(product), who: "Cofork", kind: "copy", said: `${quoted(c.pr?.title ?? c.title)} merged: drafted "it shipped" for ${peopleCount(n)} who asked for ${c.theme}. Nothing goes out without your yes.` });
     return ids;
   };
   events.on("ChangeMerged", async (e) => {
@@ -1092,7 +1092,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       if (!betWritten(b) || b.stage !== "testing" || !b.test?.by || b.test.by < today || (await everCounted(product, b, p.id))) continue;
       // Never a silent "not measured": the one smallest step that makes it countable, when there is one.
       const proposed = b.binding?.from === "you" ? null : await proposalFor(product, b);
-      // Counting itself already (Tract's own results, a granted tool): nothing to ask.
+      // Counting itself already (Cofork's own results, a granted tool): nothing to ask.
       if (countsItself(proposed, b.binding)) continue;
       const step = proposed?.step ?? null;
       const what = b.primary ? b.primary.toLowerCase() : "it";
@@ -1115,8 +1115,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     for (const a of assets) {
       // Its title, else what kind it is: "Send the post". Never its id.
       const name = a.title.trim() ? quoted(a.title) : `the ${ASSET_KIND_LABEL[a.kind].toLowerCase()}`;
-      // An approval in the file that Tract never recorded (a hand edit, an agent, another machine).
-      if (a.outside && !a.delivered) items.push({ id: `copy-${a.id}`, kind: "copy", title: `${name} was approved outside Tract`, sub: "Needs your look: nothing goes out until you approve it here.", ref: { asset: a.id } });
+      // An approval in the file that Cofork never recorded (a hand edit, an agent, another machine).
+      if (a.outside && !a.delivered) items.push({ id: `copy-${a.id}`, kind: "copy", title: `${name} was approved outside Cofork`, sub: "Needs your look: nothing goes out until you approve it here.", ref: { asset: a.id } });
       else if (a.approved && !a.delivered && !(a.published && a.published.hash === a.hash))
         items.push({ id: `copy-${a.id}`, kind: "copy", title: DELIVERED.has(a.kind) ? `Send ${name}` : `Publish ${name}`, sub: DELIVERED.has(a.kind) ? "Approved" : `Approved · ${a.file ?? "no file chosen"}`, ref: { asset: a.id } });
       else if (a.suggested && !a.suggested.stale) items.push({ id: `copy-${a.id}`, kind: "copy", title: `Read ${agentWord(a.suggested.by)}'s words for ${name}`, sub: a.suggested.why, ref: { asset: a.id } });
@@ -1192,7 +1192,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     for (const c of offer.claims) {
       // While Claude's fix for a fact waits for you, the fix stands in for the fact: one thing to decide, not a second run.
       if (c.status !== "verified" && !factFixes.has(c.id) && !provenByCode.has(c.id)) {
-        const sub = c.status === "removed" ? "Its proof is gone from the code." : c.status === "stale" ? "Its proof changed in the code." : !c.anchor ? "Nothing in the code proves it." : writtenOnly(c) ? "Only your docs say it." : "Tract couldn't check its proof.";
+        const sub = c.status === "removed" ? "Its proof is gone from the code." : c.status === "stale" ? "Its proof changed in the code." : !c.anchor ? "Nothing in the code proves it." : writtenOnly(c) ? "Only your docs say it." : "Cofork couldn't check its proof.";
         // A fact with nothing left to point at can't be vouched for: it needs new proof, or to go.
         const lost = c.status === "removed" || !c.anchor;
         const places = assets.filter((a) => claimsUsed(`${a.title}\n${a.body}`, offer.claims).some((u) => u.claimId === c.id)).length;
@@ -1496,7 +1496,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const c = countBet(bet, await resultsHere(product, on), today, { whose: await outcomes.whose(product), products });
     return c ? { ...c, says: boundWords(c) || countWords(c) } : null;
   };
-  // Tract's proposal for what counts the bet and from where, and the one smallest step that makes it
+  // Cofork's proposal for what counts the bet and from where, and the one smallest step that makes it
   // countable. `wait`: read the product's code now (the bet card); otherwise use what's cached (home).
   const proposalFor = async (product: string, bet: Offer["bet"], o: { wait?: boolean } = {}): Promise<CountProposal | null> => {
     if (!bet) return null;
@@ -1638,7 +1638,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     if (isPauseKind(o.kind)) {
       const a = copy.find((x) => x.id === asset);
       if (!a) throw new GtmError(`No copy is called "${o.ref.trim()}". Record ${o.kind} on the reply it happened to.`, 422, "unknown_ref");
-      if (!communityOfCopy(a, await signal.signals({ product: o.product }))) throw new GtmError(`"${a.id}" didn't go into a community Tract knows (a subreddit, a GitHub repo, a Discord server, a forum), so there's nothing to pause.`, 422, "no_community");
+      if (!communityOfCopy(a, await signal.signals({ product: o.product }))) throw new GtmError(`"${a.id}" didn't go into a community Cofork knows (a subreddit, a GitHub repo, a Discord server, a forum), so there's nothing to pause.`, 422, "no_community");
     }
     // A ref a letter or a word off a copy's id is a typo, not new copy: it would count nowhere.
     const near = asset ? null : nearRef(o.ref.trim(), ids);
@@ -1671,7 +1671,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
           if (done.replies.length) await signal.setStatus(done.replies, "answered");
           await logFirstTouch(o.product, done);
           const name = done.title.trim() ? `“${done.title.trim()}”` : `The ${ASSET_KIND_LABEL[done.kind].toLowerCase()}`;
-          await activity.record(o.product, { page: await pageOf(o.product), who: "Tract", kind: "copy", said: `${name} is out: a result came back on its link`, cards: done.card ? [done.card] : [] });
+          await activity.record(o.product, { page: await pageOf(o.product), who: "Cofork", kind: "copy", said: `${name} is out: a result came back on its link`, cards: done.card ? [done.card] : [] });
         }
       }
     }
@@ -1882,7 +1882,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       // The open GTM's bet counts itself when its primary number is a tool's reading, or results by ref.
       const counted = primaryOf(offer.bet?.primary, Object.values(latest).flat());
       const byRef = await betCount(product, offer.bet);
-      // What Tract would count the bet by, and from where, until the person accepts or changes it.
+      // What Cofork would count the bet by, and from where, until the person accepts or changes it.
       const countProposal = offer.bet && !counted ? await proposalFor(product, offer.bet, { wait: true }) : null;
       const pages = listed.map((p) => (p.id === page && p.bet && (counted || byRef) ? { ...p, bet: { ...p.bet, n: counted?.value ?? byRef?.n ?? p.bet.n, tally: counted ? p.bet.tally : (byRef?.tally.map(({ on, n }) => ({ on, n })) ?? p.bet.tally) } } : p));
       const copy = await assetsOf(product);
@@ -1936,7 +1936,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         checks: await checks(product),
         checkpoints: (await activity.checkpoints(product)).filter((c) => c.page === page),
         trusted: (await activity.setting(product, "trust")) === "on",
-        // How often each card changed today (since local midnight; Tract runs on the person's machine):
+        // How often each card changed today (since local midnight; Cofork runs on the person's machine):
         // the cards that keep changing are the ones under-specified.
         heat: await activity.heat(product, new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
       };

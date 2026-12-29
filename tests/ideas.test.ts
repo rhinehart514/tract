@@ -1,5 +1,5 @@
 // From a goal to something being tried (src/env/ideas.ts): a business with no code, ideas agents bring,
-// evidence Tract looks up itself, and the sum under each. What an agent says never counts by itself.
+// evidence Cofork looks up itself, and the sum under each. What an agent says never counts by itself.
 
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,7 +126,7 @@ describe("ideas are brought by anyone, and count for what's behind them", () => 
     for (const s of [{ is: "want", act: "result" }, { is: "want", act: "put-away" }, { is: "saw" }, { is: "did" }, { is: "think" }, { is: "unsay" }]) expect(heldTo(held, s)).toBe(false);
     expect(heldTo(undefined, { is: "did" })).toBe(true);
   });
-  it("keeps an idea as a guess until Tract finds the words on the page", async () => {
+  it("keeps an idea as a guess until Cofork finds the words on the page", async () => {
     const [goal] = await all("goal");
     expect((await say(agent, "idea", IDEA, goal?.at)).was).toBe("done");
     expect((await named("idea", "Friday")).state?.id).toBe("guess");

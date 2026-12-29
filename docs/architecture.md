@@ -1,10 +1,10 @@
-# Tract's architecture
+# Cofork's architecture
 
-The target architecture, decided 2026-12-06. This file is the authority on where Tract is going. The
+The target architecture, decided 2026-12-06. This file is the authority on where Cofork is going. The
 code doesn't match it yet, and the last section says what changes first. Explorations that led here are
 in [docs/explorations](./explorations). Decisions are recorded in [docs/adr](./adr).
 
-## What Tract is
+## What Cofork is
 
 An environment where people and agents work on the same commercial objects to research, decide, make,
 ship and learn. It's built first for a studio running many products ([0015](./adr/0015-studio-first.md)).
@@ -14,9 +14,9 @@ data.
 ## Three tensions it has to resolve
 
 1. **Feedback is slow.** Code gets a compiler and tests in seconds. Commercial work hears back days or
-   weeks later, and noisily. Tract answers this with three speeds of feedback, all wired to the objects
+   weeks later, and noisily. Cofork answers this with three speeds of feedback, all wired to the objects
    that caused them:
-   - **Instant:** proof checks, rule checks and deterministic math (`tract check`, `tract ci`).
+   - **Instant:** proof checks, rule checks and deterministic math (`cofork check`, `cofork ci`).
    - **Days:** leading numbers such as clicks, replies and installs, arriving by ref.
    - **Weeks:** revenue and retention, compared against the bet's forecast.
 2. **Nine domains, one kernel.** Six object kinds carry every domain ([0012](./adr/0012-one-kernel-shared-objects.md)).
@@ -74,15 +74,15 @@ channel:
   and what ranking or review requires. Each entry has a source and the date it was checked. Today's six
   hard-coded channels in `src/core/channels.ts` are the seed. Bluesky's limit there was out of date
   (coded as 280; Bluesky takes 300), which is exactly the problem the index solves. Seeded in
-  `src/core/distribution.ts` and served by `get_channels` and `tract channels`.
+  `src/core/distribution.ts` and served by `get_channels` and `cofork channels`.
 - **Bindings:** which MCP server, CLI or API acts on or measures the channel, with its auth scopes, rate
   limits and unit costs.
 - **What happened:** cost floors, bounce rates and conversion from the studio's own outcomes. Each entry
   has a scope and a decay clock (see Memory below).
 
-Agents query it the way they query Context7: resolve a channel, then ask about it. It's served over Tract's
+Agents query it the way they query Context7: resolve a channel, then ask about it. It's served over Cofork's
 MCP. Public mechanics and bindings are a shared, versioned dataset that can later be published as its own
-MCP server and become a way people find Tract. The studio's observed results live in Postgres and never
+MCP server and become a way people find Cofork. The studio's observed results live in Postgres and never
 leave the studio unless it opts in.
 
 ## Runtime operations
@@ -111,7 +111,7 @@ Together they produce a staged acquisition bet. No "competitor price rise" featu
 
 ```mermaid
 flowchart TB
-    S["Surfaces: canvas and portfolio app · tract CLI · MCP server · coding-agent hooks and PRs"]
+    S["Surfaces: canvas and portfolio app · cofork CLI · MCP server · coding-agent hooks and PRs"]
     A["Agents: collaborators on the selection · background watchers · verifiers (Agent SDK, 0009)"]
     E["Kernel and engines: six objects · proof · time · math · attribution · safety · memory"]
     D["Storage: .tract file in each repo (git) · Postgres (PGlite alone, shared for a studio)"]
@@ -134,10 +134,10 @@ typed (`outputSchema`, `structuredContent`), with objects exposed as resources a
   pull request; the person's merge is the yes (ADR 0010). Agents may propose one; only the person
   starts it. Landed 2026-12-06 (`src/canvas/changes.ts`).
 - **Provers** are the verifiers' code half: they look for the line of code behind each fact only docs
-  back, and Tract checks the phrase before proposing it. Only a fact the code contradicts reaches the
+  back, and Cofork checks the phrase before proposing it. Only a fact the code contradicts reaches the
   person as a call. Landed 2026-12-06 (`src/canvas/proving.ts`).
 
-**Outside.** Tract builds no integrations of its own. It uses the person's connectors under a per-server
+**Outside.** Cofork builds no integrations of its own. It uses the person's connectors under a per-server
 trust policy, which replaces the name filter. Sources are optional and come through the person's keys:
 Firecrawl, Exa, DataForSEO, Similarweb, SEC EDGAR, Context7. The free layer comes first:
 - Playwright `ariaSnapshot` for pages
@@ -158,7 +158,7 @@ What follows about the board is the decision as it was in 2026, kept for what it
 Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with direction 4's portfolio:
 
 - **A product opens on one board in five sections** (Market, Product, Presence, Distribution, Growth),
-  laid out as a bento of soft regions ([adr 0022](./adr/0022-sections-are-regions.md)); each card shows what Tract read from it at a glance, its panel shows the detail
+  laid out as a bento of soft regions ([adr 0022](./adr/0022-sections-are-regions.md)); each card shows what Cofork read from it at a glance, its panel shows the detail
   with proof under every sentence, and every card has four capabilities (Observe, Explore, Execute,
   Measure). The pen.dev look ([adr 0019](./adr/0019-one-board-five-sections.md)).
 - **The board is the workflow, not the market.** A card's list holds its rows (the finds pinned to
@@ -182,7 +182,7 @@ Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with dir
 1. **Headless first.** A capability exists in the CLI and MCP before it has a button.
 2. **One kernel.** No new schema for a domain unless it can't be expressed with the six objects.
 3. **Every number has a trail.** It cites evidence or an assumption, and unsourced numbers fail
-   `tract check`.
+   `cofork check`.
 4. **Subtraction beats configuration.** Fix defaults and agent composition before adding settings.
 5. **Own the model, the checks and the review; rent the pipes.**
 6. **A locked core and a fluid shell** ([0017](./adr/0017-locked-core-fluid-shell.md)).
@@ -213,7 +213,7 @@ proposal written without access to the code. They're adopted with these changes:
   conflicts with 0011, where a studio shares one Postgres. A `WorkspaceStore` interface in the core keeps
   that choice swappable.
 - **WebMCP is experimental** (behind a Chromium flag, per Playwright's notes). The canvas exposes
-  selection over Tract's own MCP first.
+  selection over Cofork's own MCP first.
 
 ## What changes first
 
@@ -226,10 +226,10 @@ file.
    `src/core/store.ts` (async; a studio's shared Postgres can implement it later), PGlite behind it
    (`src/shared/store.ts`), the schema as numbered migrations (`src/shared/schema.ts`) with evidence's
    immutability as triggers, pgvector and an `embeddings` table nothing uses yet. One host process owns
-   the PGlite folder and the server, CLI, `tract mcp` and the hook reach it over a local socket
+   the PGlite folder and the server, CLI, `cofork mcp` and the hook reach it over a local socket
    (`src/shared/storehost.ts`); it starts on first use and stops when idle. The old SQLite file moves in
    once, on first start, in one transaction with counts checked, and is left untouched as the backup
-   (`src/shared/import.ts`; `tract store export` writes it back out). The live feed listens to
+   (`src/shared/import.ts`; `cofork store export` writes it back out). The live feed listens to
    Postgres's NOTIFY instead of polling SQLite.
 3. **Evidence:** immutable, with url proof fingerprinting content. `add_signal` and previews write it.
    Built 2026-12-06: `src/signal/evidence.ts`, page snapshots in `src/signal/previews.ts`,
@@ -237,17 +237,17 @@ file.
 4. **Claims with time, confidence and authorship;** supersede instead of delete. Built 2026-12-06 in the
    `.tract` file: `kind`, `since`, `by`, `confidence` and `was` on each claim (`valid_from` and `valid_to`
    are written `since` and `until`), dropped claims in `dropped`, `propose_claim_change`, briefs kept as
-   beliefs, `tract facts --history <id>`, and a typed `get_offer`.
+   beliefs, `cofork facts --history <id>`, and a typed `get_offer`.
 5. **Subjects with stable ids.** Audiences and rivals become shared objects that cards reference. This
    also fixes copy being checked against the "default" audience. Built 2026-12-06 in the `.tract` file:
    `subjects` (audience, rival, channel, market, partner) with external ids (domain, channel id) and
    `mergedFrom`; the offer's audiences, audience, competitor and partner cards, surfaces' `audience`, rule
    scopes and claims all reference subject ids; `src/core/subjects.ts`, `get_subjects`,
-   `propose_same_subject`, `tract subjects [merge]`. Rivals join company entities by domain at read time.
+   `propose_same_subject`, `cofork subjects [merge]`. Rivals join company entities by domain at read time.
 6. **Outcomes by ref,** and relationship state. Started 2026-12-06 ahead of step 2: refs on every link that
    leaves (and `client_reference_id` on Stripe Payment Links), outcome rows with no people in them in
    `signal_outcomes` (in Postgres since step 2), `record_outcome` and `get_outcomes`, a Haiku
-   pull over the person's granted read-only tools (once a day while Tract is open, within $0.25 a day per
+   pull over the person's granted read-only tools (once a day while Cofork is open, within $0.25 a day per
    product, `src/canvas/schedule.ts`), and the bet's count filled in from them.
    Relationship state built 2026-12-06: a relationship per person or company per product, derived on read
    by one pure function (`src/core/relationships.ts`) from evidence that already exists: their signals
@@ -260,7 +260,7 @@ file.
    they become one ranked decision ("3 people asked for csv export. It shipped"), in place of a find each;
    Claude drafts one email filled in for each through `suggest_asset`, and the person approves the
    template after a sample (0010) and sends each. Read through `look` (kind person),
-   `tract people` and a counts-only line on the portfolio row that opens the list. Nothing about a person
+   `cofork people` and a counts-only line on the portfolio row that opens the list. Nothing about a person
    reaches a `.tract` file or a committed path; a test runs the whole flow and scans for it.
 7. **The math module,** and assumptions. Started with a bet's chance of passing (`src/core/chance.ts`).
 8. **Components and named values;** an offer per GTM. Built 2026-12-06: each GTM page can set its own
@@ -274,7 +274,7 @@ file.
 9. **The canvas of real things and the portfolio table.** Started 2026-12-06 with the portfolio home:
    the app opens on one ranked list of decisions across every product (`src/core/decide.ts`: what each
    unblocks, how soon its bet ends) over the products table; each Inbox and the phone deck read the same
-   list; until a bet's first count, its row and board lead with the next decision. `tract status` and a
+   list; until a bet's first count, its row and board lead with the next decision. `cofork status` and a
    typed `get_portfolio` give the same list. The canvas of real things built 2026-12-06: a product
    opened on its pages, each shown as a picture taken with Playwright's
    Chromium when its snapshot is (`src/signal/shots.ts`, the `page_shots` table: a small JPEG, content
@@ -297,7 +297,7 @@ file.
 
 ## Not decided yet
 
-- How Tract is priced, and whether it's sold.
+- How Cofork is priced, and whether it's sold.
 - Where the studio's Postgres runs.
 - Whether the `.tract` file splits when it grows.
 - The per-server trust policy itself, beyond the read policy for catch-all connectors

@@ -63,7 +63,7 @@ const call = async <T,>(req: Promise<{ ok: boolean; status: number; json(): Prom
   const detail = (d.success ? d.data.detail : undefined) ?? "";
   if (res.status === 403 && d.success && d.data.code === "no_key") reloadForKey();
   // Kept for whoever opens the console; the screen shows the plain line.
-  if (detail) console.error(`Tract: ${detail}`);
+  if (detail) console.error(`Cofork: ${detail}`);
   throw new ApiError((d.success ? d.data.error : undefined) ?? `The server answered ${res.status}.`, (d.success ? d.data.code : undefined) ?? "unknown", detail);
 };
 

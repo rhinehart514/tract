@@ -1,6 +1,6 @@
 // Every word that goes out, kept in the .tract file: the hero, pricing, a page, the
 // changelog (published into a repo file, so going live is a commit you can read) and
-// posts and emails (delivered by the person: Tract never sends). A person writes and
+// posts and emails (delivered by the person: Cofork never sends). A person writes and
 // edits it; an agent only ever leaves a suggestion beside it. Approving binds to the
 // exact words and recipient. A fact the code doesn't back can never be approved past;
 // a word or length limit can, with a reason.
@@ -10,7 +10,7 @@
 // approval keeps what each value said, so a change to one asks for a fresh look.
 //
 // The yes takes three forms (docs/adr/0010): per piece, a template approved once after its sample,
-// or merging a pull request Tract opened through the person's own gh.
+// or merging a pull request Cofork opened through the person's own gh.
 //
 // Who it goes to never goes in git (docs/adr/0002, 0011): an email's recipient and a template's items
 // (their fill-ins, and each one's approval, hold and send) live in Postgres (./recipients.ts). The file
@@ -27,13 +27,13 @@ import type { WorkspaceStore } from "../core/store.ts";
 import { slugify } from "../core/text.ts";
 import type { Asset, AssetItem, AssetKind } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { boardsOf, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
+import { boardsOf, offerParts, readDoc, updateDoc, type Cofork } from "./files.ts";
 import { teammateName, teammateYes } from "./team.ts";
 import { openPullRequest, type GhRun, type PullRequestLook } from "./pullrequest.ts";
 import { NOBODY, peopleOf, setPeople, type Item, type People } from "./recipients.ts";
 import { adoptYeses, copyYeses, recordYes, type Yes } from "./yeses.ts";
 
-type Stored = Tract["assets"][string];
+type Stored = Cofork["assets"][string];
 
 // Where one product's copy lives: its .tract file and, for the people it goes to, the store.
 export type CopyPlace = { db: WorkspaceStore; product: string; file: string };
@@ -51,7 +51,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // The named values copy on each GTM can use, read from the file: the facts by id and the offer lines
 // ({price}, {promise}, {offer}, and each GTM's as {price.<gtm>}).
-export const valuesOf = (d: Tract): ((gtm: string | null | undefined) => NamedValue[]) => {
+export const valuesOf = (d: Cofork): ((gtm: string | null | undefined) => NamedValue[]) => {
   const { base, gtms } = offerParts(d);
   const src = { claims: d.facts.filter((f) => !f.kind || f.kind === "fact").map((f) => ({ id: f.id.toLowerCase(), text: f.says })), primaryPromise: base.promise, offer: base.offer, price: base.price, gtms };
   return (gtm) => namedValues(src, gtm);
@@ -98,7 +98,7 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
   const used = citedValues(`${a.title}\n${a.body}`, values);
   const current = (vid: string) => values.find((v) => v.id === vid)?.text ?? "";
   // An approval only counts for the words it was given to, and for what each value they name said then,
-  // and only when Tract recorded the yes: the file's hash alone can be written by anyone.
+  // and only when Cofork recorded the yes: the file's hash alone can be written by anyone.
   const written = a.approved && a.approved.hash === hash ? a.approved : null;
   const bound = written && yeses.get(id)?.has(written.hash) ? written : null;
   const outside = written && !bound ? { hash: written.hash, on: written.on } : null;
@@ -139,14 +139,14 @@ const toAsset = (id: string, a: Stored, values: NamedValue[], p: People = NOBODY
   };
 };
 
-const get = (d: Tract, id: string): Stored => {
+const get = (d: Cofork, id: string): Stored => {
   const a = d.assets[id];
   if (!a) throw new GtmError(`No copy called "${id}".`, 404, "no_asset");
   return a;
 };
 
 // One piece of copy, filled in with the values of its own GTM.
-const one = (d: Tract, people: Map<string, People>, id: string, yeses: Yeses): Asset => toAsset(id, get(d, id), valuesOf(d)(get(d, id).gtm), people.get(id), yeses);
+const one = (d: Cofork, people: Map<string, People>, id: string, yeses: Yeses): Asset => toAsset(id, get(d, id), valuesOf(d)(get(d, id).gtm), people.get(id), yeses);
 
 // ------------------------------------------------------------------ people out of the file
 
@@ -208,7 +208,7 @@ const adopt = async (c: CopyPlace): Promise<void> => {
 
 // The file and the people, read together, older files brought forward first.
 // The first read after recording began grandfathers the approvals the file already holds (./yeses.ts).
-const state = async (c: CopyPlace): Promise<{ doc: Tract; people: Map<string, People>; yeses: Yeses }> => {
+const state = async (c: CopyPlace): Promise<{ doc: Cofork; people: Map<string, People>; yeses: Yeses }> => {
   await adopt(c);
   const doc = readDoc(c.file);
   await adoptYeses(c.db, c.product, () => Object.entries(doc.assets).flatMap(([id, a]) => (a.approved ? [{ id, hash: a.approved.hash }] : [])));
@@ -236,7 +236,7 @@ export const checkTarget = (repo: string, file: string): string => {
   if (isAbsolute(f) || f.includes("\0")) throw new GtmError("Use a path inside the repo, like content/hero.md, not a full path.", 400, "bad_file");
   const rel = normalize(f);
   if (rel.startsWith("..") || rel.split(sep).includes("..")) throw new GtmError("That path leaves the repo. Use one inside it.", 400, "bad_file");
-  if (rel.split(sep)[0] === ".git" || rel.endsWith(".tract")) throw new GtmError("Tract won't write there. Pick a content file.", 400, "bad_file");
+  if (rel.split(sep)[0] === ".git" || rel.endsWith(".tract")) throw new GtmError("Cofork won't write there. Pick a content file.", 400, "bad_file");
   const target = join(repo, rel);
   // The deepest folder that already exists must still be inside the repo once links are followed.
   let probe = dirname(target);
@@ -310,7 +310,7 @@ export const saveAsset = async (c: CopyPlace, repo: string, id: string, patch: {
 };
 
 // The GTM a card is on. A branch starts as a copy of main's board, so a card on the open one is the open one's.
-const gtmOf = (doc: Tract, card: string | null | undefined): string => (card && !doc.board.nodes.some((n) => n.id === card) ? doc.pages.find((p) => p.board?.nodes.some((n) => n.id === card))?.id : undefined) ?? doc.page;
+const gtmOf = (doc: Cofork, card: string | null | undefined): string => (card && !doc.board.nodes.some((n) => n.id === card) ? doc.pages.find((p) => p.board?.nodes.some((n) => n.id === card))?.id : undefined) ?? doc.page;
 
 // Claude's version, beside yours. Creating new copy this way leaves it empty until you accept.
 export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { kind?: AssetKind; card?: string | null; gtm?: string; file?: string | null; to?: string | null; replies?: number[]; items?: ItemInput[]; title: string; body: string; why: string; by: string }): Promise<Asset> => {
@@ -347,7 +347,7 @@ export const suggestAsset = async (c: CopyPlace, repo: string, id: string, s: { 
   return one(d, people, id, yeses);
 };
 
-// Tract's own draft of new copy, words in place (not a suggestion): the "it shipped" replies drafted
+// Cofork's own draft of new copy, words in place (not a suggestion): the "it shipped" replies drafted
 // the moment a change merges (src/core/ship.ts). For a GTM page other than the open one, so what comes
 // back by its ref counts on that branch. Never over copy that exists: a draft never replaces words.
 export const draftAsset = async (c: CopyPlace, id: string, s: { kind: AssetKind; gtm: string; title: string; body: string; replies: number[]; items: ItemInput[] }): Promise<Asset> => {
@@ -517,7 +517,7 @@ export const fileText = (a: Pick<Asset, "id" | "shown">): string => {
 };
 
 // Writes the approved words to the asset's file in the repo. Only the approved text goes out.
-// A file that holds words Tract didn't write (your own CHANGELOG.md, or edits made there since)
+// A file that holds words Cofork didn't write (your own CHANGELOG.md, or edits made there since)
 // is never overwritten unless the person says to replace it.
 export const publishAsset = async (c: CopyPlace, repo: string, id: string, replace = false): Promise<Asset> => {
   const { doc, people, yeses } = await state(c);
@@ -529,7 +529,7 @@ export const publishAsset = async (c: CopyPlace, repo: string, id: string, repla
   const target = join(repo, rel);
   if (existsSync(target) && !replace) {
     const ours = now.published && now.published.file === rel && now.published.print === print(readFileSync(target, "utf8"));
-    if (!ours) throw new GtmError(`${rel} already has words Tract didn't write. Replace it with this copy, or publish to another file.`, 409, "file_changed");
+    if (!ours) throw new GtmError(`${rel} already has words Cofork didn't write. Replace it with this copy, or publish to another file.`, 409, "file_changed");
   }
   const text = fileText(now);
   mkdirSync(dirname(target), { recursive: true });
@@ -541,9 +541,9 @@ export const publishAsset = async (c: CopyPlace, repo: string, id: string, repla
   return one(d, people, id, yeses);
 };
 
-// Publish as a pull request (docs/adr/0010): Tract writes the file on a new branch and opens a pull
+// Publish as a pull request (docs/adr/0010): Cofork writes the file on a new branch and opens a pull
 // request through the person's own gh. Merging it is their yes for that file, so it needs no approval
-// here, but a fact the code doesn't back still stops it (`facts`). Tract never pushes to the default
+// here, but a fact the code doesn't back still stops it (`facts`). Cofork never pushes to the default
 // branch and never merges. The pull request's link is kept on the copy.
 export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: string, facts: string[], run?: GhRun): Promise<Asset> => {
   const { doc, people, yeses } = await state(c);
@@ -564,7 +564,7 @@ export const publishAsPullRequest = async (c: CopyPlace, repo: string, id: strin
       // A reopen after a closed one gets its own branch: the closed one's branch may still be on origin.
       branch: `tract/${id}-${now.reads.slice(0, 7)}${now.pr?.state === "closed" ? `-${Date.now().toString(36)}` : ""}`,
       title: `Copy: ${now.shown.title.trim() || now.kind} (${rel})`,
-      body: `Tract wrote ${name} to \`${rel}\`, from the copy \`${id}\` in the .tract file.\n\nMerging this is your yes for these words. Tract opened it through your own gh. It never merges and never pushes to the default branch.`,
+      body: `Cofork wrote ${name} to \`${rel}\`, from the copy \`${id}\` in the .tract file.\n\nMerging this is your yes for these words. Cofork opened it through your own gh. It never merges and never pushes to the default branch.`,
     },
     run,
   );

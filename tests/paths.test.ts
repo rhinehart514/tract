@@ -59,7 +59,7 @@ describe("the read", () => {
     expect(long?.seenIn).toEqual(["r1", "r2", "r3"]);
     expect(long?.paths[0]).toBe("begin_run → get_offer → get_assets → get_checks → suggest_asset → end_run");
     expect(long?.pave).toMatch(/merged step: let suggest_asset look up what get_offer and get_assets give it/);
-    expect(long?.check).toMatch(/^pnpm runs --compare runs\/<the latest>\.json: Tract calls per job fall by about 2/);
+    expect(long?.check).toMatch(/^pnpm runs --compare runs\/<the latest>\.json: Cofork calls per job fall by about 2/);
     expect(r.pick).toBe(long);
   });
 
@@ -144,7 +144,7 @@ describe("the read", () => {
     const r = desirePaths(runs, TOOLS);
     expect(r.candidates.map((c) => c.kind)).toEqual(["misfit", "long_way"]);
     expect(r.unused).toEqual(["draw_line", "get_channel", "get_checks", "suggest_asset"]);
-    expect(pathsLine(r)).toBe("Desire path this week: Agents called open_board with arguments it doesn't take 3 times in 2 runs, passing `card`. tract paths proposes how to pave it.");
+    expect(pathsLine(r)).toBe("Desire path this week: Agents called open_board with arguments it doesn't take 3 times in 2 runs, passing `card`. cofork paths proposes how to pave it.");
   });
 });
 

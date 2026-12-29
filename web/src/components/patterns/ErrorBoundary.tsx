@@ -19,7 +19,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Tract: a screen failed to draw", error, info.componentStack);
+    console.error("Cofork: a screen failed to draw", error, info.componentStack);
   }
 
   render() {

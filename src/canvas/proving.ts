@@ -1,13 +1,13 @@
 // Re-proving facts against the code. A fact only a README or doc backs is something the person
 // wrote, not something the code shows, and asking them to vouch for it one by one is work the code
 // can do. On register, on start and when the code changes, a small Haiku run reads the repo for the
-// line that makes each such fact true. Tract checks each answer itself (the phrase is in that code
+// line that makes each such fact true. Cofork checks each answer itself (the phrase is in that code
 // file) and proposes it as the fact's new proof; the person accepts them with one yes. When the
 // code says something narrower than the fact ("every kit gets a review" against checkout's "Night 1
 // only"), that becomes a decision with both passages shown: the one real judgment call. Facts no
 // code shows either way stay as they are, for the person to vouch for.
 //
-// It runs in the app's server or `tract facts prove`, never in the commit hook, which stays fast and
+// It runs in the app's server or `cofork facts prove`, never in the commit hook, which stays fast and
 // offline. It reruns only when the facts to prove changed, or the code moved and the last look is
 // older than RECHECK_MS, so a busy day of commits costs one small run, not one per commit.
 
@@ -39,7 +39,7 @@ export interface ProveResult {
   proven: string[];
   contradicted: string[];
   unproven: string[];
-  // Answers Tract wouldn't propose: a phrase not in the file, a doc as proof, a fact it wasn't asked about.
+  // Answers Cofork wouldn't propose: a phrase not in the file, a doc as proof, a fact it wasn't asked about.
   refused: string[];
   costUsd: number | null;
   // Why nothing ran: nothing to prove, already looked at this code, no Claude Code.

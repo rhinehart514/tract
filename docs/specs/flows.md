@@ -7,7 +7,7 @@ which only `src/env` uses (`gtm.flows`).
 ## Signals
 
 Filing one: `saw` with `event` (`Happening` in `src/protocol/types.ts`). Refused when `sort` doesn't match `SORT`, when it is one
-Tract has its own way in for (`isTracts`; say which: `result`, `numbers`, finding people), when a day hasn't happened, or
+Cofork has its own way in for (`isTracts`; say which: `result`, `numbers`, finding people), when a day hasn't happened, or
 when `says`, `who` or `key` holds an email address. The same `from` and `key` twice is one signal, read as the latest.
 
 `src/env/signals.ts`:
@@ -18,7 +18,7 @@ export interface Sig {
   at: Address;           // <space>/signal/<id>
   sort: string; name: string; says: string;
   words: string;         // their exact words, or ""
-  day: Day; recordedAt: string; // when Tract learned of it (UTC): what "since" compares
+  day: Day; recordedAt: string; // when Cofork learned of it (UTC): what "since" compares
   url: string | null; who: string | null; ref: string | null; about: Address | null;
   facts: Facts;          // the event's own, plus: sort, from, says, said (their words, when there are any), who, url, amount (money only)
   from: string; by: Who;
@@ -46,8 +46,8 @@ Acts (`FLOW_ACTS`, `src/env/flows.ts`):
 | act | on | input | needs |
 |---|---|---|---|
 | `draw` | a product or a signal (new), or a flow | `{ id?, name?, text }`; `id` lowercase-with-dashes, made from the name when left out; a new one needs a name | nothing. Refuses text `readFlow` can't read, with the line. Keeps the text as given |
-| `turn-on` | a flow | `{ text, a_day, spend, until }`, `text` the drawing as it stands (refused when it isn't, or when `troubles` has one that stops) | a signed yes every time (`ahead: false`). `shows` says `flowWords(readFlow(text))`, the limits, that Tract sends nothing, and what an agent that doesn't ask first may do. Never the Mermaid |
-| `turn-off` | a flow | none | nothing. Every live item stops, every wake is called off, agents Tract started are stopped |
+| `turn-on` | a flow | `{ text, a_day, spend, until }`, `text` the drawing as it stands (refused when it isn't, or when `troubles` has one that stops) | a signed yes every time (`ahead: false`). `shows` says `flowWords(readFlow(text))`, the limits, that Cofork sends nothing, and what an agent that doesn't ask first may do. Never the Mermaid |
+| `turn-off` | a flow | none | nothing. Every live item stops, every wake is called off, agents Cofork started are stopped |
 | `put-away` | a flow | none | nothing. Turns it off too; drawing it again brings it back |
 
 `readFlows(gtm, product)` gives each flow: its id, name, `text` (latest draw), its earlier texts, `on: { turn, text, a_day, spend, until, by, at } | null`,
@@ -78,9 +78,9 @@ instructions), what happened to it so far, the product's rules for words. People
 | `take` | none | nothing. One at a time, for an hour; taking it again renews it. Refused with who has it |
 | `hand-back` | `{ says, words?, url?, facts?, fits?, failed?, spent? }` | nothing. Only whoever has it. `fits` is required for a judging wake and has to be some of the rules asked about. A link in `words` to the product's own site gets the item's ref |
 | `let-go` | `{ why? }` | nothing. Only whoever has it. It's open again |
-| `go-on` | `{ item, step, words?, says, who?, url? }` | a signed yes every time. Tract asks it, when a box asks first or is a `yes`; `check` refuses one that isn't exactly what's waiting |
+| `go-on` | `{ item, step, words?, says, who?, url? }` | a signed yes every time. Cofork asks it, when a box asks first or is a `yes`; `check` refuses one that isn't exactly what's waiting |
 
-A person (not an agent) may hand back other words while it `asks`: Tract takes its own ask back and asks again over the new words.
+A person (not an agent) may hand back other words while it `asks`: Cofork takes its own ask back and asks again over the new words.
 A no stops the item: "You said no."
 
 ## From yes to money
@@ -90,7 +90,7 @@ A no stops the item: "You said no."
 - A flow's and a step's `paid`, `replied` and `amount` are read from results by ref, so ones that land after the end count. Someone who pays has answered: a wait ends, and a box that doesn't ask about money treats them as replied.
 - Every screen reads the same thing: home, the flow's canvas and the map take what's to post from kind `waiting` (state `post`; links `in` to the flow and `step`), say `posted` or `not-posted` on it, and say `heard` on the step.
 - A goal box has `goal:<box>` and `goal-as:<box>` (`money`, `paying`, `replies`, `reached`).
-- Tract's own run on anything about a person, or in anybody's words (every event and find), has `look` and `say` only. A number that broke, or a result with nobody on it, keeps web, repo and connected tools, until an event or a find is tied to it: from then it's about somebody.
+- Cofork's own run on anything about a person, or in anybody's words (every event and find), has `look` and `say` only. A number that broke, or a result with nobody on it, keeps web, repo and connected tools, until an event or a find is tied to it: from then it's about somebody.
 
 ## The engine
 
@@ -101,7 +101,7 @@ making its wake in the same transaction. Nothing slow happens inside a transacti
 on the oldest open wake, with an instruction that starts with a mark like `[tract:goal]`'s and may only say `hand-back`, `let-go`, `draft`, `idea`, `evidence`.
 A run that ends without handing back lets go of it, and after two of those the item stops and says so. A pass runs when the store changes (at most every 2 seconds) and every minute.
 A signal older than its sort's `fresh` days isn't taken in. Under `a_day`, what cost the sender money goes first, then words, then clicks.
-Tract's runner never takes a "when I say" box, and runs one agent per product at a time. A box that's up to them takes its likeliest way once they're heard from; a visit alone doesn't end a wait early.
+Cofork's runner never takes a "when I say" box, and runs one agent per product at a time. A box that's up to them takes its likeliest way once they're heard from; a visit alone doesn't end a wait early.
 Only what came back can set a result's facts (`paid`, `amount`, `replied` and the like): a hand-back can't, and an event can't set `paid`. A run lost to a restart costs its full cap and isn't one of the two tries.
 A wake turned off by a process that runs no agents is stopped by the next pass of the one that does. A redrawn flow turned on again carries its live items over; one whose box is gone stops. Past `until` or out of money, nothing new
 starts (an item holds before its next agent box, so a new turn-on carries it on), what waits on a person still can be answered, and the flow says it has ended.

@@ -25,7 +25,7 @@ What "done" means for the app as an environment for building and growing busines
 - `src/core/workask.ts`: what an agent is told when somebody points at things and says something.
 - `src/env/workspaces.ts`, `workstore.ts`: the kinds `workspace` and `surface`, and their acts.
 - `src/env/runs.ts`: handing work to an agent and steering it.
-- `src/env/capabilities.ts`: finding, connecting and using what Tract doesn't have.
+- `src/env/capabilities.ts`: finding, connecting and using what Cofork doesn't have.
 - `web/src/work/`: the app. `types.ts` is what a surface is given; `surfaces/` has one file for each kind.
 
 ## The screen

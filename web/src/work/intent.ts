@@ -73,7 +73,7 @@ export const verbIn = (text: string): Verbed | null => {
 };
 
 export type Choice =
-  // Done here and now, by Tract itself.
+  // Done here and now, by Cofork itself.
   | Do
   | { is: "agent"; words: string }
   | { is: "verb"; verb: VerbId; words: string; to?: Shows }
@@ -97,7 +97,7 @@ export interface Command {
 export interface Context {
   // How many things are picked.
   picked: number;
-  // Acts Tract has: anything else isn't offered.
+  // Acts Cofork has: anything else isn't offered.
   acts: { id: string; label: string }[];
   commands: Command[];
   // What's on screen, for what can be done to it at once.

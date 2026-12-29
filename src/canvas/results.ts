@@ -2,7 +2,7 @@
 // (Stripe, Vercel, PostHog, Gmail…), finds what came back for each piece of copy by its ref since
 // the last pull, and stores it with record_outcome. Read-only: it can't send, approve or change
 // copy. When a kind of result needs a tool that isn't granted, it says which one to grant.
-// `tract results pull`, the app's route and the daily schedule (src/canvas/schedule.ts) start it,
+// `cofork results pull`, the app's route and the daily schedule (src/canvas/schedule.ts) start it,
 // always through pullNow there, which holds each product to its daily spend ceiling.
 
 import { localDay } from "../core/dates.ts";
@@ -123,7 +123,7 @@ export const resultsPrompt = async (gtm: Gtm, product: string, since: string, op
     "Each piece of copy that went out carries its ref on every link as ?ref=<ref>; a Stripe Payment Link also carries it as client_reference_id=<ref>.",
     lines.length ? `The refs:\n${lines.join("\n")}` : "No copy has gone out yet: say so in your note and record nothing.",
     `You can read: ${open.map((c) => c.label).join(", ")}. Only their read tools work; anything else is refused.`,
-    `Payments (Stripe): completed Checkout Sessions created since ${since} whose client_reference_id is one of the refs. For each, call record_outcome with kind "payment", value the amount paid in major units (amount_total / 100), currency, observed_at the day it completed, source "Stripe", source_ref the Checkout Session id, and who: { email: the session's customer_details.email } so Tract ties the payment to that person on this machine (it stays in Tract's local store, never in a file). Cancellations (Stripe): subscriptions from those sessions canceled since ${since}: kind "cancel", value 1, the ref its Checkout Session carried, source_ref the subscription id, and who the same way.`,
+    `Payments (Stripe): completed Checkout Sessions created since ${since} whose client_reference_id is one of the refs. For each, call record_outcome with kind "payment", value the amount paid in major units (amount_total / 100), currency, observed_at the day it completed, source "Stripe", source_ref the Checkout Session id, and who: { email: the session's customer_details.email } so Cofork ties the payment to that person on this machine (it stays in Cofork's local store, never in a file). Cancellations (Stripe): subscriptions from those sessions canceled since ${since}: kind "cancel", value 1, the ref its Checkout Session carried, source_ref the subscription id, and who the same way.`,
     ...posthogLines(open, since, today, b),
     `Visits and sign-ups (Vercel, PostHog or another analytics tool): count pageviews (kind "visit") or sign-up events (kind "signup") whose URL had ref=<ref>, per ref and per whole day up to yesterday. Call record_outcome once per ref and day with value the count, observed_at that day, source the tool's name, source_ref "<tool>:<kind>:<ref>:<day>".`,
     "Replies (Gmail): replies received in the thread of an email that went out. Call record_outcome with kind \"reply\", value 1, source \"Gmail\", source_ref the reply's message id. Never record a name, an address or the message's words.",
@@ -139,11 +139,11 @@ export const pullResults = async (gtm: Gtm, runner: AgentRunner | null, product:
   const since = last ? isoDay(Date.parse(`${last.at.slice(0, 10)}T12:00:00Z`) - DAY) : isoDay(Date.parse(`${today}T12:00:00Z`) - 30 * DAY);
   const want = await wantedKinds(gtm, product);
   const done = async (r: Omit<PullResult, "pull" | "since">, store = true): Promise<PullResult> => ({ ...r, since, pull: store ? await gtm.outcomes.pulled(product, { recorded: r.recorded, note: r.note, missing: r.missing, costUsd: r.costUsd, ok: r.ok }) : null });
-  if (!runner || !doing(runner, "results")) return done({ ok: false, recorded: 0, note: "Pulling results needs Claude Code on this computer. Or record one by hand: tract outcomes add.", missing: [], costUsd: null, calls: [] }, false);
+  if (!runner || !doing(runner, "results")) return done({ ok: false, recorded: 0, note: "Pulling results needs Claude Code on this computer. Or record one by hand: cofork outcomes add.", missing: [], costUsd: null, calls: [] }, false);
   const open = await gtm.connectors.granted(product, repo);
   const missing = missingFor(product, want, open);
   if (!open.length)
-    return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Tract's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
+    return done({ ok: false, recorded: 0, note: `No tools are granted for ${product}, so there's nothing to read results from. ${missing[0] ?? "Grant a tool like Stripe, Vercel or PostHog"} in Cofork's settings, then pull again.`, missing: missing.length ? missing : [`Grant Stripe, Vercel or PostHog for ${product}`], costUsd: null, calls: [] }, false);
   const before = (await gtm.outcomes.list(product)).length;
   const run = await runner.collect(await resultsPrompt(gtm, product, since, open, today), repo, open, o.budgetUsd, product);
   // Money waits for the person, unless what Stripe itself answered just now shows it.

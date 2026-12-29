@@ -127,7 +127,7 @@ describe("a yes is a person's, once, to exactly what they read", () => {
   it("says so when what was read has changed since", async () => {
     expect((await one(agent, { is: "want", act: "work", on: P, read: "old", input: { ask: "x" } })).was).toBe("stale");
   });
-  it("covers what Tract already had waiting", async () => {
+  it("covers what Cofork already had waiting", async () => {
     await gtm.truth.propose(P, "rule", { scope: "global", kind: "note", value: "Say the price first." }, "People ask for it", "Codex");
     const seen = await env.look({ at: P, kind: "waiting", text: "price first" }, person);
     const t = seen.groups[0]?.things.find((x) => x.waits);

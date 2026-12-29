@@ -1,9 +1,9 @@
 # Product map
 
 Since adr 0023 the sections below are fields on main, not destinations or loops. They stay as a map of
-the domain for exploration. What Tract is now is in [intent.md](./intent.md).
+the domain for exploration. What Cofork is now is in [intent.md](./intent.md).
 
-Tract is organized around the whole lifecycle of growing a business, not around marketing departments.
+Cofork is organized around the whole lifecycle of growing a business, not around marketing departments.
 Each section is a distinct kind of work. All of them sit in one connected environment.
 
 The sections are **exploration boundaries, not navigation**. They divide the domain so each part can be
@@ -43,7 +43,7 @@ Each name stands for a much larger area than it suggests.
 ## Horizontal, not sections
 
 These capabilities exist everywhere and never get their own destination. Giving them one would turn
-Tract into software for managing Tract.
+Cofork into software for managing Cofork.
 
 | Capability | Why it's everywhere |
 |---|---|
@@ -64,7 +64,7 @@ One possible user-facing shape, if the sections consolidate hard. It's a startin
 not a decision.
 
 ```
-Tract
+Cofork
 ├── Portfolio
 ├── Product
 │   ├── Overview
@@ -102,7 +102,7 @@ flowchart TD
 
 ## Above any one product
 
-With many products, Tract has to understand things that belong to none of them alone.
+With many products, Cofork has to understand things that belong to none of them alone.
 
 | Portfolio capability | Value |
 |---|---|
@@ -120,16 +120,16 @@ Present reality, so explorations start from what exists.
 
 | Section | What exists |
 |---|---|
-| Overview | The home (`web/src/now/`, `src/core/record.ts`), the ranked decisions at `#/waiting` (`src/core/decide.ts`), the gate, the morning list, `tract status` |
+| Overview | The home (`web/src/now/`, `src/core/record.ts`), the ranked decisions at `#/waiting` (`src/core/decide.ts`), the gate, the morning list, `cofork status` |
 | Research | Signals, people and companies, page snapshots kept as evidence with what changed between them, rivals' changes (`src/signal`) |
 | Strategy | One promise, audiences, offer, bet with test and stop rule, rules (`src/truth`, `src/core/bet.ts`) |
 | Distribution | Surfaces and channels in the `.tract` file, the distribution index (`src/core/distribution.ts`, `src/core/channels.ts`) |
 | Creative | Copy with checks, suggestions, publishing to the repo |
 | Revenue | Gmail drafts, results by ref (ADR 0005). No pipeline |
-| Customers | Relationships derived on read: asked, told, tried, paid, left, quiet (`src/core/relationships.ts`, `tract people`) |
-| Experiments | The bet, forks and `tract branches` (ADR 0008). No per-piece tests |
+| Customers | Relationships derived on read: asked, told, tried, paid, left, quiet (`src/core/relationships.ts`, `cofork people`) |
+| Experiments | The bet, forks and `cofork branches` (ADR 0008). No per-piece tests |
 | Performance | Readings, bet pace and its chance of passing (`src/core/chance.ts`) |
-| Portfolio | `tract status`, the shared you file (`src/truth/portfolio.ts`) |
+| Portfolio | `cofork status`, the shared you file (`src/truth/portfolio.ts`) |
 
 Horizontal capabilities that exist: agents over MCP, runs with keep or undo, history and checkpoints,
 facts checked against code, read-only connectors, the activity feed, and signals, flows and wakes (ADR 0042).
@@ -140,14 +140,14 @@ Each section is explored on its own, then all of them are reconciled into one pr
 
 | Order | Exploration | What it decides | Status |
 |---|---|---|---|
-| 1 | Research | What Tract knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
+| 1 | Research | What Cofork knows | Explored, calls open: [research.md](./explorations/research.md), [research-opportunity.md](./explorations/research-opportunity.md) |
 | | Research: how buyers work | Where to enter, who matters, what to ask next | Built without a screen: [adr 0031](./adr/0031-how-buyers-work.md), [research](./explorations/buyer-workflows.md) |
 | | What the product becomes | What to build and sell at all | Built without a screen: [adr 0032](./adr/0032-what-the-product-becomes.md) |
-| 2 | Strategy | How Tract reasons | First pass: [strategy.md](./explorations/strategy.md) |
-| 3 | Distribution | How Tract reaches markets | First pass: [distribution.md](./explorations/distribution.md) |
-| 4 | Creative | What Tract produces | First pass: [creative.md](./explorations/creative.md) |
-| 5 | Customers and Revenue | How Tract creates and keeps commercial value | First pass: [revenue-and-customers.md](./explorations/revenue-and-customers.md) |
-| 6 | Experiments and Performance | How Tract learns | First pass: [experiments-and-performance.md](./explorations/experiments-and-performance.md) |
+| 2 | Strategy | How Cofork reasons | First pass: [strategy.md](./explorations/strategy.md) |
+| 3 | Distribution | How Cofork reaches markets | First pass: [distribution.md](./explorations/distribution.md) |
+| 4 | Creative | What Cofork produces | First pass: [creative.md](./explorations/creative.md) |
+| 5 | Customers and Revenue | How Cofork creates and keeps commercial value | First pass: [revenue-and-customers.md](./explorations/revenue-and-customers.md) |
+| 6 | Experiments and Performance | How Cofork learns | First pass: [experiments-and-performance.md](./explorations/experiments-and-performance.md) |
 | 7 | Portfolio and Overview | How everything compounds | First pass: [portfolio-and-overview.md](./explorations/portfolio-and-overview.md) |
 | 8 | Unified experience | How it all feels like one product | Explored in depth: [experience.md](./explorations/experience.md), [ux/](./explorations/ux/README.md) |
 | | Across all of them | Primitives, horizontal capabilities, business, synthesis | [primitives-and-capabilities.md](./explorations/primitives-and-capabilities.md), [business.md](./explorations/business.md), [synthesis.md](./explorations/synthesis.md) |

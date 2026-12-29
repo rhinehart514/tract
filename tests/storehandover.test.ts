@@ -1,4 +1,4 @@
-// Only a host's start migrates, and `tract mcp`'s front keeps a host alive for a whole session. So a
+// Only a host's start migrates, and `cofork mcp`'s front keeps a host alive for a whole session. So a
 // host started by older code, knowing fewer migrations, is asked to hand over when newer code
 // connects, and the next host (this code) migrates. Here the "older host" is a stand-in that answers
 // `info` with an old schema and closes when asked to stop.

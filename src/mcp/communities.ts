@@ -25,7 +25,7 @@ export const registerCommunityTools = (server: McpServer, gtm: Gtm, who: (agent:
     "get_communities",
     {
       title: "Get communities' rules and pauses",
-      description: `What a first touch into a community is checked against. rules: each community's self-promotion rule, quoted with the day it was read (from Tract's index, or recorded with record_community_rule). paused: communities this product can't send a first touch into until the person resumes them, because a post was removed, flagged, or someone asked "is this a bot?". cap: first touches per community per day. A first touch is a reply to someone nobody has told anything yet: their words or a pointer to them, and one question, with no link, pitch or ref.`,
+      description: `What a first touch into a community is checked against. rules: each community's self-promotion rule, quoted with the day it was read (from Cofork's index, or recorded with record_community_rule). paused: communities this product can't send a first touch into until the person resumes them, because a post was removed, flagged, or someone asked "is this a bot?". cap: first touches per community per day. A first touch is a reply to someone nobody has told anything yet: their words or a pointer to them, and one question, with no link, pitch or ref.`,
       inputSchema: z.object({ product: z.string() }),
       outputSchema: GetOut,
     },

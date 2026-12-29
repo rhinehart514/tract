@@ -1,4 +1,4 @@
-// The first two minutes in the terminal: `tract` and `tract --help` lead with the few commands a person needs,
+// The first two minutes in the terminal: `cofork` and `cofork --help` lead with the few commands a person needs,
 // a mistyped command names the closest real one, an awkward start ends in a plain fix, and what a start
 // changed is said in one place. (The whole start, in a real install, is scripts/stranger-install.ts.)
 
@@ -12,7 +12,7 @@ import { closestCommand, COMMANDS, FIRST, helpText } from "../src/core/help.ts";
 import { withoutHarness } from "../src/core/guardrails.ts";
 import { changedLines, digestChange, foundLines, nextStep, plainError, preflight, repoChanges, snapshotRepo } from "../src/start-output.ts";
 
-const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url));
 const tract = (...args: string[]) => {
   const r = spawnSync(process.execPath, [BIN, ...args], { env: { ...withoutHarness(process.env), TRACT_LAUNCHCTL: "off" }, encoding: "utf8", timeout: 30_000 });
   return { code: r.status, out: r.stdout, err: r.stderr };
@@ -21,7 +21,7 @@ const tract = (...args: string[]) => {
 describe("help", () => {
   it("leads with the handful of commands, then groups the rest, for --help", () => {
     const text = helpText();
-    expect(text.indexOf("tract start")).toBeLessThan(text.indexOf("Facts and checks"));
+    expect(text.indexOf("cofork start")).toBeLessThan(text.indexOf("Facts and checks"));
     for (const c of FIRST) expect(text).toContain(c.use);
     expect(tract("--help").out).toBe(`${text}\n`);
   });
@@ -33,8 +33,8 @@ describe("help", () => {
   it("says what a command does for --help, without running it", () => {
     const r = tract("start", "--help");
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/^tract start\n {2}In a product's repo/);
-    expect(r.out).not.toContain("tract doctor");
+    expect(r.out).toMatch(/^cofork start\n {2}In a product's repo/);
+    expect(r.out).not.toContain("cofork doctor");
   });
   it("names the closest real command for a typo, and nothing for nonsense", () => {
     expect(closestCommand("statrt")).toBe("start");
@@ -42,7 +42,7 @@ describe("help", () => {
     expect(closestCommand("xyzzyplugh")).toBeNull();
     const r = tract("statrt");
     expect(r.code).toBe(1);
-    expect(r.err).toContain("Did you mean `tract start`?");
+    expect(r.err).toContain("Did you mean `cofork start`?");
   });
 });
 
@@ -74,7 +74,7 @@ describe("an awkward start ends in a plain fix", () => {
   });
   it("ends an error nobody planned for as a sentence, not a stack", () => {
     expect(plainError(Object.assign(new Error("EACCES: permission denied, open '/r/.mcp.json'"), { code: "EACCES", path: "/r/.mcp.json" }))).toMatch(/couldn't write \/r\/\.mcp\.json: permission denied.*chmod u\+w/);
-    expect(plainError(new Error("boom\n    at x (y.ts:1)"))).toMatch(/^boom\nThat one is Tract's bug.*TRACT_DEBUG=1/);
+    expect(plainError(new Error("boom\n    at x (y.ts:1)"))).toMatch(/^boom\nThat one is Cofork's bug.*TRACT_DEBUG=1/);
   });
 });
 
@@ -99,10 +99,10 @@ describe("what a start says", () => {
     // Every fact confirmed already: a second run never asks for them again.
     expect(nextStep({ drafted: true, facts: { all: 5, waiting: 0 }, claude: true, codex: null, repoMcp: true })[0]).not.toMatch(/confirm/);
     expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: true, repoMcp: true }).join("\n")).toMatch(/into Codex.*get_checks with started: true/s);
-    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: false, repoMcp: true })[0]).toMatch(/tract setup.*Codex/);
-    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: null, repoMcp: true })).toEqual(["Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:", "  /mcp__tract__start"]);
-    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: null, repoMcp: false })[0]).toContain("run `tract setup`");
-    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: true, codex: null, repoMcp: true })).toEqual(["Next: open Claude Code in this folder and paste:", "  /mcp__tract__start"]);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: false, repoMcp: true })[0]).toMatch(/cofork setup.*Codex/);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: null, repoMcp: true })).toEqual(["Next: install Claude Code (claude.com/claude-code), open it in this folder and paste:", "  /mcp__cofork__start"]);
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: null, repoMcp: false })[0]).toContain("run `cofork setup`");
+    expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: true, codex: null, repoMcp: true })).toEqual(["Next: open Claude Code in this folder and paste:", "  /mcp__cofork__start"]);
     expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, drafting: true, claude: true, codex: null, repoMcp: true })[0]).toMatch(/still drafting/);
     expect(digestChange("! Couldn't turn on the morning digest: x")).toEqual({ change: null, warning: "! Couldn't turn on the morning digest: x" });
   });
@@ -137,6 +137,6 @@ describe("a start that can't go on says why before it writes", () => {
     mkdirSync(sub);
     writeFileSync(join(sub, "package.json"), "{}\n");
     const note = preflight(sub).notes.join(" ");
-    expect(note).toMatch(/inside the git repo at .*Run tract start from .*Don't run git init here/);
+    expect(note).toMatch(/inside the git repo at .*Run cofork start from .*Don't run git init here/);
   });
 });

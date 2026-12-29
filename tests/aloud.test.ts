@@ -1,4 +1,4 @@
-// Tract with no screen: any answer in words (src/protocol/words.ts), words made to be heard, and a
+// Cofork with no screen: any answer in words (src/protocol/words.ts), words made to be heard, and a
 // conversation over look and say (src/protocol/aloud.ts). The kinds here are made up on purpose:
 // nothing below may need to know one.
 
@@ -128,7 +128,7 @@ describe("words to say out loud", () => {
     expect(say("Delete the page [prices]")).toBe("Delete the page prices.");
   });
   it("leaves nothing for a voice to trip on", () => {
-    const words = say("- **Done** ✓ 😀\n• what_happened | [x] `tract look`");
+    const words = say("- **Done** ✓ 😀\n• what_happened | [x] `cofork look`");
     expect(words).not.toMatch(/[*•|`_[\]✓😀]/u);
   });
 });
@@ -163,7 +163,7 @@ it("reads a plan's code, and the word its block is marked with", () => {
 });
 
 const PHRASES: Record<Exclude<Intent["is"], "go" | "ask" | "unclear">, string[]> = {
-  happened: ["What happened?", "what's happened", "What's new", "what changed", "Catch me up.", "any news?", "Give me the news", "what did I miss", "how are things", "Hey Tract, what's going on", "bring me up to speed", "status", "what happened this week"],
+  happened: ["What happened?", "what's happened", "What's new", "what changed", "Catch me up.", "any news?", "Give me the news", "what did I miss", "how are things", "Hey Cofork, what's going on", "bring me up to speed", "status", "what happened this week"],
   why: ["Why?", "why did it fall", "How come", "how come it dropped", "What caused that?", "what's the reason", "Explain that", "what's behind that", "can you explain why", "and why is that", "what makes you say that"],
   more: ["More", "tell me more", "Tell me more about it", "more detail please", "give me the details", "the numbers", "go deeper", "elaborate", "say more", "can you tell me more", "a bit more"],
   next: ["Next", "next one", "the next one please", "Skip it", "move on", "keep going", "what's next?", "go on", "continue", "what else", "okay, next"],
@@ -182,7 +182,7 @@ describe("what somebody meant", () => {
     expect(phrases.map((p) => [p, plainWords(p).is])).toEqual(phrases.map((p) => [p, is]));
   });
   it("asks someone, in the words that were used", () => {
-    const asks = ["ask someone to check the Prices page", "Ask an agent to check the Prices page.", "can someone check the Prices page?", "I want somebody to check the Prices page", "get Claude to check the Prices page", "Please have an agent check the Prices page", "could you ask someone to check the Prices page", "someone should check the Prices page", "tell Codex to check the Prices page", "Hey Tract, ask somebody to check the Prices page"];
+    const asks = ["ask someone to check the Prices page", "Ask an agent to check the Prices page.", "can someone check the Prices page?", "I want somebody to check the Prices page", "get Claude to check the Prices page", "Please have an agent check the Prices page", "could you ask someone to check the Prices page", "someone should check the Prices page", "tell Codex to check the Prices page", "Hey Cofork, ask somebody to check the Prices page"];
     expect(asks.map((a) => plainWords(a))).toEqual(asks.map(() => ({ is: "ask", for: "Check the Prices page" })));
   });
   it("goes where it's told", () => {
@@ -196,7 +196,7 @@ describe("what somebody meant", () => {
   it.each(["no problem", "no wait", "yeah no", "no idea", "not sure", "know", "nobody", "no?", "no yes"])("never hears a no in “%s”", (heard) => expect(isNo(heard)).toBe(false));
 });
 
-// A small server of made-up kinds: what a client meets when it isn't Tract's.
+// A small server of made-up kinds: what a client meets when it isn't Cofork's.
 const relight = plan("Relight the hall lantern\n\nUse the long match:\n```\nstrike(match);\n```");
 const world = () => {
   const said: Statement[] = [];
@@ -374,12 +374,12 @@ describe("a conversation with no screen", () => {
     expect(w.said).toMatchObject([{ is: "want", act: "tend", space: "acme", on: "acme/lantern/hall", input: { words: "Trim the wicks" } }]);
     expect(await talk(c, "yes", "yes")).toBe("Lit.");
   });
-  it("says so when it can't reach Tract, and doesn't guess what became of an answer", async () => {
+  it("says so when it can't reach Cofork, and doesn't guess what became of an answer", async () => {
     const w = world();
     const c = converse(w.client, { answers: true, now });
     await talk(c, "go to acme", "what's waiting", "read it all", "yes");
     w.breakIt(new Error("fetch failed"));
-    expect(await talk(c, "yes")).toMatch(/lost touch with Tract before it told me/);
+    expect(await talk(c, "yes")).toMatch(/lost touch with Cofork before it told me/);
     expect(await talk(c, "what happened")).toMatch(/^That didn't work/);
     w.breakIt(null);
     expect(await talk(c, "what happened")).toMatch(/^Acme/);

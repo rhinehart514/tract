@@ -12,7 +12,7 @@ export const FRAME = "/frame/made";
 export interface LockedProps {
   html: string;
   title: string;
-  // Its own look (a landing page) in place of Tract's.
+  // Its own look (a landing page) in place of Cofork's.
   bare?: boolean;
   // Answers tools/call. Left out, the page can call nothing.
   tool?: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -126,7 +126,7 @@ export function Locked({ html, title, bare = false, tool, data, point = false, p
         const now = latest.current;
         reply({
           protocolVersion: typeof p.protocolVersion === "string" ? p.protocolVersion.slice(0, 20) : "2026-01-26",
-          hostInfo: { name: "Tract", version: "1" },
+          hostInfo: { name: "Cofork", version: "1" },
           hostCapabilities: { serverTools: {}, logging: {} },
           hostContext: {
             theme: "light",
@@ -137,7 +137,7 @@ export function Locked({ html, title, bare = false, tool, data, point = false, p
             locale: navigator.language,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             platform: "web",
-            userAgent: "tract",
+            userAgent: "cofork",
             deviceCapabilities: { touch: matchMedia("(pointer: coarse)").matches, hover: matchMedia("(hover: hover)").matches },
             toolInfo: { tool: { name: "surface", inputSchema: { type: "object" } } },
           },
@@ -164,7 +164,7 @@ export function Locked({ html, title, bare = false, tool, data, point = false, p
         if (!latest.current.point) return;
         if (p.done === true) latest.current.onPointDone?.();
         else if (typeof p.part === "string" && typeof p.name === "string") latest.current.onPointed?.(p.part.slice(0, 400), p.name.slice(0, 80), p.more === true);
-      } else no("Tract doesn't do that.", -32_601);
+      } else no("Cofork doesn't do that.", -32_601);
     };
     window.addEventListener("message", hear);
     // A page stuck in a loop can't answer. A hidden tab's timers crawl, so it isn't judged by them.

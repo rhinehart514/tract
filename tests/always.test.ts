@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { alwaysPlist, alwaysUnit, keepAwake, waitTurn } from "../src/always.ts";
 
 afterEach(() => vi.unstubAllEnvs());
-const at = { bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node", env: { PATH: "/opt/homebrew/bin:/usr/bin", TRACT_STORE: "/tmp/a & b", TRACT_REDDIT_SECRET: "hush" } };
+const at = { bin: "/opt/tract/bin/cofork.mjs", node: "/usr/local/bin/node", env: { PATH: "/opt/homebrew/bin:/usr/bin", TRACT_STORE: "/tmp/a & b", TRACT_REDDIT_SECRET: "hush" } };
 
 describe("staying on", () => {
   it("a Mac starts it at sign-in and again when it stops, with the person's programs and no secret", () => {
@@ -21,12 +21,12 @@ describe("staying on", () => {
   });
   it("Linux does the same through systemd", () => {
     const u = alwaysUnit(at);
-    expect(u).toContain('ExecStart="/usr/local/bin/node" "/opt/tract/bin/tract.mjs" "open" "--no-open" "--stay"');
+    expect(u).toContain('ExecStart="/usr/local/bin/node" "/opt/tract/bin/cofork.mjs" "open" "--no-open" "--stay"');
     expect(u).toContain("Restart=always");
     expect(u).toContain('Environment="TRACT_STORE=/tmp/a & b"');
     expect(u).not.toContain("hush");
   });
-  it("waits while another Tract has the port, and goes ahead once it's gone", async () => {
+  it("waits while another Cofork has the port, and goes ahead once it's gone", async () => {
     const other = createServer((_, r) => r.writeHead(403, { "content-type": "application/json" }).end('{"code":"no_key"}'));
     await new Promise<void>((r) => other.listen(0, "127.0.0.1", r));
     const port = (other.address() as { port: number }).port;

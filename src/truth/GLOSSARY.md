@@ -32,7 +32,7 @@ A group of buyers an offer speaks to: a subject of kind audience. The offer's au
 _Avoid_: persona, segment, ICP
 
 **Claim**:
-A fact copy may state about the product, with an id and an anchor. One proven by code is checked automatically the first time Tract sees it; one only docs back waits for a person.
+A fact copy may state about the product, with an id and an anchor. One proven by code is checked automatically the first time Cofork sees it; one only docs back waits for a person.
 _Avoid_: copy, proof point
 
 **Claim kind**:
@@ -63,7 +63,7 @@ _Avoid_: content, collateral
 One post or email filled in for many items, each with its recipient and its own words (`{item.name}`). A person approves it once, after reading a sample of filled-in items (up to three: the first, the middle and the last) and a line saying what the yes touches and that sends can't be undone. Every item is still checked on its own, and any that fails comes back by itself. Only a person approves a template (docs/adr/0010).
 
 **Pull request** (publishing):
-The other way copy publishes into the repo: Tract writes the file on a new branch and opens a pull request through the person's own `gh`. Merging it is the person's yes for that file; Tract never merges and never pushes to the default branch. The pull request's link is kept on the copy.
+The other way copy publishes into the repo: Cofork writes the file on a new branch and opens a pull request through the person's own `gh`. Merging it is the person's yes for that file; Cofork never merges and never pushes to the default branch. The pull request's link is kept on the copy.
 
 **Suggestion** (on copy):
 An agent's words beside the copy, waiting for a person to accept or reject them. Stale when the copy changed after it was written.
@@ -101,7 +101,7 @@ A part of the architecture that isn't built, isn't connected, leads nowhere, or 
 What a person asks Claude to do, about a card, a piece of copy or the whole product. Claude answers with a change to the board, new copy to read, or a sentence. Asking the same thing twice while the first is on its way files it once.
 _Avoid_: prompt, task, job
 
-**Tract file**:
+**Cofork file**:
 The one file at a product repo's root that holds its whole go-to-market: offer, facts, bet, rules, the board and Claude's last changes to it, and the copy.
 _Avoid_: config, spec, gtm folder
 

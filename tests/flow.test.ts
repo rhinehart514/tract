@@ -278,7 +278,7 @@ describe("ready-made flows", () => {
     const f = same(text);
     expect(troubles(f)).toEqual([]);
     for (const b of f.boxes) {
-      // A starter may wait for a word only another starter says, and never say one that's Tract's own.
+      // A starter may wait for a word only another starter says, and never say one that's Cofork's own.
       if (b.kind === "signal") expect([...Object.keys(SORTS), ...STARTERS.flatMap((s) => announced(readFlow(s.text)))]).toContain(b.sort);
       // Only an agent that finds things out goes unseen.
       if (b.kind === "agent" && b.asks === false) expect(b.title).toBe("Finder");

@@ -1,6 +1,6 @@
 # What a capability says about itself
 
-A capability is anything Tract or a pack can do. Written once, it's in the app, the API, MCP and the CLI with no
+A capability is anything Cofork or a pack can do. Written once, it's in the app, the API, MCP and the CLI with no
 further work. That part is true today: acts in `src/env/acts.ts` and packs
 (`src/protocol/README.md`). What's missing is most of what an agent needs to choose well and a person needs to trust.
 
@@ -17,16 +17,16 @@ further work. That part is true today: acts in `src/env/acts.ts` and packs
 
 ## Proof, not a report
 
-`proves` names checks Tract runs itself once the maker says it's done. A few kinds, none of them code from the
+`proves` names checks Cofork runs itself once the maker says it's done. A few kinds, none of them code from the
 pack: an address answers; a page has these words; a test event arrives; a Stripe object exists and matches; a pull request is
-merged. An act is **done** when its maker says so and **proven** when Tract saw it. Both show. A goal counts the first and trusts
+merged. An act is **done** when its maker says so and **proven** when Cofork saw it. Both show. A goal counts the first and trusts
 the second.
 
 An act with no `proves` is still allowed. It says "nobody checked".
 
 ## Getting started
 
-Seven areas from the direction, as packs over what exists and not as code in Tract:
+Seven areas from the direction, as packs over what exists and not as code in Cofork:
 
 | Area | First pack |
 |---|---|
@@ -42,4 +42,4 @@ Seven areas from the direction, as packs over what exists and not as code in Tra
 
 1. An agent that has never seen a pack picks the right act and fills it from `~` alone, in a scored run.
 2. An act whose maker lied about finishing shows as not proven.
-3. Adding a pack puts its acts in the app, API, MCP and CLI with no change to Tract. *(True today.)*
+3. Adding a pack puts its acts in the app, API, MCP and CLI with no change to Cofork. *(True today.)*

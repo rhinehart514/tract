@@ -1,7 +1,7 @@
 // The agent interface. Agents read the offer, signals, alerts and copy; they
 // suggest copy and propose changes. They can never approve copy, override a
 // check, commit a rule, confirm a claim or send anything. Those exist only behind
-// a person's click in the app (docs/adr/0001), and Tract itself never sends.
+// a person's click in the app (docs/adr/0001), and Cofork itself never sends.
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -47,7 +47,7 @@ import { CHANNELS, SUBJECT_KINDS } from "../core/types.ts";
 
 // What every harness (Claude Code, Codex, Cursor, T3 Code) is told when it connects. Every connected
 // agent pays for it in context, so it says the protocol first and only what a tool's own words can't.
-const INSTRUCTIONS = `Tract holds what a product is, what was done to it, and what came of it. The .tract file in the repo is the product's own record. The person decides; Tract sends nothing.
+const INSTRUCTIONS = `Cofork holds what a product is, what was done to it, and what came of it. The .tract file in the repo is the product's own record. The person decides; Cofork sends nothing.
 
 look reads: leave \`at\` out for everything, or give a product or any address from an earlier answer; \`kind\` lists all of one kind (waiting, signal, flow, wake, person, check, card, copy, version, work, change, break, page, fact, lesson). Look before you start or repeat something. Whether work helped is worked out from numbers; nobody can write it.
 say records: \`did\` (finished, and not in git), \`saw\` (numbers, someone's exact words, or an \`event\`), \`think\` (your view), \`want\` (an act from \`can\`; most wait for the person's yes), \`unsay\`.
@@ -71,7 +71,7 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string } = {}): McpServer => {
   const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
-  const server = new McpServer({ name: "tract", version: `0.5.0+${buildLabel(build()).replace(/ /g, "-")}` }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "cofork", version: `0.5.0+${buildLabel(build()).replace(/ /g, "-")}` }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   // Tool calls run one at a time, in order (src/shared/serial.ts): an agent's parallel calls can't
   // overtake each other mid-write. Calls that wait on the outside world (links, opening the app) don't queue.
   const calls = serial();
@@ -130,7 +130,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       }
     };
   // Who's connected: the name its client sent, else the harness that started this process (its variables
-  // reach tract mcp too). Over stdio the SDK can hand a tool a server that never saw the client's name.
+  // reach cofork mcp too). Over stdio the SDK can hand a tool a server that never saw the client's name.
   const client = (): string => {
     const named = server.server.getClientVersion()?.name;
     if (named) return agentName(named);
@@ -164,7 +164,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   // The product a call means: the one named (by id or name, any case), else this repo's, else the only one.
   const resolveProduct = async (given?: string): Promise<string> => {
     const list = await gtm.truth.list();
-    const known = () => (list.length ? `Tract knows ${list.map((p) => `${p.id} (${p.name})`).join(", ")}.` : "Tract knows no product yet: start_product drafts this repo's .tract file.");
+    const known = () => (list.length ? `Cofork knows ${list.map((p) => `${p.id} (${p.name})`).join(", ")}.` : "Cofork knows no product yet: start_product drafts this repo's .tract file.");
     const g = given?.trim();
     if (g) {
       const hit = list.find((p) => p.id === g) ?? list.find((p) => p.id.toLowerCase() === g.toLowerCase() || p.name.toLowerCase() === g.toLowerCase());
@@ -174,7 +174,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     const here = await people.bound();
     if (here) return here;
     if (list.length === 1 && list[0]) return list[0].id;
-    throw new GtmError(`Name the product: this folder isn't one of Tract's repos. ${known()}`, 400, "no_product");
+    throw new GtmError(`Name the product: this folder isn't one of Cofork's repos. ${known()}`, 400, "no_product");
   };
   const run = (product: string, agent: string, inputs: string[], outputs: string[]) => gtm.logRun(product, agent, inputs, outputs);
   // Who's on the other end: an agent that names itself is that name; otherwise its client's ("Codex").
@@ -230,7 +230,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Start a product",
       description:
-        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then work until get_checks with started: true says the product is started (the first cards, a branch, landing claims the code doesn't back flagged), and tell the person to run `tract open`. A template README and landing copy aren't proof: read the code.",
+        "Write the .tract file for a repo that doesn't have one, drafted from what you read in its code: the product's name, one promise sentence a buyer would remember, who pays, what they get and what it costs, 1-3 audiences, and 3-6 claims. Each claim is a fact the product really does, with a source that points at the code: a path, path:line, or path#phrase where the phrase appears in that file. Every claim starts unconfirmed; a person confirms them in the app. Refuses a repo that already has a .tract file. Then work until get_checks with started: true says the product is started (the first cards, a branch, landing claims the code doesn't back flagged), and tell the person to run `cofork open`. A template README and landing copy aren't proof: read the code.",
       inputSchema: z.object({
         dir: z.string().optional().describe("The repo's full path. Defaults to the current directory."),
         name: z.string().min(1).max(80),
@@ -261,13 +261,13 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
         claims: o.claims.map((c) => ({ id: c.id, status: c.status })),
         // Tell the person: from now on a commit that makes a fact untrue stops.
         commitCheck: hook ? "Commits are now checked against the facts." : "Not a git repo, so commits aren't checked.",
-        next: `Main is written. It's started when get_checks with started: true says done: the first cards (propose_architecture), a branch from main (branch_from_main), the landing page's unbacked claims written in their cards' notes. Then the person opens it (tract open).`,
+        next: `Main is written. It's started when get_checks with started: true says done: the first cards (propose_architecture), a branch from main (branch_from_main), the landing page's unbacked claims written in their cards' notes. Then the person opens it (cofork open).`,
       });
     },
   );
 
-  // Slash commands in Claude Code: /mcp__tract__start, /mcp__tract__status, /mcp__tract__ship, /mcp__tract__think and /mcp__tract__product.
-  server.registerPrompt("start", { title: "Start Tract for this repo", description: "The goal and the checks that say it's done: main drafted from what the code does (not a template README or the landing page's claims), the first cards and a first branch. You pick the path; get_checks with started: true says what's missing." }, () => ({
+  // Slash commands in Claude Code: /mcp__cofork__start, /mcp__cofork__status, /mcp__cofork__ship, /mcp__cofork__think and /mcp__cofork__product.
+  server.registerPrompt("start", { title: "Start Cofork for this repo", description: "The goal and the checks that say it's done: main drafted from what the code does (not a template README or the landing page's claims), the first cards and a first branch. You pick the path; get_checks with started: true says what's missing." }, () => ({
     messages: [
       {
         role: "user" as const,
@@ -411,7 +411,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       try {
         return await addSignals(asked);
       } catch (e) {
-        // Retrying can't help: Tract reads the file for every signal, so none is saved until it reads again.
+        // Retrying can't help: Cofork reads the file for every signal, so none is saved until it reads again.
         if (e instanceof TruthError) throw new GtmError(`The product's .tract file doesn't read, so no signal can be saved yet: ${e.message}. Nothing was saved. It's the person's file: tell them what it says and stop retrying; add the same signals once it reads.`, 422, "truth_invalid");
         throw e;
       }
@@ -469,7 +469,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
       const runId = await runOf(a.product, agent, a.request_id);
       await gtm.activity.record(a.product, { page, who: agent, kind: "copy", said: `Suggested words for ${asset.title.trim() ? `“${asset.title.trim()}”` : `the ${ASSET_KIND_LABEL[asset.kind].toLowerCase()}`}`, cards: asset.card ? [asset.card] : [], run: runId });
       // What happens now, in words an agent repeats to the person: it waits on them, nothing went out.
-      const next = `Tell the person it waits for their yes: they accept or reject it in Tract (${boardLink(a.product)}). It isn't a saved draft that goes out on its own: nothing was published or sent, and once approved they post or send it themselves.`;
+      const next = `Tell the person it waits for their yes: they accept or reject it in Cofork (${boardLink(a.product)}). It isn't a saved draft that goes out on its own: nothing was published or sent, and once approved they post or send it themselves.`;
       return text({ next, suggested: asset, failing: (await gtm.assets.verdict(a.product, { id: asset.id, kind: asset.kind, card: asset.card, gtm: asset.gtm, items: asset.items, to: asset.to, title: asset.suggested?.title ?? "", body: asset.suggested?.body ?? "" })).checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.value}`) });
     },
   );
@@ -763,7 +763,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     {
       title: "Start a branch from main",
       description:
-        "Draft a branch from main: a new GTM that copies main's board and changes one thing, its buyer, its promise or its price (give exactly one), or tries a different version of the product (version, with the promise it makes, and its buyer and price if they change too), with one card of its own whose find says who to look for, in the buyer's own words. Main stays open and stays the product's offer. The branch has no prediction: the person writes it. Tract finds people for the new card right away; nothing is sent and no one is contacted.",
+        "Draft a branch from main: a new GTM that copies main's board and changes one thing, its buyer, its promise or its price (give exactly one), or tries a different version of the product (version, with the promise it makes, and its buyer and price if they change too), with one card of its own whose find says who to look for, in the buyer's own words. Main stays open and stays the product's offer. The branch has no prediction: the person writes it. Cofork finds people for the new card right away; nothing is sent and no one is contacted.",
       inputSchema: z.object({
         product: z.string(),
         name: z.string().min(1).max(60).describe("A short name a person would say: who or what it bets on, like \"Landlords\" or \"At $19\"."),

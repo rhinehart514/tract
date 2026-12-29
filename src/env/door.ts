@@ -16,14 +16,14 @@ export const createDoor = (env: Env, said: Said) => {
   const app = new Hono<{ Variables: { from: Speaker } }>();
   app.onError((e, c) => {
     if (e instanceof GtmError) return c.json({ code: e.code, says: e.message }, e.status as 400);
-    return c.json({ code: "internal", says: "Something went wrong in Tract. Try again.", detail: e.message.slice(0, 500) }, 500);
+    return c.json({ code: "internal", says: "Something went wrong in Cofork. Try again.", detail: e.message.slice(0, 500) }, 500);
   });
   app.use("*", cors({ origin: "*", allowMethods: ["GET", "POST"], allowHeaders: ["authorization", "content-type"], maxAge: 86_400 }));
-  app.get("/", (c) => c.json({ protocol: PROTOCOL, says: "Tract: what a product is, what was done to it and what came of it. POST look to read, POST say to add. Both need a key: Authorization: Bearer <key>. A person makes one with `tract key add <name>`.", verbs: ["look", "say"] }));
+  app.get("/", (c) => c.json({ protocol: PROTOCOL, says: "Cofork: what a product is, what was done to it and what came of it. POST look to read, POST say to add. Both need a key: Authorization: Bearer <key>. A person makes one with `cofork key add <name>`.", verbs: ["look", "say"] }));
   app.use("*", async (c, next) => {
     const token = /^Bearer (\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
     const from = await said.speaker(token);
-    if (!from) return c.json({ code: "no_key", says: token ? "This key isn't one of ours, or it has been ended." : "A key goes with every request: Authorization: Bearer <key>. A person makes one with `tract key add <name>`." }, 401);
+    if (!from) return c.json({ code: "no_key", says: token ? "This key isn't one of ours, or it has been ended." : "A key goes with every request: Authorization: Bearer <key>. A person makes one with `cofork key add <name>`." }, 401);
     c.set("from", from);
     if (Number(c.req.header("content-length") ?? 0) > MOST) return c.json({ code: "invalid", says: "That's too much at once: 2 MB at most." }, 413);
     return next();

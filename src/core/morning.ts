@@ -1,5 +1,5 @@
 // The morning digest's first line (docs/done.md step 13): what came back overnight on each branch,
-// against its prediction, and a branch Tract would merge or kill. What waits on the person follows it.
+// against its prediction, and a branch Cofork would merge or kill. What waits on the person follows it.
 // "Overnight" is since the last digest: the digest keeps each branch's counts from its last run (a
 // small file on this machine, src/digest.ts) and says what grew since. Counts only, never a name.
 // Pure (docs/adr/0017).
@@ -27,7 +27,7 @@ export const seenOf = (tallies: BranchTally[]): Seen => Object.fromEntries(talli
 const SAID: OutcomeKind[] = OUTCOME_KINDS.filter((k) => k !== "visit" && k !== "other");
 
 export interface MorningCheck {
-  // The line: "Overnight: Landlords got 1 payment (1 of 3). Tract would merge Landlords."
+  // The line: "Overnight: Landlords got 1 payment (1 of 3). Cofork would merge Landlords."
   line: string;
   // The product the first branch named is in, so the notification opens its board.
   product: string | null;
@@ -59,7 +59,7 @@ export const morningCheck = (tallies: BranchTally[], seen: Seen | null): Morning
   }
   // A call only the person makes: merge one someone paid on, kill one far behind its prediction.
   const calls = live.filter((t) => t.branch.recommend && t.branch.recommend.act !== "keep");
-  const callWords = calls.map((t) => `Tract would ${t.branch.recommend?.act} ${named(t)}`);
+  const callWords = calls.map((t) => `Cofork would ${t.branch.recommend?.act} ${named(t)}`);
   const first = back[0]?.t ?? calls[0] ?? null;
   const said = back.length ? `Overnight: ${back.map((b) => b.said).join("; ")}.` : "Nothing came back overnight.";
   return { line: [said, ...callWords.map((c) => `${c}.`)].join(" "), product: first?.product ?? null };

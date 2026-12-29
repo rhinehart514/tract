@@ -24,7 +24,7 @@ export const realHosting: Hosting = {
 
 const MINUTES = 3 * 60_000;
 const no = (says: string) => new GtmError(says, 422, "failed");
-const taken = (name: string, label: string) => new GtmError(`There's already something called ${name} on your ${label} account, and Tract didn't put it there. Use another name.`, 409, "taken");
+const taken = (name: string, label: string) => new GtmError(`There's already something called ${name} on your ${label} account, and Cofork didn't put it there. Use another name.`, 409, "taken");
 const urlsIn = (text: string, host: RegExp): string[] => [...new Set([...text.matchAll(/https:\/\/[a-z0-9.-]+/gi)].map((m) => m[0].toLowerCase()).filter((u) => host.test(new URL(u).hostname)))].sort((a, b) => a.length - b.length);
 
 // The first list or thing in what a program printed, whatever it said around it.
@@ -37,7 +37,7 @@ const jsonIn = (text: string, open: "[" | "{", close: "]" | "}"): unknown => {
 };
 
 // Where it may now be, likeliest first; none when there was nothing there to take down. `whose`: what the
-// host calls the place Tract made by this name before. Only that very one is written to again: signed in to
+// host calls the place Cofork made by this name before. Only that very one is written to again: signed in to
 // another account, or with something new there by the same name, this stops. `made` is told what the place is
 // called and where it should be before any page goes in, so a try that stops halfway can be told from a stranger's.
 export interface Put {
@@ -76,7 +76,7 @@ export const putLive = async (o: Put, h: Hosting): Promise<string[]> => {
     if (there !== null && there !== o.whose) throw taken(o.name, label);
     const got = await now();
     if (there !== null) {
-      if (got?.status === 200 && !fromTract(got.text)) throw new GtmError(`Something else is at ${o.url} now, and Tract won't write over it.`, 409, "taken");
+      if (got?.status === 200 && !fromTract(got.text)) throw new GtmError(`Something else is at ${o.url} now, and Cofork won't write over it.`, 409, "taken");
       return true;
     }
     if (got?.status === 200 && fromTract(got.text)) throw new GtmError(`It's still up at ${o.url}, but not on the ${label} account this computer is signed in to. Sign in to the one that has it, then try again.`, 409, "taken");
@@ -93,7 +93,7 @@ export const putLive = async (o: Put, h: Hosting): Promise<string[]> => {
         const there = got.ok ? got.text.trim() : null;
         if (!(await mayWrite(there))) return [];
         const guess = `https://${who.toLowerCase()}.github.io/${o.name}/`;
-        const id = there ?? (await must(["api", "-X", "POST", "user/repos", "--input", json({ name: o.name, private: false, has_issues: false, has_wiki: false, description: "A page put here by Tract" }), "-q", ".id"])).trim();
+        const id = there ?? (await must(["api", "-X", "POST", "user/repos", "--input", json({ name: o.name, private: false, has_issues: false, has_wiki: false, description: "A page put here by Cofork" }), "-q", ".id"])).trim();
         await o.made(id, o.url || guess);
         const had = await run(["api", `${repo}/contents/index.html`, "-q", ".sha"]);
         await must(["api", "-X", "PUT", `${repo}/contents/index.html`, "--input", json({ message: o.down ? "Take the page down" : "Put the page up", content: Buffer.from(o.html).toString("base64"), ...(had.ok ? { sha: had.text.trim() } : {}) })]);

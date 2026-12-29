@@ -116,7 +116,7 @@ const leavingOut = (now: Architecture, sent: Architecture, remove: string[]): Ar
 export interface ProductTruth {
   register(repo: string): Promise<Offer>;
   // Read-only: the offer as the repo's .tract file says, with nothing written anywhere. Facts proven
-  // by a page are only checked when `web` is given (`tract check --web`).
+  // by a page are only checked when `web` is given (`cofork check --web`).
   inspect(repo: string, web?: WebProof): Promise<Offer>;
   offer(product: string): Promise<Offer>;
   list(): Promise<{ id: string; name: string; dir: string }[]>;
@@ -124,10 +124,10 @@ export interface ProductTruth {
   forget(product: string): Promise<void>;
   // Human-only commands.
   confirmClaim(product: string, claimId: string): Promise<Claim>;
-  // A person writes a fact themselves (`tract facts add`): its words and the place in the code that
+  // A person writes a fact themselves (`cofork facts add`): its words and the place in the code that
   // proves it, which must be there now. Their writing it is their yes. Returns the new fact's id.
   addFact(product: string, text: string, proof: string): Promise<Claim>;
-  // A person points a fact at a new place (`tract facts move`): a path alone keeps its words.
+  // A person points a fact at a new place (`cofork facts move`): a path alone keeps its words.
   moveProof(product: string, claimId: string, to: string): Promise<Claim>;
   // Take a fact out of the .tract file: its current version ends; its history stays.
   dropClaim(product: string, claimId: string, by?: string): Promise<void>;
@@ -236,7 +236,7 @@ const addressLock = (anchor: ReturnType<typeof parseAnchor>, fingerprint: string
 export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts = {}): ProductTruth => {
   const repoOf = async (product: string): Promise<string> => {
     const r = await db.one("select dir from products where id = ?", product);
-    if (!r) throw new GtmError(`Unknown product "${product}". Run \`tract init\` in its repo, or /mcp__tract__start.`, 404, "unknown_product");
+    if (!r) throw new GtmError(`Unknown product "${product}". Run \`cofork init\` in its repo, or /mcp__cofork__start.`, 404, "unknown_product");
     return str(r.dir);
   };
 
@@ -304,10 +304,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
       return claim;
   };
 
-  // A fact proven by code needs no one's click: the first time Tract finds its proof, that proof
+  // A fact proven by code needs no one's click: the first time Cofork finds its proof, that proof
   // is what the fact is checked against from then on, and the commit check guards it. Facts only
   // docs back (README, llms.txt) still wait for a person, because docs can say anything.
-  // A page's proof is locked to the first snapshot Tract reads of it, and so is a lock from before
+  // A page's proof is locked to the first snapshot Cofork reads of it, and so is a lock from before
   // pages were read (it held only the address).
   const lockCodeFacts = (t: TruthFiles, web: WebProof | undefined): TruthFiles => {
     const fresh = t.claims.flatMap((c) => {

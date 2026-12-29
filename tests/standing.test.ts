@@ -79,7 +79,7 @@ describe("a yes given ahead", () => {
     await answer(await want(person, "stop-allowing", { act: "work" }, { on: given?.at }));
     expect((await work(codex)).was).toBe("waiting");
   });
-  it("is used up once when two Tracts ask under it at the same time", async () => {
+  it("is used up once when two Coforks ask under it at the same time", async () => {
     const racer = agent("Racer");
     await answer(await want(racer, "allow", { act: "work", times: 1, per: "day", until: LATER }));
     const other = createEnv(gtm, { runner: () => runner });
@@ -204,7 +204,7 @@ describe("what one product learned", () => {
   });
 });
 
-describe("Tract's own work on Codex", () => {
+describe("Cofork's own work on Codex", () => {
   // Stands in for the Codex program: reads what it's asked and answers as `codex exec --json` does.
   const fake = (body: string): string => {
     const f = join(root, `codex-${newId()}`);
@@ -230,7 +230,7 @@ describe("Tract's own work on Codex", () => {
     expect(await run(fake(`say({ type: "turn.failed", error: { message: "Usage limit reached" } }); process.exit(1);`))).toMatchObject({ status: "failed", response: "Usage limit reached" });
     expect(await run(fake("setInterval(() => {}, 1000);"), { limitMs: 300 })).toMatchObject({ status: "failed", response: expect.stringMatching(/too long/) });
   });
-  it("gets Tract's tools and the web, and no way onto this computer", () => {
+  it("gets Cofork's tools and the web, and no way onto this computer", () => {
     const a = codexArgs({ cwd: "/x", schema: "/x/s.json", env: { TRACT_PRODUCT: "one" } });
     const off = a.flatMap((x, i) => (a[i - 1] === "--disable" ? [x] : []));
     expect(off).toEqual(expect.arrayContaining(["shell_tool", "unified_exec", "apps", "plugins", "hooks", "browser_use", "computer_use"]));
@@ -238,7 +238,7 @@ describe("Tract's own work on Codex", () => {
     expect(a.find((x) => x.includes("enabled_tools"))).not.toMatch(/record_outcome|approve/);
   });
   it("holds a board run's say to asking for a code change", async () => {
-    const r = await run(fake(`say({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ answer: process.argv.find((a) => a.startsWith("mcp_servers.tract.env=")), changed: [] }) } });`));
+    const r = await run(fake(`say({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ answer: process.argv.find((a) => a.startsWith("mcp_servers.cofork.env=")), changed: [] }) } });`));
     expect(r.response).toContain('TRACT_SAYS="code,build-ask"');
   });
   it("is picked by name, or when it's the only one here", () => {

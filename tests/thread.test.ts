@@ -116,7 +116,7 @@ describe("a result in one sentence", () => {
     expect(read("Sam Lee paid $49")).toMatchObject({ ok: true, who: { id: 2 }, kind: "payment", value: 49, currency: "USD", ref: "launch-post" });
     expect(read("dee booked a call yesterday")).toMatchObject({ ok: true, kind: "booking", on: "2026-12-07" });
     expect(read("Dee signed up via launch-post")).toMatchObject({ ok: true, kind: "signup", ref: "launch-post" });
-    // Copy that never went out by Tract, named outright: still its ref.
+    // Copy that never went out by Cofork, named outright: still its ref.
     expect(readSaid("Sam Ortiz replied via show-hn", { people, copy, refs: ["show-hn"], today: "2026-12-08" })).toMatchObject({ ok: true, ref: "show-hn" });
     expect(read("Sam Ortiz replied via hn-thread")).toMatchObject({ ok: true, ref: "hn-thread" });
     expect(read("Dee said no thanks")).toMatchObject({ ok: true, kind: "no" });

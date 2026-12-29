@@ -296,7 +296,7 @@ describe("several at once", () => {
     await press("pause", {}, work(a));
     await until(() => calls.length === 2);
     await runner.halted?.(a);
-    // Tract stops under the second and comes back.
+    // Cofork stops under the second and comes back.
     runner.stop(b);
     await runner.halted?.(b);
     await press("direct", { how: "three" });

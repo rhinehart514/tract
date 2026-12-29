@@ -1,5 +1,5 @@
 // A bet bound to its number (docs/evaluation/README.md, piece 1, "Count it"): what counts, how it's
-// counted, from which source, and in which words. Tract proposes the binding from the bet's words,
+// counted, from which source, and in which words. Cofork proposes the binding from the bet's words,
 // the product's code and the tools that are connected; the person accepts it in one click on the
 // bet card. Pure: the app, the server, the CLI and MCP count a bet through these, so they never disagree.
 //
@@ -407,12 +407,12 @@ export interface CountProposal {
 // What a person calls a connector: "claude.ai Stripe" is Stripe.
 const labelOf = (name: string) => name.replace(/^claude\.ai /i, "").trim();
 
-// Tract's proposal: the binding the words describe, and where its number comes from. A granted tool
+// Cofork's proposal: the binding the words describe, and where its number comes from. A granted tool
 // that can see it wins; then one connected to Claude but not granted ("Grant Stripe to RodentRadar");
 // then one the code already uses; then the smallest new step ("Add PostHog to buffaloprojects.com").
 // What people do on a site is seen only by a tool the site loads: a connected Vercel can't count a site
 // Firebase serves, and a connected PostHog can't count a site without its snippet. PostHog is the step
-// to suggest there because Tract can read it (src/core/readpolicy.ts).
+// to suggest there because Cofork can read it (src/core/readpolicy.ts).
 // Null when the bet has no number in its words yet.
 export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: string; granted: string[]; connected: string[]; code: CodeHints }): CountProposal | null => {
   const words = bindingFromWords(bet);
@@ -440,7 +440,7 @@ export const proposeBinding = (bet: Pick<Bet, "primary" | "test">, ctx: { name: 
   return { binding: { ...words, from: r.say }, step: `Grant ${r.say} to ${ctx.name}`, why: `No connected tool can see ${plural} yet.` };
 };
 
-// The proposal counts the bet with nothing left for the person to do: Tract's own results by ref, or a
+// The proposal counts the bet with nothing left for the person to do: Cofork's own results by ref, or a
 // tool that's already granted. Such a bet is counting itself from the day it's written, at 0 until
 // something comes back, never "not counted".
 export const countsItself = (p: CountProposal | null | undefined, accepted?: BetBinding | null): boolean =>

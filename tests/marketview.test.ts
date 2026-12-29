@@ -65,13 +65,13 @@ describe("the branches view's read model", () => {
     expect(c.says).toBe("3 branches called: you predicted 13, 6 came back (46%). You run hot: predict lower. Directional until 5 are called.");
   });
 
-  it("puts main in the middle and reads what each branch needs, the call Tract would make first", () => {
+  it("puts main in the middle and reads what each branch needs, the call Cofork would make first", () => {
     const [main, land] = branchesOf(input());
     const empty = { ...(land as Branch), id: "empty", name: "Empty", prediction: null, since: null, recommend: null };
     const kill = { ...(land as Branch), id: "k", name: "Behind", recommend: { act: "kill" as const, why: "" } };
     const lanes = laneOrder([main as Branch, land as Branch, empty, kill]);
     expect(lanes.map((b) => b.id)).toEqual(["landlords", "empty", "main", "k"]);
-    expect(branchDecisions(lanes, { landlords: { n: 2, why: "no rules read" } }, "main").map((d) => d.text)).toEqual(["Tract would kill Behind", "2 drafts on landlords can't go out", "Write what you expect from Empty", "landlords: 2 of 3 after 4 days. Too early to call: judge at day 7", "Behind: 2 of 3 after 4 days. Too early to call: judge at day 7"]);
+    expect(branchDecisions(lanes, { landlords: { n: 2, why: "no rules read" } }, "main").map((d) => d.text)).toEqual(["Cofork would kill Behind", "2 drafts on landlords can't go out", "Write what you expect from Empty", "landlords: 2 of 3 after 4 days. Too early to call: judge at day 7", "Behind: 2 of 3 after 4 days. Too early to call: judge at day 7"]);
   });
 });
 

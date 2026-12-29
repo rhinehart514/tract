@@ -47,7 +47,7 @@ const oldFile = (dir: string): string => {
   run("insert into product_settings values ('alpha', 'trust', 'on')");
   // Gaps in ids, as deletes leave them: the next id must still follow the largest.
   run("insert into clicks (id, product, target, action) values (40, 'alpha', 'x', 'y')");
-  // A table from an older Tract that nothing reads any more, one with a row and one empty.
+  // A table from an older Cofork that nothing reads any more, one with a row and one empty.
   db.exec("create table board_notes (id integer primary key, product text, text text); insert into board_notes (product, text) values ('alpha', 'an old note'); create table board_areas (id integer primary key)");
   db.close();
   return path;

@@ -1,5 +1,5 @@
-// Which code this process runs, and which code every other Tract process on this computer runs.
-// Tract is used while it's being changed (the app, `tract mcp`, the store's host are separate
+// Which code this process runs, and which code every other Cofork process on this computer runs.
+// Cofork is used while it's being changed (the app, `cofork mcp`, the store's host are separate
 // processes that start at different times), so two of them can run different commits and both write
 // the same .tract file and store: version skew. Each process says what it runs here; the app shows
 // the person when they differ (GET /api/build).
@@ -52,7 +52,7 @@ export const buildLabel = (b: Build): string => (b.commit ? `${b.commit}${b.dirt
 // The same code, as far as anyone can tell: same commit, or the same installed version.
 export const sameBuild = (a: Build, b: Build): boolean => (a.commit || b.commit ? a.commit === b.commit : a.version === b.version);
 
-// ------------------------------------------------------------------ every Tract process
+// ------------------------------------------------------------------ every Cofork process
 
 export type Role = "app" | "tools" | "store";
 
@@ -91,7 +91,7 @@ export const announce = (role: Role): void => {
   process.once("exit", () => rmSync(file, { force: true }));
 };
 
-// Every Tract process still running. A file left by one that died is cleared on the way.
+// Every Cofork process still running. A file left by one that died is cleared on the way.
 export const running = (): Running[] => {
   const dir = runDir();
   if (!existsSync(dir)) return [];
@@ -114,4 +114,4 @@ export const running = (): Running[] => {
 export const skewOf = (me: Running, all: Running[]): string[] =>
   all.filter((r) => r.pid !== me.pid && !sameBuild(r.build, me.build)).map((r) => `${ROLE_WORDS[r.role]} runs ${buildLabel(r.build)}, the app runs ${buildLabel(me.build)}`);
 
-export const ROLE_WORDS: Record<Role, string> = { app: "Another app", tools: "Tract's tools for agents", store: "The store's host" };
+export const ROLE_WORDS: Record<Role, string> = { app: "Another app", tools: "Cofork's tools for agents", store: "The store's host" };

@@ -1,4 +1,4 @@
-// The numbers and formulas themselves: change one, add one, take one away. A formula Tract can't read
+// The numbers and formulas themselves: change one, add one, take one away. A formula Cofork can't read
 // stays where it was typed, with what's wrong under it, and nothing changes.
 
 import { X } from "lucide-react";

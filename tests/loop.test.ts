@@ -1,5 +1,5 @@
-// The way in and the way back: `tract init` reads what the repo says about itself, "what you
-// shipped" counts only work since Tract started following the product, and the morning digest
+// The way in and the way back: `cofork init` reads what the repo says about itself, "what you
+// shipped" counts only work since Cofork started following the product, and the morning digest
 // (one notification, a LaunchAgent) brings the person back.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -24,7 +24,7 @@ import { readDoc } from "../src/truth/files.ts";
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `tract-${name}-`));
 
-describe("tract init reads the repo", () => {
+describe("cofork init reads the repo", () => {
   it("takes the name as the README's title writes it, and the README's first paragraph as the draft promise", () => {
     const dir = temp("init");
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@acme/buffalo-projects", description: "Monorepo" }));
@@ -46,7 +46,7 @@ describe("tract init reads the repo", () => {
   });
 
   it("drops what a title trails, skips badges and code, and invents nothing when the repo is silent", () => {
-    expect(readmeSays("# Tract: go-to-market as code\n\n```sh\nnpm i\n```\n\nEach product's strategy lives next to its code.")).toEqual({ title: "Tract", paragraph: "Each product's strategy lives next to its code." });
+    expect(readmeSays("# Cofork: go-to-market as code\n\n```sh\nnpm i\n```\n\nEach product's strategy lives next to its code.")).toEqual({ title: "Cofork", paragraph: "Each product's strategy lives next to its code." });
     expect(readmeSays("Kit Shop\n========\n\nKits for pest pros, sold in packs of forty.").title).toBe("Kit Shop");
     const dir = temp("silent");
     expect(readRepo(dir)).toEqual({ name: null, promise: null, from: { name: null, promise: null } });
@@ -90,7 +90,7 @@ describe("tract init reads the repo", () => {
   });
 });
 
-describe("what you shipped counts only since Tract started following", () => {
+describe("what you shipped counts only since Cofork started following", () => {
   const env = (date?: string) => ({ ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", ...(date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {}) });
   const commit = (repo: string, m: string, date?: string, file = "f.txt") => {
     writeFileSync(join(repo, file), m);
@@ -137,11 +137,11 @@ describe("the morning digest", () => {
   const d = (product: string, name: string, title: string): Decision => ({ id: "x", kind: "count", title, sub: "", ref: null, product, name, score: 1 });
 
   it("says how many things wait, then the first by product, and opens its board", () => {
-    const s = digestSummary([d("buffalo-projects", "Buffalo Projects", "Count weekly visitors"), d("rodentradar", "RodentRadar", "Write the bet"), d("tract", "Tract", "Check 2 facts")]);
-    expect(s?.text).toBe("Tract: 3 things wait on you · Buffalo Projects: count weekly visitors");
+    const s = digestSummary([d("buffalo-projects", "Buffalo Projects", "Count weekly visitors"), d("rodentradar", "RodentRadar", "Write the bet"), d("tract", "Cofork", "Check 2 facts")]);
+    expect(s?.text).toBe("Cofork: 3 things wait on you · Buffalo Projects: count weekly visitors");
     expect(s?.message).toBe("3 things wait on you · Buffalo Projects: count weekly visitors");
     expect(s?.url).toMatch(/\/#\/p\/buffalo-projects$/);
-    expect(digestSummary([d("tract", "Tract", "AI Overviews dropped you")])?.text).toBe("Tract: 1 thing waits on you · Tract: AI Overviews dropped you");
+    expect(digestSummary([d("tract", "Cofork", "AI Overviews dropped you")])?.text).toBe("Cofork: 1 thing waits on you · Cofork: AI Overviews dropped you");
     expect(digestSummary([])).toBeNull();
   });
 
@@ -160,7 +160,7 @@ describe("the morning digest", () => {
     ];
     const check = morningCheck(today, seen);
     // Only what grew since the last digest; visits stay out unless the prediction counts them; counts, no names.
-    expect(check).toEqual({ line: "Overnight: Landlords got 1 payment, 2 replies (1 of 3 predicted); PTA-first got 1 reply (no prediction yet). Tract would merge Landlords. Tract would kill PTA-first.", product: "kitshop" });
+    expect(check).toEqual({ line: "Overnight: Landlords got 1 payment, 2 replies (1 of 3 predicted); PTA-first got 1 reply (no prediction yet). Cofork would merge Landlords. Cofork would kill PTA-first.", product: "kitshop" });
     // Nothing new and no call to make: it says so, plainly. Nothing is out yet: no line at all.
     expect(morningCheck(yesterday, seen)?.line).toBe("Nothing came back overnight.");
     expect(morningCheck([{ product: "kitshop", productName: "Kitshop", branch: branch("main", "Main", { status: "draft" }) }], null)).toBeNull();
@@ -168,9 +168,9 @@ describe("the morning digest", () => {
     expect(morningCheck([...today, { product: "rodentradar", productName: "RodentRadar", branch: branch("main", "Main", { results: { signup: 2 } }) }], seen)?.line).toContain("RodentRadar main got 2 sign-ups");
 
     // One notification: the checks first, then what waits. It opens the board where the news is.
-    const s = digestSummary([d("tract", "Tract", "Check 2 facts")], check);
-    expect(s?.message.split("\n")).toEqual([check?.line, "1 thing waits on you · Tract: check 2 facts"]);
-    expect(s?.text.startsWith("Tract: Overnight: Landlords got 1 payment")).toBe(true);
+    const s = digestSummary([d("tract", "Cofork", "Check 2 facts")], check);
+    expect(s?.message.split("\n")).toEqual([check?.line, "1 thing waits on you · Cofork: check 2 facts"]);
+    expect(s?.text.startsWith("Cofork: Overnight: Landlords got 1 payment")).toBe(true);
     expect(s?.url).toMatch(/\/#\/p\/kitshop$/);
     expect(digestSummary([], check)?.message).toBe(`${check?.line}\nNothing waits on you.`);
   });
@@ -199,12 +199,12 @@ describe("the morning digest", () => {
     });
 
     it("writes a LaunchAgent for 08:30 that plutil accepts, finds node when it runs, and turns off", () => {
-      const xml = digestPlistXml({ bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node", env: { XDG_STATE_HOME: "/tmp/s & t", PATH: "/nope" } });
+      const xml = digestPlistXml({ bin: "/opt/tract/bin/cofork.mjs", node: "/usr/local/bin/node", env: { XDG_STATE_HOME: "/tmp/s & t", PATH: "/nope" } });
       expect(xml).toContain("<key>Label</key><string>com.tract.digest</string>");
       expect(xml).toContain("<key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer>");
       expect(xml).toContain("<key>XDG_STATE_HOME</key><string>/tmp/s &amp; t</string>");
       expect(xml).not.toContain("PATH");
-      const r = installDigest({ bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node" });
+      const r = installDigest({ bin: "/opt/tract/bin/cofork.mjs", node: "/usr/local/bin/node" });
       expect(r).toEqual({ path: join(home, "Library", "LaunchAgents", "com.tract.digest.plist"), loaded: null });
       expect(digestPlist().startsWith(home)).toBe(true);
       if (process.platform === "darwin") expect(spawnSync("plutil", ["-lint", r.path], { encoding: "utf8" }).stdout).toContain("OK");
@@ -212,15 +212,15 @@ describe("the morning digest", () => {
       expect(uninstallDigest()).toBe(false);
     });
 
-    it("tract start turns the digest on once, says so, and leaves it off after tract digest --off", () => {
-      const o = { bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node" };
+    it("cofork start turns the digest on once, says so, and leaves it off after cofork digest --off", () => {
+      const o = { bin: "/opt/tract/bin/cofork.mjs", node: "/usr/local/bin/node" };
       // Isolated runs and tests: nothing written, and a line that says how to turn it on.
-      expect(digestAtStart(o, "darwin")).toMatch(/^Morning digest: left off \(TRACT_LAUNCHCTL=off\)\. tract digest --on turns it on\.$/);
+      expect(digestAtStart(o, "darwin")).toMatch(/^Morning digest: left off \(TRACT_LAUNCHCTL=off\)\. cofork digest --on turns it on\.$/);
       expect(existsSync(digestPlist())).toBe(false);
       // This HOME isn't the person's own, so launchd is never told; the file is written.
       Reflect.deleteProperty(process.env, "TRACT_LAUNCHCTL");
       expect(digestAtStart(o, "linux")).toBeNull();
-      expect(digestAtStart(o, "darwin")).toMatch(/^✓ Morning digest on: at 8:30 each day.*tract digest --off turns it off\.$/);
+      expect(digestAtStart(o, "darwin")).toMatch(/^✓ Morning digest on: at 8:30 each day.*cofork digest --off turns it off\.$/);
       expect(existsSync(digestPlist())).toBe(true);
       // Already on: nothing more to say.
       expect(digestAtStart(o, "darwin")).toBeNull();
@@ -239,20 +239,20 @@ describe("the morning digest", () => {
       Reflect.deleteProperty(process.env, "TRACT_LAUNCHCTL");
       // ~/Library is a file, so the LaunchAgents folder can't be made.
       writeFileSync(join(home, "Library"), "");
-      expect(digestAtStart({ bin: "/b", node: "/n" }, "darwin")).toMatch(/^! Couldn't turn on the morning digest: .*tract digest --on tries again\.$/);
+      expect(digestAtStart({ bin: "/b", node: "/n" }, "darwin")).toMatch(/^! Couldn't turn on the morning digest: .*cofork digest --on tries again\.$/);
       process.env.TRACT_LAUNCHCTL = "off";
     });
 
     it("keeps one line per run, and doctor reads the last", () => {
       expect(lastDigest()).toBeNull();
       logDigest("Nothing waits.", new Date("2026-12-07T13:30:00Z"));
-      logDigest("Tract: 1 thing waits on you · Tract: write the bet", new Date("2026-12-08T13:30:00Z"));
-      expect(lastDigest()).toEqual({ at: "2026-12-08T13:30:00.000Z", said: "Tract: 1 thing waits on you · Tract: write the bet" });
+      logDigest("Cofork: 1 thing waits on you · Cofork: write the bet", new Date("2026-12-08T13:30:00Z"));
+      expect(lastDigest()).toEqual({ at: "2026-12-08T13:30:00.000Z", said: "Cofork: 1 thing waits on you · Cofork: write the bet" });
     });
   });
 
   it("the launcher script is valid zsh, tries PATH's node first and the setup-time one last", () => {
-    const script = nodeLauncher("/opt/tract/bin/tract.mjs", ["window"], "/Users/x/.nvm/versions/node/v24.15.0/bin/node");
+    const script = nodeLauncher("/opt/tract/bin/cofork.mjs", ["window"], "/Users/x/.nvm/versions/node/v24.15.0/bin/node");
     const f = join(temp("launcher"), "tract");
     writeFileSync(f, script);
     if (spawnSync("zsh", ["--version"]).status === 0) expect(spawnSync("zsh", ["-n", f]).status).toBe(0);
@@ -297,14 +297,14 @@ describe("two processes, one job", () => {
     expect(await noteJob(gtm, "alpha", "list:leads", line, now + 86_400_000)).toBe(true);
     const feed = await gtm.activity.list("alpha");
     expect(feed.map((a) => [a.who, a.said])).toEqual([
-      ["Tract", line],
-      ["Tract", line],
+      ["Cofork", line],
+      ["Cofork", line],
     ]);
   });
 });
 
-describe("tract open on a port that's taken", () => {
-  it("rejects with EADDRINUSE instead of crashing, and knows another program isn't Tract", async () => {
+describe("cofork open on a port that's taken", () => {
+  it("rejects with EADDRINUSE instead of crashing, and knows another program isn't Cofork", async () => {
     const other = createServer((_, res) => {
       res.writeHead(426);
       res.end();

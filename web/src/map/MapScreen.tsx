@@ -374,7 +374,7 @@ export function MapScreen() {
   };
 
   useEffect(() => {
-    if (!focus) document.title = "Map · Tract";
+    if (!focus) document.title = "Map · Cofork";
   }, [focus]);
 
   // ---- what the sentence is about
@@ -525,7 +525,7 @@ export function MapScreen() {
           )}
           {(data.error && !data.ready) || data.stale ? (
             <div role="alert" className="absolute inset-x-2 top-28 z-overlay mx-auto flex max-w-sm items-center gap-2 rounded-tile bg-background px-4 py-2 text-sm shadow-float ring-1 ring-border md:top-16">
-              <span className="min-w-0 flex-1">{data.stale ? "Not up to date: Tract stopped answering." : data.error?.message}</span>
+              <span className="min-w-0 flex-1">{data.stale ? "Not up to date: Cofork stopped answering." : data.error?.message}</span>
               <Button size="sm" variant="secondary" onClick={data.retry}>Try again</Button>
             </div>
           ) : null}

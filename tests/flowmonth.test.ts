@@ -1,4 +1,4 @@
-// What a real month does to a flow (docs/specs/flows.md): two Tracts at once, one killed, answers that
+// What a real month does to a flow (docs/specs/flows.md): two Coforks at once, one killed, answers that
 // come early, drawings changed under things, an agent that won't start, and thousands of rows.
 
 import { spawn } from "node:child_process";
@@ -128,7 +128,7 @@ describe("things that happen out of order", () => {
     await joins("a");
     await pass();
     const i = await only();
-    // Seen and said yes to, and Tract closed before the next step.
+    // Seen and said yes to, and Cofork closed before the next step.
     await k.gtm.flows.save(i, { state: "going", why: "You said yes.", walker: { ...i.walker, ready: true }, due: null });
     await again(STORY);
     await pass();
@@ -215,7 +215,7 @@ describe("the drawing and the clock", () => {
   });
 });
 
-describe("two Tracts on one store", () => {
+describe("two Coforks on one store", () => {
   it("take and move everything once, even when one is killed in the middle", async () => {
     const root = mkdtempSync(join(tmpdir(), "tract-flow2-"));
     const dir = join(root, "tract.pg");

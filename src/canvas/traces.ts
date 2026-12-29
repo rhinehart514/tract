@@ -1,4 +1,4 @@
-// Traces: one row per tool call an agent makes over tract mcp, read back as the path each run walked
+// Traces: one row per tool call an agent makes over cofork mcp, read back as the path each run walked
 // (src/core/traces.ts). The Strategy Canvas owns them beside agent_runs, the runs they belong to.
 //
 // Writing a step never slows or fails the tool call it describes: it starts after the call returns,
@@ -14,7 +14,7 @@ const PRUNE_EVERY = 200;
 
 export interface NewStep {
   run: string;
-  // Which tract mcp connection made the call: groups calls made outside any run.
+  // Which cofork mcp connection made the call: groups calls made outside any run.
   connection: string;
   thread: string;
   product: string;

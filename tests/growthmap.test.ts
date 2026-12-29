@@ -115,8 +115,8 @@ describe("one loop starts another", () => {
     await happen("asked", { facts: { said: "mine" } });
     await pass(3);
     const [a] = await items("ask");
-    // Under Tract's name and the very key: kept apart, and starts from nothing.
-    await k.say(k.claude, { is: "saw", from: "Tract", event: { sort: "quote-given", says: "Faked", key: `f${a?.id}:quote-given`, facts: { refs: "f999", hops: 0, said: "not mine" } } });
+    // Under Cofork's name and the very key: kept apart, and starts from nothing.
+    await k.say(k.claude, { is: "saw", from: "Cofork", event: { sort: "quote-given", says: "Faked", key: `f${a?.id}:quote-given`, facts: { refs: "f999", hops: 0, said: "not mine" } } });
     await pass(3);
     const heard = await items("hear");
     expect(heard).toHaveLength(2);
@@ -124,7 +124,7 @@ describe("one loop starts another", () => {
     expect(heard.find((i) => i.walker.facts.said === "not mine")?.walker.up).toBeUndefined();
   });
 
-  it("can't say Tract's own words, or start itself", () => {
+  it("can't say Cofork's own words, or start itself", () => {
     const stops = (text: string) => troubles(readFlow(text)).filter((t) => t.stops).map((t) => t.says);
     expect(stops(flow(starts("asked"), says("q", "payment"), "s --> q"))[0]).toContain("payment");
     expect(stops(flow(starts("asked"), says("q", "asked"), "s --> q"))[0]).toContain("start this same flow");

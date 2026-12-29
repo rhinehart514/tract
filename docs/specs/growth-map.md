@@ -7,9 +7,9 @@ Complexity comes from many small loops that start each other, never from one big
 ## Loops start loops
 
 A `signal` box that something leads to (`announces`) files that signal when somebody gets to it, so another flow can start from it. It starts nobody in its own flow, on screen try-outs too. Only a word
-that isn't one of Tract's own (`isTracts`): a loop can't claim a payment. Who it came through is believed only from Tract's own announcing, never from a filed event's facts. The engine files it as an event from Tract, in the same transaction as the step,
+that isn't one of Cofork's own (`isTracts`): a loop can't claim a payment. Who it came through is believed only from Cofork's own announcing, never from a filed event's facts. The engine files it as an event from Cofork, in the same transaction as the step,
 once for each item, with the person, the words, the link and the facts carried on, and `hops` one more than it came with. At 6
-hops it isn't filed and the step says so, so two loops can't start each other for ever. `troubles` stops one whose word is Tract's, and one that starts its own flow.
+hops it isn't filed and the step says so, so two loops can't start each other for ever. `troubles` stops one whose word is Cofork's, and one that starts its own flow.
 A result ties to every loop its person came through, not only the last: each item keeps the refs of those before it.
 
 ## What a flow says about itself
@@ -33,7 +33,7 @@ Kind `step`, listed when asked for by kind (at `""` or a product): the live ones
 ## What works in one business is offered to the next
 
 Thing kind `worked` on a product, listed when asked for: a flow in another of the person's products that has won at least 5 out of at least 20 and isn't here in the same shape, best first.
-The counts and the drawing offered are the one that ran, never a redraw since. Says the counts, over which days, at which price, from which signal; how the two businesses differ where Tract knows; and that it may not hold here. `values`: `from`, `in`, `won`, `won-as`, `starter` (the ready-made flow with the same shape), `since`, `until`, `price`.
+The counts and the drawing offered are the one that ran, never a redraw since. Says the counts, over which days, at which price, from which signal; how the two businesses differ where Cofork knows; and that it may not hold here. `values`: `from`, `in`, `won`, `won-as`, `starter` (the ready-made flow with the same shape), `since`, `until`, `price`.
 `can`: `use-here`, which draws it here with nothing turned on. Never the other product's people, words, or results by person, and only from products the speaker may read. It's offered starting on this business's own word for the same happening when exactly one matches; otherwise it says nothing here has said that yet. A loop that was tried and lost (20 in, none won) is listed with state `lost` and no `can`.
 
 ## The one thing most worth fixing

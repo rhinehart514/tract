@@ -1,5 +1,5 @@
 // Is src/protocol/README.md enough to build from, and does the suite that checks it catch anything?
-// It runs against Tract, against a server written from that page alone (examples/little-server), and
+// It runs against Cofork, against a server written from that page alone (examples/little-server), and
 // against that server broken one way at a time.
 
 import { randomUUID } from "node:crypto";
@@ -92,7 +92,7 @@ describe("a server written from README.md", () => {
   });
 });
 
-describe("Tract", () => {
+describe("Cofork", () => {
   let gtm: Gtm;
   let rs: Checked[];
   beforeAll(async () => {

@@ -1,4 +1,4 @@
-// What Tract does itself when it's asked plainly (web/src/work/here.ts), each said several ways, and
+// What Cofork does itself when it's asked plainly (web/src/work/here.ts), each said several ways, and
 // what it leaves for an agent.
 
 import { describe, expect, it } from "vitest";

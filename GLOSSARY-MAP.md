@@ -1,6 +1,6 @@
 # Glossary Map
 
-Tract is go-to-market as code: each product's strategy in a `.tract` file next to its code, any agent plugs in, any person can read it in seconds.
+Cofork is go-to-market as code: each product's strategy in a `.tract` file next to its code, any agent plugs in, any person can read it in seconds.
 
 ## Contexts
 
@@ -34,7 +34,7 @@ Since adr 0032 the center is the product: its **mission** (where the person says
 
 The market side is git for your market (adr 0023): **main** (what's proven), a **branch** (a bet on one change from main, buyer, promise or price, with a **prediction**: a number by a date), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a payment folds a branch into main). A first message to someone is a **first touch**.
 
-Before there's a product (adr 0038): a **goal** is **what you want**; an **idea** is one way to reach it, **only a guess** until pages back it; **evidence** is **what pages say**, for or against, and counts once Tract finds the words there; trying an idea makes it a version.
+Before there's a product (adr 0038): a **goal** is **what you want**; an **idea** is one way to reach it, **only a guess** until pages back it; **evidence** is **what pages say**, for or against, and counts once Cofork finds the words there; trying an idea makes it a version.
 
 A goal agents work on by themselves (adr 0039) is **handed over**, and a person can **take it back**. One go at it is a **round**, shown as **Work on it now**. Money it could still cost is **set aside**.
 

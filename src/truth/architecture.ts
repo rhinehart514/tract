@@ -7,7 +7,7 @@ import { anchorTo, layout, problems, rebase } from "../core/architecture.ts";
 import { cardText, findSubject, subjectProblems } from "../core/subjects.ts";
 import { LINE_KINDS, type ArchNode, type Architecture, type BoardChange, type Subject } from "../core/types.ts";
 import { GtmError, TruthError } from "../shared/errors.ts";
-import { BoardSchema, readDoc, updateDoc, type Tract } from "./files.ts";
+import { BoardSchema, readDoc, updateDoc, type Cofork } from "./files.ts";
 
 export const ArchitectureSchema = BoardSchema;
 // How many of Claude's changes can be undone.
@@ -20,9 +20,9 @@ const placed = (arch: Architecture, where: string, base?: Architecture): Archite
   return base ? anchorTo(base, arch) : layout(arch);
 };
 
-const clean = (a: Architecture): Tract["board"] => {
+const clean = (a: Architecture): Cofork["board"] => {
   // Each card without its empty fields: the same card, so the file's own type still fits it.
-  const nodes = a.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))) as Tract["board"]["nodes"];
+  const nodes = a.nodes.map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined && v !== ""))) as Cofork["board"]["nodes"];
   return { ...(a.frames?.length ? { frames: a.frames } : {}), nodes, edges: a.edges };
 };
 
@@ -183,7 +183,7 @@ export const arrangeByAgent = (file: string, a: Arrangement, by: string, why: st
   return change;
 };
 
-const toChange = (h: Tract["history"][number]): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.moved?.length ? { moved: h.moved } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) });
+const toChange = (h: Cofork["history"][number]): BoardChange => ({ at: h.at, by: h.by, why: h.why, added: h.added, changed: h.changed, removed: h.removed, kept: h.kept, ...(h.lines?.length ? { lines: h.lines } : {}), ...(h.moved?.length ? { moved: h.moved } : {}), ...(h.settled ? { settled: true as const } : {}), ...(h.run ? { run: h.run } : {}) });
 export const listHistory = (file: string): BoardChange[] => readDoc(file).history.map(toChange).reverse();
 
 // Every GTM's changes, the open one's and the ones put away, newest first, each saying which GTM it's
@@ -210,7 +210,7 @@ export const undoAgent = (file: string, at: string): Architecture => {
   return readProduction(file);
 };
 // The same, on a document whose open board is the one the change was made on.
-export const undoIn = (d: Tract, at: string): void => {
+export const undoIn = (d: Cofork, at: string): void => {
   const i = d.history.findIndex((h) => h.at === at);
   const h = d.history[i];
   if (!h) throw new GtmError("That change can't be undone any more.", 404, "no_change");

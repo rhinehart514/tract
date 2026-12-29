@@ -1,4 +1,4 @@
-// What somebody typed that Tract can do itself, here and now: change a number, take a card away, go
+// What somebody typed that Cofork can do itself, here and now: change a number, take a card away, go
 // somewhere, stop an agent. It's done at once and undone with one press, so nothing this plain waits for
 // an agent. Pure: it says what would change; Workspace.tsx does it. How it reads is held by tests.
 

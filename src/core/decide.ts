@@ -1,5 +1,5 @@
 // What to decide first, across every product: one ranked list. Pure, so the portfolio home, a
-// product's Inbox, the phone deck, `tract status` all read the same order and the
+// product's Inbox, the phone deck, `cofork status` all read the same order and the
 // same count.
 //
 // A decision ranks by two things:
@@ -137,7 +137,7 @@ export const branchOf = (t: Pick<GateItem, "id" | "kind">): string | null => (t.
 
 // The prediction to write, the test to call or the merge to make on main and each branch, one at a
 // time each, whichever branch is open. A test is called once its date has passed, the date the person
-// set: a kill Tract would make sooner is advice on the branch, not a decision, and once they keep it,
+// set: a kill Cofork would make sooner is advice on the branch, not a decision, and once they keep it,
 // scale it or move the date the call is gone.
 export const branchItems = (pages: PageInfo[], open: string, branches: Pick<Branch, "id" | "recommend" | "verdict">[], today: string): GateItem[] =>
   pages.flatMap((p): GateItem[] => {

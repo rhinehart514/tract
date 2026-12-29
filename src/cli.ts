@@ -1,8 +1,8 @@
-// tract: one command, run from any product repo. `tract --help` lists them; the list lives in src/core/help.ts.
-// `tract start` says what it found and the one next step (src/start-output.ts).
+// cofork: one command, run from any product repo. `cofork --help` lists them; the list lives in src/core/help.ts.
+// `cofork start` says what it found and the one next step (src/start-output.ts).
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
@@ -82,7 +82,7 @@ const out = (s: string) => process.stdout.write(`${s}\n`);
 // What a start had changed in the repo when it failed, so a failure never hides a write.
 let stopNote = (): string => "";
 const fail = (s: string): never => {
-  process.stderr.write(`tract: ${s}${stopNote()}\n`);
+  process.stderr.write(`cofork: ${s}${stopNote()}\n`);
   process.exit(1);
 };
 // An error nobody planned for ends as a sentence and a fix, not a stack (TRACT_DEBUG=1 keeps the stack).
@@ -107,11 +107,11 @@ if (args.includes("--help") || args.includes("-h")) {
   process.exit(0);
 }
 
-const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WEB = fileURLToPath(new URL("../dist/web/index.html", import.meta.url));
 const WEB_SRC = fileURLToPath(new URL("../web/src", import.meta.url));
-const APP = join(homedir(), "Applications", "Tract.app");
+const APP = join(homedir(), "Applications", "Cofork.app");
 
 // Installed from npm: the app ships built and there are no sources to rebuild it from.
 const PACKAGED = !existsSync(WEB_SRC);
@@ -130,22 +130,22 @@ const NODE = ((): string => {
   const w = spawnSync("which", ["node"], { encoding: "utf8" });
   return w.status === 0 && w.stdout.trim() ? w.stdout.trim() : process.execPath;
 })();
-const MCP_ADD = ["mcp", "add", "--scope", "user", "tract", "--", NODE, BIN, "mcp"];
+const MCP_ADD = ["mcp", "add", "--scope", "user", "cofork", "--", NODE, BIN, "mcp"];
 // Codex (and T3 Code, which runs Codex and Claude Code with their own settings).
-const CODEX_ADD = ["mcp", "add", "tract", "--", NODE, BIN, "mcp"];
-const codexAdded = (): boolean | null => {
-  const r = spawnSync("codex", ["mcp", "get", "tract"], { encoding: "utf8" });
+const CODEX_ADD = ["mcp", "add", "cofork", "--", NODE, BIN, "mcp"];
+const codexAdded = (name = "cofork"): boolean | null => {
+  const r = spawnSync("codex", ["mcp", "get", name], { encoding: "utf8" });
   if (r.error) return null;
   return r.status === 0;
 };
 const claudeInstalled = (): boolean => spawnSync(process.env.TRACT_CLAUDE ?? "claude", ["--version"], { stdio: "ignore" }).status === 0;
-// Whether Claude Code has an MCP by that name running Tract: null without Claude Code,
+// Whether Claude Code has an MCP by that name running Cofork: null without Claude Code,
 // "stale" when the name runs another command.
-const mcpAdded = (name = "tract"): boolean | "stale" | null => {
+const mcpAdded = (name = "cofork"): boolean | "stale" | null => {
   const r = spawnSync("claude", ["mcp", "get", name], { encoding: "utf8" });
   if (r.error) return null;
   if (r.status !== 0) return false;
-  // The same Tract by any path to it (a symlinked folder, a version manager's node shim), not by spelling.
+  // The same Cofork by any path to it (a symlinked folder, a version manager's node shim), not by spelling.
   const command = /Command: (.+)/.exec(r.stdout)?.[1]?.trim() ?? "";
   const bin = /Args: (.+) mcp\s*$/m.exec(r.stdout)?.[1]?.trim() ?? "";
   const real = (path: string): string => {
@@ -158,7 +158,7 @@ const mcpAdded = (name = "tract"): boolean | "stale" | null => {
   return /(^|\/)node$/.test(command) && real(bin) === real(BIN) ? true : "stale";
 };
 
-// People data lives in Postgres, owned by one background host every Tract process shares
+// People data lives in Postgres, owned by one background host every Cofork process shares
 // (src/shared/storehost.ts). The first command that needs it starts it.
 // The app's own server also takes pictures of pages (Playwright's Chromium, when it's installed).
 const gtm = async (o: { shoot?: Shoot | null } = {}): Promise<Gtm> => createGtm(await attempt(() => connectStore()), undefined, o);
@@ -172,7 +172,7 @@ const lstat = (path: string): Stats | null => {
   }
 };
 
-// The double-clickable app: a tiny bundle that starts Tract and opens its window.
+// The double-clickable app: a tiny bundle that starts Cofork and opens its window.
 const writeApp = (): void => {
   const macos = join(APP, "Contents", "MacOS");
   mkdirSync(macos, { recursive: true });
@@ -181,18 +181,18 @@ const writeApp = (): void => {
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Tract</string>
-<key>CFBundleDisplayName</key><string>Tract</string>
-<key>CFBundleIdentifier</key><string>dev.tract.app</string>
-<key>CFBundleExecutable</key><string>tract</string>
+<key>CFBundleName</key><string>Cofork</string>
+<key>CFBundleDisplayName</key><string>Cofork</string>
+<key>CFBundleIdentifier</key><string>dev.cofork.app</string>
+<key>CFBundleExecutable</key><string>cofork</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.4.0</string>
 </dict></plist>
 `,
   );
-  // A login shell, so Tract finds claude and your tools the way your terminal does, and node is
+  // A login shell, so Cofork finds claude and your tools the way your terminal does, and node is
   // found when the app opens (not the path setup saw), so a Node upgrade doesn't break it.
-  const launcher = join(macos, "tract");
+  const launcher = join(macos, "cofork");
   writeFileSync(launcher, nodeLauncher(BIN, ["window"], NODE));
   chmodSync(launcher, 0o755);
 };
@@ -255,7 +255,7 @@ const startVerdict = async (g: Gtm, dir: string): Promise<StartVerdict> => {
   return g.started(o.product);
 };
 
-// A .tract file from what the repo says about itself, registered: `tract init`, and `tract start` without an agent.
+// A .tract file from what the repo says about itself, registered: `cofork init`, and `cofork start` without an agent.
 const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}, say: (s: string) => void = out): Promise<string> => {
   const { slug, name, file, hook, says } = await attempt(() => startRepo(cwd, o));
   await attempt(() => g.truth.register(cwd));
@@ -296,19 +296,19 @@ const shareThroughRepo = (repo: string, out: (s: string) => void): void => {
   const mcp = writeProjectMcp(repo);
   out(
     mcp === "added"
-      ? `✓ Wrote ${MCP_FILE}: anyone who clones this repo gets the tract MCP in Claude Code. In this repo it takes the place of the one tract setup added for every repo, and runs the same Tract.`
+      ? `✓ Wrote ${MCP_FILE}: anyone who clones this repo gets the cofork MCP in Claude Code. In this repo it takes the place of the one cofork setup added for every repo, and runs the same Cofork.`
       : mcp === "already"
-        ? `✓ ${MCP_FILE} gives the tract MCP to anyone who clones this repo`
+        ? `✓ ${MCP_FILE} gives the cofork MCP to anyone who clones this repo`
         : mcp === "kept"
-          ? `! ${MCP_FILE} already names a tract server; left as it is`
-          : `! ${MCP_FILE} isn't JSON Tract can read, so it's left alone. Add "tract" to its mcpServers yourself (tract connect prints it).`,
+          ? `! ${MCP_FILE} already names a cofork server; left as it is`
+          : `! ${MCP_FILE} isn't JSON Cofork can read, so it's left alone. Add "cofork" to its mcpServers yourself (cofork connect prints it).`,
   );
   out(`  Codex reads a trusted project's .codex/config.toml; to share it there too, add:\n${CODEX_PROJECT.replace(/^/gm, "    ")}`);
   const attrs = writeAttributes(repo);
   const bin = driverBin();
   const driver = bin ? configureDriver(repo, bin[0], bin[1]) : spawnSync("git", ["-C", repo, "config", "--local", "merge.tract.driver", TEAMMATE_DRIVER]).status === 0 ? "added" : "no-git";
   out(`${attrs === "added" ? "✓ Added the merge rule to .gitattributes" : "✓ .gitattributes sends .tract files to the merge rule"}${driver === "no-git" ? "" : ": two branches' edits to the .tract file merge field by field"}`);
-  out(`  Commit ${MCP_FILE} and .gitattributes. A teammate's agent sets the rule up in their clone the first time it runs Tract; by hand, once per clone: ${teammateCommand()}`);
+  out(`  Commit ${MCP_FILE} and .gitattributes. A teammate's agent sets the rule up in their clone the first time it runs Cofork; by hand, once per clone: ${teammateCommand()}`);
 };
 
 const readStdin = async (): Promise<string> => {
@@ -325,11 +325,11 @@ switch (cmd) {
     break;
   }
   case "setup": {
-    // 1. The command, on PATH. The gtm link from before the rename goes. npm already put it there.
-    if (PACKAGED) out("✓ tract is on your PATH");
+    // 1. The command, on PATH. The gtm link goes; a tract link stays and still works (bin/tract.mjs). npm already put it there.
+    if (PACKAGED) out("✓ cofork is on your PATH");
     else {
       const binDir = join(homedir(), ".local", "bin");
-      const link = join(binDir, "tract");
+      const link = join(binDir, "cofork");
       mkdirSync(binDir, { recursive: true });
       const there = lstat(link);
       if (!there) symlinkSync(BIN, link);
@@ -337,61 +337,67 @@ switch (cmd) {
         unlinkSync(link);
         symlinkSync(BIN, link);
       }
-      if (there && !there.isSymbolicLink()) out(`! ${link} exists and isn't Tract's link. Left it alone; run ${BIN} directly or remove it.`);
-      else out(`✓ tract is on your PATH (${link})`);
+      if (there && !there.isSymbolicLink()) out(`! ${link} exists and isn't Cofork's link. Left it alone; run ${BIN} directly or remove it.`);
+      else out(`✓ cofork is on your PATH (${link})`);
       const old = join(binDir, "gtm");
       if (lstat(old)?.isSymbolicLink() && readlinkSync(old).endsWith("/bin/gtm.mjs")) unlinkSync(old);
-      if (!(process.env.PATH ?? "").split(":").includes(binDir)) out(`! Add ${binDir} to your PATH to type \`tract\`.`);
+      if (!(process.env.PATH ?? "").split(":").includes(binDir)) out(`! Add ${binDir} to your PATH to type \`cofork\`.`);
     }
 
     // 2. The app, built.
     if (!appStale()) out("✓ The app is built");
-    else if (PACKAGED) fail("The app is missing from this install. Reinstall it: npm install -g tract-gtm");
+    else if (PACKAGED) fail("The app is missing from this install. Reinstall it: npm install -g cofork");
     else {
       out("… Building the app");
       const b = spawnSync("pnpm", ["build"], { cwd: ROOT, stdio: "inherit" });
-      if (b.error || b.status !== 0) fail("The build failed. Run `pnpm install && pnpm build` in the Tract folder and try again.");
+      if (b.error || b.status !== 0) fail("The build failed. Run `pnpm install && pnpm build` in the Cofork folder and try again.");
       out("✓ The app is built");
     }
 
-    // 3. Tract in Applications: double-click it, or find it with Spotlight.
+    // 3. Cofork in Applications: double-click it, or find it with Spotlight.
     if (process.platform === "darwin") {
       writeApp();
-      out(`✓ Tract is in your Applications (${APP})`);
+      // The app from before the rename, only when it's the one setup wrote.
+      const old = join(homedir(), "Applications", "Tract.app");
+      const plist = join(old, "Contents", "Info.plist");
+      if (existsSync(plist) && readFileSync(plist, "utf8").includes("<string>dev.tract.app</string>")) rmSync(old, { recursive: true });
+      out(`✓ Cofork is in your Applications (${APP})`);
     }
 
-    // 4. Claude Code, with the tract MCP in every repo. The gtm entry from before the rename goes.
+    // 4. Claude Code, with the cofork MCP in every repo. The entries from before each rename go,
+    // once the new one is there.
     const had = mcpAdded();
     if (had === null) out(`! Claude Code isn't installed. After installing it, run: claude ${MCP_ADD.join(" ")}`);
     else {
-      if (mcpAdded("gtm") !== false) spawnSync("claude", ["mcp", "remove", "--scope", "user", "gtm"], { stdio: "ignore" });
-      if (had === true) out("✓ Claude Code has the tract MCP");
+      if (had === true) out("✓ Claude Code has the cofork MCP");
       else {
-        if (had === "stale") spawnSync("claude", ["mcp", "remove", "--scope", "user", "tract"], { stdio: "ignore" });
+        if (had === "stale") spawnSync("claude", ["mcp", "remove", "--scope", "user", "cofork"], { stdio: "ignore" });
         const a = spawnSync("claude", MCP_ADD, { stdio: "ignore" });
         if (a.error || a.status !== 0) fail(`Couldn't add the MCP. Run it yourself: claude ${MCP_ADD.join(" ")}`);
-        out("✓ Added the tract MCP to Claude Code, for every repo");
+        out("✓ Added the cofork MCP to Claude Code, for every repo");
       }
+      for (const old of ["tract", "gtm"]) if (mcpAdded(old) !== false) spawnSync("claude", ["mcp", "remove", "--scope", "user", old], { stdio: "ignore" });
     }
     // 5. Codex, when it's installed.
     const codex = codexAdded();
-    if (codex === true) out("✓ Codex has the tract MCP");
+    if (codex === true) out("✓ Codex has the cofork MCP");
     else if (codex === false) {
       const a = spawnSync("codex", CODEX_ADD, { stdio: "ignore" });
-      out(a.error || a.status !== 0 ? `! Couldn't add the MCP to Codex. Run it yourself: codex ${CODEX_ADD.join(" ")}` : "✓ Added the tract MCP to Codex (T3 Code picks it up too)");
+      out(a.error || a.status !== 0 ? `! Couldn't add the MCP to Codex. Run it yourself: codex ${CODEX_ADD.join(" ")}` : "✓ Added the cofork MCP to Codex (T3 Code picks it up too)");
     }
-    // 6. The morning digest: the jobs run and what waits on you arrives, even with Tract closed.
+    if (codexAdded() && codexAdded("tract")) spawnSync("codex", ["mcp", "remove", "tract"], { stdio: "ignore" });
+    // 6. The morning digest: the jobs run and what waits on you arrives, even with Cofork closed.
     if (process.platform === "darwin") {
       const d = installDigest({ bin: BIN, node: NODE });
-      out(d.loaded === false ? `! Wrote ${d.path} but launchd didn't take it. Run: launchctl bootstrap gui/$(id -u) ${d.path}` : `✓ Each morning at 8:30 Tract runs its jobs and tells you what waits${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. tract digest --off stops it.`);
+      out(d.loaded === false ? `! Wrote ${d.path} but launchd didn't take it. Run: launchctl bootstrap gui/$(id -u) ${d.path}` : `✓ Each morning at 8:30 Cofork runs its jobs and tells you what waits${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. cofork digest --off stops it.`);
     }
-    out("Other agents (Cursor and the rest): tract connect prints what to paste.");
-    out("\nNext: in a product's repo, run tract start.");
+    out("Other agents (Cursor and the rest): cofork connect prints what to paste.");
+    out("\nNext: in a product's repo, run cofork start.");
     break;
   }
   case "init": {
     const slug = await initHere(await gtm(), { ...(args[0] ? { slug: args[0] } : {}), ...(args[1] ? { name: args[1] } : {}) });
-    out(`Open the app: tract open (or ${boardLink(slug)} while Tract runs). For Claude's draft from the code: tract start.`);
+    out(`Open the app: cofork open (or ${boardLink(slug)} while Cofork runs). For Claude's draft from the code: cofork start.`);
     break;
   }
   case "start": {
@@ -414,7 +420,7 @@ switch (cmd) {
     const pre = preflight(cwd);
     if (pre.stop) fail(pre.stop);
     if (harness) {
-      out(`You are inside ${harness}, so Tract hands you this start instead of starting another agent. Nothing was written. Use the tract MCP tools; \`tract start --check\` (or get_checks with started: true) says what's missing.\n`);
+      out(`You are inside ${harness}, so Cofork hands you this start instead of starting another agent. Nothing was written. Use the cofork MCP tools; \`cofork start --check\` (or get_checks with started: true) says what's missing.\n`);
       out(startGoal(cwd));
       out("");
       for (const l of startLines(await startVerdict(await gtm(), cwd))) out(l);
@@ -427,7 +433,7 @@ switch (cmd) {
     const before = snapshotRepo(cwd);
     stopNote = () => {
       const changed = repoChanges(cwd, before);
-      return changed.length ? `\nBefore it stopped, Tract had changed in this repo: ${changed.join(", ")}.` : "";
+      return changed.length ? `\nBefore it stopped, Cofork had changed in this repo: ${changed.join(", ")}.` : "";
     };
     const storeWasThere = existsSync(defaultStorePath());
     shareThroughRepo(cwd, say);
@@ -448,14 +454,14 @@ switch (cmd) {
         (e: unknown) => (e instanceof Error ? e.message : String(e)),
       );
       const rules = "added" in guard ? guard.added.length : 0;
-      const onMachine = [...(!wasUp && !why ? [`started the app in the background on port ${new URL(appUrl()).port}, which stops on its own when nothing uses it`] : []), ...(storeWasThere ? [] : [`created Tract's data folder ${defaultStorePath()} (people data stays there, never in the repo)`]), ...(digest.change ? [digest.change] : [])];
+      const onMachine = [...(!wasUp && !why ? [`started the app in the background on port ${new URL(appUrl()).port}, which stops on its own when nothing uses it`] : []), ...(storeWasThere ? [] : [`created Cofork's data folder ${defaultStorePath()} (people data stays there, never in the repo)`]), ...(digest.change ? [digest.change] : [])];
       const offer = await g.truth.offer(product);
       out("");
       for (const l of foundLines({ offer, link, inRepo: [], onMachine: [], notes: [] })) out(l);
       for (const l of changedLines({ offer, link, inRepo: repoChanges(cwd, before, { denyRules: rules }), onMachine, notes: pre.notes })) out(l);
       if (why) {
         out(`\n! ${why}`);
-        out(`Start it with tract open; then the app is at ${link}`);
+        out(`Start it with cofork open; then the app is at ${link}`);
         process.exitCode = 1;
         return;
       }
@@ -464,7 +470,7 @@ switch (cmd) {
       for (const l of nextStep({ drafted, drafting, facts: { all: offer.claims.length, waiting: offer.claims.filter((c) => c.status !== "verified").length }, claude: claudeInstalled(), codex, repoMcp: existsSync(join(cwd, ".git")) })) out(l);
       if (open) openWindow(link);
     };
-    // Already started (tract init, or an earlier start): Claude drafts the board from the code, as the
+    // Already started (cofork init, or an earlier start): Claude drafts the board from the code, as the
     // app's "Draft from the code" does. What it drafts comes as suggestions; nothing written is lost.
     if (hasTract(cwd)) {
       const o = await attempt(() => g.truth.register(cwd));
@@ -552,9 +558,9 @@ switch (cmd) {
     break;
   }
   case "guard": {
-    // The repo's agent harnesses told what only the person does (tract start does this too).
+    // The repo's agent harnesses told what only the person does (cofork start does this too).
     for (const l of guardLines(writeClaudeGuard(cwd))) out(l);
-    out("Inside an agent, Tract's own commands that say yes refuse too; outside one, they work as before.");
+    out("Inside an agent, Cofork's own commands that say yes refuse too; outside one, they work as before.");
     break;
   }
   case "digest": {
@@ -596,22 +602,22 @@ switch (cmd) {
     break;
   }
   case "on": {
-    // Tract stays on with its window closed (src/always.ts).
+    // Cofork stays on with its window closed (src/always.ts).
     const d = turnOn({ bin: BIN, node: NODE });
-    if (d.loaded === false) fail(`Wrote ${d.path}, but the computer wouldn't start it. See why in ${serverLog()}, or keep a terminal open with: tract open`);
-    out(`✓ Tract stays on when you close it${d.loaded === null ? ` (written to ${d.path}, not started: this HOME isn't your own)` : `, at ${appUrl()}`}.`);
+    if (d.loaded === false) fail(`Wrote ${d.path}, but the computer wouldn't start it. See why in ${serverLog()}, or keep a terminal open with: cofork open`);
+    out(`✓ Cofork stays on when you close it${d.loaded === null ? ` (written to ${d.path}, not started: this HOME isn't your own)` : `, at ${appUrl()}`}.`);
     for (const l of d.lines) out(`  ${l}`);
-    out("  tract off stops that.");
+    out("  cofork off stops that.");
     break;
   }
   case "off": {
-    out(turnOff() ? "✓ Tract no longer stays on. Open it with `tract` when you want it." : "Tract wasn't set to stay on.");
+    out(turnOff() ? "✓ Cofork no longer stays on. Open it with `cofork` when you want it." : "Cofork wasn't set to stay on.");
     break;
   }
   case "open":
   case "app": {
     const port = Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317);
-    // Started by the computer to stay on: while another Tract is up, it waits to take over.
+    // Started by the computer to stay on: while another Cofork is up, it waits to take over.
     const stay = args.includes("--stay");
     if (stay) {
       trimLog(serverLog());
@@ -619,15 +625,15 @@ switch (cmd) {
     }
     const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
-    // Tract already runs on that port: use it, and leave its agents alone.
+    // Cofork already runs on that port: use it, and leave its agents alone.
     if (await tractAt(appUrl(port))) {
-      out(`Tract is already running at ${appUrl(port)}.`);
+      out(`Cofork is already running at ${appUrl(port)}.`);
       if (!args.includes("--no-open")) openWindow(appUrl(port));
       process.exit(0);
     }
-    // Before anything is touched: whoever has the port may be a Tract too busy to answer, with agents at work.
-    if (!(await portFree(port))) fail(`Port ${port} is taken${stay ? "" : ` by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open`}.`);
-    // A dev build (`pnpm dev`) restarts on every save, beside the Tract you use on the same store: it
+    // Before anything is touched: whoever has the port may be a Cofork too busy to answer, with agents at work.
+    if (!(await portFree(port))) fail(`Port ${port} is taken${stay ? "" : ` by another program. Run Cofork on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} cofork open`}.`);
+    // A dev build (`pnpm dev`) restarts on every save, beside the Cofork you use on the same store: it
     // runs no agents and leaves that one's alone.
     const dev = process.env.TRACT_DEV === "1";
     // Only this server runs agents, so anything still marked running lost its agent when it last stopped.
@@ -638,9 +644,9 @@ switch (cmd) {
     // Which agent answers is src/canvas/runners.ts's to say (TRACT_AGENT, TRACT_CLAUDE, TRACT_CODEX).
     const runner = dev ? null : pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, env: process.env });
     const url = await startServer(g, port, runner).catch((e: unknown) =>
-      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The app couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
+      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Cofork on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} cofork open` : `The app couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );
-    out(`Tract is running at ${url}  (data: ${g.store.where})`);
+    out(`Cofork is running at ${url}  (data: ${g.store.where})`);
     announce("app");
     // Keep the portfolio's rows worked out (src/home.ts): now, and again through the day, so the home
     // opens at once, even on the first look of a new day.
@@ -649,7 +655,7 @@ switch (cmd) {
     setInterval(warm, 15 * 60_000).unref();
     const host = await hostInfo();
     if (host?.imported && host.imported.at >= host.started) out(`Moved your data from ${host.imported.from} into Postgres. That file is untouched: it's your backup.`);
-    out(runner?.name === "codex" ? "Codex answers requests from the app. Changing code, Gmail drafts, pulling results and proving facts still need Claude Code." : runner ? "Claude Code answers requests from the app." : dev ? "Dev build: it writes a dev copy of each .tract file (`tract promote` puts it in the real one), and requests from the app wait for the Tract you use." : "No Claude Code or Codex found: requests wait for an agent connected with `tract mcp`.");
+    out(runner?.name === "codex" ? "Codex answers requests from the app. Changing code, Gmail drafts, pulling results and proving facts still need Claude Code." : runner ? "Claude Code answers requests from the app." : dev ? "Dev build: it writes a dev copy of each .tract file (`cofork promote` puts it in the real one), and requests from the app wait for the Cofork you use." : "No Claude Code or Codex found: requests wait for an agent connected with `cofork mcp`.");
     // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
     if (runner && doing(runner, "results") && process.env.TRACT_PULLS !== "off")
       startResultsSchedule(g, runner, {
@@ -679,8 +685,8 @@ switch (cmd) {
       startRounds(g, createEnv(g, { runner: () => runner }), runner, (ticks) => {
         for (const t of ticks) if (t.did !== "waits") out(`✓ ${t.product}: working on a goal you handed over.`);
       });
-    // While it runs: flows that are on move. With no agent of Tract's (or TRACT_ROUNDS=off) they still do,
-    // and agents elsewhere take the work. A dev build leaves that to the Tract you use.
+    // While it runs: flows that are on move. With no agent of Cofork's (or TRACT_ROUNDS=off) they still do,
+    // and agents elsewhere take the work. A dev build leaves that to the Cofork you use.
     if (!dev) {
       const flowRunner = process.env.TRACT_ROUNDS === "off" ? null : runner;
       startFlows(g, createEnv(g, { runner: () => flowRunner }), flowRunner, (ticks) => {
@@ -694,7 +700,7 @@ switch (cmd) {
     break;
   }
   case "window": {
-    // What the Tract app runs: make sure the board is up, then open it.
+    // What the Cofork app runs: make sure the board is up, then open it.
     await ensureApp();
     openWindow(appUrl());
     break;
@@ -703,7 +709,7 @@ switch (cmd) {
     const g = await gtm();
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     const { products: rows, decisions } = await homeHere(g);
-    if (!rows.length) fail("No products yet. In a product's repo, run `tract start`.");
+    if (!rows.length) fail("No products yet. In a product's repo, run `cofork start`.");
     // What to decide first across every product, in the app home's order (core/decide.ts).
     if (decisions.length) {
       out(`${decisions.length} ${decisions.length === 1 ? "thing" : "things"} to decide, first things first:`);
@@ -762,37 +768,37 @@ switch (cmd) {
     for (const p of await attempt(() => peopleInFile(findTract(repo)))) found.push({ level: p.kind === "email" ? "fail" : "warn", what: peopleFindingLine(p) });
     const unchecked = o.claims.filter((c) => c.unchecked && c.anchor?.kind === "url");
     if (unchecked.length)
-      out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run tract check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
+      out(web ? `! ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} on a page couldn't be checked, so ${unchecked.length === 1 ? "it keeps its" : "they keep their"} last status: ${unchecked.map((c) => `${quoted(c.text)} (${c.unchecked})`).join("; ")}.` : `Skipped ${unchecked.length} fact${unchecked.length === 1 ? "" : "s"} proven by a web page. Run cofork check --web to read ${unchecked.length === 1 ? "it" : "them"}.`);
     const strict = args.includes("--strict");
     const gh = Boolean(process.env.GITHUB_ACTIONS);
     // With no facts nothing is checked: say how to add one, never that every fact holds.
     if (!o.claims.length) found.push({ level: "warn", what: NO_FACTS });
-    for (const f of found) out(gh ? `::${f.level === "fail" ? "error" : "warning"} title=tract::${f.what}` : `${f.level === "fail" ? "✗" : "!"} ${f.what}`);
+    for (const f of found) out(gh ? `::${f.level === "fail" ? "error" : "warning"} title=cofork::${f.what}` : `${f.level === "fail" ? "✗" : "!"} ${f.what}`);
     const failed = found.filter((f) => f.level === "fail" || (strict && f.what !== NO_FACTS)).length;
     if (!found.length) out(`✓ ${o.name}: every fact still holds.`);
     else if (o.claims.length && !found.some((f) => f.level === "fail")) out(`✓ ${o.name}: ${o.claims.length === 1 ? "its one fact holds" : `all ${o.claims.length} facts hold`}.`);
-    if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. Run the command after each one, or open Tract to settle ${failed === 1 ? "it" : "them"}.`);
+    if (failed) fail(`${failed} problem${failed === 1 ? "" : "s"} in ${o.name}'s .tract file. Run the command after each one, or open Cofork to settle ${failed === 1 ? "it" : "them"}.`);
     break;
   }
   case "proof": {
-    // Written into the repo, not hosted: committing them is the person's yes, and `tract proof` again
+    // Written into the repo, not hosted: committing them is the person's yes, and `cofork proof` again
     // brings them up to date.
-    // Read-only like tract check: it never registers the repo. The bet's number comes from the store
-    // when this repo is a product Tract already knows.
+    // Read-only like cofork check: it never registers the repo. The bet's number comes from the store
+    // when this repo is a product Cofork already knows.
     if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
     const g = await gtm();
     const offer = await attempt(() => g.truth.inspect(cwd));
     const listed = await g.truth.list();
     // The count comes from the product this repo is, never another one named on the command line.
     const known = listed.find((p) => resolve(p.dir) === resolve(cwd));
-    if (args[0] && args[0] !== (known?.id ?? offer.product)) fail(`This repo is ${known?.id ?? offer.product}, not ${args[0]}. Run tract proof in ${args[0]}'s repo.`);
+    if (args[0] && args[0] !== (known?.id ?? offer.product)) fail(`This repo is ${known?.id ?? offer.product}, not ${args[0]}. Run cofork proof in ${args[0]}'s repo.`);
     const row = known ? (await g.portfolioRow(known.id)).row : null;
     // Unregistered, the file's own count still stands.
     const n = row ? (row.primary?.value ?? row.counted?.n ?? row.bet?.count?.n ?? null) : (offer.bet?.count?.n ?? null);
     // Nothing to prove yet: a badge saying "0 facts proven" would tell readers nothing true.
     if (!offer.claims.some((c) => c.kind === undefined || c.kind === "fact")) {
       out(`${offer.name}: ${NO_FACTS}`);
-      out(`Then run tract proof again for ${PAGE_FILE} and its badge.`);
+      out(`Then run cofork proof again for ${PAGE_FILE} and its badge.`);
       break;
     }
     const head = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" });
@@ -813,7 +819,7 @@ switch (cmd) {
     if (!hasTract(cwd)) fail("Run this in a repo with a .tract file.");
     const r = installHook(cwd);
     if (r === "no-git") fail("This isn't the root of a git repo.");
-    out(r === "already" ? "✓ tract check already runs before every commit here." : "✓ tract check now runs before every commit here.");
+    out(r === "already" ? "✓ cofork check already runs before every commit here." : "✓ cofork check now runs before every commit here.");
     break;
   }
   case "facts":
@@ -865,22 +871,22 @@ switch (cmd) {
       const c = await attempt(() => g.truth.addFact(product, text, proof));
       out(`✓ Added ${c.id}: ${quoted(c.text)}, ${factState(c)} (${c.anchor?.raw}).`);
       if (c.currentExcerpt) out(`  ${c.currentExcerpt}`);
-      out(hookInstalled(cwd) ? "  A commit that changes that line or removes it now stops until you look." : "  tract check now looks at it; tract hooks runs that before every commit.");
+      out(hookInstalled(cwd) ? "  A commit that changes that line or removes it now stops until you look." : "  cofork check now looks at it; cofork hooks runs that before every commit.");
       break;
     }
     if (args[0] === "move") {
       const [id, to] = [args[1] ?? "", args[2] ?? ""];
-      if (!id || !to) fail("Name the fact and where it's true now: tract facts move <id> <file>[#<words>]");
+      if (!id || !to) fail("Name the fact and where it's true now: cofork facts move <id> <file>[#<words>]");
       const c = await attempt(() => g.moveProof(product, id.toLowerCase(), to));
       out(`✓ ${quoted(c.text)} is now proven by ${c.anchor?.raw}: ${factState(c)}.`);
-      if (c.status !== "verified") out(`  The code there differs from what you confirmed. If it's still true: tract facts confirm ${c.id}`);
+      if (c.status !== "verified") out(`  The code there differs from what you confirmed. If it's still true: cofork facts confirm ${c.id}`);
       break;
     }
     if (args[0] === "drop") {
       const id = (args[1] ?? "").toLowerCase();
-      if (!id) fail("Name the fact to take out: tract facts drop <id>");
+      if (!id) fail("Name the fact to take out: cofork facts drop <id>");
       await attempt(() => g.dropClaim(product, id));
-      out(`✓ Dropped ${id}. Its history stays: tract facts --history ${id}`);
+      out(`✓ Dropped ${id}. Its history stays: cofork facts --history ${id}`);
       break;
     }
     if (args[0] === "prove") {
@@ -890,13 +896,13 @@ switch (cmd) {
       const r = await attempt(() => g.proveFacts(product, runner, { force: args.includes("--force") }));
       out(`${r.error ? "!" : "✓"} ${proveLine(r)}`);
       for (const x of r.refused) out(`  not proposed: ${x}`);
-      if (r.proven.length || r.contradicted.length) out("Open Tract to accept them: one yes covers the proofs; a fact the code contradicts is yours to call.");
+      if (r.proven.length || r.contradicted.length) out("Open Cofork to accept them: one yes covers the proofs; a fact the code contradicts is yours to call.");
       if (r.error) process.exitCode = 1;
       break;
     }
     if (args[0] === "--history" || args[0] === "history") {
       const id = (args[1] ?? "").toLowerCase();
-      if (!id) fail("Name a fact id: tract facts --history <id>.");
+      if (!id) fail("Name a fact id: cofork facts --history <id>.");
       const versions = await g.truth.claimHistory(product, id);
       if (!versions.length) fail(`No fact "${id}" in the .tract file, now or before.`);
       // Oldest first, like the file: what it said, from when to when, who said it, and its proof.
@@ -908,7 +914,7 @@ switch (cmd) {
       }
       break;
     }
-    // Each fact in the app's words, then its id (for `tract facts confirm <id>`), its proof, and since when.
+    // Each fact in the app's words, then its id (for `cofork facts confirm <id>`), its proof, and since when.
     const listed = (await g.truth.offer(product)).claims;
     if (!listed.length) out(NO_FACTS);
     for (const c of listed) {
@@ -920,12 +926,12 @@ switch (cmd) {
     break;
   }
   case "connect": {
-    out("The tract MCP is one command your agent runs: " + [NODE, BIN, "mcp"].join(" "));
+    out("The cofork MCP is one command your agent runs: " + [NODE, BIN, "mcp"].join(" "));
     out("\nClaude Code (every repo):\n  claude " + MCP_ADD.join(" "));
     out("\nCodex, and T3 Code (it runs Codex and Claude Code with their settings):\n  codex " + CODEX_ADD.join(" "));
     out("\nCursor (~/.cursor/mcp.json), Windsurf, Zed and anything else that reads mcpServers JSON:");
-    out(JSON.stringify({ mcpServers: { tract: { command: NODE, args: [BIN, "mcp"] } } }, null, 2).replace(/^/gm, "  "));
-    out("\nThen ask your agent to begin a run; every change it makes shows in Tract and in `tract watch`.");
+    out(JSON.stringify({ mcpServers: { cofork: { command: NODE, args: [BIN, "mcp"] } } }, null, 2).replace(/^/gm, "  "));
+    out("\nThen ask your agent to begin a run; every change it makes shows in Cofork and in `cofork watch`.");
     break;
   }
   case "watch":
@@ -941,7 +947,7 @@ switch (cmd) {
     if (cmd === "ci") {
       const c = await g.checksNow(P);
       const gh = Boolean(process.env.GITHUB_ACTIONS);
-      for (const x of c.checks) out(gh ? `::${x.level === "fail" ? "error" : "warning"} title=tract::${x.title}. ${x.detail}` : `${x.level === "fail" ? "✗" : "!"} ${x.title}${x.detail ? `. ${x.detail}` : ""}`);
+      for (const x of c.checks) out(gh ? `::${x.level === "fail" ? "error" : "warning"} title=cofork::${x.title}. ${x.detail}` : `${x.level === "fail" ? "✗" : "!"} ${x.title}${x.detail ? `. ${x.detail}` : ""}`);
       if (c.passed.length) out(`✓ ${c.passed.join(", ")}`);
       if (c.status === "fail") fail(`${c.checks.filter((x) => x.level === "fail").length} red in ${P}'s GTM.`);
       break;
@@ -983,7 +989,7 @@ switch (cmd) {
   }
   case "context": {
     // Runs at the start of every coding session (the plugin's SessionStart hook): it never fails
-    // the session. Outside a Tract repo, or on any error, it prints nothing and exits 0.
+    // the session. Outside a Cofork repo, or on any error, it prints nothing and exits 0.
     const repo = ((): string | null => {
       for (let d = resolve(cwd); ; d = resolve(d, "..")) {
         if (hasTract(d)) return d;
@@ -1040,7 +1046,7 @@ switch (cmd) {
     const P = flag("--product") ?? args.find((a, i) => !a.startsWith("--") && !valued.has(args[i - 1] ?? "")) ?? known.find((p) => p.dir === cwd)?.id;
     if (!P) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const days = flag("--days");
-    if (days !== undefined && !(Number(days) >= 7)) fail("Say how many days back, 7 or more: tract happened --days 30");
+    if (days !== undefined && !(Number(days) >= 7)) fail("Say how many days back, 7 or more: cofork happened --days 30");
     const pages = args.flatMap((a, i) => (a === "--page" && args[i + 1] ? [args[i + 1] as string] : []));
     const h = await attempt(() => g.record.happened({ product: P as string, ...(days ? { days: Number(days) } : {}), ...(pages.length ? { pages } : {}) }));
     out(args.includes("--json") ? JSON.stringify(h, null, 2) : happenedText(h));
@@ -1057,7 +1063,7 @@ switch (cmd) {
       out(`Read ${past.sessions} sessions. ${past.heard.length} replies had numbers in them; ${kept} numbers are new.`);
       break;
     }
-    if (process.stdin.isTTY) fail("A hook runs this after an agent reads a number. To read what's already on this computer: tract overhear --past");
+    if (process.stdin.isTTY) fail("A hook runs this after an agent reads a number. To read what's already on this computer: cofork overhear --past");
     // A hook never gets in the way of the session it runs in: whatever goes wrong, it says nothing.
     try {
       const h = await heardFromHook(await readStdin(), root);
@@ -1089,14 +1095,14 @@ switch (cmd) {
     // Git runs it as the merge driver: base, ours (the result goes here) and theirs. A field both
     // branches changed differently is left to the person: git's conflict markers, and exit 1.
     const [base, ours, theirs] = args;
-    if (!base || !ours || !theirs) fail("Git runs this with three files: tract merge-file %O %A %B (tract start sets it up).");
+    if (!base || !ours || !theirs) fail("Git runs this with three files: cofork merge-file %O %A %B (cofork start sets it up).");
     const text = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : "");
     const r = mergeTractTexts(text(base as string), text(ours as string), text(theirs as string));
     if (r.ok) {
       writeFileSync(ours as string, r.text);
       break;
     }
-    process.stderr.write(`tract: couldn't merge the .tract file on its own. ${r.why}. Settle it in the file, then commit.\n`);
+    process.stderr.write(`cofork: couldn't merge the .tract file on its own. ${r.why}. Settle it in the file, then commit.\n`);
     spawnSync("git", ["merge-file", "-L", "ours", "-L", "base", "-L", "theirs", ours as string, base as string, theirs as string], { stdio: "ignore" });
     process.exit(1);
     break;
@@ -1113,7 +1119,7 @@ switch (cmd) {
       break;
     }
     announce("tools");
-    // A clone whose .gitattributes asks for the merge rule gets it set up here, the first time its agent runs Tract.
+    // A clone whose .gitattributes asks for the merge rule gets it set up here, the first time its agent runs Cofork.
     if (driverMissing(cwd)) {
       const bin = driverBin();
       if (bin) configureDriver(cwd, bin[0], bin[1]);
@@ -1145,7 +1151,7 @@ switch (cmd) {
     const theme = args.filter((a) => !a.startsWith("--")).join(" ").trim();
     if (!theme) {
       const asks = await g.asks(product);
-      fail(asks.length ? `Say which: ${asks.slice(0, 5).map((t) => `tract build "${t.theme}"`).join(", ")}.` : "Nobody has asked for anything yet. tract people shows what they asked.");
+      fail(asks.length ? `Say which: ${asks.slice(0, 5).map((t) => `cofork build "${t.theme}"`).join(", ")}.` : "Nobody has asked for anything yet. cofork people shows what they asked.");
     }
     const runner = budgetedRunner(g);
     const c = await attempt(() => g.buildAsk(product, theme, runner));
@@ -1168,13 +1174,13 @@ switch (cmd) {
     if (!theme) {
       const maybe = (await g.waiting(product)).filter((t) => t.id.startsWith("maybe-shipped-"));
       if (!maybe.length) out("Nothing waits on your word about what shipped.");
-      for (const t of maybe) out(`${t.title}\n  ${t.sub}\n  tract shipped "${t.ref?.theme ?? ""}" (or --not)`);
+      for (const t of maybe) out(`${t.title}\n  ${t.sub}\n  cofork shipped "${t.ref?.theme ?? ""}" (or --not)`);
       break;
     }
     const not = args.includes("--not");
     const c = await attempt(() => g.settleShipped(product, theme, !not));
-    if (!c) out(`✓ Noted: that wasn't ${theme}. Tract asks again when something newer names it.`);
-    else out(`✓ Shipped: ${c.title}. "It shipped" is drafted to ${c.answers.length === 1 ? "the person" : "everyone"} who asked; nothing goes out without your yes (tract open).`);
+    if (!c) out(`✓ Noted: that wasn't ${theme}. Cofork asks again when something newer names it.`);
+    else out(`✓ Shipped: ${c.title}. "It shipped" is drafted to ${c.answers.length === 1 ? "the person" : "everyone"} who asked; nothing goes out without your yes (cofork open).`);
     break;
   }
   case "change":
@@ -1195,7 +1201,7 @@ switch (cmd) {
     if (cmd === "change" || start) {
       const runner = budgetedRunner(g);
       const title = (words.split(/[.\n]/)[0] ?? words).slice(0, 120);
-      const c = start ? await attempt(() => g.changes.get(Number(start))) : words ? await attempt(() => g.changes.propose(product, { title, change: words, why: flag("why") ?? "", card: flag("card") ?? "", by: "you" })) : fail('Say what to change: tract change "carry ?ref= through checkout".');
+      const c = start ? await attempt(() => g.changes.get(Number(start))) : words ? await attempt(() => g.changes.propose(product, { title, change: words, why: flag("why") ?? "", card: flag("card") ?? "", by: "you" })) : fail('Say what to change: cofork change "carry ?ref= through checkout".');
       out(`… Claude is preparing “${c.title}” in a fresh copy of the repo (cap $2)`);
       await attempt(() => g.changes.start(c.id, runner));
       await g.changes.settled(c.id);
@@ -1206,7 +1212,7 @@ switch (cmd) {
     }
     await g.changes.refresh(product);
     const all = await g.changes.list(product);
-    if (!all.length) out('No changes to the code yet. tract change "<what>" asks Claude for one.');
+    if (!all.length) out('No changes to the code yet. cofork change "<what>" asks Claude for one.');
     const said: Record<string, string> = { proposed: "proposed", running: "being prepared", waiting: "waiting on your merge", merged: "merged", closed: "closed unmerged", failed: "failed", dismissed: "let go" };
     for (const c of all) {
       out(`${String(c.id).padStart(4)}  ${(said[c.status] ?? c.status).padEnd(22)} ${c.title}`);
@@ -1220,7 +1226,7 @@ switch (cmd) {
     const ask = args.filter((a) => a !== "--json").join(" ");
     const one = ask ? (channelRecord(ask) ?? null) : null;
     const found: ChannelRecord[] = one ? [one] : resolveChannels(ask);
-    if (!found.length) fail(`No channel matches "${ask}". Try: tract channels`);
+    if (!found.length) fail(`No channel matches "${ask}". Try: cofork channels`);
     if (json) {
       out(JSON.stringify(one ? { version: INDEX_VERSION, channel: one } : { version: INDEX_VERSION, channels: found }, null, 2));
       break;
@@ -1228,7 +1234,7 @@ switch (cmd) {
     // A list is one line each; one channel (or a single match) shows everything.
     if (found.length > 1) {
       for (const c of found) out(`${c.id.padEnd(8)} ${c.summary}`);
-      out(`\nIndex ${INDEX_VERSION}. tract channels <id> for limits, rules and APIs.`);
+      out(`\nIndex ${INDEX_VERSION}. cofork channels <id> for limits, rules and APIs.`);
       break;
     }
     const c = found[0] as ChannelRecord;
@@ -1254,7 +1260,7 @@ switch (cmd) {
     if (plain[0] === "resume") {
       const community = plain.slice(1).join(" ");
       const P = named ?? here;
-      if (!community || !P) fail("Say which community, in a product's repo: tract communities resume r/selfhosted");
+      if (!community || !P) fail("Say which community, in a product's repo: cofork communities resume r/selfhosted");
       await attempt(() => g.resumeCommunity(P as string, community));
       out(`Resumed ${community}: first touches can go there again.`);
       break;
@@ -1264,7 +1270,7 @@ switch (cmd) {
     const paused = await attempt(() => g.pausedCommunities(P as string));
     const read = await g.communities.rules();
     out(paused.length ? "Paused" : `Nothing paused. At most ${FIRST_TOUCH_CAP} first touches a day into one community.`);
-    for (const p of paused) out(`  ${p.label}: ${PAUSE_WORDS[p.kind]} on ${p.on}. tract communities resume ${p.label}`);
+    for (const p of paused) out(`  ${p.label}: ${PAUSE_WORDS[p.kind]} on ${p.on}. cofork communities resume ${p.label}`);
     out("\nRules on self-promotion");
     for (const r of [...read, ...COMMUNITY_RULES.filter((x) => !read.some((y) => y.community === x.community))]) out(`  ${r.label || r.community}, read ${r.checkedAt}: “${r.quote}” (${r.source})`);
     break;
@@ -1282,7 +1288,7 @@ switch (cmd) {
     const flagged = new Set(["--currency", "--on", "--source", "--source-ref", "--product"]);
     const plain = args.filter((a, i) => !a.startsWith("--") && !flagged.has(args[i - 1] ?? ""));
     const sub = plain[0] === "add" || plain[0] === "pull" ? plain.shift() : undefined;
-    if (cmd === "results" && sub !== "pull") fail("Try: tract results pull [product]");
+    if (cmd === "results" && sub !== "pull") fail("Try: cofork results pull [product]");
     const product = (sub === "add" ? flag("product") : plain[0]) ?? here;
     if (!product) fail(`Run this in a product's repo, or name one: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const P = product as string;
@@ -1290,7 +1296,7 @@ switch (cmd) {
     if (sub === "add") {
       await attempt(async () => agentScope(g)?.checkWrite(P));
       const [ref, kind, value] = plain;
-      if (!ref || !kind) fail(`Say the copy's ref and what came back: tract outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
+      if (!ref || !kind) fail(`Say the copy's ref and what came back: cofork outcomes add launch-post signup [count]. Kinds: ${OUTCOME_KINDS.join(", ")}.`);
       const told = await attempt(async () => {
         const o = { product: P, ref: ref as string, kind: kind as OutcomeKind, value: value === undefined ? 1 : Number(value), currency: flag("currency") ?? null, observedAt: flag("on") ?? localDay(), source: flag("source") ?? recorder, sourceRef: flag("source-ref") ?? null, key: flag("key") ?? null, event: flag("event") ?? null, createdBy: recorder };
         return agent ? recordAsAgent(g, await agentSpeaker(g), o) : { ...(await g.recordOutcome(o)), waiting: null };
@@ -1320,7 +1326,7 @@ switch (cmd) {
       break;
     }
     if (!res.outcomes.length) {
-      out(`Nothing has come back for ${P} yet. Links in copy carry ?ref=<copy id>; tract results pull reads your tools, or tract outcomes add logs one by hand.`);
+      out(`Nothing has come back for ${P} yet. Links in copy carry ?ref=<copy id>; cofork results pull reads your tools, or cofork outcomes add logs one by hand.`);
       break;
     }
     const copy = await g.assets.list(P);
@@ -1333,11 +1339,11 @@ switch (cmd) {
     const bet = (await g.truth.offer(P)).bet;
     if (res.bet && bet) out(`\nThe bet: ${bet.primary} ${res.bet.n}${bet.test?.pass ? ` (pass: ${bet.test.pass})` : ""}. ${res.bet.says}.`);
     const last = await g.outcomes.lastPull(P);
-    out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: tract results pull.");
+    out(last ? `Last pulled ${last.at.slice(0, 16)}.` : "Never pulled: cofork results pull.");
     break;
   }
   // Git for your market (adr 0023): main and its branches, each with its people and its prediction
-  // against what came back. `tract merge <branch>` is a person's call, after someone paid.
+  // against what came back. `cofork merge <branch>` is a person's call, after someone paid.
   case "branches":
   case "merge": {
     const g = await gtm();
@@ -1351,7 +1357,7 @@ switch (cmd) {
     await attempt(() => g.truth.repoOf(product));
     if (cmd === "merge") {
       const id = words.at(-1);
-      if (!id || (words.length === 1 && !here)) fail("Say which branch: tract merge <branch>. tract branches lists them.");
+      if (!id || (words.length === 1 && !here)) fail("Say which branch: cofork merge <branch>. cofork branches lists them.");
       const why = (() => {
         const i = args.indexOf("--why");
         return i >= 0 ? (args[i + 1] ?? "") : "";
@@ -1372,7 +1378,7 @@ switch (cmd) {
     for (const b of bs) {
       out(`${b.open ? "*" : " "} ${branchLine(b)}`);
       out(`    ${b.verdict.says}`);
-      if (b.recommend) out(`    Tract would ${b.recommend.act}: ${b.recommend.why}`);
+      if (b.recommend) out(`    Cofork would ${b.recommend.act}: ${b.recommend.why}`);
     }
     if (bs.length < 2) out("\nOnly main so far. Try a buyer, promise or price without touching it: in the app, New branch on the Branches view; or ask your agent to branch_from_main.");
     break;
@@ -1405,7 +1411,7 @@ switch (cmd) {
         const c = t.change;
         const waiting = t.replies.reduce((n, r) => n + (r.state === "sent" ? 0 : r.waiting), 0);
         const state = !c
-          ? `tract build "${t.theme}"`
+          ? `cofork build "${t.theme}"`
           : c.status === "merged"
             ? t.replies.length
               ? waiting
@@ -1416,7 +1422,7 @@ switch (cmd) {
               ? `waiting on your merge: ${c.url ?? ""}`
               : c.status === "running"
                 ? "Claude is building it"
-                : `${c.status === "proposed" ? "proposed" : c.status === "failed" ? "couldn't build it" : "closed unmerged"} · tract build "${t.theme}"`;
+                : `${c.status === "proposed" ? "proposed" : c.status === "failed" ? "couldn't build it" : "closed unmerged"} · cofork build "${t.theme}"`;
         out(`  ${`${t.theme} · ${peopleCount(t.askers.length)}`.slice(0, 44).padEnd(46)} ${state}`);
       }
     }
@@ -1447,7 +1453,7 @@ switch (cmd) {
     };
     const flagged = new Set(["--product", "--who", "--kind", "--ref"]);
     const sentence = args.filter((a, i) => !a.startsWith("--") && !flagged.has(args[i - 1] ?? "")).join(" ").trim();
-    if (!sentence) fail(`Say what came back in a sentence: tract said "Dee replied, wants a call Thursday", or tract said "Sam paid $49".`);
+    if (!sentence) fail(`Say what came back in a sentence: cofork said "Dee replied, wants a call Thursday", or cofork said "Sam paid $49".`);
     const product = flag("product") ?? known.find((p) => p.dir === cwd)?.id;
     if (!product) fail(`Run this in a product's repo, or name one with --product: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
     const P = product as string;
@@ -1496,7 +1502,7 @@ switch (cmd) {
     const named = args.filter((a) => !a.startsWith("--"));
     for (const p of named) if (!known.has(p)) fail(`No product "${p}". Products: ${[...known].join(", ") || "none yet"}.`);
     if (args.includes("--off")) await setPeopleGroup(g, (await peopleGroups(g)).find((x) => x.includes(named[0] ?? ""))?.filter((p) => p !== named[0]) ?? []);
-    else if (named.length === 1) fail("Name two or more products that are one business: tract share shop-a shop-b.");
+    else if (named.length === 1) fail("Name two or more products that are one business: cofork share shop-a shop-b.");
     else if (named.length > 1) await setPeopleGroup(g, named);
     const groups = await peopleGroups(g);
     out(groups.length ? groups.map((x) => `Share people: ${x.join(", ")}`).join("\n") : "Every product keeps its people to itself.");
@@ -1507,7 +1513,7 @@ switch (cmd) {
     const set = args.find((a) => !a.startsWith("--"));
     if (set !== undefined) {
       const v = Number(set.replace(/^\$/, ""));
-      if (!Number.isFinite(v) || v < 0) fail("Say the daily budget in dollars: tract budget 5.");
+      if (!Number.isFinite(v) || v < 0) fail("Say the daily budget in dollars: cofork budget 5.");
       await g.budget.setDaily(v);
     }
     const t = await g.budget.today();
@@ -1515,13 +1521,13 @@ switch (cmd) {
     break;
   }
   case "traces": {
-    // The paths agents walked through Tract's tools (src/canvas/traces.ts). No people data: tool
+    // The paths agents walked through Cofork's tools (src/canvas/traces.ts). No people data: tool
     // names, timings, error codes and argument names, and each run's job in its agent's words.
     const g = await gtm();
     const known = await g.truth.list();
     const at = args.indexOf("--run");
     const run = at >= 0 ? args[at + 1] : undefined;
-    if (at >= 0 && !run) fail("Say which run: tract traces --run <id>. tract traces lists them.");
+    if (at >= 0 && !run) fail("Say which run: cofork traces --run <id>. cofork traces lists them.");
     const named = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--run");
     const product = named ?? known.find((p) => p.dir === cwd)?.id;
     const v = await tracesView(g, mcpToolNames(g), { product: run ? undefined : product, run, limit: args.includes("--json") ? 50 : 10 });
@@ -1530,7 +1536,7 @@ switch (cmd) {
       break;
     }
     if (!v.runs.length) {
-      out(run ? `No run ${run} in the traces. tract traces lists them.` : `No traces${product ? ` for ${product}` : ""} yet. They start when an agent calls a tool over tract mcp.`);
+      out(run ? `No run ${run} in the traces. cofork traces lists them.` : `No traces${product ? ` for ${product}` : ""} yet. They start when an agent calls a tool over cofork mcp.`);
       break;
     }
     const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -1563,10 +1569,10 @@ switch (cmd) {
     // Desire paths (src/core/paths.ts): read from the traces, proposed, never applied.
     const opt = (name: string) => {
       const i = args.indexOf(`--${name}`);
-      return i >= 0 ? (args[i + 1] ?? fail(`Say what --${name} is: tract paths --${name} <value>.`)) : undefined;
+      return i >= 0 ? (args[i + 1] ?? fail(`Say what --${name} is: cofork paths --${name} <value>.`)) : undefined;
     };
     const days = Number(opt("days") ?? 7);
-    if (!Number.isInteger(days) || days < 1 || days > 90) fail("Say how many days to read, 1 to 90: tract paths --days 7.");
+    if (!Number.isInteger(days) || days < 1 || days > 90) fail("Say how many days to read, 1 to 90: cofork paths --days 7.");
     const from = opt("from");
     const named = args.find((a, i) => !a.startsWith("--") && !["--days", "--from"].includes(args[i - 1] ?? ""));
     let r: PathsRead;
@@ -1599,7 +1605,7 @@ switch (cmd) {
     const over = from ? `the scored run in ${from}` : `the last ${days === 1 ? "day" : `${days} days`}`;
     out(`${product ?? "Every product"}: desire paths over ${over}, from ${r.runs} ${r.runs === 1 ? "run" : "runs"} and ${r.steps} tool calls.`);
     if (!r.pick) {
-      out(r.runs < 2 ? "Too few runs to see a path agents keep walking. They're read from every tool call over tract mcp." : "No path agents walked in two runs or more that a tool doesn't already pave.");
+      out(r.runs < 2 ? "Too few runs to see a path agents keep walking. They're read from every tool call over cofork mcp." : "No path agents walked in two runs or more that a tool doesn't already pave.");
     } else {
       const p = r.pick;
       out(`\nThe one to pave: ${p.doing}`);
@@ -1627,7 +1633,7 @@ switch (cmd) {
     const plain = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--product");
     if (plain[0] === "merge") {
       const [, from, into] = plain;
-      if (!from || !into) fail("Say which two: tract subjects merge <the one that goes> <the one that stays>.");
+      if (!from || !into) fail("Say which two: cofork subjects merge <the one that goes> <the one that stays>.");
       const P = named ?? here;
       if (!P) fail(`Run this in a product's repo, or pass --product: ${known.map((p) => p.id).join(", ") || "none yet"}.`);
       const left = await attempt(() => g.truth.mergeSubjects(P as string, from as string, into as string));
@@ -1658,7 +1664,7 @@ switch (cmd) {
     }
     if (same.length) {
       out("\nMaybe the same thing:");
-      for (const [a, b] of same) out(`  ${a} and ${b}: tract subjects merge ${a} ${b}`);
+      for (const [a, b] of same) out(`  ${a} and ${b}: cofork subjects merge ${a} ${b}`);
     }
     break;
   }
@@ -1703,40 +1709,40 @@ switch (cmd) {
         out(`  ${p.id}  ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    out(appStale() ? "App: needs building (run tract setup)" : "App: built");
-    out(existsSync(APP) ? `Tract app: ${APP}` : "Tract app: not installed (run tract setup)");
+    out(appStale() ? "App: needs building (run cofork setup)" : "App: built");
+    out(existsSync(APP) ? `Cofork app: ${APP}` : "Cofork app: not installed (run cofork setup)");
     const mcp = mcpAdded();
     out(
       mcp === null
         ? "Claude Code: not installed"
         : mcp === true
-          ? "Claude Code: has the tract MCP (/mcp__tract__start, /mcp__tract__status, /mcp__tract__ship)"
+          ? "Claude Code: has the cofork MCP (/mcp__cofork__start, /mcp__cofork__status, /mcp__cofork__ship)"
           : mcp === "stale"
-            ? "Claude Code: tract MCP points somewhere else (run tract setup)"
-            : "Claude Code: no tract MCP yet (run tract setup)",
+            ? "Claude Code: cofork MCP points somewhere else (run cofork setup)"
+            : "Claude Code: no cofork MCP yet (run cofork setup)",
     );
     const codex = codexAdded();
-    if (codex !== null) out(codex ? "Codex: has the tract MCP" : "Codex: no tract MCP yet (run tract setup)");
+    if (codex !== null) out(codex ? "Codex: has the cofork MCP" : "Codex: no cofork MCP yet (run cofork setup)");
     const last = lastDigest();
     const ran = last ? `last ran ${new Date(last.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${last.said}` : "hasn't run yet";
-    out(digestInstalled() ? `Morning digest: on, 8:30 each day; ${ran} (${digestLog()})` : `Morning digest: off (tract digest --on)${last ? `; ${ran}` : ""}`);
-    out(alwaysOn() ? "Stays on when closed: yes (tract off stops that)" : "Stays on when closed: no, so loops and agents stop with it (tract on)");
+    out(digestInstalled() ? `Morning digest: on, 8:30 each day; ${ran} (${digestLog()})` : `Morning digest: off (cofork digest --on)${last ? `; ${ran}` : ""}`);
+    out(alwaysOn() ? "Stays on when closed: yes (cofork off stops that)" : "Stays on when closed: no, so loops and agents stop with it (cofork on)");
     out(`Server log: ${serverLog()}`);
     break;
   }
   case "store": {
     // Where people data lives, what came in from SQLite, and the way back out.
     if (args[0] === "export") {
-      const file = args[1] ? resolve(expandHome(args[1])) : fail("Name a new file: tract store export ~/tract-backup.db");
+      const file = args[1] ? resolve(expandHome(args[1])) : fail("Name a new file: cofork store export ~/tract-backup.db");
       const store = await attempt(() => connectStore());
       const counts = await attempt(() => exportSqlite(store, file));
       const rows = Object.values(counts).reduce((a, b) => a + b, 0);
-      out(`✓ Wrote ${rows} rows to ${file}, in the SQLite schema Tract used before Postgres.`);
-      out(`  To go back to an older Tract: TRACT_DB=${file} (or copy it over ${defaultSqlitePath()}).`);
+      out(`✓ Wrote ${rows} rows to ${file}, in the SQLite schema Cofork used before Postgres.`);
+      out(`  To go back to an older Cofork: TRACT_DB=${file} (or copy it over ${defaultSqlitePath()}).`);
       await store.close();
       break;
     }
-    if (args[0]) fail("Try: tract store, or tract store export <file.db>");
+    if (args[0]) fail("Try: cofork store, or cofork store export <file.db>");
     const store = await attempt(() => connectStore());
     await store.one("select 1");
     const info = await hostInfo();
@@ -1746,13 +1752,13 @@ switch (cmd) {
     if (report) {
       out(`Moved in from ${report.from} on ${report.at.slice(0, 10)}. That file is untouched: it's your backup.`);
       const drift = sqliteChangedAfter(report);
-      if (drift) out(`! The old file changed at ${drift.slice(0, 19).replace("T", " ")}, after the move. An older Tract may still be running and writing there; those writes aren't here. Quit it, then restart Tract.`);
+      if (drift) out(`! The old file changed at ${drift.slice(0, 19).replace("T", " ")}, after the move. An older Cofork may still be running and writing there; those writes aren't here. Quit it, then restart Cofork.`);
       for (const [t, n] of Object.entries(report.tables)) if (n) out(`  ${t.padEnd(20)} ${n}`);
       const unused = report.skipped.filter((s) => s.rows);
-      if (unused.length) out(`  Tables Tract no longer uses, kept as JSON beside the store: ${unused.map((s) => `${s.table} (${s.rows})`).join(", ")}`);
+      if (unused.length) out(`  Tables Cofork no longer uses, kept as JSON beside the store: ${unused.map((s) => `${s.table} (${s.rows})`).join(", ")}`);
       if (report.dangling.length) out(`  Copied as they were: ${report.dangling.join("; ")}`);
     } else if (existsSync(defaultSqlitePath())) out(`The old SQLite file is at ${defaultSqlitePath()}.`);
-    out("tract store export <file.db> writes every row back into a SQLite file.");
+    out("cofork store export <file.db> writes every row back into a SQLite file.");
     await store.close();
     break;
   }

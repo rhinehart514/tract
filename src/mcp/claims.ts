@@ -22,7 +22,7 @@ export const ClaimSchema = z.object({
   status: z.enum(CLAIM_STATUSES),
   since: z.string().describe("When this version started (YYYY-MM-DD)."),
   by: z.string().describe('Who made this version: "you" (the person) or an agent\'s name.'),
-  versions: z.number().int().describe("How many earlier versions it has (tract facts --history <id>)."),
+  versions: z.number().int().describe("How many earlier versions it has (cofork facts --history <id>)."),
   confidence: z.enum(CONFIDENCES).optional(),
   evidence: z.array(z.number().int()).optional().describe("A belief's evidence ids (get_evidence)."),
   value: z.number().optional(),

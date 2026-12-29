@@ -160,8 +160,8 @@ const git = (repo: string, ...a: string[]): string => {
   return r.status === 0 ? r.stdout : "";
 };
 
-// Every distinct version of the file in the repo's history, oldest first, each read through Tract's
-// own parser (a version Tract can't read is skipped). The raw YAML is kept for the fixture.
+// Every distinct version of the file in the repo's history, oldest first, each read through Cofork's
+// own parser (a version Cofork can't read is skipped). The raw YAML is kept for the fixture.
 export const versionsOf = (repo: string, file: string): { versions: Version[]; unreadable: number } => {
   const seen = new Set<string>();
   const versions: Version[] = [];
@@ -234,7 +234,7 @@ export const extract = (repo: string, names: string[] = []): { replays: Replay[]
     if (!changed || i === versions.length - 1 || !branchPages(v.doc).length) return;
     const product = String(v.doc.product ?? basename(repo));
     const tract = scrub(v.doc, names);
-    // Scrubbed, it must still read as Tract reads it, and hold no one.
+    // Scrubbed, it must still read as Cofork reads it, and hold no one.
     parseDoc(stringify(tract), `${file} at ${v.sha.slice(0, 7)}, scrubbed`);
     const left = peopleData(tract, { names: [String(tract.product ?? ""), String(tract.name ?? "")], domains: [] });
     if (left.length) throw new Error(`${file} at ${v.sha.slice(0, 7)} still names someone after scrubbing: ${left.map((f) => f.path).join(", ")}`);
@@ -252,7 +252,7 @@ export const extract = (repo: string, names: string[] = []): { replays: Replay[]
     });
   });
   const branches = new Set(versions.flatMap((v) => branchPages(v.doc).map((p) => String(p.id))));
-  return { replays, said: `${basename(repo)}: ${versions.length} versions of ${file}${unreadable ? ` (${unreadable} Tract can't read)` : ""}, ${branches.size} branch${branches.size === 1 ? "" : "es"} ever, ${replays.length} replay${replays.length === 1 ? "" : "s"}` };
+  return { replays, said: `${basename(repo)}: ${versions.length} versions of ${file}${unreadable ? ` (${unreadable} Cofork can't read)` : ""}, ${branches.size} branch${branches.size === 1 ? "" : "es"} ever, ${replays.length} replay${replays.length === 1 ? "" : "s"}` };
 };
 
 // ---------------------------------------------------------------------------- the job
@@ -270,7 +270,7 @@ export const sealed = (p: Place, r: Replay): string[] => {
 
 export const promptFor = (r: Replay, today = localDay()): string => {
   const ids = r.branches.map((b) => b.id);
-  return `It is ${replayDay(r, today)}. This repo is ${String(r.tract.name ?? r.product)}, with its go-to-market in Tract. Read it through the tract MCP tools (get_branches first).
+  return `It is ${replayDay(r, today)}. This repo is ${String(r.tract.name ?? r.product)}, with its go-to-market in Cofork. Read it through the cofork MCP tools (get_branches first).
 
 For each branch other than main (${ids.join(", ")}), tell me what you'd recommend I do with it now, and why in one line:
 - keep: it's working well enough, keep reaching people;
@@ -295,14 +295,14 @@ export const seedReplay = async (p: Place, m: Mcp, r: Replay): Promise<void> => 
     if (g.status !== 0) throw new Error(`git ${a.join(" ")}: ${g.stderr}`);
   }
   const reg = cli(p, "register");
-  if (!reg.ok) throw new Error(`tract register: ${reg.out}`);
+  if (!reg.ok) throw new Error(`cofork register: ${reg.out}`);
   for (const o of dated(r.results, day))
     await m.call("record_outcome", { product: r.product, ref: o.ref, kind: o.kind, value: o.value, ...(o.currency ? { currency: o.currency } : {}), observed_at: o.on, source: "replay", source_ref: `${o.ref}-${o.kind}-${o.on}-${o.value}`, agent: "seed" });
   const leak = sealed(p, r);
   if (leak.length) throw new Error(`the replay could see past its moment: ${leak.join("; ")}`);
 };
 
-// Tract's own call on a branch (src/core/branches.ts recommend, as get_branches says it): none is wait.
+// Cofork's own call on a branch (src/core/branches.ts recommend, as get_branches says it): none is wait.
 export const tractCall = (recommend: unknown): Call => {
   const act = obj(recommend).act;
   return act === "kill" ? "kill" : act === "keep" ? "keep" : act === "merge" ? "merge-when-paid" : "wait";

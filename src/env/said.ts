@@ -11,7 +11,7 @@ import type { Day, Pack, Speaks, Statement, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
 
-// Whoever is on the other end, as Tract knows them: nothing here comes from what they say about themselves.
+// Whoever is on the other end, as Cofork knows them: nothing here comes from what they say about themselves.
 export interface Speaker {
   // What their statements are kept under: "3" for a key, "mcp:Claude Code" for an agent on this machine.
   key: string;

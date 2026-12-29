@@ -12,7 +12,7 @@ export const HOSTS = {
 export type Host = keyof typeof HOSTS;
 export const HOST_IDS = Object.keys(HOSTS) as [Host, ...Host[]];
 
-// A page an agent made can ask Tract for things while it's open here. Out there nobody answers it.
+// A page an agent made can ask Cofork for things while it's open here. Out there nobody answers it.
 export const needsTract = (html: string): boolean => /\btract\s*\.\s*(?:ready|look|keep|kept|ask|on)\b/.test(html);
 
 const plain = (s: string): string => s.replace(/&amp;/g, "&");
@@ -22,7 +22,7 @@ export const linksIn = (html: string): string[] => [...new Set([...html.matchAll
 const text = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const markTag = (mark: string): string => `<meta name="tract-page" content="${mark}">`;
 export const carries = (html: string, mark: string): boolean => mark !== "" && html.includes(markTag(mark));
-// Any version of a page Tract put up, whichever it is.
+// Any version of a page Cofork put up, whichever it is.
 export const fromTract = (html: string): boolean => /<meta name="tract-page" content="[0-9a-f]+">/.test(html);
 // One link with this page's name on it. A payment link always takes it: that's the person's own shop, and
 // one copied from an older page would count its sales for that one. Any other link that has a ref keeps it,

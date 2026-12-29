@@ -1,5 +1,5 @@
 // Which counting tools a product's code really uses (a Stripe checkout, a PostHog snippet, Google
-// Analytics, a Cal.com embed), and where its site is hosted. Tract uses it to propose where a bet's
+// Analytics, a Cal.com embed), and where its site is hosted. Cofork uses it to propose where a bet's
 // number comes from (src/core/binding.ts). Read-only, cached per repo, and never on the hot path:
 // callers that can't wait take what's cached and the next read has it.
 //

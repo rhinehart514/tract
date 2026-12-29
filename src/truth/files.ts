@@ -141,7 +141,7 @@ const PastSchema = z.object({
 const FactSchema = z.object({
   id: z.string().regex(/^[a-z0-9_.-]+$/i),
   says: z.string().min(1),
-  // Unset: a fact. Written only for the other kinds, so older files and older Tract read the same.
+  // Unset: a fact. Written only for the other kinds, so older files and older Cofork read the same.
   kind: z.enum(CLAIM_KINDS).optional(),
   proof: z.string().optional(),
   // A belief's evidence ids (the evidence store); an assumption's number and its unit.
@@ -185,7 +185,7 @@ export const TouchSchema = z.object({ on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/
 export type TouchLine = z.output<typeof TouchSchema>;
 
 // How buyers do a job, as agents have learned it (src/core/work.ts, docs/adr/0031). Under one key of its
-// own: an older Tract keeps top-level keys it doesn't know and drops nested ones.
+// own: an older Cofork keeps top-level keys it doesn't know and drops nested ones.
 const FromSchema = z.array(z.object({ how: z.enum(HOW), by: z.enum(PAGES).optional(), ev: z.string().optional(), url: z.string().optional(), on: z.string(), agent: z.string() }));
 const VersionSchema = z.object({ says: z.string(), from: FromSchema });
 const DetailSchema = VersionSchema.extend({ also: z.array(VersionSchema).optional() }).optional();
@@ -246,7 +246,7 @@ const ItemSchema = z.object({
   delivered: z.object({ via: z.enum(["gmail", "copied", "seen"]), on: z.string(), hash: z.string() }).optional(),
 });
 
-// The hint text older `tract init` runs wrote as the promise, buyer and offer. It reads as empty, so
+// The hint text older `cofork init` runs wrote as the promise, buyer and offer. It reads as empty, so
 // no agent, brief or menu takes it for the product's words, and the next write clears it.
 const INIT_HINTS = new Set(["Replace with the one thing you want every buyer to remember.", "Who pays, in one line: role, size, situation.", "What they get and what it costs."]);
 const unhint = (s: string): string => (INIT_HINTS.has(s.trim()) ? "" : s);
@@ -320,7 +320,7 @@ const DocSchema = z.object({
             template: z.object({ sample: z.array(z.string()), touches: z.string(), count: z.object({ approved: z.number().int(), held: z.number().int() }).optional(), items: z.record(z.string(), z.string()).optional(), held: z.record(z.string(), z.array(z.string())).optional() }).optional(),
           })
           .optional(),
-        // `print`: what the file held right after Tract wrote it, to tell your own edits there from ours.
+        // `print`: what the file held right after Cofork wrote it, to tell your own edits there from ours.
         // `reads`: the words as they read, values filled in, when they went out.
         published: z.object({ hash: z.string(), reads: z.string().optional(), on: z.string(), file: z.string(), print: z.string().optional() }).optional(),
         suggested: z.object({ title: z.string().default(""), body: z.string(), why: z.string().default(""), by: z.string(), at: z.string(), base: z.string() }).optional(),
@@ -334,7 +334,7 @@ const DocSchema = z.object({
         gtm: Slug.optional(),
         // Read only to bring old files forward: a template's items, in Postgres now.
         items: z.array(ItemSchema).optional(),
-        // The pull request Tract opened for it through the person's gh. Merging it is the yes.
+        // The pull request Cofork opened for it through the person's gh. Merging it is the yes.
         pr: z
           .object({
             url: z.string(),
@@ -362,17 +362,17 @@ const DocSchema = z.object({
 });
 
 export type TractDoc = z.input<typeof DocSchema>;
-export type Tract = z.output<typeof DocSchema>;
+export type Cofork = z.output<typeof DocSchema>;
 
 // The one .tract file at a repo's root.
 export const findTract = (repo: string): string => {
   const files = existsSync(repo) ? readdirSync(repo).filter((f) => f.endsWith(".tract")) : [];
   if (files.length === 1) return join(repo, files[0] ?? "");
   if (files.length > 1) throw new TruthError(`${repo} has ${files.length} .tract files. Keep one per repo.`);
-  throw new TruthError(`No .tract file in ${repo}. Run \`tract init\` there, or /mcp__tract__start in Claude Code.`);
+  throw new TruthError(`No .tract file in ${repo}. Run \`cofork init\` there, or /mcp__cofork__start in Claude Code.`);
 };
 
-// Before a commit (`tract check --staged`), the .tract file is read as it is being committed, like
+// Before a commit (`cofork check --staged`), the .tract file is read as it is being committed, like
 // the code: a confirmation left unstaged on disk isn't part of the commit, and CI won't see it.
 // A file that isn't staged at all (never added) is read from disk.
 const docText = (path: string): string => {
@@ -384,11 +384,11 @@ const docText = (path: string): string => {
 };
 
 // ------------------------------------------------------------------ dev copies
-// A dev build (TRACT_DEV=1: `pnpm dev`, or `TRACT_DEV=1 tract mcp`) is Tract's own code while it's
+// A dev build (TRACT_DEV=1: `pnpm dev`, or `TRACT_DEV=1 cofork mcp`) is Cofork's own code while it's
 // being changed. It never overwrites a product's real .tract file: its first write copies the file
-// beside the store, and from then on it reads and writes that copy. `tract promote` merges the copy
+// beside the store, and from then on it reads and writes that copy. `cofork promote` merges the copy
 // into the real file (the merge rule git uses for .tract files, against the file as it was when the
-// copy was made); `tract promote --drop` throws it away.
+// copy was made); `cofork promote --drop` throws it away.
 
 const devBuild = (): boolean => process.env.TRACT_DEV === "1";
 
@@ -421,7 +421,7 @@ export const promoteDevCopy = (path: string, drop = false): Promotion => {
   return { did: drop ? "dropped" : "promoted", file: path };
 };
 
-export const readDoc = (path: string): Tract => parseDoc(docText(path), path);
+export const readDoc = (path: string): Cofork => parseDoc(docText(path), path);
 
 // One read of a product asks for its file dozens of times, and YAML is slow to parse: a file with a
 // month of agent runs in it took over a second a screen. Each text is parsed once. Callers change what
@@ -442,7 +442,7 @@ const parseOnce = (text: string): unknown => {
 
 // A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
 // in what it says is wrong.
-export const parseDoc = (text: string, label: string): Tract => {
+export const parseDoc = (text: string, label: string): Cofork => {
   let raw: unknown;
   try {
     raw = parseOnce(text);
@@ -453,7 +453,7 @@ export const parseDoc = (text: string, label: string): Tract => {
   if (!r.success) throw new TruthError(`${label}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   withSubjects(r.data);
   READ.set(r.data, shown(r.data));
-  // Fields a newer Tract wrote that this one doesn't know: written back as they were, so an older
+  // Fields a newer Cofork wrote that this one doesn't know: written back as they were, so an older
   // build (stage0, a teammate's) never drops them (expand and contract, tests/expandcontract.test.ts).
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const extra = Object.entries(raw).filter(([k]) => !(k in DocSchema.shape));
@@ -469,14 +469,14 @@ const LATER = new WeakMap<object, Record<string, unknown>>();
 // files (offer `audiences`, cards that own their words, `audience:` written as free text) are brought
 // forward in memory on every read, and written in the new shape only when the file is next written.
 
-type Node = Tract["board"]["nodes"][number];
-export const boardsOf = (d: Tract): Tract["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
+type Node = Cofork["board"]["nodes"][number];
+export const boardsOf = (d: Cofork): Cofork["board"][] => [d.board, ...d.pages.flatMap((p) => (p.board ? [p.board] : []))];
 
 // What each card on the open board showed of its subject when the file was read, so a write can
 // tell a card someone edited (its words become the subject's) from one that only came along.
 type Shown = Map<string, { subject: string; label: string; notes?: string; url?: string }>;
 const READ = new WeakMap<object, Shown>();
-const shown = (d: Tract): Shown => new Map(d.board.nodes.flatMap((n) => (n.subject ? [[n.id, { subject: n.subject, label: n.label, notes: n.notes, url: n.url }] as const] : [])));
+const shown = (d: Cofork): Shown => new Map(d.board.nodes.flatMap((n) => (n.subject ? [[n.id, { subject: n.subject, label: n.label, notes: n.notes, url: n.url }] as const] : [])));
 
 const fill = (n: Node, s: Subject): void => {
   const t = cardText(s);
@@ -489,7 +489,7 @@ const fill = (n: Node, s: Subject): void => {
 
 // Bring a file forward and fill every card from its subject. Run on every read and before every
 // write; running it twice changes nothing.
-const withSubjects = (d: Tract): void => {
+const withSubjects = (d: Cofork): void => {
   const subjects = d.subjects as Subject[];
   const byId = (id: string) => subjects.find((s) => s.id === id);
   // The offer's audiences are subjects of kind audience, with the same ids.
@@ -554,11 +554,11 @@ const withSubjects = (d: Tract): void => {
 // Groups of buyers are the product's, and a GTM without its own list sells to all of them. So a group
 // first drawn on a branch would join main's buyers too. Instead every other GTM without its own list
 // is pinned to the groups it had, the way starting a branch with a new buyer pins them (pages.ts).
-const keepNewBuyersOnTheirGtm = (d: Tract, before: string[]): void => {
+const keepNewBuyersOnTheirGtm = (d: Cofork, before: string[]): void => {
   const born = d.subjects.filter((s) => s.kind === "audience" && !before.includes(s.id)).map((s) => s.id);
   if (!born.length || d.pages.length < 2) return;
   const main = d.pages.some((p) => p.id === MAIN_PAGE) ? MAIN_PAGE : d.pages[0]?.id;
-  const boards: [string, Tract["board"]][] = [[d.page, d.board], ...d.pages.flatMap((p): [string, Tract["board"]][] => (p.board && p.id !== d.page ? [[p.id, p.board]] : []))];
+  const boards: [string, Cofork["board"]][] = [[d.page, d.board], ...d.pages.flatMap((p): [string, Cofork["board"]][] => (p.board && p.id !== d.page ? [[p.id, p.board]] : []))];
   const homes = new Set(born.flatMap((id) => boards.filter(([, b]) => b.nodes.some((n) => n.subject === id || n.audience === id)).map(([page]) => page)));
   if (!homes.size || homes.has(main ?? "")) return;
   const prior = ["default", ...before.filter((id) => id !== "default")];
@@ -566,7 +566,7 @@ const keepNewBuyersOnTheirGtm = (d: Tract, before: string[]): void => {
 };
 
 // A card on the open board whose words someone changed since the file was read changes its subject.
-const takeEdits = (d: Tract, before: Shown | undefined): void => {
+const takeEdits = (d: Cofork, before: Shown | undefined): void => {
   if (!before) return;
   for (const n of d.board.nodes) {
     const was = before.get(n.id);
@@ -597,7 +597,7 @@ const stored = (n: Node): Record<string, unknown> => {
   }
   return out;
 };
-const storedBoard = (b: Tract["board"]) => ({ ...(b.frames?.length ? { frames: b.frames } : {}), nodes: b.nodes.map(stored), edges: b.edges });
+const storedBoard = (b: Cofork["board"]) => ({ ...(b.frames?.length ? { frames: b.frames } : {}), nodes: b.nodes.map(stored), edges: b.edges });
 // Only the fields a GTM really sets: blank ones fall back to the product's, so they aren't written.
 const storedOverride = (o: OfferOverride): OfferOverride => Object.fromEntries(ownFields(o).map((f) => [f, f === "audiences" ? o.audiences : o[f]?.trim()]));
 const storedSubject = (s: Subject) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)));
@@ -644,7 +644,7 @@ export const addSubjects = (path: string, add: Subject[]): string[] => {
 
 export const readSubjects = (path: string): Subject[] => readDoc(path).subjects;
 
-const HEADER = "# Go-to-market for this product, kept by Tract. Change it in the Tract app or through the tract MCP.\n";
+const HEADER = "# Go-to-market for this product, kept by Cofork. Change it in the Cofork app or through the cofork MCP.\n";
 
 // Written in a fixed order so diffs stay small and readable; empty sections are left out.
 export const writeDoc = (path: string, doc: TractDoc): void => {
@@ -679,7 +679,7 @@ const docText_ = (doc: TractDoc): string => {
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    const offer = (p: Tract["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}) });
+    const offer = (p: Cofork["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}) });
     out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = storedBoard(d.board);
@@ -695,7 +695,7 @@ const docText_ = (doc: TractDoc): string => {
 };
 
 // Read, change and write back in one step.
-export const updateDoc = (path: string, change: (d: Tract) => void): Tract => {
+export const updateDoc = (path: string, change: (d: Cofork) => void): Cofork => {
   const d = readDoc(path);
   change(d);
   writeDoc(path, d);
@@ -818,7 +818,7 @@ export const writeRules = (t: TruthFiles, rules: StrategyRule[]): void =>
   });
 
 // The product's offer and each GTM's, as the file says now. A file from before pages has one GTM.
-export const offerParts = (d: Tract): { base: BaseOffer; gtms: GtmOffer[] } => {
+export const offerParts = (d: Cofork): { base: BaseOffer; gtms: GtmOffer[] } => {
   const groups = d.subjects.filter((s) => s.kind === "audience");
   const audiences = [{ id: "default", who: d.buyer }, ...groups.filter((s) => s.id !== "default").map((s): Audience => ({ id: s.id, who: s.name }))];
   const base: BaseOffer = { promise: d.promise, offer: d.offer, price: d.price, audiences };
@@ -838,7 +838,7 @@ export interface OfferFields {
 }
 export const writeOfferFields = (t: TruthFiles, fields: OfferFields): void => void updateDoc(t.dir, (d) => applyOfferFields(d, fields));
 
-export const applyOfferFields = (d: Tract, fields: OfferFields): void => {
+export const applyOfferFields = (d: Cofork, fields: OfferFields): void => {
   if (!fields.gtm) {
     if (fields.message?.trim()) d.promise = fields.message.trim();
     if (fields.buyer?.trim()) d.buyer = fields.buyer.trim();
@@ -995,7 +995,7 @@ export const claimHistory = (path: string, id: string): ClaimVersion[] => {
 };
 
 // ------------------------------------------------------------------ two branches' files, merged
-// Git's merge driver for *.tract (`tract merge-file %O %A %B`): each side is read the way every read
+// Git's merge driver for *.tract (`cofork merge-file %O %A %B`): each side is read the way every read
 // reads it, the three are merged field by field (src/core/merge3.ts), and the result is checked and
 // written the way every write writes it. The open GTM's board sits at the top of the file and the
 // others' in `pages`, so each side is first unfolded into every GTM holding its own board: two

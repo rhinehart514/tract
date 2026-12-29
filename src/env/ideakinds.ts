@@ -42,7 +42,7 @@ const evidenceThing = (e: EvidenceRead): Draft => {
   const state: State = e.away ? AWAY : !e.check ? { id: "unchecked", label: "Not checked yet", tone: "wait" } : ok === "found" ? { id: e.way, label: e.way === "for" ? "For it" : "Against it", tone: e.way === "for" ? "good" : "bad" } : ok === "missing" ? { id: "missing", label: "The page doesn't say this, so it doesn't count", tone: "bad" } : { id: "unread", label: "Couldn't be checked, so it doesn't count", tone: "quiet" };
   return {
     at: e.at, kind: "evidence", name: e.says, says: `“${e.words}”`, day: e.day, by: e.by, state,
-    more: [...(ok === "unread" && e.check?.why ? [`Tract tried the page: ${e.check.why}.`] : []), ...(e.away ? [`Put away by ${e.away.by}: ${e.away.why}`] : [])],
+    more: [...(ok === "unread" && e.check?.why ? [`Cofork tried the page: ${e.check.why}.`] : []), ...(e.away ? [`Put away by ${e.away.by}: ${e.away.why}`] : [])],
     values: [{ id: "way", label: "Brought as", value: e.way === "for" ? "for it" : "against it" }, { id: "site", label: "From", value: siteOf(e.url) }],
     links: [{ as: "about", to: e.idea, name: "The idea" }],
     open: { label: `Read it on ${siteOf(e.url)}`, url: e.url },
@@ -121,7 +121,7 @@ export const IDEAS: Kind = {
   },
 };
 export const EVIDENCE: Kind = {
-  id: "evidence", one: "Piece of evidence", many: "What pages say", says: "Words quoted from a page, for or against an idea. It counts once Tract has opened the page and found them.",
+  id: "evidence", one: "Piece of evidence", many: "What pages say", says: "Words quoted from a page, for or against an idea. It counts once Cofork has opened the page and found them.",
   list: async (c) => (await allOf(c)).ideas.flatMap((i) => live(i.evidence).map(evidenceThing)),
 };
 // How a business with nothing to read yet is doing: what it's working out. Null when it isn't.

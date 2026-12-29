@@ -164,16 +164,16 @@ test("when the door stops answering it says so beside the sentence, and when it'
   await page.route("**/tract/v0/look", (r) => r.abort());
   // The request already open ends when something changes; every one after it fails.
   await bot.say({ is: "think", says: "The price is hard to find.", about: "strelva" });
-  await expect(page.getByRole("main").getByText(/Not up to date\. Tract stopped answering/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("main").getByText(/Not up to date\. Cofork stopped answering/)).toBeVisible({ timeout: 15_000 });
   await expect(page).toHaveTitle(/^Not up to date/);
   await expect(page.getByRole("status").filter({ hasText: "Not up to date" })).toHaveCount(1);
   await page.unroute("**/tract/v0/look");
   await page.getByRole("button", { name: "Try now" }).click();
-  await expect(page.getByText(/Not up to date\. Tract/)).toHaveCount(0);
+  await expect(page.getByText(/Not up to date\. Cofork/)).toHaveCount(0);
   await expect(page).not.toHaveTitle(/Not up to date/);
 });
 
-// A kind Tract has never had, answered the way its server answers any kind: among others it comes
+// A kind Cofork has never had, answered the way its server answers any kind: among others it comes
 // without its lines, acts and more; asked for by kind, or on its own, it's whole.
 const tasting = async (page: Page, space: string, ago = 0): Promise<void> => {
   const day = (n: number) => addDays(localDay(), n - ago);
@@ -453,10 +453,10 @@ test("where you are is in the title and has the focus, and Back returns to the r
   await page.goto("/");
   const acme = page.getByRole("link", { name: "Acme", exact: true });
   await expect(acme).toBeVisible();
-  await expect(page).toHaveTitle(/^Everything: .+ · Tract$/);
+  await expect(page).toHaveTitle(/^Everything: .+ · Cofork$/);
   await acme.click();
   await expect(h1(page)).toBeFocused();
-  await expect(page).toHaveTitle(/^Acme: .+ · Tract$/);
+  await expect(page).toHaveTitle(/^Acme: .+ · Cofork$/);
   await page.goBack();
   await expect(acme).toBeFocused();
   // Single letters and arrows belong to the page until you're on a row.
@@ -621,7 +621,7 @@ test("a name that couldn't be looked up is never taken for something to ask", as
   await page.getByRole("textbox", { name: /Find anything/ }).fill("prices");
   const look = page.getByRole("button", { name: "Look again" });
   await expect(look).toBeVisible();
-  await expect(page.getByText("Tract couldn't look that up just now.").first()).toBeVisible();
+  await expect(page.getByText("Cofork couldn't look that up just now.").first()).toBeVisible();
   broken = false;
   await look.click();
   await expect(page.getByRole("button", { name: "Go there" })).toBeVisible();

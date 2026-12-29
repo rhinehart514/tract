@@ -1,5 +1,5 @@
 // Traces: each tool call an MCP connection makes is written down as one step (src/canvas/traces.ts),
-// and `tract traces` reads the paths back. Only the names of a call's arguments are kept, never their
+// and `cofork traces` reads the paths back. Only the names of a call's arguments are kept, never their
 // values, and an error is kept as its code, never its message: both can hold people's words.
 
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -31,7 +31,7 @@ export interface TracesView {
 // How many recent runs the summary looks across.
 export const SUMMARY_RUNS = 200;
 
-// Runs and the summary, the for `tract traces`.
+// Runs and the summary, the for `cofork traces`.
 export const tracesView = async (gtm: Gtm, tools: string[], o: { product?: string; run?: string; limit?: number } = {}): Promise<TracesView> => {
   const all = await gtm.traces.runs({ product: o.product, run: o.run, limit: o.run ? 1 : Math.max(o.limit ?? 10, SUMMARY_RUNS) });
   const shown: TraceRun[] = all.slice(0, o.run ? 1 : (o.limit ?? 10));
@@ -54,7 +54,7 @@ export const toolShapes = (server: McpServer): ToolShape[] =>
     return shape && typeof shape === "object" ? { name, args: Object.keys(shape).sort() } : { name };
   });
 
-// The desire paths over the last `days` days, the same for `tract paths` and the digest.
+// The desire paths over the last `days` days, the same for `cofork paths` and the digest.
 export const pathsView = async (gtm: Gtm, tools: ToolShape[], o: { product?: string; days?: number; now?: number } = {}): Promise<PathsRead> => {
   const days = o.days ?? 7;
   const runs = await gtm.traces.runs({ product: o.product, limit: SUMMARY_RUNS });

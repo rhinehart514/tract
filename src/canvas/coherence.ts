@@ -18,7 +18,7 @@ const label = (a: Asset): string => (a.title.trim() ? `“${a.title.trim()}”` 
 export const coherence = (offer: Offer, assets: Asset[]): Finding[] => {
   const broken = new Map<string, Claim>(offer.claims.filter((c) => c.status === "stale" || c.status === "removed").map((c) => [c.id, c]));
   const out: Finding[] = [];
-  // A fact whose proof changed or went, read now: the same proof check get_checks and `tract check` use,
+  // A fact whose proof changed or went, read now: the same proof check get_checks and `cofork check` use,
   // so it's open even when nothing has watched the code since.
   for (const c of broken.values())
     out.push({

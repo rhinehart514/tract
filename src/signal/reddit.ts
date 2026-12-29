@@ -35,7 +35,7 @@ export interface RedditApp {
   // Their Reddit name, for the User-Agent Reddit asks for. Optional.
   user?: string;
 }
-export const REDDIT_SETUP = "To read Reddit live, make a free app at https://www.reddit.com/prefs/apps (type \"script\"), then set TRACT_REDDIT_ID and TRACT_REDDIT_SECRET (and TRACT_REDDIT_USER, your Reddit name) and restart Tract.";
+export const REDDIT_SETUP = "To read Reddit live, make a free app at https://www.reddit.com/prefs/apps (type \"script\"), then set TRACT_REDDIT_ID and TRACT_REDDIT_SECRET (and TRACT_REDDIT_USER, your Reddit name) and restart Cofork.";
 export const redditAppFromEnv = (env: Record<string, string | undefined> = process.env): RedditApp | null => {
   const id = env.TRACT_REDDIT_ID?.trim();
   const secret = env.TRACT_REDDIT_SECRET?.trim();

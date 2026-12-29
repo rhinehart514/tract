@@ -10,7 +10,7 @@
 //
 // This stops other web pages, and a script that posts without reading the page first. It doesn't stop
 // a program on this machine that sets out to: anything that can run curl can read the page and its key.
-// Agents reach Tract through `tract mcp`, which has no tool that approves, confirms or sends (adr 0001).
+// Agents reach Cofork through `cofork mcp`, which has no tool that approves, confirms or sends (adr 0001).
 // A yes that arrives here without the browser's own marks is still taken, but recorded as "api" and
 // flagged in Activity (src/server/http.ts, docs/adr/0028): this door can't tell an agent from curl.
 
@@ -63,7 +63,7 @@ const same = (a: string, b: string): boolean => {
 // same-origin reads only, and the Host and Sec-Fetch-Site checks cover them.
 const KEYLESS = /^\/api\/events$/;
 
-const CROSS_SITE = "Tract doesn't take requests from other websites.";
+const CROSS_SITE = "Cofork doesn't take requests from other websites.";
 
 const refuse = (status: 403 | 415, code: string, error: string) => new Response(JSON.stringify({ error, code }), { status, headers: { "content-type": "application/json" } });
 
@@ -72,14 +72,14 @@ export const guard =
   async (c, next) => {
     const read = c.req.method === "GET" || c.req.method === "HEAD";
     const host = c.req.header("host") ?? new URL(c.req.url).host;
-    if (!hostOk(host, g.port)) return refuse(403, "bad_host", "Tract only answers requests made to 127.0.0.1 or localhost on its own port.");
+    if (!hostOk(host, g.port)) return refuse(403, "bad_host", "Cofork only answers requests made to 127.0.0.1 or localhost on its own port.");
     const site = c.req.header("sec-fetch-site");
     if (site === "cross-site" || (site === "same-site" && !read)) return refuse(403, "cross_site", CROSS_SITE);
     const keyless = read && KEYLESS.test(c.req.path);
     if (keyless && site !== undefined && site !== "same-origin" && site !== "none") return refuse(403, "cross_site", CROSS_SITE);
     const origin = c.req.header("origin");
     if (!read && origin !== undefined && !originOk(origin, g.port)) return refuse(403, "cross_site", CROSS_SITE);
-    if (g.key !== null && !keyless && !same(c.req.header(KEY_HEADER) ?? "", g.key)) return refuse(403, "no_key", "This request didn't come from the Tract app open now. Reload the app.");
+    if (g.key !== null && !keyless && !same(c.req.header(KEY_HEADER) ?? "", g.key)) return refuse(403, "no_key", "This request didn't come from the Cofork app open now. Reload the app.");
     if (!read) {
       const type = (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
       const length = Number(c.req.header("content-length") ?? "0");

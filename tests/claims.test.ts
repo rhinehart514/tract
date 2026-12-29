@@ -124,7 +124,7 @@ describe("supersede, never overwrite", () => {
     ]);
   });
 
-  // A fact the code proves, locked the first time Tract finds its proof.
+  // A fact the code proves, locked the first time Cofork finds its proof.
   const codeFact = async (): Promise<string> => {
     writeFileSync(join(dir, "release.js"), "export const KEEP_RELEASES = 5;\n");
     updateDoc(file(), (d) => {

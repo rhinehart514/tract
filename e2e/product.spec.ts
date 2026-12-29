@@ -23,7 +23,7 @@ const call = async (name: string, args: Record<string, unknown>) => {
   return (await (tools[name] as Tool).handler({ product: P, agent: "Codex", ...args })).content.map((c) => c.text).join("\n");
 };
 const session = () =>
-  execFileSync(process.execPath, [fileURLToPath(new URL("../bin/tract.mjs", import.meta.url)), "context"], { cwd: REPO, encoding: "utf8", env: { ...process.env, TRACT_DB: `${RUN_DIR}tract.db`, TRACT_STORE: `${RUN_DIR}tract.pg`, TRACT_YOU: `${RUN_DIR}you.tract` } });
+  execFileSync(process.execPath, [fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url)), "context"], { cwd: REPO, encoding: "utf8", env: { ...process.env, TRACT_DB: `${RUN_DIR}tract.db`, TRACT_STORE: `${RUN_DIR}tract.pg`, TRACT_YOU: `${RUN_DIR}you.tract` } });
 
 test.beforeAll(async ({ request }) => {
   expect((await request.post("/api/register", { data: { dir: REPO } })).ok()).toBe(true);

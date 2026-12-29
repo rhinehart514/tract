@@ -1,6 +1,6 @@
 // Where each signal is in a flow, the steps it took, and whose turn it is (docs/adr/0042). Owns
 // flow_items, flow_moves and flow_wakes. Every step is taken by whoever read the step before it, so two
-// Tracts working on the same store move a thing once.
+// Coforks working on the same store move a thing once.
 
 import type { Walker } from "../core/flow.ts";
 import { json, num, numOrNull, str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
@@ -49,7 +49,7 @@ export interface Wake {
   // The work: what to do, or which of these rules fits.
   ask: { job: string } | { judge: string[] };
   state: WakeState;
-  // Who has it, until when: a speaker's key, or TRACTS for Tract's own runner.
+  // Who has it, until when: a speaker's key, or TRACTS for Cofork's own runner.
   key: string;
   by: string;
   until: string | null;
@@ -150,7 +150,7 @@ export const createFlowStore = (db: Sql) => ({
   async carry(item: number, turn: number): Promise<void> {
     await db.run("update flow_wakes set turn = ? where item = ? and (state in ('open', 'taken') or request is not null)", turn, item);
   },
-  // Handed back once. `key` null: whoever has it. A run Tract started (`request`) isn't priced yet, so
+  // Handed back once. `key` null: whoever has it. A run Cofork started (`request`) isn't priced yet, so
   // what was set aside for it stays set aside until `settle` says what it cost.
   async handBack(id: number, key: string | null, back: Back, cost: number | null = null): Promise<boolean> {
     return (await db.run("update flow_wakes set state = 'back', back = ?, cost = coalesce(cost, 0) + case when request is null then coalesce(?::double precision, held) else 0 end, held = case when request is null then 0 else held end, back_at = tract_now() where id = ? and state = 'taken' and (?::text is null or key = ?)", JSON.stringify(back), cost, id, key, key)).changes > 0;
@@ -163,7 +163,7 @@ export const createFlowStore = (db: Sql) => ({
   async letGo(id: number, cost: number): Promise<boolean> {
     return (await db.run("update flow_wakes set state = 'open', key = '', by_name = '', until = null, request = null, cost = coalesce(cost, 0) + ?, held = 0 where id = ? and state = 'taken'", cost, id)).changes > 0;
   },
-  // The agent Tract had on a called-off wake has been told to stop.
+  // The agent Cofork had on a called-off wake has been told to stop.
   async stopped(id: number): Promise<void> {
     await db.run("update flow_wakes set request = null where id = ? and state = 'off'", id);
   },

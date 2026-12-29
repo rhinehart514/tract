@@ -29,7 +29,7 @@ export const readScratch = (tractFile: string): { canvas: JsonCanvas; version: s
   if (!existsSync(path)) return { canvas: EMPTY_CANVAS, version: "" };
   const text = readFileSync(path, "utf8");
   const parsed = CanvasSchema.safeParse(JSON.parse(text || "{}"));
-  if (!parsed.success) throw new GtmError(`${path} isn't a JSON Canvas file Tract can read.`, 422, "bad_canvas");
+  if (!parsed.success) throw new GtmError(`${path} isn't a JSON Canvas file Cofork can read.`, 422, "bad_canvas");
   return { canvas: parsed.data, version: versionOf(text) };
 };
 

@@ -1,6 +1,6 @@
 // One real, read-only run against the PostHog connected to Claude on this computer, through the
 // same runner and read policy a results pull uses. Skipped unless TRACT_SMOKE=1: it costs real
-// money (capped at $0.20). Tract's data here is a throwaway store in a temp folder, never the
+// money (capped at $0.20). Cofork's data here is a throwaway store in a temp folder, never the
 // person's own store or server. It reads PostHog's event list once, then asks for a delete that
 // the read policy must refuse before it reaches PostHog (id 0 names nothing, so even a broken gate
 // would delete nothing).
@@ -61,6 +61,6 @@ describe.skipIf(!on)("PostHog, read-only, for real", () => {
     // The read went through; the delete was denied on its input, by name of the very same tool.
     expect(r.calls.filter((c) => c === exec).length).toBeGreaterThanOrEqual(1);
     expect(r.calls).toContain(`denied:${exec}`);
-    expect(r.calls.some((c) => c.startsWith("mcp__tract__record_outcome"))).toBe(false);
+    expect(r.calls.some((c) => c.startsWith("mcp__cofork__record_outcome"))).toBe(false);
   }, 300_000);
 });

@@ -1,4 +1,4 @@
-// Traces: the path an agent walked through Tract's tools in one run, in order. A step is one tool
+// Traces: the path an agent walked through Cofork's tools in one run, in order. A step is one tool
 // call: which tool, when, how long, whether it worked (or its error's code), and the names of the
 // arguments it was given, never their values, because values can hold people's words. Everything
 // here is worked out from those steps; nothing leaves the machine.

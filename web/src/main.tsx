@@ -16,7 +16,7 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         {/* Anything that throws while drawing shows a plain line and Reload, never a white page. */}
-        <ErrorBoundary message="Tract hit a problem and stopped drawing. Your work is saved; reloading usually brings it back.">
+        <ErrorBoundary message="Cofork hit a problem and stopped drawing. Your work is saved; reloading usually brings it back.">
           <App />
         </ErrorBoundary>
       </TooltipProvider>

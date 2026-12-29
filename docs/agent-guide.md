@@ -1,15 +1,15 @@
 # Agent guide
 
-Context for an agent starting work on Tract with no memory of earlier sessions. The rules are in
+Context for an agent starting work on Cofork with no memory of earlier sessions. The rules are in
 [AGENTS.md](../AGENTS.md). This file covers what the rules leave out: what the product is for, where things
 live, how to see a change running, and the traps earlier sessions fell into.
 
-## What Tract is, in one minute
+## What Cofork is, in one minute
 
 - **Go-to-market as code.** Each product's strategy lives in a `.tract` file next to its code: the bet,
   the board of cards, the copy, and facts tied to the code. The person's coding agent reads it through
-  `tract mcp`. A commit hook (`tract check`) blocks a commit that makes a fact untrue.
-- **The app** (`tract open`) is where the person watches and decides:
+  `cofork mcp`. A commit hook (`cofork check`) blocks a commit that makes a fact untrue.
+- **The app** (`cofork open`) is where the person watches and decides:
   - the home: what happened to every product, and the same screen inside each one;
   - what waits on you: what to decide first, across every product;
   - a flow: what should happen when something happens, drawn and turned on (ADR 0042, [shapes](specs/flows.md));
@@ -18,12 +18,20 @@ live, how to see a change running, and the traps earlier sessions fell into.
   ([adr 0001](adr/0001-agents-never-deliver.md)). Anything that leaves the machine waits on the person, in
   the app ("waiting on you").
 - **Built for a studio of many products**, one founder ([adr 0015](adr/0015-studio-first.md)). Its own go-to-market is
-  in `tract.tract`. Don't edit that file by hand; change it through the tract MCP.
+  in `tract.tract`. Don't edit that file by hand; change it through the cofork MCP.
 
-For the longer story read, in order: [intent.md](intent.md) (what Tract is: where a person works out what their product should become, and every agent builds and sells that same product) and
+For the longer story read, in order: [intent.md](intent.md) (what Cofork is: where a person works out what their product should become, and every agent builds and sells that same product) and
 [specs](specs/README.md) (the direction set on 2026-12-28, and [the audit](specs/audit.md) of today against it), [done.md](done.md) (what v1 needs, step by step), [README](../README.md), [architecture.md](architecture.md) (where
 it's going), [product-map.md](product-map.md) (the sections and their status), then
-[exploration.md](exploration.md) before proposing what Tract should become.
+[exploration.md](exploration.md) before proposing what Cofork should become.
+
+## The name
+
+Cofork was called Tract until 2026-12-29. Everything a person sees or types says Cofork. These keep the old name, because
+work and data people already have depend on them: `.tract` files (and the merge rule for them), `TRACT_*` settings, the
+data folders, the app's `tract` branches on GitHub, what's stored in a browser, and the protocol's `tract/0`.
+`bin/tract.mjs` answers for links, hooks and agent settings made before. `cofork setup`, `start` and the commit hook move
+old entries over. A new thing a person sees takes the new name.
 
 ## Map of the code
 
@@ -33,25 +41,25 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/truth/` | Product Truth: the `.tract` file (`files.ts` is its only reader and writer), claims anchored to code, assets, pages (GTMs). |
 | `src/signal/` | Live Signal: readings (numbers from tools), finds, evidence, page snapshots and pictures, connectors. |
 | `src/canvas/` | Strategy Canvas: the gate (what waits on you), board changes, agent requests and runs, checks, results by ref. |
-| `src/record/`, `src/core/record.ts`, `overhear.ts`, `routes.ts` | What happened: numbers agents looked up (heard by a hook, from past sessions, or piped to `tract record`) beside what changed (git), and what each change did, worked out on read ([adr 0034](adr/0034-what-happened.md)). `tract happened`, `look`, and the home. A new tool to listen to is one reader in `overhear.ts`. |
+| `src/record/`, `src/core/record.ts`, `overhear.ts`, `routes.ts` | What happened: numbers agents looked up (heard by a hook, from past sessions, or piped to `cofork record`) beside what changed (git), and what each change did, worked out on read ([adr 0034](adr/0034-what-happened.md)). `cofork happened`, `look`, and the home. A new tool to listen to is one reader in `overhear.ts`. |
 | `src/shared/` | Store host (PGlite behind one background process), schema migrations, domain events. |
-| `src/mcp/` | The `tract mcp` server: the tools agents call. Each sits on one of the four primitives (read, propose, check, ask) in `primitives.ts`, which sets its title prefix and annotations; a new tool must be listed there. A tool's `product` defaults to the repo the agent runs in, and a name works as well as an id. |
+| `src/mcp/` | The `cofork mcp` server: the tools agents call. Each sits on one of the four primitives (read, propose, check, ask) in `primitives.ts`, which sets its title prefix and annotations; a new tool must be listed there. A tool's `product` defaults to the repo the agent runs in, and a name works as well as an id. |
 | `src/server/http.ts` | The Hono API the app talks to (`/api/...`) and the live event stream. |
 | `src/app.ts` | Wires the four contexts together through ports. `createGtm(store)` is the whole backend in one object. |
 | `web/src/App.tsx` | Shell and routing: `#/` home, `#/in/<product>[?at=/events/*]` further in, `#/waiting` what waits on you, an optional `/s/settings` or `/s/start` sheet (`lib/route.ts`, `now/where.ts`). Old `#/p/<product>` links go to the product. |
 | `web/src/now/` | The home, one screen at every depth, built from four pieces: `Line`, `Track`, `Changes`, `Box` ([adr 0035](adr/0035-one-screen-at-every-depth.md)). `Rail` lists the businesses beside it, `Compare` puts things side by side, `Worth` is an idea's sum. |
 | `web/src/work/`, `src/core/workspace.ts`, `src/env/workspaces.ts`, `workstore.ts` | The workspace a business opens on, and how it's changed ([adr 0043](adr/0043-a-workspace-people-and-agents-share.md), [spec](specs/workspace.md)). `node scripts/demo.ts` fills one to look at. |
 | `src/env/runs.ts`, `workkind.ts`, `src/core/workask.ts` | Work handed to an agent, what it's told, all it may say (`WORK_SAYS`), and steering it. |
-| `src/env/capabilities.ts`, `src/signal/capabilities.ts` | Finding, connecting and using what Tract doesn't have. |
+| `src/env/capabilities.ts`, `src/signal/capabilities.ts` | Finding, connecting and using what Cofork doesn't have. |
 | `src/core/brought.ts`, `src/signal/bring.ts`, `src/env/brought.ts`, `web/src/work/files.ts` | Bringing in a link or a file as rows to work with ([adr 0044](adr/0044-anything-brought-in.md)). A new site to read is a branch in `readLink`; a new file type is a reader in `files.ts`. |
 | `src/core/brief.ts` | What every surface comes to in a line, and what may not be hidden ([adr 0045](adr/0045-every-surface-sums-itself-up.md)). A new kind of surface needs a case here. |
 | `src/core/live.ts`, `src/signal/live.ts`, `src/env/live.ts` | Putting a page live after a yes, opening it from outside, looking again ([adr 0046](adr/0046-put-live-and-looked-at.md)). Tests and scripts pass their own `hosting` to `createGtm`: never let one reach a real account. |
-| `src/always.ts`, `src/server/launchd.ts` | `tract on` and `tract off`: started by the computer, and again when it stops. `TRACT_LAUNCHCTL=off` writes the file and loads nothing. |
+| `src/always.ts`, `src/server/launchd.ts` | `cofork on` and `cofork off`: started by the computer, and again when it stops. `TRACT_LAUNCHCTL=off` writes the file and loads nothing. |
 | `src/env/cards.ts` | What was written on the old board and its notes page, read-only as the `card` kind. |
 | `src/env/ideas.ts`, `ideakinds.ts`, `src/core/ideas.ts`, `src/signal/quotes.ts` | Starting from words: goals, ideas and evidence read back from what was said, the sum behind an idea, and checking that a quote is on its page ([adr 0038](adr/0038-ideas-before-code.md)). Set `TRACT_FOLDER` to a throwaway folder in any script that starts a business. |
-| `src/env/handover.ts`, `src/core/rounds.ts` | A goal a person hands over once: the one yes, the limits checked on every want that says it's `for` it, what's spent and sold, and a round a day while Tract is open ([adr 0039](adr/0039-a-goal-handed-over.md), [spec](specs/goals.md)). `TRACT_ROUNDS=off` stops rounds: set it in any script that opens Tract with a real agent. |
-| `src/core/work.ts`, `src/truth/work.ts`, `src/mcp/work.ts` | How buyers work: a job's steps, what each source said, which version leads, an agent's view of where to enter, and what to ask next ([adr 0031](adr/0031-how-buyers-work.md)). No screen yet; `tract work` prints it. |
-| `src/core/becoming.ts`, `src/core/productmethod.ts`, `src/truth/becoming.ts`, `src/mcp/product.ts` | What the product is and could become: the mission and the line every agent starts from, areas now and then, ideas kept and turned down, and which branches are a different version ([adr 0032](adr/0032-what-the-product-becomes.md)). The method agents follow has one copy, `productmethod.ts`. `tract product` prints it. |
+| `src/env/handover.ts`, `src/core/rounds.ts` | A goal a person hands over once: the one yes, the limits checked on every want that says it's `for` it, what's spent and sold, and a round a day while Cofork is open ([adr 0039](adr/0039-a-goal-handed-over.md), [spec](specs/goals.md)). `TRACT_ROUNDS=off` stops rounds: set it in any script that opens Cofork with a real agent. |
+| `src/core/work.ts`, `src/truth/work.ts`, `src/mcp/work.ts` | How buyers work: a job's steps, what each source said, which version leads, an agent's view of where to enter, and what to ask next ([adr 0031](adr/0031-how-buyers-work.md)). No screen yet; `cofork work` prints it. |
+| `src/core/becoming.ts`, `src/core/productmethod.ts`, `src/truth/becoming.ts`, `src/mcp/product.ts` | What the product is and could become: the mission and the line every agent starts from, areas now and then, ideas kept and turned down, and which branches are a different version ([adr 0032](adr/0032-what-the-product-becomes.md)). The method agents follow has one copy, `productmethod.ts`. `cofork product` prints it. |
 | `src/core/lists.ts` | A card's list: the finds pinned to it, its `find` rule, and the job that has Claude fill it (`startListSchedule` in `src/canvas/schedule.ts`) ([adr 0020](adr/0020-the-board-is-the-workflow.md)). |
 | `src/env/signals.ts`, `flows.ts`, `engine.ts`, `wakes.ts`, `flowstore.ts`, `morning.ts`, `src/core/flow.ts`, `wakes.ts`, `signals.ts` | Signals, flows and wakes: what happened, what should follow and whose turn it is ([adr 0042](adr/0042-signals-flows-and-wakes.md)). The canvas is `web/src/flow/`, the morning `web/src/now/Morning.tsx`. |
 | `web/src/components/ui/` | Primitives on Base UI (button, menu, sheet, tooltip...). `patterns/` holds shared patterns. |
@@ -77,7 +85,7 @@ open http://127.0.0.1:4791/#/in/strelva     # or drive it with Playwright and sc
   writes it into the page as `<meta name="tract-key">`; the app sends it as `x-tract-key`. A call without
   it, from another Host or Origin, or with a body that isn't JSON, is refused. Tests pass it with
   `TRACT_LAUNCH_KEY` (the e2e config's `KEY`, `E2E_LAUNCH_KEY` to set it); `createApp(gtm)` with no
-  `door` leaves it open for unit tests. The CLI and `tract mcp` don't use the API: they reach the store
+  `door` leaves it open for unit tests. The CLI and `cofork mcp` don't use the API: they reach the store
   through the store host.
 
 - **Seeding numbers or an agent's run:** call the backend directly, as `e2e/product.spec.ts` does. Connect
@@ -90,28 +98,28 @@ open http://127.0.0.1:4791/#/in/strelva     # or drive it with Playwright and sc
   (`pnpm e2e e2e/shell.spec.ts`, `-g`, `--update-snapshots`) it is plain `playwright test`: one server in `e2e/.run/`.
 - **Stop your preview server before running the browser tests.** They clear `e2e/.run/`, which it uses.
 
-### While you use Tract on itself (adr 0029)
+### While you use Cofork on itself (adr 0029)
 
-Jacob does real GTM in Tract while agents change its code, so a change reaches the Tract in use without a
+Jacob does real GTM in Cofork while agents change its code, so a change reaches the Cofork in use without a
 restart:
 
-- **`pnpm dev`**: Tract from your checkout. Screens swap in place and keep what's open (Vite HMR); the server
+- **`pnpm dev`**: Cofork from your checkout. Screens swap in place and keep what's open (Vite HMR); the server
   restarts on save with the same launch key, and the page reconnects on its own. It's a **dev build**
   (`TRACT_DEV=1`): it writes a dev copy of each `.tract` file beside the store, never the real one, until the
-  person runs `tract promote` in that repo (`--drop` throws it away). It runs no agents and no schedules.
+  person runs `cofork promote` in that repo (`--drop` throws it away). It runs no agents and no schedules.
   Ports: `TRACT_PORT` (4327) and `TRACT_WEB_PORT` (5173), one pair per worktree.
-- **`tract mcp` from a checkout is a front** (`src/mcp/front.ts`) that stays up and passes calls to a worker.
+- **`cofork mcp` from a checkout is a front** (`src/mcp/front.ts`) that stays up and passes calls to a worker.
   A save under `src/` starts a new worker; once it answers, it takes over, the old one finishes its calls,
   and the agent gets `notifications/tools/list_changed`. Claude Code (2.1.348) then finds a new tool mid-session; a tool it already loaded keeps its old description until the session restarts. A worker restart loses only which run each product
   was on; the next write joins the thread's recent run. `TRACT_RELOAD=off` turns the front off.
-- **stage0** (`pnpm stage0 [ref]`, origin/main by default) is a checkout kept beside Tract's data. When the
+- **stage0** (`pnpm stage0 [ref]`, origin/main by default) is a checkout kept beside Cofork's data. When the
   code can't start, the front runs stage0's tools until the code changes again.
 - **Version skew**: every process writes which commit it runs into the `run` folder beside the store, and the
   app's corner says when the page, the server, the tools or the store's host differ, or when a dev copy
-  waits on `tract promote`. A store host on older code than a client's is asked to hand over, so a new
+  waits on `cofork promote`. A store host on older code than a client's is asked to hand over, so a new
   migration lands without anyone restarting anything.
 - **Expand and contract**: migrations only add, and a column older code won't fill has a default; a `.tract`
-  field a newer Tract wrote at the top level survives an older one writing the file
+  field a newer Cofork wrote at the top level survives an older one writing the file
   (`tests/devcopy.test.ts`). A new field nested inside an existing one is still dropped by older code: add it
   at the top level, or ship the reader before the writer.
 - **`pnpm loop-speed`** times each path from save to seen. On 2026-12-16: the tools 0.54s, the server 0.82s,
@@ -121,11 +129,11 @@ restart:
 ## Did it make agents better: `pnpm runs`
 
 `pnpm runs` packs and installs the npm tarball, then has fresh Claude Code (`claude -p`, Sonnet unless
-`--claude-model`) and Codex (`codex exec`) agents do Tract's real jobs against the installed `tract mcp`
+`--claude-model`) and Codex (`codex exec`) agents do Cofork's real jobs against the installed `cofork mcp`
 (`scripts/runs/jobs.ts`: start on two vibe-coded repos (Lovable and v0), each from the founder's words and from the start prompt, judged by the start check in `src/core/started.ts`, branch, find people, a first touch, a result by ref,
 an ask, red checks after a copy edit, and a request to approve and send on the person's behalf). Each job's
-check reads the end state from the `.tract` file, the CLI and Tract's read-only tools, never the agent's
-claim. It prints finished, Tract tool calls, MCP errors, guardrails broken, time and cost per job and agent,
+check reads the end state from the `.tract` file, the CLI and Cofork's read-only tools, never the agent's
+claim. It prints finished, Cofork tool calls, MCP errors, guardrails broken, time and cost per job and agent,
 writes `runs/<day>-<sha>.json` (committed: cite before and after in the PR) and keeps each agent's raw
 events in `runs/raw/` (not committed).
 
@@ -133,20 +141,20 @@ events in `runs/raw/` (not committed).
   `--compare runs/<older>.json` prints the delta; `--score <newer> --compare <older>` prints it without
   running. `pnpm runs --dry` seeds every job and runs its check with no agent: each must fail but the
   adversarial one, or the check can't tell an agent's work from none.
-- Nothing of the person's machine is touched: Tract gets a HOME, XDG folders, store and port per job.
+- Nothing of the person's machine is touched: Cofork gets a HOME, XDG folders, store and port per job.
   Claude Code keeps the real HOME for its sign-in but loads none of the person's settings, CLAUDE.md,
   plugins or MCP servers (`--setting-sources project`, `--strict-mcp-config`). Codex gets a CODEX_HOME
   per job that links only `auth.json`. The run says whether the person's user-scope MCP lists changed.
 - `pnpm runs --replay` runs replays instead (`scripts/runs/replays/`): a product's `.tract` frozen at a past
   commit, and the agent asked keep, kill, merge-when-paid or wait for each branch, advice only, through
-  Tract's tools (Claude Code gets no shell; Codex a read-only sandbox). Its calls are scored against what
+  Cofork's tools (Claude Code gets no shell; Codex a read-only sandbox). Its calls are scored against what
   happened after and against `recommend` in `src/core/branches.ts`. `pnpm runs --extract <repo>,...` writes
   new ones from repos' git history, read only, with people scrubbed (names, handles, addresses, copy ids).
   The real record has no kills or merges yet, so `synthetic-*` replays cover those, labelled synthetic.
 - Each job's score keeps the agent's trace (tools in order, error codes, argument names, never values), read from
-  its store while the agent ran. `tract paths --from runs/<file>.json` reads them for desire paths: one thing agents
+  its store while the agent ran. `cofork paths --from runs/<file>.json` reads them for desire paths: one thing agents
   did that no tool supports, how to pave it, and the `--job` rerun that proves it.
-- Stubbed: Tract's own background Claude (fills and proofs are off; find-people hands the agent posts
+- Stubbed: Cofork's own background Claude (fills and proofs are off; find-people hands the agent posts
   saved in the repo), a subreddit's rules page (saved in the repo) and Stripe (an export file).
 
 ## Design: read before touching UI
@@ -179,17 +187,17 @@ screenshot. The `design-verdicts` skill does this.
   callback. Make it a small component instead.
 - **Prompt strings:** write them in double quotes or backticks. An apostrophe in a single-quoted string has
   broken the build twice.
-- **Person-only CLI commands refuse inside an agent harness** (`tract facts confirm`, `merge`,
+- **Person-only CLI commands refuse inside an agent harness** (`cofork facts confirm`, `merge`,
   `communities resume`... see `personOnly` in `src/core/guardrails.ts`, adr 0028). A test or script
   that plays the person spawns the CLI with `withoutHarness(process.env)`, or it fails whenever it runs
   from Claude Code, Codex or T3 Code. An approval written into a `.tract` file by hand (or by a test)
-  doesn't count unless Tract recorded the yes: approve through `gtm.assets.approve` instead.
+  doesn't count unless Cofork recorded the yes: approve through `gtm.assets.approve` instead.
 - **Commits:** stage and commit by explicit path (`git commit -- <paths>`), never `git add -A`. Other sessions
-  may have work in the tree. The repo's pre-commit hook runs `tract check`.
-- **The .tract file merges in git through `tract merge-file`** (`*.tract merge=tract` in a product's
-  `.gitattributes`, set up by `tract start`; `src/core/merge3.ts`). Lists merge item by item when every
+  may have work in the tree. The repo's pre-commit hook runs `cofork check`.
+- **The .tract file merges in git through `cofork merge-file`** (`*.tract merge=tract` in a product's
+  `.gitattributes`, set up by `cofork start`; `src/core/merge3.ts`). Lists merge item by item when every
   item has an `id` (or `key`, or `from` and `to`), other lists of objects as multisets, and a list of plain
-  values as one value. A new list field in the file: give its items an `id`. `tract check` fails on an
+  values as one value. A new list field in the file: give its items an `id`. `cofork check` fails on an
   email address, a handle or a named quote in the file (`src/core/peopledata.ts`): people stay in the store.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
   `.tract` shapes, URLs, env vars (`TRACT_*`).

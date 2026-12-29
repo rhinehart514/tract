@@ -115,7 +115,7 @@ describe("the store", () => {
 });
 
 describe("the old SQLite file after the move", () => {
-  it("says when an older Tract wrote to it after the import", async () => {
+  it("says when an older Cofork wrote to it after the import", async () => {
     const { mkdtempSync, writeFileSync, utimesSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");

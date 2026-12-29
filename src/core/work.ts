@@ -51,7 +51,7 @@ export type WorkStep = { id: string } & Partial<Record<Field, Detail>>;
 export interface WorkRole {
   id: string;
   name: string;
-  // A partner or other subject this role is, when it's an organisation Tract already knows.
+  // A partner or other subject this role is, when it's an organisation Cofork already knows.
   subject?: string;
   parts: Partial<Record<Part, { from: Heard[] }>>;
 }

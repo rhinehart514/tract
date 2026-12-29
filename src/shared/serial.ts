@@ -2,7 +2,7 @@
 //
 // With SQLite every call ran to its end before the next began, so two requests to this process
 // never interleaved: a save that read the board and wrote it back couldn't be overtaken by the
-// next save. Storage is async now, so the server and `tract mcp` put each write (a request, a
+// next save. Storage is async now, so the server and `cofork mcp` put each write (a request, a
 // tool call) through here to keep that. Across processes, the store's transactions keep writers
 // apart as before.
 

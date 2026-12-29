@@ -207,7 +207,7 @@ test("turned on with a yes, something happens, and its words wait for one on the
   await expect(page.getByLabel("Most things in a day")).toHaveValue("10");
   await expect(page.getByLabel("Most it may spend, in dollars")).toHaveValue("5");
   await page.getByRole("button", { name: "Read what you're saying yes to" }).click();
-  await expect(page.getByRole("group", { name: "What you're saying yes or no to" })).toContainText("Tract sends nothing");
+  await expect(page.getByRole("group", { name: "What you're saying yes or no to" })).toContainText("Cofork sends nothing");
   await shot(page, "yes");
   await clean(page);
   // Box by box is folded, and no yes is taken until it has been opened.

@@ -15,7 +15,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(says).toContainText("need your yes.");
   await expect(says).not.toContainText("Nothing broke");
   await page.getByText("Read numbers your agents already found").click();
-  await expect(page.getByText("tract overhear --past")).toBeVisible();
+  await expect(page.getByText("cofork overhear --past")).toBeVisible();
   // With nothing read, your products are still here to go into.
   await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 
@@ -30,7 +30,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   }
   // It's on screen without anyone reloading.
   await expect(says).toContainText(/Google search views fell 94%/, { timeout: 15_000 });
-  await expect(page.getByText("tract overhear --past")).toHaveCount(0);
+  await expect(page.getByText("cofork overhear --past")).toHaveCount(0);
 
   // Down by keyboard: the product, then the page that carried it. Its result is in words, not only red.
   const product = page.getByRole("link", { name: "Strelva", exact: true });

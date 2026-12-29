@@ -1,4 +1,4 @@
-// The app on demand: an agent (through tract mcp) or a command can ask for the board,
+// The app on demand: an agent (through cofork mcp) or a command can ask for the board,
 // and if nothing answers on the port yet, it starts the app in the background. What the server
 // prints (its jobs, their failures) goes to a log under XDG_STATE_HOME, not into the void.
 
@@ -18,7 +18,7 @@ export const appUrl = (port = Number(process.env.TRACT_PORT ?? process.env.GTM_P
 // A link that opens the board on one product, with one block selected and in view.
 export const boardLink = (product: string, block?: string): string => `${appUrl()}/#/p/${encodeURIComponent(product)}${block ? `/b/${encodeURIComponent(block)}` : ""}`;
 
-// Where Tract keeps what it did while nobody watched: ~/.local/state/tract (XDG_STATE_HOME wins).
+// Where Cofork keeps what it did while nobody watched: ~/.local/state/tract (XDG_STATE_HOME wins).
 export const stateDir = (): string => join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "tract");
 export const serverLog = (): string => join(stateDir(), "server.log");
 
@@ -41,8 +41,8 @@ export const openLog = (path: string): number => {
   return openSync(path, "a");
 };
 
-// Whether Tract answers at `url`: its own state, not just any server on the port.
-// Whether anything at all is listening there. Asked by trying to: a Tract that's too busy to answer still has it.
+// Whether Cofork answers at `url`: its own state, not just any server on the port.
+// Whether anything at all is listening there. Asked by trying to: a Cofork that's too busy to answer still has it.
 export const portFree = (port: number): Promise<boolean> =>
   new Promise((done) => {
     const s = createServer();
@@ -52,13 +52,13 @@ export const portFree = (port: number): Promise<boolean> =>
 export const tractAt = async (url = appUrl()): Promise<boolean> => {
   try {
     const r = await fetch(`${url}/api/state?lean=1`, { signal: AbortSignal.timeout(800) });
-    // The API wants the app's launch key (src/server/guard.ts), so Tract answering is a 403 that says so.
+    // The API wants the app's launch key (src/server/guard.ts), so Cofork answering is a 403 that says so.
     if (r.status === 403) return ((await r.json().catch(() => ({}))) as { code?: unknown }).code === "no_key";
     if (!r.ok) return false;
     const s = (await r.json()) as { products?: unknown; channels?: unknown };
     return Array.isArray(s.products) && Array.isArray(s.channels);
   } catch {
-    return false; // nothing listening, or not Tract: the caller decides
+    return false; // nothing listening, or not Cofork: the caller decides
   }
 };
 const answers = (): Promise<boolean> => tractAt();
@@ -68,7 +68,7 @@ export const ensureApp = async (): Promise<string> => {
   const log = serverLog();
   const fd = openLog(log);
   try {
-    writeFileSync(fd, `\n— ${new Date().toISOString()} starting Tract on ${appUrl()}\n`);
+    writeFileSync(fd, `\n— ${new Date().toISOString()} starting Cofork on ${appUrl()}\n`);
     spawn(process.execPath, [CLI, "open", "--no-open"], { detached: true, stdio: ["ignore", fd, fd], env: process.env }).unref();
   } finally {
     closeSync(fd);
@@ -77,7 +77,7 @@ export const ensureApp = async (): Promise<string> => {
     await new Promise((r) => setTimeout(r, 250));
     if (await answers()) return appUrl();
   }
-  throw new GtmError(`The board didn't start on ${appUrl()}. See why in ${log}, or run \`tract --no-open\` in a terminal.`, 503, "no_app");
+  throw new GtmError(`The board didn't start on ${appUrl()}. See why in ${log}, or run \`cofork --no-open\` in a terminal.`, 503, "no_app");
 };
 
 // ---- Work asked for by a command that's about to end ----
@@ -89,19 +89,19 @@ export const askForPeople = (gtm: Gtm, product: string): Promise<void> => gtm.ac
 
 // ---- Finding node when the app launches ----
 
-// A zsh script that runs Tract with the node found now, not the one setup saw: the node on PATH
+// A zsh script that runs Cofork with the node found now, not the one setup saw: the node on PATH
 // (a login shell, so it's the terminal's), then Homebrew's, the newest nvm, Volta and fnm, then
 // the path setup found. A Node upgrade or a moved install no longer breaks the app or the digest.
 export const nodeLauncher = (bin: string, args: string[], setupNode: string): string => {
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   return [
     "#!/bin/zsh -l",
-    "# Tract: find node at launch time, so a Node upgrade doesn't break this.",
+    "# Cofork: find node at launch time, so a Node upgrade doesn't break this.",
     "setopt null_glob",
     `for n in "$(command -v node)" /opt/homebrew/bin/node /usr/local/bin/node $HOME/.nvm/versions/node/*/bin/node(nOn) $HOME/.volta/bin/node $HOME/.local/share/fnm/aliases/default/bin/node ${q(setupNode)}; do`,
     `  [ -n "$n" ] && [ -x "$n" ] && exec "$n" ${q(bin)} ${args.map(q).join(" ")}`,
     "done",
-    `echo "tract: node wasn't found. Install Node 24 or newer, then run tract setup." >&2`,
+    `echo "cofork: node wasn't found. Install Node 24 or newer, then run cofork setup." >&2`,
     "exit 127",
     "",
   ].join("\n");

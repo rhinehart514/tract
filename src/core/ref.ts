@@ -9,7 +9,7 @@
 export const REF = /^[A-Za-z0-9_-]{1,200}$/;
 export const isRef = (s: string): boolean => REF.test(s);
 
-// A link Tract will open or hand on: http or https only. A javascript: or data: address opened in a
+// A link Cofork will open or hand on: http or https only. A javascript: or data: address opened in a
 // window the app made would run with the app's origin.
 export const isWebUrl = (s: string): boolean => {
   try {

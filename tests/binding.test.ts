@@ -1,5 +1,5 @@
 // Count it (docs/evaluation/README.md, piece 1): a bet bound to its number. Every binding kind and
-// rate rule, Tract's proposal from the bet's words, the code and what's connected, and the words
+// rate rule, Cofork's proposal from the bet's words, the code and what's connected, and the words
 // that fit a bet whose unit isn't money.
 
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
@@ -157,7 +157,7 @@ describe("distinct people and distinct products", () => {
   });
 
   it("products with results: each product once", () => {
-    const b = bet({ says: "Tract makes results visible", primary: "Products with results", test: { by: "2027-02-01", pass: "3 products with results" } });
+    const b = bet({ says: "Cofork makes results visible", primary: "Products with results", test: { by: "2027-02-01", pass: "3 products with results" } });
     const products = [
       { product: "a", outcomes: [{ id: 1, kind: "signup" as const, asset: "post", observedAt: "2026-12-04" }, { id: 2, kind: "visit" as const, asset: "post", observedAt: "2026-12-05" }] },
       { product: "b", outcomes: [{ id: 3, kind: "visit" as const, asset: null, observedAt: "2026-12-04" }] },
@@ -201,7 +201,7 @@ describe("bets that aren't sales count too", () => {
   });
 });
 
-describe("Tract proposes the binding and its source", () => {
+describe("Cofork proposes the binding and its source", () => {
   const ctx = { name: "Buffalo Projects", granted: [], connected: [], code: { tools: [], site: null } };
 
   it("a free site with Google Analytics only: add PostHog to the site, never a silent 'not measured'", () => {

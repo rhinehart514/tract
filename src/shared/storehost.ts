@@ -1,7 +1,7 @@
 // One process owns the PGlite folder; everyone else goes through it.
 //
 // PGlite is one Postgres backend inside one process: two processes opening the same folder would
-// corrupt it. The app's server, the CLI, `tract mcp` (one per agent session) and the commit hook
+// corrupt it. The app's server, the CLI, `cofork mcp` (one per agent session) and the commit hook
 // all read and write, often at once. So the first one that needs the store starts a small host in
 // the background that owns the folder; every process, the first included, talks to it over a
 // local socket. The host stops on its own a while after the last process lets go, and the next
@@ -159,14 +159,14 @@ const prepare = async (dir: string, sqlite: string): Promise<ImportReport | null
     throw e;
   }
   await pg.close();
-  // Rows in tables Tract no longer uses aren't copied in, but they aren't left only in the old file either.
+  // Rows in tables Cofork no longer uses aren't copied in, but they aren't left only in the old file either.
   if (Object.values(leftovers).some((rows) => rows.length)) writeFileSync(`${resolve(dir)}.leftovers.json`, JSON.stringify(leftovers, null, 2));
   renameSync(staging, dir);
   writeFileSync(importReportOf(dir), JSON.stringify(report, null, 2));
   return report;
 };
 
-// The old SQLite file (or its -wal) written after the move: an older Tract still running wrote
+// The old SQLite file (or its -wal) written after the move: an older Cofork still running wrote
 // there, and those writes aren't in Postgres. Null when nothing changed after the import.
 export const sqliteChangedAfter = (report: ImportReport | null): string | null => {
   if (!report) return null;
@@ -221,7 +221,7 @@ export const host = async (dir: string, o: { sqlite?: string; idleMs?: number } 
   }
   const info: HostInfo = { dir: resolve(dir), pid: process.pid, started: new Date().toISOString(), imported: imported ?? readReport(dir), schema: SCHEMA };
   const drift = sqliteChangedAfter(info.imported);
-  if (drift) log(dir, `the old SQLite file was written at ${drift}, after the move: an older Tract may still be running, and those writes aren't in Postgres`);
+  if (drift) log(dir, `the old SQLite file was written at ${drift}, after the move: an older Cofork may still be running, and those writes aren't in Postgres`);
   const path = socketOf(dir);
   rmSync(path, { force: true });
 
@@ -382,7 +382,7 @@ const tryConnect = (path: string): Promise<Socket | null> =>
     s.once("error", () => r(null));
   });
 
-// Only a host's start migrates, and a host lives while any process holds it, which `tract mcp`'s
+// Only a host's start migrates, and a host lives while any process holds it, which `cofork mcp`'s
 // front (src/mcp/front.ts) always does. So a host started by older code than this process's would
 // never learn a migration that landed since: a host that knows fewer migrations is asked to stop,
 // and the next one starts with this code and migrates. Migrations only add (tests/expandcontract.test.ts),
@@ -486,7 +486,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
     const lost = () => {
       if (socket !== s) return;
       socket = null;
-      for (const p of pending.values()) p.no(new StoreError("Lost the connection to Tract's store. Try again.", "connection"));
+      for (const p of pending.values()) p.no(new StoreError("Lost the connection to Cofork's store. Try again.", "connection"));
       pending.clear();
       // Listening carries on with the next host: the feed reconnects on its own.
       if (changeListeners.size && !closed) reconnectListening().catch(() => undefined);
@@ -509,7 +509,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
         }
         if (Date.now() > deadline) {
           const why = lastLog(dir);
-          throw new StoreError(`Tract's store at ${dir} didn't start.${why ? `\n${why}` : ""}`, "no_host");
+          throw new StoreError(`Cofork's store at ${dir} didn't start.${why ? `\n${why}` : ""}`, "no_host");
         }
         // Start a host; again every few seconds in case the one before was on its way out.
         if (Date.now() - spawned > 3000) {

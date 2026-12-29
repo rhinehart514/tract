@@ -33,7 +33,7 @@ describe("the page as it goes out", () => {
     expect(othersIn(links, "new-page")).toEqual(["ann20"]);
   });
   it("a bare scrap of a page is made whole", () => expect(readyPage("<h1>Hi</h1>", { ref: "a-b", mark: "m", title: "A <b>" })).toBe('<!doctype html><meta charset="utf-8"><meta name="tract-page" content="m"><title>A &lt;b></title><meta name="viewport" content="width=device-width, initial-scale=1"><h1>Hi</h1>'));
-  it("one that talks to Tract can't leave", () => {
+  it("one that talks to Cofork can't leave", () => {
     expect(needsTract("<script>await tract.ready()</script>")).toBe(true);
     expect(needsTract("<p>We extract. Ready when you are.</p>")).toBe(false);
   });
@@ -201,7 +201,7 @@ describe("going live", () => {
   it("won't write over a place that isn't the one it made, though the name is the same", async () => {
     await live("swap");
     repos.set("kit-swap", { id: 9000, file: "my own site", pages: true });
-    expect(JSON.stringify(await yes(await ask("take-down", "kit/live/kit-swap")))).toMatch(/Tract didn't put it there/);
+    expect(JSON.stringify(await yes(await ask("take-down", "kit/live/kit-swap")))).toMatch(/Cofork didn't put it there/);
     expect(repos.get("kit-swap")?.file).toBe("my own site");
     expect((await thing("kit/live/kit-swap")).state?.id).not.toBe("away");
   });
@@ -252,7 +252,7 @@ describe("going live", () => {
     await put("links", many);
     expect(JSON.stringify(await yes(await ask("go-live", surface("links"), { name: "kit-links", host: "github", page: pageMark(many) })))).toMatch(/the first 40 of its 50 links open/);
   });
-  it("won't take a page that asks Tract for things, or a host that isn't here", async () => {
+  it("won't take a page that asks Cofork for things, or a host that isn't here", async () => {
     await put("asks", "<script>tract.look({})</script>");
     expect((await thing(surface("asks"))).can?.some((c) => c.act === "go-live")).toBe(false);
     expect(JSON.stringify(await ask("go-live", surface("asks"), { name: "kit-asks", host: "github", page: "0".repeat(16) }))).toMatch(/nobody out there can answer/);

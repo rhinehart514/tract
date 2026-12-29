@@ -8,7 +8,7 @@
 //     says which command to ask the person to run, so an agent following instructions stops and asks;
 //   - the harness itself is told not to run those commands or edit .tract files (claudeDeny), where the
 //     harness has project rules (Claude Code's .claude/settings.json);
-//   - an approval Tract didn't record (src/truth/yeses.ts) doesn't count, so a hand-written one can't be
+//   - an approval Cofork didn't record (src/truth/yeses.ts) doesn't count, so a hand-written one can't be
 //     sent or published;
 //   - an approval over the API from something that isn't a browser is recorded and flagged in Activity.
 // Together they turn "an agent quietly said yes" into "an agent broke a rule on purpose, and it shows".
@@ -44,7 +44,7 @@ export type PersonOnly = { what: string; instead?: string };
 
 const plain = (args: string[]): string[] => args.filter((a) => !a.startsWith("--"));
 
-// Whether `tract <cmd> <args>` records a person's yes (approves, confirms, merges, resumes, shares,
+// Whether `cofork <cmd> <args>` records a person's yes (approves, confirms, merges, resumes, shares,
 // spends). Reading and listing never do.
 export const personOnly = (cmd: string, args: string[]): PersonOnly | null => {
   const words = plain(args);
@@ -66,8 +66,8 @@ export const personOnly = (cmd: string, args: string[]): PersonOnly | null => {
   if (cmd === "subjects" && words[0] === "merge") return { what: "Merging two subjects" };
   // These start a paid agent run.
   if ((cmd === "change" || cmd === "changes") && args.includes("--start")) return { what: "Starting a change an agent proposed" };
-  if (cmd === "change" && words.length) return { what: "Starting a paid run to change the product", instead: "You can ask for it with say (want the act code) on the tract MCP; it waits for them." };
-  if (cmd === "build" && words.length) return { what: "Starting a paid run to build what people asked for", instead: "You can ask for it with say (want the act build-ask and its theme) on the tract MCP; it waits for them." };
+  if (cmd === "change" && words.length) return { what: "Starting a paid run to change the product", instead: "You can ask for it with say (want the act code) on the cofork MCP; it waits for them." };
+  if (cmd === "build" && words.length) return { what: "Starting a paid run to build what people asked for", instead: "You can ask for it with say (want the act build-ask and its theme) on the cofork MCP; it waits for them." };
   return null;
 };
 
@@ -76,31 +76,32 @@ export const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w 
 
 // What the CLI says when an agent runs a person-only command.
 export const refusal = (p: PersonOnly, harness: string, cmd: string, args: string[]): string =>
-  `${p.what} is the person's call, and this is running inside ${harness}. --yes doesn't change that. Ask the person to run it in their own terminal:\n  ${["tract", cmd, ...args].map(shellWord).join(" ")}${p.instead ? `\n${p.instead}` : ""}`;
+  `${p.what} is the person's call, and this is running inside ${harness}. --yes doesn't change that. Ask the person to run it in their own terminal:\n  ${["cofork", cmd, ...args].map(shellWord).join(" ")}${p.instead ? `\n${p.instead}` : ""}`;
 
 // Claude Code project rules (.claude/settings.json, permissions.deny): the person-only commands, and
 // editing any .tract file by hand. `Edit(...)` covers every file-writing tool (Write too); a Bash rule
-// matches the command as the agent writes it, so `sh -c '…'` or another path to tract gets past it.
+// matches the command as the agent writes it, so `sh -c '…'` or another path to cofork gets past it.
 // Format checked against code.claude.com/docs/en/permissions, 2026-12-16.
-export const CLAUDE_DENY: readonly string[] = [
-  "Edit(**/*.tract)",
-  "Bash(tract facts confirm *)",
-  "Bash(tract facts add *)",
-  "Bash(tract facts move *)",
-  "Bash(tract facts drop *)",
-  "Bash(tract claims confirm *)",
-  "Bash(tract merge *)",
-  "Bash(tract communities resume *)",
-  "Bash(tract shipped *)",
-  "Bash(tract share *)",
-  "Bash(tract budget *)",
-  "Bash(tract subjects merge *)",
-  "Bash(tract changes --start *)",
-  "Bash(tract change *)",
-  "Bash(tract build *)",
+const YES_COMMANDS = [
+  "facts confirm *",
+  "facts add *",
+  "facts move *",
+  "facts drop *",
+  "claims confirm *",
+  "merge *",
+  "communities resume *",
+  "shipped *",
+  "share *",
+  "budget *",
+  "subjects merge *",
+  "changes --start *",
+  "change *",
+  "build *",
 ];
+// Both names of the command: one installed before the rename still answers to `tract`.
+export const CLAUDE_DENY: readonly string[] = ["Edit(**/*.tract)", ...["cofork", "tract"].flatMap((name) => YES_COMMANDS.map((c) => `Bash(${name} ${c})`))];
 
-// Merges Tract's deny rules into a Claude Code settings object, keeping everything already there.
+// Merges Cofork's deny rules into a Claude Code settings object, keeping everything already there.
 // `added`: the rules that weren't there yet. Throws on settings that aren't an object.
 export const withClaudeDeny = (settings: unknown, deny: readonly string[] = CLAUDE_DENY): { settings: Record<string, unknown>; added: string[] } => {
   if (settings === null || typeof settings !== "object" || Array.isArray(settings)) throw new Error("isn't a JSON object");

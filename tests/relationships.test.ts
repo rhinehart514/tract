@@ -230,7 +230,7 @@ describe("relationships, end to end", () => {
     let items = await gtm.waiting(P);
     const decision = items.find((t) => t.kind === "asked");
     expect(decision).toMatchObject({ id: "maybe-shipped-csv-export", title: "Looks like csv export may have shipped: say so?", ref: { signals: asked, theme: "csv export" } });
-    expect(decision?.sub).toBe("“Export reports to CSV” went out " + new Date(`${daysAgo(0)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ' and names it; 3 people asked for it. Say so and Tract drafts "it shipped" to each of them.');
+    expect(decision?.sub).toBe("“Export reports to CSV” went out " + new Date(`${daysAgo(0)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ' and names it; 3 people asked for it. Say so and Cofork drafts "it shipped" to each of them.');
     expect(items.some((t) => t.title.includes("It shipped"))).toBe(false);
     expect((await gtm.assets.list(P)).some((a) => a.id.startsWith("asked-"))).toBe(false);
     // One decision in place of three finds.

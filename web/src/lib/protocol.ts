@@ -1,4 +1,4 @@
-// This app as a client of the Tract protocol (src/protocol/README.md): the only way the home reads or
+// This app as a client of the Cofork protocol (src/protocol/README.md): the only way the home reads or
 // does anything. It enrols once per browser, keeps what it has seen so going back is instant, and
 // follows whatever is on screen with one open request.
 
@@ -45,7 +45,7 @@ const enrol = async (had?: Me): Promise<Me> => {
   const k: Pick<Me, "private" | "public"> = had ?? (await makeKey().then((m) => ({ private: m.key.privateKey, public: m.public })));
   const launch = document.querySelector<HTMLMetaElement>('meta[name="tract-key"]')?.content ?? "";
   const r = await fetch("/api/key", { method: "POST", headers: { "content-type": "application/json", "x-tract-key": launch }, body: JSON.stringify({ public: k.public, name: "You" }) });
-  if (!r.ok) throw new Refused(r.status === 403 ? "Tract has started again since this page was opened. Reload the page." : `Tract wouldn't let this page in (${r.status}).`, r.status);
+  if (!r.ok) throw new Refused(r.status === 403 ? "Cofork has started again since this page was opened. Reload the page." : `Cofork wouldn't let this page in (${r.status}).`, r.status);
   const me: Me = { token: ((await r.json()) as { token: string }).token, private: k.private, public: k.public };
   await kept("readwrite", (s) => s.put(me, "me"));
   return me;
@@ -409,7 +409,7 @@ const wasRead = (p: Plan, a: Ask): boolean => {
   const theirs = [...Object.values(a.input), a.why].filter((v) => typeof v === "string");
   const typed = `With: ${JSON.stringify(a.input, null, 2)}`;
   return p.shows.split("\n\n").every((part) => {
-    const words = plainly(part.replace(/, outside Tract\.$/, "."));
+    const words = plainly(part.replace(/, outside Cofork\.$/, "."));
     return words === "" || part === typed || screen.some((x) => x.includes(` ${words} `)) || theirs.some((t) => t.includes(part.replace(/^Why: /, "").trim()));
   });
 };
@@ -425,7 +425,7 @@ export const askFor = async (a: Ask): Promise<Outcome> => {
   if (other(now.can)) return { was: "changed", can: now.can, version: now.version };
   const want: Statement = { id: a.id, space: a.space, is: "want", act: a.can.act, input: a.input, ...(a.on ? { on: a.on } : {}), ...(a.why ? { why: a.why } : {}), ...(a.read ? { read: a.read } : {}) };
   const [first] = await c.say(want);
-  if (!first) throw new Refused("Tract gave no receipt.", 502);
+  if (!first) throw new Refused("Cofork gave no receipt.", 502);
   let r = first;
   if (r.was === "had") {
     // Asked before, and the receipt never reached here. It may still be waiting for the yes.

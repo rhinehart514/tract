@@ -218,7 +218,7 @@ export const finish = async (c: Ctx, t: GateItem, run: RunPort, base: Settle | n
       if (asset) settle = write(drafting("words that are true now"), fixAsk(t.title, asset), "Fix the words");
       break;
     case "setup":
-      settle = { act: "check-commits", undo: "Delete Tract's pre-commit hook in the repo.", shows: "Each commit in this product's repo is checked first, and one that breaks a fact is stopped.", yes: async () => (installHook(await gtm.truth.repoOf(P)) === "no-git" ? "This folder isn't a git repo, so there's no commit to check." : "Commits are checked now."), no: null };
+      settle = { act: "check-commits", undo: "Delete Cofork's pre-commit hook in the repo.", shows: "Each commit in this product's repo is checked first, and one that breaks a fact is stopped.", yes: async () => (installHook(await gtm.truth.repoOf(P)) === "no-git" ? "This folder isn't a git repo, so there's no commit to check." : "Commits are checked now."), no: null };
       break;
     case "advice": {
       const clear = async () => (await gtm.board.brief(P, "", "", "you", ""), "Cleared.");

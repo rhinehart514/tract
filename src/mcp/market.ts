@@ -1,7 +1,7 @@
 // get_branches: main and its branches as one read model, for an agent and, in a harness that draws
 // MCP Apps (T3 Code, Claude Desktop), as the branches view inline in the thread. The view only reads.
-// Writing a prediction, killing and merging stay in the Tract app: a click inside the view reaches
-// Tract as a tool call nobody can tell from the agent's (docs/adr/0001).
+// Writing a prediction, killing and merging stay in the Cofork app: a click inside the view reaches
+// Cofork as a tool call nobody can tell from the agent's (docs/adr/0001).
 
 import { readFileSync } from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -46,7 +46,7 @@ export const registerMarketTools = (server: McpServer, gtm: Gtm, people: PeopleS
     {
       title: "Read main and its branches",
       description:
-        "Main and every branch (a bet on a buyer, promise or price; one with version is a different version of the product). Leads with what waits on the person (decisions, first first) and how their predictions have done (calibration). Each branch has its people (how many reached asked, told, tried, paid, and who, with their words when this connection may read the product's people), what came back by its refs, its prediction against that and its count over time, drafts that can't go out, and what Tract would recommend: keep, kill or merge. Each branch's card is its own card on the board: pass it as add_signal's card to put a person you found on that branch, and as suggest_asset's card for its copy.",
+        "Main and every branch (a bet on a buyer, promise or price; one with version is a different version of the product). Leads with what waits on the person (decisions, first first) and how their predictions have done (calibration). Each branch has its people (how many reached asked, told, tried, paid, and who, with their words when this connection may read the product's people), what came back by its refs, its prediction against that and its count over time, drafts that can't go out, and what Cofork would recommend: keep, kill or merge. Each branch's card is its own card on the board: pass it as add_signal's card to put a person you found on that branch, and as suggest_asset's card for its copy.",
       inputSchema: z.object({ product: z.string() }),
       _meta: { ui: { resourceUri: BRANCHES_VIEW }, "ui/resourceUri": BRANCHES_VIEW },
     },

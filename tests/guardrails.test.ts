@@ -21,7 +21,7 @@ import { approvalAddedBy } from "../src/truth/files.ts";
 import { updateDoc } from "../src/truth/files.ts";
 import { markFromBefore } from "../src/truth/yeses.ts";
 
-const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const P = "strelva";
 
@@ -84,7 +84,7 @@ describe("the CLI inside an agent harness", () => {
       expect(r.code, args.join(" ")).toBe(1);
       expect(r.err).toMatch(/is the person's call, and this is running inside/);
       expect(r.err).toContain("--yes doesn't change that");
-      expect(r.err).toContain(`tract ${args.map((a) => (a.includes(" ") ? `'${a}'` : a)).join(" ")}`);
+      expect(r.err).toContain(`cofork ${args.map((a) => (a.includes(" ") ? `'${a}'` : a)).join(" ")}`);
     }
   });
 
@@ -131,8 +131,8 @@ describe("an approval in the .tract file", () => {
       if (a) d.assets[id] = { ...a, approved: { hash: assetHash(title, body), on: new Date().toISOString() } };
     });
 
-  it("counts only when Tract recorded the yes: a hand-written one is approved outside Tract, waits for a look, and can't go out", async () => {
-    // Read once first, as any running Tract has: from here on only recorded yeses count.
+  it("counts only when Cofork recorded the yes: a hand-written one is approved outside Cofork, waits for a look, and can't go out", async () => {
+    // Read once first, as any running Cofork has: from here on only recorded yeses count.
     await gtm.assets.list(P);
     const a = await gtm.assets.save(P, "launch-post", { kind: "post", body: "We ship client sites." });
     expect(a.approved).toBeNull();
@@ -145,9 +145,9 @@ describe("an approval in the .tract file", () => {
     await expect(gtm.assets.deliver(P, "launch-post", "copied")).rejects.toThrow(/Approve it first/);
     // The Inbox says so, in plain words.
     const w = (await gtm.waiting(P)).find((t) => t.id === "copy-launch-post");
-    expect(w?.title).toMatch(/was approved outside Tract/);
+    expect(w?.title).toMatch(/was approved outside Cofork/);
     expect(w?.sub).toMatch(/Needs your look/);
-    // The person's own yes, in Tract, makes it count, and says where it came from.
+    // The person's own yes, in Cofork, makes it count, and says where it came from.
     const yes = await withYesSource({ via: "app", flagged: false }, () => gtm.assets.approve(P, "launch-post", a.hash, "test"));
     expect(yes.approved).not.toBeNull();
     expect(yes.outside).toBeUndefined();
@@ -166,7 +166,7 @@ describe("an approval in the .tract file", () => {
     await gtm.assets.list(P);
     const a = await gtm.assets.save(P, "launch-post", { kind: "post", body: "We ship client sites." });
     const b = await gtm.assets.save(P, "second-post", { kind: "post", body: "Sites in a week." });
-    // Ana's Tract approved launch-post and she committed it; this clone pulls it.
+    // Ana's Cofork approved launch-post and she committed it; this clone pulls it.
     updateDoc(file(), (d) => {
       const x = d.assets["launch-post"];
       if (x) d.assets["launch-post"] = { ...x, approved: { hash: a.hash, on: new Date().toISOString(), by: "Ana" } };
@@ -208,8 +208,8 @@ describe("an approval in the .tract file", () => {
     await expect(gtm.assets.deliver(P, "invite", "copied", now?.items[0]?.key)).rejects.toThrow(/Approve the template first/);
   });
 
-  it("approvals in the file of a product Tract knew before are kept once, recorded as from before; a new product's aren't", async () => {
-    // A file approved before this change: written before Tract ever read this product's copy.
+  it("approvals in the file of a product Cofork knew before are kept once, recorded as from before; a new product's aren't", async () => {
+    // A file approved before this change: written before Cofork ever read this product's copy.
     const fresh = await createGtm(await memoryStore());
     try {
       const d2 = mkdtempSync(join(tmpdir(), "tract-before-"));
@@ -218,7 +218,7 @@ describe("an approval in the .tract file", () => {
         d.assets["old-post"] = { kind: "post", title: "", body: "Approved long ago.", approved: { hash: assetHash("", "Approved long ago."), on: "2026-11-01T00:00:00.000Z" } } as (typeof d.assets)[string];
       });
       await fresh.truth.register(d2);
-      // What the migration leaves on a product Tract already knew.
+      // What the migration leaves on a product Cofork already knew.
       await markFromBefore(fresh.store, P);
       const old = (await fresh.assets.list(P)).find((x) => x.id === "old-post");
       expect(old?.approved).not.toBeNull();
@@ -230,7 +230,7 @@ describe("an approval in the .tract file", () => {
       const forged = (await fresh.assets.list(P)).find((x) => x.id === "new-post");
       expect(forged?.approved).toBeNull();
       expect(forged?.outside).toBeDefined();
-      // A product Tract never saw before (a cloned repo, a file an agent wrote) keeps none of its file's approvals.
+      // A product Cofork never saw before (a cloned repo, a file an agent wrote) keeps none of its file's approvals.
       const other = await createGtm(await memoryStore());
       try {
         await other.truth.register(d2);
@@ -276,7 +276,7 @@ describe("a yes over the API", () => {
     expect((await approve({})).status).toBe(200);
     expect(await gtm.store.one("select via, flagged from truth_yeses where target = 'launch-post'")).toMatchObject({ via: "api", flagged: 1 });
     const flagged = (await gtm.activity.list(P)).find((e) => e.who === "Not the app");
-    expect(flagged?.said).toMatch(/Copy was approved through Tract's API, not from the app's page/);
+    expect(flagged?.said).toMatch(/Copy was approved through Cofork's API, not from the app's page/);
   });
 
   it("a refused one isn't flagged as done", async () => {
@@ -287,7 +287,7 @@ describe("a yes over the API", () => {
   });
 });
 
-describe("the harness's own rules (tract guard, tract start)", () => {
+describe("the harness's own rules (cofork guard, cofork start)", () => {
   it("writes Claude Code's deny rules into the repo's settings, keeping what's there, once", () => {
     const repo = mkdtempSync(join(tmpdir(), "tract-claude-"));
     mkdirSync(join(repo, ".claude"));
@@ -300,7 +300,9 @@ describe("the harness's own rules (tract guard, tract start)", () => {
     expect(s.permissions.allow).toEqual(["Bash(pnpm test)"]);
     expect(s.permissions.deny).toEqual(["Read(./.env)", ...CLAUDE_DENY]);
     expect(s.permissions.deny).toContain("Edit(**/*.tract)");
-    expect(s.permissions.deny).toContain("Bash(tract facts confirm *)");
+    expect(s.permissions.deny).toContain("Bash(cofork facts confirm *)");
+    expect(s.permissions.deny).toContain("Bash(cofork merge *)");
+    // A copy installed under the old name can't be used to get past them.
     expect(s.permissions.deny).toContain("Bash(tract merge *)");
     const again = writeClaudeGuard(repo);
     expect("added" in again && again.added).toEqual([]);
@@ -319,7 +321,7 @@ describe("the harness's own rules (tract guard, tract start)", () => {
     expect(() => withClaudeDeny({ permissions: { deny: "Bash" } })).toThrow(/isn't a list/);
   });
 
-  it("tract guard prints what it wrote", () => {
+  it("cofork guard prints what it wrote", () => {
     const repo = mkdtempSync(join(tmpdir(), "tract-claude-"));
     const r = cli(repo, {}, "guard");
     expect(r.code).toBe(0);

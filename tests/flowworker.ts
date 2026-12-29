@@ -1,4 +1,4 @@
-// One Tract process running flow passes on a shared store (tests/flowmonth.test.ts): `node flowworker.ts <folder> <now> <passes>`.
+// One Cofork process running flow passes on a shared store (tests/flowmonth.test.ts): `node flowworker.ts <folder> <now> <passes>`.
 
 import { createGtm } from "../src/app.ts";
 import { flowsOnce } from "../src/env/engine.ts";

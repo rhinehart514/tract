@@ -1,7 +1,7 @@
-// Tract is used while it's being changed. This says so when the code you're using isn't one piece:
-// a page built from another commit than the server's, Tract's tools or the store's host on other
+// Cofork is used while it's being changed. This says so when the code you're using isn't one piece:
+// a page built from another commit than the server's, Cofork's tools or the store's host on other
 // code (version skew), or a dev build writing a dev copy of a .tract file instead of the real one.
-// Nothing shows when all of it is the same code and nothing waits on `tract promote`.
+// Nothing shows when all of it is the same code and nothing waits on `cofork promote`.
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -19,7 +19,7 @@ export function BuildNotice() {
   const lines = [
     ...(PAGE && data.commit && PAGE !== data.commit ? [`This page is from ${PAGE}, the server runs ${data.commit}. Reload, or run pnpm build.`] : []),
     ...data.skew.map((s) => `${s}.`),
-    ...(data.devCopies.length ? [`Dev copy of ${data.devCopies.map((c) => c.name).join(", ")}: run tract promote there to keep it.`] : []),
+    ...(data.devCopies.length ? [`Dev copy of ${data.devCopies.map((c) => c.name).join(", ")}: run cofork promote there to keep it.`] : []),
   ];
   if (!data.dev && !lines.length) return null;
   return (

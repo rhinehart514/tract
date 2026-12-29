@@ -107,7 +107,7 @@ export interface Branch {
   mergeable: boolean;
   // Prediction against what happened, in one plain line, and how it reads.
   verdict: { says: string; tone: "early" | "ahead" | "behind" | "none" | "done"; directional: boolean };
-  // What Tract would do, never done for the person: keep going, kill it, or merge it. Keep and kill are
+  // What Cofork would do, never done for the person: keep going, kill it, or merge it. Keep and kill are
   // about a test still running: once the person has called it (scaling, holding), only a merge is left.
   recommend: { act: "keep" | "kill" | "merge"; why: string } | null;
   merged: { on: string; why: string; by?: string } | null;
@@ -332,7 +332,7 @@ export const laneOrder = (branches: Branch[]): Branch[] => {
   return [...rest.slice(0, half), main, ...rest.slice(half)];
 };
 
-// What each branch needs from you, in the order it matters: a merge or kill Tract would make, drafts
+// What each branch needs from you, in the order it matters: a merge or kill Cofork would make, drafts
 // that can't go out, a prediction to write, then when the next one gets judged. The Inbox in the rail
 // holds every item; this is the same work read lane by lane. For an agent's get_branches.
 export type BranchDecision = { id: string; text: string; tone: "act" | "warn" | "wait" };
@@ -352,7 +352,7 @@ export const branchDecisions = (lanes: Branch[], blocked: Record<string, { n: nu
   const running = lanes.filter((b) => b.status !== "killed" && b.status !== "merged");
   const notes = branchNotes(lanes, blocked, mainId);
   return [
-    ...running.flatMap((b): BranchDecision[] => (b.recommend ? [{ id: b.id, text: `Tract would ${b.recommend.act} ${b.name}`, tone: "act" }] : [])),
+    ...running.flatMap((b): BranchDecision[] => (b.recommend ? [{ id: b.id, text: `Cofork would ${b.recommend.act} ${b.name}`, tone: "act" }] : [])),
     ...notes.filter((n) => n.tone === "warn"),
     ...running.flatMap((b): BranchDecision[] => (!b.prediction && !b.main ? [{ id: b.id, text: `Write what you expect from ${b.name}`, tone: "warn" }] : [])),
     ...notes.filter((n) => n.tone === "wait"),

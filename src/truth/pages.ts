@@ -10,15 +10,15 @@ import { foldAccents, slugify } from "../core/text.ts";
 import type { PageInfo, Subject } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { undoIn } from "./architecture.ts";
-import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Tract } from "./files.ts";
+import { MAIN_PAGE, offerParts, readDoc, updateDoc, type Cofork } from "./files.ts";
 
 const slug = (s: string): string => slugify(foldAccents(s)) || "gtm";
 
 // A file from before pages has one page, named after nothing in particular.
-const withPages = (d: Tract): Tract["pages"] => (d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }]);
+const withPages = (d: Cofork): Cofork["pages"] => (d.pages.length ? d.pages : [{ id: d.page || MAIN_PAGE, name: "Main" }]);
 
 // A bet, short, for the list: how far its test has got against the number its pass line names.
-const betInfo = (b: Tract["bet"]): PageInfo["bet"] => {
+const betInfo = (b: Cofork["bet"]): PageInfo["bet"] => {
   if (!b || (!b.says && !b.test?.pass)) return null;
   const killedBy = b.stage === "killed" ? [...b.log].reverse().find((e) => e.stage === "killed")?.by : undefined;
   return { ...(killedBy ? { killedBy } : {}), says: b.says, stage: b.stage, n: b.count?.n ?? null, of: targetOf(b.test?.pass), by: b.test?.by ?? "", pass: b.test?.pass ?? "", tally: b.tally ?? [], start: startOf({ log: b.log, tally: b.tally }), per: perOf({ pass: b.test?.pass, primary: b.primary, binding: b.binding }).per };
@@ -40,14 +40,14 @@ export const listPages = (file: string): { pages: PageInfo[]; page: string } => 
 };
 
 // Put the open page away and bring `id` out.
-const swap = (d: Tract, id: string): void => {
+const swap = (d: Cofork, id: string): void => {
   const pages = withPages(d);
   const to = pages.find((p) => p.id === id);
   if (!to) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
   if (id === d.page) return;
   // Each GTM keeps its own board, Claude's changes to it, and its own bet.
   // A page's own offer stays on its entry, open or not.
-  const own = (p: Tract["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}) });
+  const own = (p: Cofork["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}) });
   d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...own(p), board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name, ...own(p) } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];

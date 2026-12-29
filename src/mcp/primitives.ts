@@ -1,4 +1,4 @@
-// Every MCP tool sits on one of Tract's four primitives (docs/intent.md): read the market, propose a
+// Every MCP tool sits on one of Cofork's four primitives (docs/intent.md): read the market, propose a
 // change, check it, ask the person. Each tool's title starts with its primitive, its MCP annotations
 // come from here, and buildServer refuses a tool that isn't listed, so a new tool has to say which it is.
 // The annotations are hints for harnesses (MCP spec, ToolAnnotations): nothing here approves or sends.
@@ -94,10 +94,10 @@ export const RETIRED: Record<string, string> = {
   get_openings: "Use get_asks and look with kind \"fact\".",
   get_activity: "Use look with kind \"change\" (what was done) or \"said\".",
   get_channel: "Use get_channels with a query.",
-  get_traces: "Run `tract traces` in a terminal.",
-  get_desire_paths: "Run `tract paths` in a terminal.",
+  get_traces: "Run `cofork traces` in a terminal.",
+  get_desire_paths: "Run `cofork paths` in a terminal.",
   list_checkpoints: "restore_checkpoint lists the names when it can't find one.",
-  open_board: "Nothing opens a board any more: tell the person to run `tract open`.",
+  open_board: "Nothing opens a board any more: tell the person to run `cofork open`.",
   link_evidence: "Use add_signal with `card`.",
   record_reading: "Use say: saw, with numbers.",
   write_brief: "Use say: think, about the address it's about.",

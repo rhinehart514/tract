@@ -172,10 +172,10 @@ export interface BriefInput {
   openings: Openings;
 }
 
-// What `tract context` prints at the start of a coding session: what the product is going for, the
-// board's notes, and the openings Tract works out. Plain text, at most `max` lines.
+// What `cofork context` prints at the start of a coding session: what the product is going for, the
+// board's notes, and the openings Cofork works out. Plain text, at most `max` lines.
 export const sessionBrief = (b: BriefInput, max = 40): string => {
-  const lines: string[] = [`Tract: ${b.name}.${b.promise.trim() ? ` ${clip(b.promise, 160)}` : ""}`];
+  const lines: string[] = [`Cofork: ${b.name}.${b.promise.trim() ? ` ${clip(b.promise, 160)}` : ""}`];
   if (b.product) lines.push(...b.product.split("\n"));
   if (b.buyer.trim()) lines.push(`Buyer: ${clip(b.buyer, 160)}`);
   if (b.bet?.says.trim()) {
@@ -200,5 +200,5 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
     lines.push("", `Last 14 days: ${o.work.length} commit${o.work.length === 1 ? "" : "s"}. Latest:`);
     for (const w of o.work.slice(0, 4)) lines.push(`- ${w.on} ${clip(w.subject, 100)}`);
   }
-  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: look first."].join("\n");
+  return [...lines.slice(0, max - 2), "", "The cofork MCP has the rest: look first."].join("\n");
 };

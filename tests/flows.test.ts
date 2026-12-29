@@ -52,7 +52,7 @@ describe("turning it on", () => {
   it("takes a signed yes over every box in words and the limits, never the Mermaid", async () => {
     const r = await t.want(t.claude, "turn-on", t.limits(), t.FLOW);
     if (r.was !== "waiting") throw new Error(r.was);
-    for (const w of ["Welcomer", "write a first hello", "Check it over", "asks about price", "5 things", "$20", "Tract sends nothing", "doesn't show you first"]) expect(r.plan.shows).toContain(w);
+    for (const w of ["Welcomer", "write a first hello", "Check it over", "asks about price", "5 things", "$20", "Cofork sends nothing", "doesn't show you first"]) expect(r.plan.shows).toContain(w);
     expect(r.plan.shows).not.toMatch(/flowchart|-->|\[\[/);
     expect((await readFlows(t.gtm, "shop"))[0]?.on).toBeNull();
     await t.yes(r);
@@ -108,11 +108,11 @@ describe("turning it off and putting it away", () => {
     await t.draw();
     await t.turnOn();
   });
-  it("stops what's on the way, Tract's agent and what was asked of you", async () => {
+  it("stops what's on the way, Cofork's agent and what was asked of you", async () => {
     const one = await t.arrive("u-1");
     const two = await t.arrive("u-2");
     const r = await t.gtm.requests.file("shop", [], "a turn", "a turn");
-    await t.gtm.flows.take(one.wake.id, { key: "tract", by: "Tract", ms: 60_000, request: r.id, held: 2 });
+    await t.gtm.flows.take(one.wake.id, { key: "tract", by: "Cofork", ms: 60_000, request: r.id, held: 2 });
     await t.gtm.flows.take(two.wake.id, { key: t.claude.key, by: "Claude Code", ms: 60_000 });
     await t.gtm.flows.handBack(two.wake.id, t.claude.key, { says: "Wrote it", words: "Hello" });
     const item = await t.gtm.flows.save(two.item, { state: "person", why: "", walker: two.item.walker, due: null });

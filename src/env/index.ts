@@ -1,5 +1,5 @@
-// The environment: answers the protocol's two verbs (src/protocol) over everything Tract holds. The
-// app, the terminal, `tract mcp` and any program someone else wrote all come through here, and none
+// The environment: answers the protocol's two verbs (src/protocol) over everything Cofork holds. The
+// app, the terminal, `cofork mcp` and any program someone else wrote all come through here, and none
 // of them can do anything here the others can't (docs/adr/0036).
 
 import { createHash } from "node:crypto";
@@ -471,7 +471,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   type Wanted = Extract<Statement, { is: "want" }>;
   type Asker = Pick<Speaker, "key" | "who" | "publicKey" | "people" | "reads">;
   const doingOf = (s: Wanted, from: Asker): Doing => ({ gtm, runner: runner(), space: s.space, on: s.on ?? null, by: from.who, why: s.why ?? "", key: from.key, reads: from.reads, person: from.who.is === "person" && from.publicKey !== "", people: allows(from.people, s.space), sees: from.people });
-  // What a yes starts: Tract's own act is done here; a pack's is its maker's to do.
+  // What a yes starts: Cofork's own act is done here; a pack's is its maker's to do.
   const carryOut = (seq: number, s: Wanted, from: Asker, input: Record<string, unknown>): Promise<string> =>
     finish(seq, async () => {
       const own = actOf(s.act);
@@ -645,7 +645,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         // Nothing to ask about, or a person already said yes to this much of it.
         const now = await turn(async (): Promise<Receipt | (() => Promise<Receipt>) | null> => {
           const free = needsOf(s.act, input) === "nothing";
-          // Counted and used up in one go: another Tract on this computer can be asking under the same yes.
+          // Counted and used up in one go: another Cofork on this computer can be asking under the same yes.
           const ahead = await gtm.store.tx(async () => {
             const under = free || goal === undefined ? null : await goalFor(gtm, s.space, plainAddress(goal), s.act, s.spends ?? 0, today());
             if (under && "why" in under) why = under.why;

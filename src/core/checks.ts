@@ -169,4 +169,4 @@ export const onlyUnconfirmed = (v: Pick<Verdict, "blocking" | "claims">, claims:
 };
 
 // The command a person runs to confirm them from a terminal. Agents can't: it asks the person (y/N).
-export const confirmCommand = (ids: string[]): string => `tract facts confirm ${ids.join(" ")}`;
+export const confirmCommand = (ids: string[]): string => `cofork facts confirm ${ids.join(" ")}`;

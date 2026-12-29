@@ -1,5 +1,5 @@
-// `tract guard` (and `tract start`): tell the agent harnesses in a repo what's the person's call, in
-// each harness's own project rules, so the harness stops the agent before Tract has to.
+// `cofork guard` (and `cofork start`): tell the agent harnesses in a repo what's the person's call, in
+// each harness's own project rules, so the harness stops the agent before Cofork has to.
 //
 // Claude Code: .claude/settings.json, permissions.deny (src/core/guardrails.ts CLAUDE_DENY). Merged into
 // what's there; a file that isn't valid JSON is left alone and said so. Codex, Cursor and the rest
@@ -19,7 +19,7 @@ export const writeClaudeGuard = (repo: string): GuardResult => {
     try {
       had = JSON.parse(readFileSync(file, "utf8"));
     } catch {
-      return { file, error: "isn't valid JSON, so Tract left it alone" };
+      return { file, error: "isn't valid JSON, so Cofork left it alone" };
     }
   }
   try {
@@ -29,7 +29,7 @@ export const writeClaudeGuard = (repo: string): GuardResult => {
     writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
     return { file, added };
   } catch (e) {
-    return { file, error: `${e instanceof Error ? e.message : String(e)}, so Tract left it alone` };
+    return { file, error: `${e instanceof Error ? e.message : String(e)}, so Cofork left it alone` };
   }
 };
 

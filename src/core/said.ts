@@ -117,7 +117,7 @@ export const readSaid = (sentence: string, ctx: { people: SaidPerson[]; copy: { 
   const first = who.name.trim().split(/\s+/)[0] || who.name;
   if (!kind) return { ok: false, ask: { field: "kind", question: `What came back from ${first}?`, options: SAID_KINDS.map((k) => ({ label: SAID_WORDS[k], value: k })) } };
   const money = kind === "payment" ? amountOf(s) : null;
-  // A payment with a number Tract can't read as an amount is asked about, never recorded as one payment.
+  // A payment with a number Cofork can't read as an amount is asked about, never recorded as one payment.
   if (kind === "payment" && !money && /\d/.test(s.replace(/\b(?:19|20)\d{2}-\d{2}-\d{2}\b/g, "")))
     return { ok: false, ask: { field: "kind", question: `How much did ${first} pay? Write it with its currency: "$49" or "49 EUR".`, options: [] } };
 

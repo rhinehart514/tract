@@ -24,7 +24,7 @@ import { packActWords, plainAddress, saidAt, type GrantedPack, type Kept, type S
 export const ROUND = "round";
 export const goalMark = (seq: number): string => `goal:${seq}`;
 
-// What of Tract's own can be handed over, and the most one costs in agents' work. Left out on purpose:
+// What of Cofork's own can be handed over, and the most one costs in agents' work. Left out on purpose:
 // what a person reads each time (`ahead: false`), and what goes on spending after the goal has ended
 // (a list kept filled, a version that looks for people daily).
 export const MAY: Record<string, { says: string; most: number }> = {
@@ -127,7 +127,7 @@ export const readHanded = async (gtm: Gtm, product: string, goals: Pick<GoalRead
           const spent = dids.find((d) => d.for !== undefined && plainAddress(d.for) === saidAt(product, k.seq))?.spent ?? may;
           return { ...base, holds: 0, spent, over: spent > may };
         }
-        // Tract's own never started, so it cost nothing.
+        // Cofork's own never started, so it cost nothing.
         if (s.state === "failed") return { ...base, holds: 0, spent: 0 };
         const change = act === "code" ? changeIn(s.says) : null;
         if (change) {
@@ -253,14 +253,14 @@ export const HANDOVER_ACTS: Record<string, Act> = {
     input: HandIn,
     where: "a goal",
     ahead: false,
-    then: "Agents work on it by themselves, a round a day while Tract runs, inside the limits you set. Past any of them, they ask.",
+    then: "Agents work on it by themselves, a round a day while Cofork runs, inside the limits you set. Past any of them, they ask.",
     undo: "Take it back any time. What was already done stays done.",
     shows(i, _, packs) {
       const h = HandIn.parse(i);
       return [
         `Until ${fullDay(h.until)}, or ${targetWords(h)}, or ${money(h.spend)} spent, whichever comes first, any agent connected here may do these for this goal without asking you:`,
         h.may.map((a) => `- ${mayWords(a, packs)}`).join("\n"),
-        `Up to ${h.a_day} of them in any 24 hours. Tract works on it a round a day while it runs, and each round's cost comes out of the ${money(h.spend)}.`,
+        `Up to ${h.a_day} of them in any 24 hours. Cofork works on it a round a day while it runs, and each round's cost comes out of the ${money(h.spend)}.`,
         ...(h.rules ? [`Your rules: ${h.rules}`] : []),
         "What a pack spends, it's trusted to report. It still can't approve words, confirm a payment, or write to anyone from your accounts. Handing it over again replaces these limits and counts from zero.",
       ].join("\n\n");
@@ -323,10 +323,10 @@ export const HANDOVER_ACTS: Record<string, Act> = {
   },
 };
 
-// ---- while Tract runs
+// ---- while Cofork runs
 
-// Tract itself, asking for the next round: it has no more say than any agent does.
-const TRACT: Speaker = { key: "tract", who: { name: "Tract", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
+// Cofork itself, asking for the next round: it has no more say than any agent does.
+const TRACT: Speaker = { key: "tract", who: { name: "Cofork", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
 export interface RoundTick {
   product: string;
   goal: Address;

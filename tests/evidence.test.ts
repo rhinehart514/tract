@@ -269,7 +269,7 @@ describe("proof on a web page", () => {
     expect((await claim("price.pro"))?.status).toBe("stale");
   });
 
-  it("tract check skips pages unless asked, and says so", async () => {
+  it("cofork check skips pages unless asked, and says so", async () => {
     await product([{ id: "price.pro", says: "Pro is $49 a month", proof: `${base}/pricing` }]);
     await claim("price.pro");
     const offline = (await gtm.truth.inspect(dir)).claims.find((c) => c.id === "price.pro");

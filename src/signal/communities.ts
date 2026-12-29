@@ -48,7 +48,7 @@ export const createCommunities = (db: Sql): Communities => ({
   },
   async recordRule(r) {
     const at = resolveCommunity(r.community);
-    if (!at) throw new GtmError(`“${r.community}” isn't a community Tract knows: give a link into it (a subreddit, a GitHub repo, a Discord server, a forum).`, 400, "unknown_community");
+    if (!at) throw new GtmError(`“${r.community}” isn't a community Cofork knows: give a link into it (a subreddit, a GitHub repo, a Discord server, a forum).`, 400, "unknown_community");
     const quote = r.quote.trim();
     if (quote.length < 10 || quote.length > 2000) throw new GtmError("Quote the rule word for word, as the community wrote it (10 to 2,000 characters).", 400, "bad_quote");
     if (!/^https?:\/\/\S+$/.test(r.source.trim())) throw new GtmError("Give the link where the rule is written.", 400, "bad_source");

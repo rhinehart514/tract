@@ -1,8 +1,8 @@
-// The morning digest: what brings the person back. Once a day (a LaunchAgent, 08:30 local) Tract
+// The morning digest: what brings the person back. Once a day (a LaunchAgent, 08:30 local) Cofork
 // runs the jobs its server runs while open (src/canvas/schedule.ts runJobsOnce), reads what waits
 // on the person across every product in the home's order (core/decide.ts), and posts one macOS
 // notification that opens the board on the first of them. Quiet when nothing waits. Every run
-// leaves one line in ~/.local/state/tract/digest.log, which `tract doctor` reads.
+// leaves one line in ~/.local/state/tract/digest.log, which `cofork doctor` reads.
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -33,7 +33,7 @@ export interface DigestSummary {
 const midSentence = (s: string): string => (/^[A-Z][a-z]/.test(s) ? `${s[0]?.toLowerCase()}${s.slice(1)}` : s);
 
 // The notification: first what came back overnight on each branch against its prediction (and a
-// branch Tract would merge or kill), then how many things wait and the first of them, by product. One
+// branch Cofork would merge or kill), then how many things wait and the first of them, by product. One
 // notification; null when nothing came back, no branch is out, and nothing waits.
 export const digestSummary = (decisions: Decision[], check: MorningCheck | null = null, paths: string | null = null): DigestSummary | null => {
   const first = decisions[0];
@@ -43,7 +43,7 @@ export const digestSummary = (decisions: Decision[], check: MorningCheck | null 
   const lines = [check?.line, waits, paths].filter((x): x is string => !!x);
   // It opens where the news is: the branch that heard back, else the first thing that waits.
   const product = check?.product ?? first?.product ?? null;
-  return { title: "Tract", message: lines.join("\n"), text: `Tract: ${lines.join(" ")}`, url: product ? boardLink(product) : appUrl() };
+  return { title: "Cofork", message: lines.join("\n"), text: `Cofork: ${lines.join(" ")}`, url: product ? boardLink(product) : appUrl() };
 };
 
 // The day of the week the digest carries the week's desire path (src/core/paths.ts): Monday.
@@ -113,7 +113,7 @@ export const notify = (s: DigestSummary): string => {
 
 // ---- The LaunchAgent ----
 
-// `tract digest` each day at 08:30 local.
+// `cofork digest` each day at 08:30 local.
 export const digestPlistXml = (o: { bin: string; node: string; env?: Record<string, string | undefined>; at?: { hour: number; minute: number } }): string => {
   const at = o.at ?? DIGEST_AT;
   return plistXml({
@@ -125,7 +125,7 @@ export const digestPlistXml = (o: { bin: string; node: string; env?: Record<stri
   });
 };
 
-// Left behind by `tract digest --off`, so `tract start` in the next repo doesn't turn it back on.
+// Left behind by `cofork digest --off`, so `cofork start` in the next repo doesn't turn it back on.
 const offMark = (): string => join(stateDir(), "digest.off");
 export const digestTurnedOff = (): boolean => existsSync(offMark());
 
@@ -136,24 +136,24 @@ export const installDigest = (o: { bin: string; node: string }): { path: string;
 
 export const uninstallDigest = (): boolean => {
   mkdirSync(stateDir(), { recursive: true });
-  writeFileSync(offMark(), `${new Date().toISOString()} turned off with tract digest --off\n`);
+  writeFileSync(offMark(), `${new Date().toISOString()} turned off with cofork digest --off\n`);
   return unloadAgent(digestPlist());
 };
 
 export const digestInstalled = (): boolean => existsSync(digestPlist());
 
-// `tract start`: the digest comes on with the first board, so the person hears back tomorrow without
+// `cofork start`: the digest comes on with the first board, so the person hears back tomorrow without
 // another command. Nothing when it's on already or they turned it off; TRACT_LAUNCHCTL=off (tests,
 // isolated runs) writes nothing, since the plist would land in the real ~/Library/LaunchAgents.
 // One line to print, or null; it never throws, so start never fails on it.
 export const digestAtStart = (o: { bin: string; node: string }, platform = process.platform): string | null => {
   if (platform !== "darwin" || digestInstalled() || digestTurnedOff()) return null;
-  if (process.env.TRACT_LAUNCHCTL === "off") return "Morning digest: left off (TRACT_LAUNCHCTL=off). tract digest --on turns it on.";
+  if (process.env.TRACT_LAUNCHCTL === "off") return "Morning digest: left off (TRACT_LAUNCHCTL=off). cofork digest --on turns it on.";
   try {
     const d = installDigest(o);
-    if (d.loaded === false) return `! Couldn't turn on the morning digest: launchd didn't take ${d.path}. tract digest --on tries again.`;
-    return `✓ Morning digest on: at 8:30 each day, what waits on you across your products${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. tract digest --off turns it off.`;
+    if (d.loaded === false) return `! Couldn't turn on the morning digest: launchd didn't take ${d.path}. cofork digest --on tries again.`;
+    return `✓ Morning digest on: at 8:30 each day, what waits on you across your products${d.loaded === null ? ` (written to ${d.path}, not loaded: this HOME isn't your own)` : ""}. cofork digest --off turns it off.`;
   } catch (e) {
-    return `! Couldn't turn on the morning digest: ${e instanceof Error ? e.message : String(e)}. tract digest --on tries again.`;
+    return `! Couldn't turn on the morning digest: ${e instanceof Error ? e.message : String(e)}. cofork digest --on tries again.`;
   }
 };

@@ -1,4 +1,4 @@
-// Starting a product without hunting for a folder: Tract lists your repos from where
+// Starting a product without hunting for a folder: Cofork lists your repos from where
 // you already work (the folders Claude Code has run in, your code folders), most recent
 // first. Type to narrow, arrow keys to move, Enter or a click to start. Claude reads the
 // repo, writes its .tract file and proposes the first board; nothing is confirmed until

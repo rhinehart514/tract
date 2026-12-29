@@ -114,7 +114,7 @@ const work = async (input: Record<string, unknown> = { says: "Wrote it", words: 
 // Every go-on that waits, as a person reads it: the product has other things waiting too.
 const goOns = async (): Promise<Thing[]> => {
   const all = await Promise.all((await things("waiting")).map(async (t) => (await env.look({ at: t.at }, person)).thing));
-  return all.filter((t): t is Thing => Boolean(t?.waits && JSON.stringify(t.waits.plan).includes("Tract sends nothing")));
+  return all.filter((t): t is Thing => Boolean(t?.waits && JSON.stringify(t.waits.plan).includes("Cofork sends nothing")));
 };
 const goOn = async (): Promise<Thing> => {
   const [t, more] = await goOns();
@@ -369,7 +369,7 @@ describe("limits and changes", () => {
     await pass(morning(clock));
     expect((await item()).state).toBe("agent");
   });
-  it("moves by itself while Tract runs, as things change", async () => {
+  it("moves by itself while Cofork runs, as things change", async () => {
     await turnOn(SHORT);
     const stop = startFlows(gtm, env, null);
     try {
@@ -385,7 +385,7 @@ describe("limits and changes", () => {
   });
 });
 
-describe("Tract's own agent", () => {
+describe("Cofork's own agent", () => {
   beforeEach(() => {
     runnerOn = runner;
   });
@@ -468,7 +468,7 @@ describe("Tract's own agent", () => {
     expect(ran).toHaveLength(2);
     await end(0.1);
     await pass();
-    expect(await item()).toMatchObject({ state: "stopped", why: "Tract's agent tried twice and didn't hand it back." });
+    expect(await item()).toMatchObject({ state: "stopped", why: "Cofork's agent tried twice and didn't hand it back." });
     expect(ran).toHaveLength(2);
   });
   it("starts it again after a restart reopened its request, without holding it against anyone", async () => {
@@ -626,7 +626,7 @@ describe("killed, or run twice", () => {
     }, 120_000);
   const item_ = async (id: number) => (await gtm.flows.item(id)) as Item;
 
-  it("moves each thing once with two Tracts on one store", async () => {
+  it("moves each thing once with two Coforks on one store", async () => {
     runnerOn = runner;
     await turnOn(SHORT);
     for (const k of ["1", "2", "3"]) await happens(k);

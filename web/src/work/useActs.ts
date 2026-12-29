@@ -1,4 +1,4 @@
-// Every act Tract has, as it describes itself (`look ~ kind act`), so nothing is offered that isn't
+// Every act Cofork has, as it describes itself (`look ~ kind act`), so nothing is offered that isn't
 // there, and an act added tomorrow can be asked for without a line here.
 
 import { useMemo } from "react";

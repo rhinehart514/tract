@@ -83,7 +83,7 @@ test("its numbers move as you move them, and only what you keep is kept", async 
   await page.getByRole("link", { name: "Window cleaning on a plan" }).click();
   const money = page.getByRole("region", { name: "Does the money work?" });
   await expect(money).toContainText("$660");
-  // A page Tract couldn't open says so, and doesn't count.
+  // A page Cofork couldn't open says so, and doesn't count.
   await expect(page.getByText(/Couldn't be checked, so it doesn't count/)).toBeVisible();
   await money.getByLabel("Of 100, how many buy").fill("0.5");
   await expect(money).toContainText("-$60");
@@ -136,5 +136,5 @@ test("the start sheet takes words too", async ({ page }) => {
   await expect(h1(page)).toContainText("Bike class");
   await page.getByRole("link", { name: "All of it" }).click();
   await expect(h1(page)).toContainText("Working it out");
-  await expect(page.getByText("tract overhear")).toHaveCount(0);
+  await expect(page.getByText("cofork overhear")).toHaveCount(0);
 });

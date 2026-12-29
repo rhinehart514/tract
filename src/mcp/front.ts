@@ -1,11 +1,11 @@
-// `tract mcp` as an agent's harness starts it, when Tract runs from its source checkout: a front that
-// stays up for the whole session and passes every message to a worker (`tract mcp` with
+// `cofork mcp` as an agent's harness starts it, when Cofork runs from its source checkout: a front that
+// stays up for the whole session and passes every message to a worker (`cofork mcp` with
 // TRACT_MCP_WORKER=1) that runs the tools. When the code changes, a new worker starts beside the old
 // one; once it answers, new calls go to it, the old one finishes what it had and stops, and the agent
 // is told the tools changed (notifications/tools/list_changed) when their list did. So a change to
-// Tract's tools reaches an agent mid-session, without restarting Claude Code.
+// Cofork's tools reaches an agent mid-session, without restarting Claude Code.
 //
-// Self-hosting: Tract's code can break the very tools an agent would fix it with. A worker that
+// Self-hosting: Cofork's code can break the very tools an agent would fix it with. A worker that
 // can't start (a syntax error, a bad import) leaves the old one serving; with no old one, the front
 // runs stage0, the last build trusted (scripts/stage0.ts), until the code changes again.
 //
@@ -44,7 +44,7 @@ const RELOADS = /\.(ts|html|json)$/;
 
 export const startFront = (o: FrontOptions): { close: () => void } => {
   const write = o.write ?? ((line: string) => void process.stdout.write(`${line}\n`));
-  const log = o.log ?? ((line: string) => void process.stderr.write(`tract: ${line}\n`));
+  const log = o.log ?? ((line: string) => void process.stderr.write(`cofork: ${line}\n`));
   const startMs = o.startMs ?? 20_000;
   let current: Worker | null = null;
   // The agent's initialize, replayed to each new worker.
@@ -83,7 +83,7 @@ export const startFront = (o: FrontOptions): { close: () => void } => {
   const orphaned = (w: Worker) => {
     for (const id of w.pending) {
       owners.delete(id);
-      write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: "Tract's tools restarted during this call. Call it again." } }));
+      write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: "Cofork's tools restarted during this call. Call it again." } }));
     }
     w.pending.clear();
   };
@@ -211,10 +211,10 @@ export const startFront = (o: FrontOptions): { close: () => void } => {
       // Nothing could start: the calls waiting get an answer instead of hanging.
       if (!current && hello && !answered) {
         answered = true;
-        write(JSON.stringify({ jsonrpc: "2.0", id: hello.id, error: { code: -32603, message: "Tract's tools couldn't start, and there's no stage0 to run instead (pnpm stage0 in Tract's repo makes one)." } }));
+        write(JSON.stringify({ jsonrpc: "2.0", id: hello.id, error: { code: -32603, message: "Cofork's tools couldn't start, and there's no stage0 to run instead (pnpm stage0 in Cofork's repo makes one)." } }));
       }
       if (!current)
-        for (const m of queue.splice(0)) if (m.id !== undefined && m.method) write(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Tract's tools couldn't start. They try again when the code changes." } }));
+        for (const m of queue.splice(0)) if (m.id !== undefined && m.method) write(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Cofork's tools couldn't start. They try again when the code changes." } }));
     })().finally(() => {
       swapping = null;
       if (again && !closed) {

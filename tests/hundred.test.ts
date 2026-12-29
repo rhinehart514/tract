@@ -78,7 +78,7 @@ describe("one daily budget for agent work across every product", () => {
     expect(runs).toHaveLength(2);
     expect(refused.error).toMatch(/Today's \$1\.00 for agent work across every product is spent/);
     // Each run's MCP server is told the product it's for.
-    expect((runs[0]?.mcpServers?.tract as { env?: Record<string, string> }).env?.TRACT_PRODUCT).toBe("bakery");
+    expect((runs[0]?.mcpServers?.cofork as { env?: Record<string, string> }).env?.TRACT_PRODUCT).toBe("bakery");
   });
 
   it("reserves the day atomically: three fills asking at once never hold more than the day", async () => {

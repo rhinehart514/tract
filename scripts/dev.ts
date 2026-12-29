@@ -1,9 +1,9 @@
-// `pnpm dev`: Tract from this checkout, updating as it's changed, beside the Tract you use.
+// `pnpm dev`: Cofork from this checkout, updating as it's changed, beside the Cofork you use.
 //   - screens: Vite serves the app, and an edit swaps in place, keeping what's open (HMR, Fast Refresh);
 //   - the server: restarts on every save of a file it imports (node --watch), with the same launch
 //     key, so the open page keeps working; the page's live feed reconnects and refetches on its own;
 //   - it's a dev build (TRACT_DEV=1): it writes a dev copy of each .tract file, never the real one,
-//     until you run `tract promote` in that repo; it runs no agents and no schedules.
+//     until you run `cofork promote` in that repo; it runs no agents and no schedules.
 // Ports: TRACT_PORT for the server (4327), TRACT_WEB_PORT for the page (5173). One per worktree.
 // Ctrl-C stops both.
 
@@ -20,7 +20,7 @@ const children: ChildProcess[] = [
   spawn(process.execPath, ["--watch", "--watch-preserve-output", "src/cli.ts", "open", "--no-open"], { cwd: ROOT, env, stdio: "inherit" }),
   spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--config", "web/vite.config.ts", "--host", "127.0.0.1", "--port", web, "--strictPort"], { cwd: ROOT, env, stdio: "inherit" }),
 ];
-process.stdout.write(`Dev Tract: http://127.0.0.1:${web}  (server on ${api}; writes go to a dev copy until \`tract promote\`)\n`);
+process.stdout.write(`Dev Cofork: http://127.0.0.1:${web}  (server on ${api}; writes go to a dev copy until \`cofork promote\`)\n`);
 
 const stop = () => {
   for (const c of children) if (c.exitCode === null) c.kill();

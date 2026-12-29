@@ -1,5 +1,5 @@
 // Which thread an agent's connection belongs to, from what its harness puts in the environment of the
-// `tract mcp` it starts: a T3 Code thread, else a Claude Code session. Empty when neither says, and
+// `cofork mcp` it starts: a T3 Code thread, else a Claude Code session. Empty when neither says, and
 // then runs keep to the agent's name, as before (docs/adr/0025).
 
 export const threadFromEnv = (env: Record<string, string | undefined>): string => {

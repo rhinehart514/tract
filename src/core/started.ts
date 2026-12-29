@@ -1,6 +1,6 @@
 // When is a product started? Not after a fixed list of steps: when the end state holds (docs/done.md,
 // "A goal, not a script"). An agent gets the goal and these checks, picks its own path, and reads
-// what's still missing from the same checks (`get_checks` with `started`, `tract start --check`).
+// what's still missing from the same checks (`get_checks` with `started`, `cofork start --check`).
 //
 // Brownfield first: people arrive with vibe-coded repos, a template README ("Welcome to your Lovable
 // project"), landing copy that claims more than the code does, half-built features. So "started"
@@ -13,7 +13,7 @@ import { unbackedFigures } from "./claimtext.ts";
 // ---------------------------------------------------------------- the goal, in words
 
 export const START_GOAL =
-  "Get this product started in Tract: main drafted from what the code really does, and a first branch ready for the person's prediction. You choose how; the checks below say when it's done and what's missing.";
+  "Get this product started in Cofork: main drafted from what the code really does, and a first branch ready for the person's prediction. You choose how; the checks below say when it's done and what's missing.";
 
 export type StartCheckId = "main" | "facts" | "readme" | "landing" | "becoming" | "branch" | "checks";
 
@@ -183,7 +183,7 @@ export interface StartFact {
 }
 
 export interface StartInput {
-  // Tract knows this repo as a product.
+  // Cofork knows this repo as a product.
   product: boolean;
   name: string;
   promise: string;
@@ -199,7 +199,7 @@ export interface StartInput {
   // get_checks' reds (level fail).
   reds: { id: string; title: string; detail?: string }[];
   // The line for what the product becomes (docs/adr/0032): agreed, waiting for a yes, turned down before, or
-  // none. Left out when it wasn't read (a scored run against an older Tract), and then not judged.
+  // none. Left out when it wasn't read (a scored run against an older Cofork), and then not judged.
   line?: "agreed" | "waiting" | "turned down" | "none";
   readme: { path: string; text: string } | null;
   landing: { path: string; text: string }[];
@@ -329,7 +329,7 @@ export const startLines = (v: StartVerdict): string[] => {
   return out;
 };
 
-// ---------------------------------------------------------------- from what Tract's reads return
+// ---------------------------------------------------------------- from what Cofork's reads return
 
 // Cards' own notes count as a flag only when they say the claim doesn't hold.
 const DOUBT = /\b(not|no|isn'?t|doesn'?t|don'?t|unbacked|unproven|overclaim\w*|claims?|says|todo|stub\w*|half|unbuilt|missing|false|untrue|yet)\b/i;

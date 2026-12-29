@@ -4,8 +4,8 @@
 // the store (finds, results and who they're about, pulls, proposals, alerts, requests, recipients,
 // code changes, people) and the day. A read
 // works out the key for every product (file stats and one query, a few milliseconds for a hundred
-// products) and recomputes only a product whose key changed. Any process (the app, `tract status`,
-// `tract mcp`) reads and refreshes the same rows, so whoever looks first after a change pays for that
+// products) and recomputes only a product whose key changed. Any process (the app, `cofork status`,
+// `cofork mcp`) reads and refreshes the same rows, so whoever looks first after a change pays for that
 // one product, and nobody pays for the other 99.
 //
 // A product whose bet counts across the portfolio ("products with results") also keys on every

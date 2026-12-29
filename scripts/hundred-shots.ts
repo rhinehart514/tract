@@ -1,8 +1,8 @@
 // Screenshots of the portfolio at 100 products, and what one file change costs an open home.
-// Start Tract on the store `scripts/hundred.ts generate 100` made, on a spare port:
+// Start Cofork on the store `scripts/hundred.ts generate 100` made, on a spare port:
 //   TRACT_STORE=$HUNDRED_ROOT/store-100/tract.pg TRACT_DB=$HUNDRED_ROOT/store-100/tract.db \
 //   TRACT_YOU=$HUNDRED_ROOT/store-100/you.tract TRACT_PORT=4540 TRACT_PULLS=off \
-//   TRACT_CLAUDE=no-agent TRACT_PAGE_PICTURES=off node bin/tract.mjs open --no-open
+//   TRACT_CLAUDE=no-agent TRACT_PAGE_PICTURES=off node bin/cofork.mjs open --no-open
 // then: HUNDRED_ROOT=... node scripts/hundred-shots.ts [http://127.0.0.1:4540]
 import { appendFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";

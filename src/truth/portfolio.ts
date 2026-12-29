@@ -32,6 +32,6 @@ export const readYou = (path = youPath()): You => {
 export const writeYou = (you: You, path = youPath()): You => {
   mkdirSync(dirname(path), { recursive: true });
   const clean = YouSchema.parse({ tract: 1, ...you });
-  writeFileSync(path, `# You, across every product: the buyer they share, where you post, your voice. Kept by Tract.\n${stringify(clean, { lineWidth: 0 })}`);
+  writeFileSync(path, `# You, across every product: the buyer they share, where you post, your voice. Kept by Cofork.\n${stringify(clean, { lineWidth: 0 })}`);
   return readYou(path);
 };

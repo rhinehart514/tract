@@ -1,10 +1,9 @@
-// What agents can use (docs/adr/0043): finding something Tract doesn't have, connecting it with a
+// What agents can use (docs/adr/0043): finding something Cofork doesn't have, connecting it with a
 // person's yes over exactly what it may do and where, and using it from any agent with the same limits.
-// Like a pack, what's connected is folded from what was said; Tract makes every call itself
+// Like a pack, what's connected is folded from what was said; Cofork makes every call itself
 // (src/signal/capabilities.ts), so a secret never reaches whoever asked.
 
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
@@ -14,7 +13,7 @@ import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Can, State } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { addressRefusal, callApi, findPrograms, findSkills, isPrivateAddress, mcpCall, mcpTools, MOST_ANSWER, onPath, readSite, readSkill, resolvable, runProgram, searchRegistry, type Checked, type Found, type McpAt, type Tool } from "../signal/capabilities.ts";
-import { expandHome, slugOf, startFolder, startRepo } from "../truth/start.ts";
+import { businessesRoot, expandHome, slugOf, startFolder, startRepo } from "../truth/start.ts";
 import type { Act, Doing } from "./acts.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { allows } from "./said.ts";
@@ -24,7 +23,7 @@ import { allows } from "./said.ts";
 // One line, so nothing written into a name can pose as a line of the plan a person reads.
 const Line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{Cc}\u2028\u2029]*$/u, "One line, please.");
 const Word = z.string().min(1).max(500).regex(/^[^\p{Cc}\u2028\u2029]*$/u, "No line breaks.");
-const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "lowercase-with-dashes").refine((s) => s !== "tract" && !/^(claude|pack)-/.test(s), "That id is Tract's own.");
+const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "lowercase-with-dashes").refine((s) => s !== "tract" && s !== "cofork" && !/^(claude|pack)-/.test(s), "That id is Cofork's own.");
 const Secret = z.strictObject({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/, "letters, numbers, - and _").describe("What to call it. Its value is typed by a person in the app, never said here"),
   header: z.string().regex(/^[A-Za-z0-9-]{1,60}$/).refine((h) => !/^(host|content-length|transfer-encoding|connection)$/i.test(h), "Not that header.").optional().describe("The header it goes in. Left out, Authorization"),
@@ -297,7 +296,7 @@ const planWords = (d: Definition, space: string): string => {
   const EACH = "Anything else it offers waits for your yes each time.";
   switch (d.kind) {
     case "mcp":
-      parts.push(d.url ? `A server on the web at ${urlOf(d.url).href}. Tract calls it and sends it what agents put in each request.` : `Runs this program on this computer, as you: ${quoted(d.command ?? [])}\n\nA program you run can read and change anything you can.`);
+      parts.push(d.url ? `A server on the web at ${urlOf(d.url).href}. Cofork calls it and sends it what agents put in each request.` : `Runs this program on this computer, as you: ${quoted(d.command ?? [])}\n\nA program you run can read and change anything you can.`);
       parts.push(d.reads?.length ? `Without asking, agents may use these, which only read: ${d.reads.join(", ")}.` : "Nothing is used without asking.", EACH);
       break;
     case "api": {
@@ -310,7 +309,7 @@ const planWords = (d: Definition, space: string): string => {
     }
     case "cli": {
       const list = (reads: boolean) => d.commands.filter((c) => (c.reads === true) === reads).map((c) => `${quoted([d.program, ...c.run])}${c.values ? " (and words of the agent's own)" : ""}`);
-      parts.push(`Runs ${d.program} on this computer, as you, ${d.folder ? `in ${d.folder}` : "in an empty folder of Tract's"}. Only the commands listed here.`);
+      parts.push(`Runs ${d.program} on this computer, as you, ${d.folder ? `in ${d.folder}` : "in an empty folder of Cofork's"}. Only the commands listed here.`);
       parts.push(list(true).length ? `Without asking, agents may run these, to read:\n${list(true).join("\n")}` : "Nothing runs without asking.");
       if (list(false).length) parts.push(`With your yes each time, they may run:\n${list(false).join("\n")}`);
       break;
@@ -395,7 +394,7 @@ const arrive = async (d: Doing, raw: Record<string, unknown>): Promise<string> =
     dir = s.dir;
     if (!hasTract(dir)) startRepo(dir, i.name ? { name: i.name } : {});
   } else {
-    const root = process.env.TRACT_FOLDER ?? join(homedir(), "Tract");
+    const root = businessesRoot();
     let slug = slugOf(name).slice(0, 50);
     for (let n = 2; taken.includes(slug) || existsSync(join(root, slug)); n++) slug = `${slugOf(name).slice(0, 50)}-${n}`;
     dir = join(root, slug);
@@ -488,7 +487,7 @@ export const CAPABILITY_ACTS: Record<string, Act> = {
     needs: "nothing",
     ahead: false,
     reaches: true,
-    then: "Tract makes the call and hands back the answer. Only what a person agreed may be read without asking.",
+    then: "Cofork makes the call and hands back the answer. Only what a person agreed may be read without asking.",
     undo: null,
     shows: (i) => ((u) => `Read with ${u.capability}: ${u.tool}`)(UseIn.parse(i)),
     async check(i, d) {
@@ -502,9 +501,9 @@ export const CAPABILITY_ACTS: Record<string, Act> = {
     input: UseIn,
     where: 'a business, or "~"',
     reaches: true,
-    then: "Tract makes the call, once, with exactly what's shown.",
+    then: "Cofork makes the call, once, with exactly what's shown.",
     undo: null,
-    shows: (i) => ((u) => `Use “${u.tool}” of ${u.capability}, outside Tract, with:\n\n${JSON.stringify(u.input, null, 2)}`)(UseIn.parse(i)),
+    shows: (i) => ((u) => `Use “${u.tool}” of ${u.capability}, outside Cofork, with:\n\n${JSON.stringify(u.input, null, 2)}`)(UseIn.parse(i)),
     async check(i, d) {
       await toolFor(d, UseIn.parse(i), false);
     },
@@ -517,13 +516,13 @@ export const CAPABILITY_ACTS: Record<string, Act> = {
     ahead: false,
     reaches: true,
     then: "It becomes a business here. Nobody hears about it.",
-    undo: "Take it off Tract's list. Its folder stays until you delete it.",
+    undo: "Take it off Cofork's list. Its folder stays until you delete it.",
     shows(i) {
       const b = BringIn.parse(i);
       const s = sourceOf(b.from);
-      const KEPT = "Tract writes its .tract file there and, in a repo, a check on each commit.";
+      const KEPT = "Cofork writes its .tract file there and, in a repo, a check on each commit.";
       if (s.is === "site") return `Bring in ${b.name ?? s.name}, from its website ${s.url.href}.\n\nIt gets a folder of its own on this computer, and agents may read that site without asking.`;
-      if (s.is === "github") return `Bring in ${b.name ?? s.name}: copy ${s.url} into Tract's folder on this computer, with your own git sign-in.\n\n${KEPT}`;
+      if (s.is === "github") return `Bring in ${b.name ?? s.name}: copy ${s.url} into Cofork's folder on this computer, with your own git sign-in.\n\n${KEPT}`;
       return `Bring in ${b.name ?? s.name}, the folder ${s.dir} on this computer.\n\n${KEPT}`;
     },
     async check(i) {
@@ -604,7 +603,7 @@ const connectedThing = async (c: Ctx, x: Connected, checked: Checked | undefined
   );
 };
 
-// Tract's own acts summed up, packs, what Claude Code was given to read, and what's been connected.
+// Cofork's own acts summed up, packs, what Claude Code was given to read, and what's been connected.
 const listCapabilities = async (c: Ctx, only?: string): Promise<Draft[]> => {
   const mine = await connected(c.gtm);
   const checked = await c.gtm.reach.checked();
@@ -622,7 +621,7 @@ const listCapabilities = async (c: Ctx, only?: string): Promise<Draft[]> => {
   }
   for (const [label, where] of granted) {
     const id = `claude-${slugOf(label)}`;
-    if (wanted(id)) out.push(await thing(c, { id, name: label, type: "claude", says: "Connected in Claude Code. Claude can read it here, and change nothing.", from: "Claude Code", may: "Read only, by the Claude runs Tract starts.", where, state: STATE.ready }));
+    if (wanted(id)) out.push(await thing(c, { id, name: label, type: "claude", says: "Connected in Claude Code. Claude can read it here, and change nothing.", from: "Claude Code", may: "Read only, by the Claude runs Cofork starts.", where, state: STATE.ready }));
   }
   for (const g of await c.said.packs()) {
     const id = `pack-${g.pack.id}`;
@@ -631,7 +630,7 @@ const listCapabilities = async (c: Ctx, only?: string): Promise<Draft[]> => {
   if (wanted("tract")) {
     const { ACTS, canDo } = await import("./acts.ts");
     const tools: CapabilityTool[] = Object.entries(ACTS).map(([act, a]) => ({ name: act, says: a.then, input: canDo(act).input ?? {}, reads: false }));
-    out.push(await thing(c, { id: "tract", name: "Tract", type: "tract", says: "Everything Tract does itself: look reads, and these can be asked for.", from: "Tract", may: `${tools.length} things to ask for. What reaches anyone waits for a yes.`, where: null, state: STATE["built-in"], ...(whole ? { data: { tools: [{ name: "look", says: "Reads anything here.", input: {}, reads: true }, ...tools] } } : {}) }));
+    out.push(await thing(c, { id: "tract", name: "Cofork", type: "tract", says: "Everything Cofork does itself: look reads, and these can be asked for.", from: "Cofork", may: `${tools.length} things to ask for. What reaches anyone waits for a yes.`, where: null, state: STATE["built-in"], ...(whole ? { data: { tools: [{ name: "look", says: "Reads anything here.", input: {}, reads: true }, ...tools] } } : {}) }));
   }
   return out;
 };
@@ -640,7 +639,7 @@ export const CAPABILITIES: Kind = {
   id: "capability",
   one: "Capability",
   many: "What can be used",
-  says: "Everything that can be used: Tract's own, packs, and what was connected. Look at one for its tools and their inputs. find-capability looks for more.",
+  says: "Everything that can be used: Cofork's own, packs, and what was connected. Look at one for its tools and their inputs. find-capability looks for more.",
   asked: true,
   list: (c) => listCapabilities(c),
   get: async (c, id) => (await listCapabilities(c, id)).find((t) => partsOfAddress(t.at).id === id) ?? null,

@@ -134,11 +134,11 @@ describe("the merge rule for the .tract file", () => {
 });
 
 describe("the MCP for every clone", () => {
-  it("adds tract to .mcp.json beside the servers already there, and never overwrites one", () => {
+  it("adds cofork to .mcp.json beside the servers already there, and never overwrites one", () => {
     writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" } }, note: "kept" }));
     expect(writeProjectMcp(dir)).toBe("added");
     const j = JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8")) as { mcpServers: Record<string, unknown>; note: string };
-    expect(j).toMatchObject({ note: "kept", mcpServers: { other: { command: "x" }, tract: PROJECT_MCP } });
+    expect(j).toMatchObject({ note: "kept", mcpServers: { other: { command: "x" }, cofork: PROJECT_MCP } });
     expect(writeProjectMcp(dir)).toBe("already");
     writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { tract: { command: "mine" } } }));
     expect(writeProjectMcp(dir)).toBe("kept");
@@ -147,8 +147,19 @@ describe("the MCP for every clone", () => {
     expect(readFileSync(join(dir, ".mcp.json"), "utf8")).toBe("{ not json");
   });
 
-  it("runs this computer's tract when it has one, else the published package", () => {
-    expect(PROJECT_MCP.args.join(" ")).toMatch(/command -v tract .* exec tract mcp \|\| exec npx -y tract-gtm mcp/);
+  it("replaces the entry written before the rename, and leaves one the person wrote", () => {
+    const before = { type: "stdio", command: "sh", args: ["-c", "command -v tract >/dev/null 2>&1 && exec tract mcp || exec npx -y tract-gtm mcp"] };
+    writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" }, tract: before } }));
+    expect(writeProjectMcp(dir)).toBe("added");
+    expect(JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8"))).toEqual({ mcpServers: { other: { command: "x" }, cofork: PROJECT_MCP } });
+    const mine = JSON.stringify({ mcpServers: { cofork: { command: "mine" } } });
+    writeFileSync(join(dir, ".mcp.json"), mine);
+    expect(writeProjectMcp(dir)).toBe("kept");
+    expect(readFileSync(join(dir, ".mcp.json"), "utf8")).toBe(mine);
+  });
+
+  it("runs this computer's cofork when it has one, else the published package", () => {
+    expect(PROJECT_MCP.args.join(" ")).toMatch(/command -v cofork .* exec cofork mcp \|\| exec npx -y cofork mcp/);
   });
 });
 

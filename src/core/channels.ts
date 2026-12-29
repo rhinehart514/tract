@@ -1,6 +1,6 @@
-// Channels: how copy leaves Tract. Each defines its fields, its hard spatial
+// Channels: how copy leaves Cofork. Each defines its fields, its hard spatial
 // limits (which block approval unless a person overrides them) and the links a
-// person uses to deliver it. Tract never sends anything itself. The numbers, their
+// person uses to deliver it. Cofork never sends anything itself. The numbers, their
 // sources and the dates they were checked live in the distribution index.
 
 import { renderCitations } from "./claimtext.ts";
@@ -179,7 +179,7 @@ export const outgoing = (t: CopyText, ref: string, claims: Claim[]): CopyText =>
   body: tagLinks(renderCitations(t.body, claims), ref),
 });
 
-// The words as copied out of Tract, approved or not: every link carries the ref, so the first result
+// The words as copied out of Cofork, approved or not: every link carries the ref, so the first result
 // lands on these words even when they went out before the yes.
 export const copyOut = (t: Pick<CopyText, "title" | "body">, ref: string): string => tagLinks([t.title, t.body].filter((x) => x.trim()).join("\n\n"), ref);
 

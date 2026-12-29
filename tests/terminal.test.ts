@@ -1,4 +1,4 @@
-// tract look, say and answer (src/env/terminal.ts): what a person with a screen reader, a person at a
+// cofork look, say and answer (src/env/terminal.ts): what a person with a screen reader, a person at a
 // prompt and a script each get from the same commands.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -37,7 +37,7 @@ beforeAll(async () => {
 });
 afterAll(() => gtm.close());
 
-describe("tract look", () => {
+describe("cofork look", () => {
   it("prints plain lines, with no colour or cursor marks for a pipe", async () => {
     const r = await run("look", []);
     expect(r.code).toBe(0);
@@ -54,7 +54,7 @@ describe("tract look", () => {
     const r = await run("look", ["/prices", "--brief"]);
     expect(r.out.split("\n")[0]).toMatch(/^\/prices, in Kitshop\./);
     expect(r.out).not.toContain("Can be asked for");
-    expect((await run("look", ["/prices"], { here: null })).err).toContain("tract look acme/page/%2Fprices");
+    expect((await run("look", ["/prices"], { here: null })).err).toContain("cofork look acme/page/%2Fprices");
   });
   it("narrows by state, and says which states there are when none match", async () => {
     const some = await run("look", ["--kind", "fact", "--where", "state=drafted", "--json"]);
@@ -67,7 +67,7 @@ describe("tract look", () => {
     expect(none.out).toContain(`The ones there are: ${real} (`);
   });
   it("says what's wrong with a command, on stderr, with one that works", async () => {
-    for (const [args, says] of [[["--knid", "x"], /has no --knid.*\nLike this: tract look/], [["--limit", "lots"], /whole number/], [["--where", "worked"], /--where takes/], [["--kind"], /needs something after it/], [["a", "b"], /One place at a time/], [["nowhere"], /There's kitshop/]] as const) {
+    for (const [args, says] of [[["--knid", "x"], /has no --knid.*\nLike this: cofork look/], [["--limit", "lots"], /whole number/], [["--where", "worked"], /--where takes/], [["--kind"], /needs something after it/], [["a", "b"], /One place at a time/], [["nowhere"], /There's kitshop/]] as const) {
       const r = await run("look", [...args]);
       expect(r).toMatchObject({ code: 1, out: "", err: expect.stringMatching(says) as string });
     }
@@ -75,13 +75,13 @@ describe("tract look", () => {
   it("gives the address to answer, when something waits", async () => {
     const at = await wanted("Dust the shelves");
     const r = await run("look", ["--kind", "waiting"]);
-    expect(r.out).toContain(`tract answer ${at}`);
+    expect(r.out).toContain(`cofork answer ${at}`);
     // What was asked for is the list; the product is one line above it.
     expect(r.out.split("\n\n")[0]?.split("\n")).toHaveLength(1);
   });
 });
 
-describe("tract look --watch", () => {
+describe("cofork look --watch", () => {
   const until = async (done: () => boolean) => {
     for (const end = Date.now() + 8000; !done(); ) {
       if (Date.now() > end) throw new Error("nothing came");
@@ -120,7 +120,7 @@ describe("tract look --watch", () => {
   });
 });
 
-describe("tract say", () => {
+describe("cofork say", () => {
   it("keeps what was done, said the way a person would", async () => {
     const day = addDays(TODAY, -3);
     const r = await run("say", ["did", "Posted on the forum", "--day", day, "--about", "/prices"]);
@@ -135,7 +135,7 @@ describe("tract say", () => {
     expect((await run("say", ["saw", "Too dear for a kit", "--url", "https://forum.example/t/12"])).code).toBe(0);
     expect((await gtm.statements.list("kitshop", { is: ["saw"] }))[0]?.s).toMatchObject({ from: "forum.example", words: { text: "Too dear for a kit" } });
     const r = await run("say", ["want", "work", "Find why search fell", "--why", "It fell by half"]);
-    expect(r.out).toMatch(/^Waiting for a yes: kitshop\/said\/\d+\n\nFind why search fell\n\nWhy: It fell by half\n\nTo undo it: .*\n\nAnswer it with: tract answer kitshop\/said\/\d+$/s);
+    expect(r.out).toMatch(/^Waiting for a yes: kitshop\/said\/\d+\n\nFind why search fell\n\nWhy: It fell by half\n\nTo undo it: .*\n\nAnswer it with: cofork answer kitshop\/said\/\d+$/s);
   });
   it("takes one back", async () => {
     const [r] = JSON.parse((await run("say", ["think", "A wrong thought", "--json"])).out) as Receipt[];
@@ -151,9 +151,9 @@ describe("tract say", () => {
   it("shows a right example for whatever was wrong, and keeps nothing", async () => {
     const had = (await gtm.statements.list("kitshop")).length;
     const wrong: [string[], RegExp][] = [
-      [[], /tract say did "Posted/],
+      [[], /cofork say did "Posted/],
       [["posted", "x"], /Nothing is said with "posted"/],
-      [["did"], /in quotes\.\nLike this: tract say did/],
+      [["did"], /in quotes\.\nLike this: cofork say did/],
       [["did", "x", "--day", "last week"], /--day is a day like/],
       [["saw", "Too dear"], /--url/],
       [["want"], /What can be asked for there:\n {2}work: /],
@@ -165,12 +165,12 @@ describe("tract say", () => {
     ];
     for (const [args, says] of wrong) expect(await run("say", args)).toMatchObject({ code: 1, out: "", err: expect.stringMatching(says) as string });
     expect((await run("say", ["think", "x"], { here: null })).err).toMatch(/--product/);
-    expect((await run("say", ["did", "x", "--day", "2999-01-01"])).out).toMatch(/hasn't happened yet.*\nLike this: tract say did/);
+    expect((await run("say", ["did", "x", "--day", "2999-01-01"])).out).toMatch(/hasn't happened yet.*\nLike this: cofork say did/);
     expect((await gtm.statements.list("kitshop")).length).toBe(had);
   });
 });
 
-describe("tract answer", () => {
+describe("cofork answer", () => {
   it("reads the whole plan, then takes a typed yes", async () => {
     const at = await wanted("Sweep the floor\n\nBehind the counter too");
     const { asked, ask } = answers("y", "yes");
@@ -190,7 +190,7 @@ describe("tract answer", () => {
   });
   it("asks nobody when nobody is typing, and never answers for a person from inside a harness", async () => {
     const at = await wanted("Mend the step");
-    expect(await run("answer", [at], { typing: false })).toMatchObject({ code: 1, err: expect.stringContaining(`tract answer ${at} yes`) as string });
+    expect(await run("answer", [at], { typing: false })).toMatchObject({ code: 1, err: expect.stringContaining(`cofork answer ${at} yes`) as string });
     for (const args of [[at], [at, "yes"]]) expect(await run("answer", args, { harness: "Codex", ask: () => Promise.resolve("yes") })).toMatchObject({ code: 1, err: expect.stringContaining("person's call") as string });
     expect((await run("look", [at])).out).toContain("Waiting for a yes.");
     expect((await run("answer", [at, "no"], { typing: false })).out).toContain("Nothing was done.");

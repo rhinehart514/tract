@@ -11,7 +11,7 @@ export interface Sort {
   // Days until acting on it is too late to matter.
   fresh: number;
 }
-// Tract's own, each with its own way in and its own proof. Anyone can file any other word as an event.
+// Cofork's own, each with its own way in and its own proof. Anyone can file any other word as an event.
 export const SORTS: Record<string, Sort> = {
   found: { says: "Someone says they have the problem", cost: "words", fresh: 14 },
   fell: { says: "A number falls", cost: "number", fresh: 14 },

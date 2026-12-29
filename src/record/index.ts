@@ -249,7 +249,7 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     coverage.push(...coverOf(said.readings, said.read));
     const blind: string[] = [];
     if (commits === null) blind.push("Changes aren't listed: there's no git history to read.");
-    if (!sites.length) blind.push("Tract doesn't know its website yet, so it has no numbers for it.");
+    if (!sites.length) blind.push("Cofork doesn't know its website yet, so it has no numbers for it.");
     else if (!coverage.length) blind.push(`Nobody has read any numbers for ${sites.join(" or ")}. Reading Search Console by date and page is enough to start.`);
     if (coverage.length && !pages.length) blind.push(`${sites.join(" and ")} was only read as a whole, never page by page, so no single change can be judged. One Search Console read by date and page fixes that.`);
     for (const source of new Set(coverage.map((c) => c.source))) {

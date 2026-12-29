@@ -1,6 +1,6 @@
-// Desire paths: what agents did through Tract's tools that no one tool supports, read from their
+// Desire paths: what agents did through Cofork's tools that no one tool supports, read from their
 // traces (src/core/traces.ts). A weekly read names one and proposes paving it. Nothing here changes
-// anything: it proposes, and a person or an agent in a run decides. Pure: the CLI, `tract mcp` and the
+// anything: it proposes, and a person or an agent in a run decides. Pure: the CLI, `cofork mcp` and the
 // digest share it, and its tests need no store.
 //
 // What counts as a desire path, each with how often it was seen and in which runs:
@@ -52,7 +52,7 @@ export interface PathsRead {
 // A run as the read takes it: a trace, and when it came from `pnpm runs`, the job and whether its check passed.
 export type PathRun = TraceRun & { scoredJob?: string; finished?: boolean };
 
-// The steps Tract's own instructions ask for in every run (begin, end, look at what's in
+// The steps Cofork's own instructions ask for in every run (begin, end, look at what's in
 // flight): the paved road, not a desire path.
 const ROAD = new Set(["begin_run", "end_run", "get_in_flight"]);
 // How many times one tool in one run counts as leaning on it.
@@ -167,7 +167,7 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
         : !isRead(last) && lookups.length === before.length
           ? `A merged step: let ${last} look up what ${andList(lookups)} ${lookups.length === 1 ? "gives" : "give"} it, so agents call it directly instead of walking ${ts.length} tools to it.`
           : `A merged step: one call that does ${andList(ts)} for this job, or ${ts.find((t) => !isRead(t)) ?? last}'s answer says the next step, so agents don't walk ${ts.length} tools for it.`,
-      check: rerun(rs, `Tract calls per job fall by about ${ts.length - 1} on those jobs`, compare),
+      check: rerun(rs, `Cofork calls per job fall by about ${ts.length - 1} on those jobs`, compare),
       score: s.runs.size * (ts.length - 1) * 1.5,
     });
   }
@@ -216,7 +216,7 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
             : `A description fix: ${tool}'s description says what each argument takes, with an example call, since agents got its arguments wrong ${plural(s.n, "time")}.`
           : missing
             ? `A description fix: ${tool} says where its ids come from, takes a name as well as an id, and its error lists the closest matches.`
-            : `Read ${tool}'s failures (tract traces --run <id>) and make its error say what to do next.`,
+            : `Read ${tool}'s failures (cofork traces --run <id>) and make its error say what to do next.`,
       check: rerun(rs, `MCP errors on ${tool} fall to 0`, compare),
       score: s.n * 2 + s.runs.size,
     });
@@ -315,5 +315,5 @@ export const desirePaths = (all: PathRun[], tools: { name: string; args?: string
   };
 };
 
-// The pick in one line, for the digest: "Desire path: agents called … (4 runs). tract paths says how to pave it."
-export const pathsLine = (r: PathsRead): string | null => (r.pick ? `Desire path this week: ${r.pick.doing.replace(/\.$/, "")}. tract paths proposes how to pave it.` : null);
+// The pick in one line, for the digest: "Desire path: agents called … (4 runs). cofork paths says how to pave it."
+export const pathsLine = (r: PathsRead): string | null => (r.pick ? `Desire path this week: ${r.pick.doing.replace(/\.$/, "")}. cofork paths proposes how to pave it.` : null);

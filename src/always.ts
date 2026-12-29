@@ -1,7 +1,7 @@
-// Keeping Tract on when its window is closed (`tract on`): the computer starts it at sign-in, and starts
+// Keeping Cofork on when its window is closed (`cofork on`): the computer starts it at sign-in, and starts
 // it again if it stops, so loops, goals and agents carry on. What an agent was in the middle of goes back
-// in the queue when Tract stops, and is taken up again when it starts (canvas/requests.ts, recover).
-// A computer that's asleep or off still stops everything: `tract on` says so.
+// in the queue when Cofork stops, and is taken up again when it starts (canvas/requests.ts, recover).
+// A computer that's asleep or off still stops everything: `cofork on` says so.
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -30,7 +30,7 @@ export const alwaysPlist = (o: At): string =>
 
 const quoted = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 export const alwaysUnit = (o: At): string => `[Unit]
-Description=Tract
+Description=Cofork
 After=network-online.target
 
 [Service]
@@ -71,7 +71,7 @@ export const turnOff = (): boolean => {
   return true;
 };
 
-// Started to stay while something has the port (another Tract, or another program): this one waits its turn
+// Started to stay while something has the port (another Cofork, or another program): this one waits its turn
 // and touches nothing, so there's always one and never two.
 export const waitTurn = async (port: number, everyMs = 5000): Promise<void> => {
   while (!(await portFree(port))) await new Promise((r) => setTimeout(r, everyMs));

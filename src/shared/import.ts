@@ -6,7 +6,7 @@
 // Postgres has no place for stops the import rather than drop what it holds.
 //
 // The export writes every row back into a new SQLite file in the old schema: the way back to an
-// older Tract, and a plain backup anyone can open.
+// older Cofork, and a plain backup anyone can open.
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ export interface ImportReport {
   at: string;
   // Rows copied, per table.
   tables: Record<string, number>;
-  // Tables in the SQLite file Tract doesn't use any more, with how many rows each had. Not copied
+  // Tables in the SQLite file Cofork doesn't use any more, with how many rows each had. Not copied
   // into Postgres; any rows they had are kept as JSON beside the store (leftovers), and in the file.
   skipped: { table: string; rows: number }[];
   // References to rows that aren't there (SQLite let them in while its checks were off): copied as they were.
@@ -32,7 +32,7 @@ const sqliteValue = (v: unknown, where: string): Value => {
   if (v === null || v === undefined) return null;
   if (typeof v === "number" || typeof v === "string") return v;
   if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
-  throw new Error(`${where} holds binary data, which Tract never wrote. Stopped before moving anything.`);
+  throw new Error(`${where} holds binary data, which Cofork never wrote. Stopped before moving anything.`);
 };
 
 // Read a SQLite file through a private copy. The copy is migrated to the last SQLite schema (as

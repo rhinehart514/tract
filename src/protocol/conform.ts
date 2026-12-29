@@ -511,7 +511,7 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     must(a?.was === "waiting" && b && "at" in b && b.at === a.at, `It became a second one: ${cut(b)}`);
     must(b.was === "had", `The receipt says \`${b.was}\`.`);
   });
-  await check("agent-answer", "`tract key add` makes keys that can read and say, and can't answer.", "Answered with an agent's key, with a signature of its own and with the person's.", async () => {
+  await check("agent-answer", "`cofork key add` makes keys that can read and say, and can't answer.", "Answered with an agent's key, with a signature of its own and with the person's.", async () => {
     const w = packWant();
     refused((await say(token, await answerTo(w, true, (await makeKey()).key.privateKey)))[0], "An agent's answer");
     if (o.person) refused((await say(token, await answerTo(w, true)))[0], "An agent's answer, with a person's signature");

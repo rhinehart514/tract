@@ -1,8 +1,8 @@
-// What a person asks Claude. There is no model inside Tract: a person files a request
-// about a selection (cards, copy, or the whole product). Either Tract starts a local
+// What a person asks Claude. There is no model inside Cofork: a person files a request
+// about a selection (cards, copy, or the whole product). Either Cofork starts a local
 // agent for it (runner.ts) or any agent connected over MCP picks it up. Asking the
 // same thing twice while the first is still on its way returns the first, and a
-// request left running when Tract stopped goes back to waiting with its steps, so any agent can carry on.
+// request left running when Cofork stopped goes back to waiting with its steps, so any agent can carry on.
 
 import type { AgentRequest, Made, Presence, Step, StepKind } from "../core/types.ts";
 import { redact } from "../core/workask.ts";
@@ -29,10 +29,10 @@ export interface AgentRequests {
   present(product: string, who: string, on: string[], doing: string): Promise<void>;
   presence(product: string, freshMs?: number): Promise<Presence[]>;
   resolve(id: number, response: string, agent?: string): Promise<AgentRequest>;
-  // A proposal or board change made for a request. While Tract's own run is on it, the change is a
+  // A proposal or board change made for a request. While Cofork's own run is on it, the change is a
   // step of that run and the run's end closes it; an open request (an agent over MCP) is answered by it.
   attach(id: number, note: string, agent?: string): Promise<AgentRequest>;
-  // resolve_agent_request: answers an open request. During Tract's own run it's kept as the answer
+  // resolve_agent_request: answers an open request. During Cofork's own run it's kept as the answer
   // the run falls back on, and the run's end closes it.
   answer(id: number, response: string, agent?: string): Promise<AgentRequest>;
   fail(id: number, reason: string): Promise<AgentRequest>;
@@ -166,8 +166,8 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
       db.tx(async () => {
         serving = true;
         // A Gmail draft may already be there, and a code change keeps its own state: done twice they'd be two.
-        await db.run("update agent_requests set status = 'failed', done_at = tract_now(), progress = '', working_on = '[]', response = 'Tract stopped while this was being worked on. Ask again.' where status = 'running' and (asked = ? or id in (select request from code_changes where request is not null))", GMAIL_ASKED);
-        // An outside agent's process didn't stop with Tract's, so what it holds stays its own.
+        await db.run("update agent_requests set status = 'failed', done_at = tract_now(), progress = '', working_on = '[]', response = 'Cofork stopped while this was being worked on. Ask again.' where status = 'running' and (asked = ? or id in (select request from code_changes where request is not null))", GMAIL_ASKED);
+        // An outside agent's process didn't stop with Cofork's, so what it holds stays its own.
         return (await db.run("update agent_requests set status = 'open', progress = '', working_on = '[]' where status = 'running' and holder = ''")).changes;
       }),
     async list(product, status) {

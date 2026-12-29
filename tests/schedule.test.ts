@@ -1,4 +1,4 @@
-// Results come back on their own while Tract runs: a pull once a day per product with a granted
+// Results come back on their own while Cofork runs: a pull once a day per product with a granted
 // tool, held to a daily spend ceiling that's enforced in code and recorded (src/canvas/schedule.ts).
 
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

@@ -1,21 +1,21 @@
-// Every yes a person gives in Tract, recorded in the store with where it came from (src/shared/yes.ts).
+// Every yes a person gives in Cofork, recorded in the store with where it came from (src/shared/yes.ts).
 //
 // The .tract file keeps an approval as the hash of the words it was given to (./assets.ts). The hash is
 // public arithmetic, so anyone who can edit the file (an agent included) can write a valid-looking one.
-// The store is written only by Tract, so an approval counts only when a yes for those exact words is
-// recorded here. One in the file without a record is "approved outside Tract": it shows as needing the
+// The store is written only by Cofork, so an approval counts only when a yes for those exact words is
+// recorded here. One in the file without a record is "approved outside Cofork": it shows as needing the
 // person's look, and nothing is sent, published or delivered on it.
 //
-// Files from before: products Tract already knew when recording began (the migration marks them) have
+// Files from before: products Cofork already knew when recording began (the migration marks them) have
 // the approvals their file holds recorded once, as "before", the first time their copy is read, so
 // nobody's approved copy stops counting on upgrade. A hand edit made before that first read is
 // grandfathered too: nothing can tell it from a real one. A product registered after that starts with
-// none, so approvals in a file Tract hasn't seen before (a file an agent wrote) wait for the person's look.
+// none, so approvals in a file Cofork hasn't seen before (a file an agent wrote) wait for the person's look.
 // A teammate's approval is the exception: it counts when it arrived through git in a commit by the
 // teammate it names (./team.ts, `teammateYes`).
 //
 // This isn't proof against an agent that runs as the person: it can still drive the app or reach the
-// store through Tract's own code. It makes a quiet yes impossible through the file, and loud elsewhere.
+// store through Cofork's own code. It makes a quiet yes impossible through the file, and loud elsewhere.
 
 import type { WorkspaceStore } from "../core/store.ts";
 import { num, str } from "../shared/sql.ts";

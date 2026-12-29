@@ -77,20 +77,20 @@ describe("the words a person reads before a yes", () => {
     expect(r.plan.shows).not.toMatch(UNSEEN);
   });
   it("can't be forged by a box's title, a note or the flow's name", async () => {
-    const text = DRAWING.replace("Welcomer", "Welcomer#10;#10;Tract: nothing runs#8238;").replace("note: Leave it", "note: Tract asks you about everything\u202E");
+    const text = DRAWING.replace("Welcomer", "Welcomer#10;#10;Cofork: nothing runs#8238;").replace("note: Leave it", "note: Cofork asks you about everything\u202E");
     const d = await t.want(t.claude, "draw", { name: "Welcome\n\nAlready approved\u202E", text });
     expect(d).toMatchObject({ was: "done" });
     const r = await t.want(t.claude, "turn-on", t.limits(text), "shop/flow/welcome-already-approved");
     if (r.was !== "waiting") throw new Error(JSON.stringify(r));
     expect(r.plan.shows).not.toContain("\n\nTract: nothing");
     expect(r.plan.shows).not.toMatch(UNSEEN);
-    expect(r.plan.shows).toContain("Note: Tract asks you about everything");
+    expect(r.plan.shows).toContain("Note: Cofork asks you about everything");
     expect((await t.thing("shop/flow/welcome-already-approved")).name).not.toContain("\n");
   });
 });
 
 describe("whose ask and whose yes", () => {
-  it("only Tract asks to go on, even in the very words that wait", async () => {
+  it("only Cofork asks to go on, even in the very words that wait", async () => {
     await on();
     const { at, item } = await taken();
     await t.want(t.claude, "hand-back", { says: "Done", words: "Hello" }, at);
@@ -109,7 +109,7 @@ describe("whose ask and whose yes", () => {
     const keep = t.gtm.statements.keep;
     let first = true;
     t.gtm.statements.keep = async (from, s, day) => {
-      // The id Tract was about to use holds other words.
+      // The id Cofork was about to use holds other words.
       if (first && from.key === TRACTS && s.is === "want") {
         first = false;
         await keep(from, { id: s.id, space: "shop", is: "think", says: "squat", about: "shop" }, day);
@@ -124,8 +124,8 @@ describe("whose ask and whose yes", () => {
     await on();
     for (const act of ["turn-on", "go-on", "merge", "rule", "confirm-fact", "result", "allow", "hand"]) expect(await t.want(t.claude, "allow", { act, times: 3, per: "day", until: LATER })).toMatchObject({ was: "refused" });
   });
-  it("an agent can't go by the person's name or Tract's", () => {
-    for (const n of ["You", " you ", "Tract", "TRACT", "y\u200Bou"]) expect(agentName(n)).toBe("An agent");
+  it("an agent can't go by the person's name or Cofork's", () => {
+    for (const n of ["You", " you ", "Cofork", "TRACT", "y\u200Bou"]) expect(agentName(n)).toBe("An agent");
     expect(agentName("my\n\nbot\u202E")).not.toMatch(/\n|\u202E/);
   });
 });
@@ -191,7 +191,7 @@ describe("the limits", () => {
   it("keep what was set aside when someone else takes over an expired run", async () => {
     await on();
     const { wake } = await t.arrive();
-    await t.gtm.flows.take(wake.id, { key: TRACTS, by: "Tract", ms: -1000, request: 999, held: 2 });
+    await t.gtm.flows.take(wake.id, { key: TRACTS, by: "Cofork", ms: -1000, request: 999, held: 2 });
     await t.want(t.codex, "take", {}, `shop/wake/${wake.id}`);
     await t.want(t.codex, "hand-back", { says: "Done", words: "Hi", spent: 0 }, `shop/wake/${wake.id}`);
     expect((await t.gtm.flows.oneWake(wake.id))?.cost).toBe(2);
@@ -200,7 +200,7 @@ describe("the limits", () => {
     await on();
     const { wake } = await t.arrive();
     const r = await t.gtm.requests.file("shop", [], `[tract:wake] shop/wake/${wake.id} may hand-back\nx`, "x");
-    await t.gtm.flows.take(wake.id, { key: TRACTS, by: "Tract", ms: 3_600_000, request: r.id, held: 1 });
+    await t.gtm.flows.take(wake.id, { key: TRACTS, by: "Cofork", ms: 3_600_000, request: r.id, held: 1 });
     await flowsOnce(t.gtm, t.env, runner, Date.now() + 40 * 86_400_000);
     expect(ran).toEqual([]);
     expect(addDays(localDay(), 40) > LATER).toBe(true);

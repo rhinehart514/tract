@@ -52,11 +52,11 @@ describe("offer proposals in a few words", () => {
     ]);
   });
 
-  it("says who it is: Codex as Codex, an unnamed agent as Claude, Tract's own as Tract", () => {
+  it("says who it is: Codex as Codex, an unnamed agent as Claude, Cofork's own as Cofork", () => {
     expect(agentWord("Codex")).toBe("Codex");
     expect(agentWord("agent")).toBe("Claude");
     expect(agentWord("Claude Code")).toBe("Claude");
-    expect(agentWord("gtm")).toBe("Tract");
+    expect(agentWord("gtm")).toBe("Cofork");
   });
 });
 

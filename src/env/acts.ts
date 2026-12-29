@@ -134,7 +134,7 @@ export const ResultIn = z.strictObject({
   source_ref: Plain(200).optional().describe("That tool's own id for it"),
   key: Plain(200).optional(),
   event: z.string().max(80).optional(),
-  person: z.number().int().positive().optional().describe("The number Tract gave whoever it was"),
+  person: z.number().int().positive().optional().describe("The number Cofork gave whoever it was"),
 });
 const outcomeOf = (r: z.infer<typeof ResultIn>, d: Pick<Doing, "space" | "by">) => ({ product: d.space, ref: r.ref, kind: r.kind, value: r.value, currency: r.currency ?? null, observedAt: r.on, source: r.source, sourceRef: r.source_ref ?? null, key: r.key ?? null, event: r.event ?? null, createdBy: d.by.name });
 const ActId = z.string().trim().min(1).max(160);
@@ -205,7 +205,7 @@ export const ACTS: Record<string, Act> = {
     shows: (i) => Ask.parse(i).ask,
     async run(i, d) {
       const { ask } = Ask.parse(i);
-      const told = [ask, ...(d.on && d.on !== d.space ? [`This is about ${d.on}: look there first.`] : []), "The tract tool `look` has what Tract knows."].join("\n\n");
+      const told = [ask, ...(d.on && d.on !== d.space ? [`This is about ${d.on}: look there first.`] : []), "The cofork tool `look` has what Cofork knows."].join("\n\n");
       const r = await d.gtm.requests.file(d.space, [], told.slice(0, 2000), ask.slice(0, 300));
       if (!d.runner) return `Saved as ${addressOf(d.space, "work", String(r.id))}. No agent can start from here, so the next one that connects picks it up.`;
       await d.runner.run(r, await d.gtm.truth.repoOf(d.space));
@@ -246,7 +246,7 @@ export const ACTS: Record<string, Act> = {
   pack: {
     label: "Add a pack",
     input: AddPack,
-    then: "Its numbers and actions show everywhere Tract is used.",
+    then: "Its numbers and actions show everywhere Cofork is used.",
     undo: "Drop the pack: its numbers stop counting at once.",
     where: "~",
     ahead: false,
@@ -259,7 +259,7 @@ export const ACTS: Record<string, Act> = {
         judge && counts.length ? `Its ${counts.map((m) => m.many).join(" and ")} will be used to say whether a change worked, so say yes only if you trust whoever files them.` : "Its numbers are shown, and never used to say whether a change worked.",
         p.channels?.length ? `Agents are told they can reach people through ${p.channels.map((x) => x.label).join(", ")}.` : "",
         ...(p.acts ?? []).map((a) => `It can be asked to: ${a.label}. ${a.then}${a.spends ? " It spends real money, and each time says the most it may cost." : ""}`),
-        "None of its code runs inside Tract.",
+        "None of its code runs inside Cofork.",
       ].filter(Boolean).join("\n\n");
     },
     run: async (i) => `${AddPack.parse(i).pack.name} is in.`,
@@ -273,7 +273,7 @@ export const ACTS: Record<string, Act> = {
     input: Branch,
     where: "a product",
     needs: "nothing",
-    then: "A version of its own starts beside main, with one thing changed, and Tract looks for people for it each day, within the day's budget. Nobody is contacted.",
+    then: "A version of its own starts beside main, with one thing changed, and Cofork looks for people for it each day, within the day's budget. Nobody is contacted.",
     undo: "Drop the version.",
     shows: (i) => ((b) => `Try “${b.name}”: ${[b.buyer && `for ${b.buyer}`, b.promise && `promising ${b.promise}`, b.price && `at ${b.price}`].filter(Boolean).join(", ")}.\n\nLook for: ${b.find}`)(Branch.parse(i)),
     async run(i, d) {
@@ -290,7 +290,7 @@ export const ACTS: Record<string, Act> = {
     where: "a version",
     ahead: false,
     covers: ["put branches/:page/prediction"],
-    then: "It's what this version is held to: Tract says how it's going against it.",
+    then: "It's what this version is held to: Cofork says how it's going against it.",
     undo: "Write another. The first one stays in the file's history.",
     shows: (i) => ((p) => `${p.says}\n\nIt passes at ${p.pass}, by ${fullDay(p.by)}.`)(Predict.parse(i)),
     check: async (_, d) => { await versionOn(d); },
@@ -384,7 +384,7 @@ export const ACTS: Record<string, Act> = {
     input: z.strictObject({ how: z.enum(["file", "pull-request", "gmail-draft", "sent"]).describe("file: write it where it publishes. pull-request: the same, as a pull request. gmail-draft: put it in the person's drafts. sent: they already sent it themselves."), replace: z.boolean().default(false).describe("With file: write over what's there") }),
     where: "words that go out",
     covers: ["post assets/:asset/publish", "post assets/:asset/pull-request", "post assets/:asset/gmail", "post assets/:asset/delivered"],
-    then: "Only words a person has approved, exactly as they approved them. Tract never sends anything itself.",
+    then: "Only words a person has approved, exactly as they approved them. Cofork never sends anything itself.",
     undo: null,
     shows: (i) => ({ file: `Write these words where they publish${i.replace ? ", over what's there" : ""}.`, "pull-request": "Open a pull request with these words. Merging it is yours.", "gmail-draft": "Put this in your Gmail drafts. Sending it is yours.", sent: "Mark this as sent: you already sent it yourself." })[i.how as "file"],
     check: async (_, d) => {
@@ -396,7 +396,7 @@ export const ACTS: Record<string, Act> = {
       if (i.how === "file") return await d.gtm.assets.publish(d.space, id, i.replace === true), "Published.";
       if (i.how === "pull-request") return await d.gtm.assets.publishPullRequest(d.space, id), "A pull request is open. Merging it is yours.";
       if (i.how === "sent") return await d.gtm.assets.deliver(d.space, id, "copied"), "Marked as sent.";
-      if (!d.runner || !doing(d.runner, "mail")) throw new GtmError("Gmail drafts need Tract's app running with Claude Code on this computer.", 409, "no_runner");
+      if (!d.runner || !doing(d.runner, "mail")) throw new GtmError("Gmail drafts need Cofork's app running with Claude Code on this computer.", 409, "no_runner");
       const r = await d.gtm.assets.mail(d.space, id);
       if (r.status === "open") await d.runner.mail(r, await d.gtm.truth.repoOf(d.space));
       return "On its way to your Gmail drafts.";
@@ -471,7 +471,7 @@ export const ACTS: Record<string, Act> = {
     needs: "nothing",
     where: "a product",
     covers: ["post /api/signals/dismiss"],
-    then: "They leave the lists, and Tract learns what doesn't fit from the reason.",
+    then: "They leave the lists, and Cofork learns what doesn't fit from the reason.",
     undo: "Open them again.",
     shows: (i) => `Set aside ${(i.signals as number[]).length === 1 ? `find ${String((i.signals as number[])[0])}` : `${(i.signals as number[]).length} finds (${(i.signals as number[]).join(", ")})`}: ${String(i.reason)}.`,
     check: async (i, d) => { await findsIn(d, i.signals as number[]); },
@@ -538,7 +538,7 @@ export const ACTS: Record<string, Act> = {
     where: "a product",
     covers: ["post commit-check", "post /api/portfolio/commit-check"],
     then: "Each commit in the product's repo is checked first, and one that breaks a fact is stopped.",
-    undo: "Delete Tract's pre-commit hook in the repo.",
+    undo: "Delete Cofork's pre-commit hook in the repo.",
     shows: () => "Check each commit in this product's repo against its facts.",
     async run(_, d) {
       if (installHook(await d.gtm.truth.repoOf(d.space)) === "no-git") throw new GtmError("This folder isn't a git repo, so there's no commit to check.", 409, "no_git");
@@ -617,7 +617,7 @@ export const canDo = (id: string): Can => {
   return { act: id, label: a?.label ?? id, ...(input ? { input } : {}), needs: a?.needs === "nothing" ? "nothing" : "yes", then: a?.then ?? "", undo: a?.undo ?? null };
 };
 
-// What an input has to be, for an act of Tract's or a pack's: the input as it'll be used, or why not.
+// What an input has to be, for an act of Cofork's or a pack's: the input as it'll be used, or why not.
 export const checkInput = (act: string, pack: Record<string, unknown> | undefined, input: unknown): { ok: Record<string, unknown> } | { why: string } => {
   const own = actOf(act)?.input;
   try {

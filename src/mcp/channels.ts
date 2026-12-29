@@ -49,10 +49,10 @@ export const ChannelRecordSchema = z.object({
 }) satisfies z.ZodType<Omit<ChannelRecord, "id"> & { id: string }>;
 type Listed = z.infer<typeof ChannelRecordSchema>;
 
-// The ones added packs bring: a name and how to use it. Tract knows no limits or rules for them, and says so.
+// The ones added packs bring: a name and how to use it. Cofork knows no limits or rules for them, and says so.
 const fromPacks = async (gtm: Gtm): Promise<Listed[]> =>
   (await gtm.statements.packs()).flatMap((g) =>
-    (g.pack.channels ?? []).map((c) => ({ id: c.id, version: 1, label: c.label, summary: `${c.says ? `${c.says} ` : ""}From the pack ${g.pack.name}. ${c.act ? `Ask for "${c.act}" with say to go out there.` : "The person delivers it."} Tract doesn't know its limits or rules.`, aka: c.aka ?? [], formats: [], limits: [], delivery: [], rules: [], bindings: [] })),
+    (g.pack.channels ?? []).map((c) => ({ id: c.id, version: 1, label: c.label, summary: `${c.says ? `${c.says} ` : ""}From the pack ${g.pack.name}. ${c.act ? `Ask for "${c.act}" with say to go out there.` : "The person delivers it."} Cofork doesn't know its limits or rules.`, aka: c.aka ?? [], formats: [], limits: [], delivery: [], rules: [], bindings: [] })),
   );
 const fits = (c: Listed, query: string): boolean => {
   const all = [c.id, c.label, c.summary, ...c.aka].join(" ").toLowerCase();

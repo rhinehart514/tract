@@ -1,4 +1,4 @@
-// Whose turn it is, and the one thing Tract asks a person when a box does (docs/adr/0042).
+// Whose turn it is, and the one thing Cofork asks a person when a box does (docs/adr/0042).
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TRACTS } from "../src/env/flowstore.ts";
@@ -70,10 +70,10 @@ describe("taking a wake", () => {
     expect(await t.want(t.claude, "hand-back", { says: "Yes", fits: ["wants a refund"] }, at)).toMatchObject({ was: "refused" });
     expect(await t.want(t.claude, "hand-back", { says: "Yes", fits: ["asks about price"] }, at)).toMatchObject({ was: "done" });
   });
-  it("lets the run Tract started answer for Tract's, and nobody else", async () => {
+  it("lets the run Cofork started answer for Cofork's, and nobody else", async () => {
     const { at, wake } = await arrived();
-    await t.gtm.flows.take(wake.id, { key: TRACTS, by: "Tract", ms: 60_000, held: 2 });
-    expect(await t.want(t.codex, "hand-back", { says: "Mine" }, at)).toMatchObject({ was: "refused", says: expect.stringContaining("Tract has it") });
+    await t.gtm.flows.take(wake.id, { key: TRACTS, by: "Cofork", ms: 60_000, held: 2 });
+    expect(await t.want(t.codex, "hand-back", { says: "Mine" }, at)).toMatchObject({ was: "refused", says: expect.stringContaining("Cofork has it") });
     expect(await t.want(tracts, "hand-back", { says: "Done", spent: 0 }, at)).toMatchObject({ was: "done" });
     expect(await t.gtm.flows.money("shop", wake.turn)).toEqual({ spent: 2, held: 0 });
   });

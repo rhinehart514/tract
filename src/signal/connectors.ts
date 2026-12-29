@@ -21,7 +21,7 @@ export interface Discovered {
   // What it can read, in plain words, when a read policy limits it; null for tools named for what they do.
   says?: string;
   tools: number;
-  // Gmail's "create a draft" tool, by exact name: the one write Tract ever asks for. A
+  // Gmail's "create a draft" tool, by exact name: the one write Cofork ever asks for. A
   // draft sits in your Drafts folder; nothing is sent.
   mailDraft: string | null;
 }
@@ -52,7 +52,7 @@ export const prefixOf = (server: string): string => `mcp__${server.replace(/[^a-
 
 export const fromInit = (servers: { name: string; status: string }[], tools: string[]): Discovered[] =>
   servers
-    .filter((s) => s.name !== "tract" && s.name !== "gtm")
+    .filter((s) => !["cofork", "tract", "gtm"].includes(s.name))
     .map((s) => {
       const mine = tools.filter((t) => t.startsWith(prefixOf(s.name)));
       const policed = policedTools(s.name, mine);
@@ -107,10 +107,10 @@ export const discoverWithSdk =
     try {
       q = query({
         prompt: silent,
-        options: { abortController: abort, cwd, settingSources: [], tools: [], persistSession: false, permissionMode: "default", canUseTool: () => Promise.resolve({ behavior: "deny", message: "Tract only lists connectors." }) },
+        options: { abortController: abort, cwd, settingSources: [], tools: [], persistSession: false, permissionMode: "default", canUseTool: () => Promise.resolve({ behavior: "deny", message: "Cofork only lists connectors." }) },
       });
     } catch {
-      throw new GtmError("Claude Code isn't installed, so Tract can't see your connectors.", 409, "no_claude");
+      throw new GtmError("Claude Code isn't installed, so Cofork can't see your connectors.", 409, "no_claude");
     }
     // Drain the stream so the SDK isn't held up; a model's answer here would be a bug, so it's counted.
     let spoke = 0;
@@ -134,12 +134,12 @@ export const discoverWithSdk =
         await new Promise((r) => setTimeout(r, pollMs));
         servers = await q.mcpServerStatus();
       }
-      if (spoke) throw new GtmError("Claude answered while Tract was only listing connectors.", 502, "no_connectors");
+      if (spoke) throw new GtmError("Claude answered while Cofork was only listing connectors.", 502, "no_connectors");
       return fromStatus(servers);
     } catch (e) {
       if (e instanceof GtmError) throw e;
       const said = e instanceof Error ? e.message : String(e);
-      if (/ENOENT|not found|spawn/i.test(said)) throw new GtmError("Claude Code isn't installed, so Tract can't see your connectors.", 409, "no_claude");
+      if (/ENOENT|not found|spawn/i.test(said)) throw new GtmError("Claude Code isn't installed, so Cofork can't see your connectors.", 409, "no_claude");
       throw new GtmError(said.split("\n").pop() || "Claude Code didn't list its connectors.", 502, "no_connectors");
     } finally {
       abort.abort();

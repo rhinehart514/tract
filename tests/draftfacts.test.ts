@@ -39,13 +39,13 @@ describe("facts a draft waits on", () => {
     // A fact whose proof is gone needs new proof, not a yes.
     expect(onlyUnconfirmed({ blocking: [red], claims: [{ claimId: "docs", status: "unverified", how: "cited" }, { claimId: "gone", status: "removed", how: "cited" }] }, claims)).toBeNull();
     expect(onlyUnconfirmed({ blocking: [], claims: [] }, claims)).toBeNull();
-    expect(confirmCommand(["a", "b"])).toBe("tract facts confirm a b");
+    expect(confirmCommand(["a", "b"])).toBe("cofork facts confirm a b");
   });
 
-  it("tract ci names the command on a copy red that only a yes clears", () => {
+  it("cofork ci names the command on a copy red that only a yes clears", () => {
     const asset = { id: "post-1", kind: "post", title: "Launch", shown: { title: "Launch", body: "" }, card: null, delivered: null, failing: ["Facts confirmed: 1 not confirmed"], confirm: ["docs"] } as unknown as Asset & { failing: string[]; confirm: string[] };
     const c = runChecks({ bet: null, board: { nodes: [], edges: [] } as never, assets: [asset], outdated: [], claims: [], readings: {}, links: () => undefined, today: "2026-12-08" });
-    expect(c.checks.find((x) => x.id === "copy-post-1")?.detail).toBe(`Facts confirmed: 1 not confirmed. Only your yes is missing: "It's true" in the copy, or tract facts confirm docs`);
+    expect(c.checks.find((x) => x.id === "copy-post-1")?.detail).toBe(`Facts confirmed: 1 not confirmed. Only your yes is missing: "It's true" in the copy, or cofork facts confirm docs`);
   });
 });
 
@@ -158,7 +158,7 @@ describe("a fact confirmed from the draft that uses it", () => {
     expect(onlyUnconfirmed(v, claims)?.map((c) => c.id)).toEqual([f.id]);
 
     const c = await gtm.checks(P);
-    expect(c.checks.find((x) => x.id === "copy-post-owners")?.detail).toContain(`tract facts confirm ${f.id}`);
+    expect(c.checks.find((x) => x.id === "copy-post-owners")?.detail).toContain(`cofork facts confirm ${f.id}`);
     // An agent sees the same red but has no tool that confirms (docs/adr/0001).
     expect(tools().filter((t) => /confirm|approve|send/.test(t))).toEqual([]);
 
@@ -175,7 +175,7 @@ describe("a fact confirmed from the draft that uses it", () => {
     await gtm.assets.save(P, "post-price", { kind: "post", title: "", body: `It costs $7 a month. {${f.id}}.` });
     const detail = (await gtm.checks(P)).checks.find((x) => x.id === "copy-post-price")?.detail ?? "";
     expect(detail).toContain("Numbers backed");
-    expect(detail).not.toContain("tract facts confirm");
+    expect(detail).not.toContain("cofork facts confirm");
   });
 });
 
@@ -230,7 +230,7 @@ describe("replies approved as a batch", () => {
     // The first touch and the one that came back still wait, each on its own.
     expect((await gtm.assets.replies(P)).ids).toEqual(["re-cy"]);
     expect((await gtm.assets.replies(P)).own).toEqual(["re-ana"]);
-    // Approved is not sent: Tract never sends. Each is delivered by the person.
+    // Approved is not sent: Cofork never sends. Each is delivered by the person.
     expect(now.find((a) => a.id === "re-ben")?.delivered).toBeNull();
   });
 

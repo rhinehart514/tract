@@ -223,7 +223,7 @@ export const COVER_ACTS: Record<string, Act> = {
     input: Item,
     where: "words that go out",
     ahead: false,
-    then: "It's marked sent. Tract sends nothing itself.",
+    then: "It's marked sent. Cofork sends nothing itself.",
     undo: null,
     shows: (i) => `Mark ${String(i.item)} as sent: you already sent it yourself.`,
     async run(i, d) {

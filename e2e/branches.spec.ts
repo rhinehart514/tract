@@ -12,7 +12,7 @@ import { connectStore } from "../src/shared/storehost.ts";
 const REPO = `${RUN_DIR}strelva`;
 const FILE = `${REPO}/strelva.tract`;
 const P = "strelva";
-const BIN = new URL("../bin/tract.mjs", import.meta.url).pathname;
+const BIN = new URL("../bin/cofork.mjs", import.meta.url).pathname;
 const ENV = { TRACT_DB: `${RUN_DIR}tract.db`, TRACT_STORE: `${RUN_DIR}tract.pg`, TRACT_YOU: `${RUN_DIR}you.tract`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_PULLS: "off", TRACT_LAUNCHCTL: "off", TRACT_PROVE: "off" };
 // The person's own terminal: no agent harness around it, so person-only commands run (src/core/guardrails.ts).
 const PERSON = withoutHarness(process.env);
@@ -98,7 +98,7 @@ test.describe("inline in a harness thread", () => {
       <div style="max-width:720px;margin:0 auto;padding:20px">
         <p style="margin:0 0 6px">How are my branches doing?</p>
         <p style="margin:0 0 10px;opacity:.6">tract · get_branches</p>
-        <iframe id="app" title="Tract branches" sandbox="allow-scripts" style="width:100%;height:120px;border:0;border-radius:14px;display:block"></iframe>
+        <iframe id="app" title="Cofork branches" sandbox="allow-scripts" style="width:100%;height:120px;border:0;border-radius:14px;display:block"></iframe>
       </div></body></html>`);
     await page.evaluate(
       ({ html, result, theme }) => {
@@ -155,8 +155,8 @@ test.describe("inline in a harness thread", () => {
     await app.getByRole("button", { name: "Where they said it" }).first().click();
     await expect.poll(async () => JSON.stringify(await sent(page, "ui/open-link"))).toContain("https://");
 
-    // Kill and merge are the person's, in Tract: the view opens the app, never acts.
-    await app.locator("section.lane").filter({ hasText: "Agencies at $49" }).getByRole("button", { name: "Open in Tract" }).click();
+    // Kill and merge are the person's, in Cofork: the view opens the app, never acts.
+    await app.locator("section.lane").filter({ hasText: "Agencies at $49" }).getByRole("button", { name: "Open in Cofork" }).click();
     await expect.poll(async () => JSON.stringify(await sent(page, "ui/open-link"))).toMatch(/#\/p\/strelva"/);
     await app.getByRole("button", { name: "Ask about it" }).click();
     await expect.poll(async () => JSON.stringify(await sent(page, "ui/message"))).toContain("Agencies at $49");

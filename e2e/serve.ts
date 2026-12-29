@@ -1,4 +1,4 @@
-// Starts Tract for the browser tests against a throwaway copy of the Strelva fixture: its own
+// Starts Cofork for the browser tests against a throwaway copy of the Strelva fixture: its own
 // database, its own repo folder, its own port, and no agent (requests wait, as with no Claude installed).
 // Nothing here touches your real data.
 import { spawn, execFileSync } from "node:child_process";
@@ -20,7 +20,7 @@ writeFileSync(`${run}you.tract`, "");
 mkdirSync(`${run}bin`);
 for (const p of ["gh", "vercel", "wrangler"]) writeFileSync(`${run}bin/${p}`, "#!/bin/sh\necho \"No account here.\"\nexit 1\n", { mode: 0o755 });
 
-const server = spawn(process.execPath, ["bin/tract.mjs", "open", "--no-open"], {
+const server = spawn(process.execPath, ["bin/cofork.mjs", "open", "--no-open"], {
   cwd: root,
   stdio: "inherit",
   env: { ...process.env, PATH: `${run}bin${delimiter}${process.env.PATH ?? ""}`, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_FOLDER: `${run}businesses`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY },

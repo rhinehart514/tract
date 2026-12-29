@@ -123,7 +123,7 @@ function NewWorkspace({ space, ...shell }: { space: string } & Shell) {
   const { acts } = useActs();
   const name = businesses.find((b) => b.at === space)?.name ?? nameOf(space);
   useEffect(() => {
-    document.title = `New workspace · ${name} · Tract`;
+    document.title = `New workspace · ${name} · Cofork`;
     bar.current?.focus();
   }, [name]);
   const make = async (called: string, goal: string, shows?: Shows) => {
@@ -185,7 +185,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   useEffect(() => onTick(ws.tick), [onTick, ws.tick]);
   useEffect(() => keepWorkspace(space, id), [space, id]);
   useEffect(() => {
-    document.title = `${ws.old ? "Not up to date · " : ""}${business}: ${view && view.name !== business ? view.name : "Main"} · Tract`;
+    document.title = `${ws.old ? "Not up to date · " : ""}${business}: ${view && view.name !== business ? view.name : "Main"} · Cofork`;
   }, [view, business, ws.old]);
 
   // ---- the room there is
@@ -624,7 +624,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   };
   const file = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  // A link or picture dragged from Tract's own page isn't something from outside.
+  // A link or picture dragged from Cofork's own page isn't something from outside.
   const own = useRef(false);
   const carries = (e: DragEvent) => !own.current && (e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes("text/uri-list"));
   useEffect(() => {

@@ -1,4 +1,4 @@
-// A copy of the strelva product as "shop", a person who can sign, two agents and Tract's flows to drive by hand.
+// A copy of the strelva product as "shop", a person who can sign, two agents and Cofork's flows to drive by hand.
 
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ import { memoryStore } from "../src/shared/store.ts";
 
 export const LATER = addDays(localDay(), 30);
 export const agent = (name: string, people: string[] | null = null): Speaker => ({ key: `mcp:${name}`, who: { name, is: "agent" }, publicKey: "", reads: null, speaks: null, people });
-// Tract's own agent speaks of its wake under Tract's name (mcp/two.ts).
+// Cofork's own agent speaks of its wake under Cofork's name (mcp/two.ts).
 export const tracts: Speaker = { ...agent("Claude Code"), key: TRACTS };
 
 export const DRAWING = `flowchart LR
@@ -78,7 +78,7 @@ export const flowkit = async () => {
     const sig = (await readSignals(gtm, "shop")).find((s) => s.who === who);
     const turn = Number((await gtm.statements.list("shop", { is: ["want"] })).find((x) => x.s.is === "want" && x.s.act === "turn-on")?.seq);
     const started = await gtm.flows.start({ space: "shop", flow: "welcome", signal: sig?.id ?? `event-${newId()}`, sort: "waitlist", name: "Someone joined", turn, walker: setOff("s", { says: "Joined the list" }, Date.now(), 1) });
-    const item = started && (await gtm.flows.save(started, { state: "agent", why: "It's an agent's turn.", walker: { ...started.walker, at: "w", visits: { s: 1, w: 1 } }, due: null }, { to: "w", why: "Next", by: "Tract" }));
+    const item = started && (await gtm.flows.save(started, { state: "agent", why: "It's an agent's turn.", walker: { ...started.walker, at: "w", visits: { s: 1, w: 1 } }, due: null }, { to: "w", why: "Next", by: "Cofork" }));
     const wake = item && (await gtm.flows.wake({ item: item.id, step: item.step, space: "shop", flow: "welcome", turn, box: "w", ask: { job: "write a first hello" } }));
     if (!item || !wake) throw new Error("didn't start");
     return { item, wake };

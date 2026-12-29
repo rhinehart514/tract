@@ -1,7 +1,7 @@
-// Where the people are, read by Tract itself: Hacker News (Algolia's public API), GitHub issues and
+// Where the people are, read by Cofork itself: Hacker News (Algolia's public API), GitHub issues and
 // discussions (through the person's own `gh`), Bluesky (its public AppView) and Reddit (reddit.ts).
 // A find run's WebFetch can't open most of these (Reddit refuses it, Indie Hackers answers 403,
-// Bluesky pages are scripts), so the run asks Tract instead, and gets fresh posts with a link, a
+// Bluesky pages are scripts), so the run asks Cofork instead, and gets fresh posts with a link, a
 // day, an author and their words. Read-only: nothing here signs in as the person, posts, votes or
 // replies. Every source is listed with the day it was checked in src/core/distribution.ts (LISTENING).
 //

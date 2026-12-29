@@ -1,4 +1,4 @@
-// Every Tract process at once on one PGlite folder: the app's server, `tract mcp` (as an agent
+// Every Cofork process at once on one PGlite folder: the app's server, `cofork mcp` (as an agent
 // spawns it), the CLI, a second agent, all writing while the app's live feed listens. One host owns
 // the folder; nothing is lost, nothing lands twice, and the feed hears the other processes' writes.
 // Also: the CLI with the app closed, and the store coming back after its host stops.
@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { localDay } from "../src/core/dates.ts";
 import { connectStore, socketOf, stopHost } from "../src/shared/storehost.ts";
 
-const BIN = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 
 const tmp = mkdtempSync(join(tmpdir(), "tract-multi-"));
@@ -52,7 +52,7 @@ const cli = (...args: string[]): Promise<{ code: number | null; out: string; err
     c.on("close", (code) => r({ code, out, err }));
   });
 
-// `tract mcp` over stdio, the way an agent harness runs it.
+// `cofork mcp` over stdio, the way an agent harness runs it.
 const mcp = async () => {
   const c = spawn(process.execPath, [BIN, "mcp"], { cwd: repo, env });
   children.push(c);

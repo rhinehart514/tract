@@ -1,4 +1,4 @@
-// The invariants of Tract's three contexts, tested through the public interfaces.
+// The invariants of Cofork's three contexts, tested through the public interfaces.
 
 import { promptFor } from "../src/canvas/runner.ts";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -185,7 +185,7 @@ describe("Approving words that go out", () => {
     expect(unbackedFigures("3x faster", ["SOC 2 since 2023"])).toEqual(["3"]);
     expect(unbackedFigures("Dec 2: receipts. 2026-12-02. v1.4.0 shipped in 2026.", [])).toEqual([]);
     expect(unbackedFigures("$1,200 a year", ["costs $1200 a year"])).toEqual([]);
-    expect(renderCitations("Teams that use Tract save time: {saved}", claims)).toBe("Teams that use Tract save time: Teams save 6 hours a week");
+    expect(renderCitations("Teams that use Cofork save time: {saved}", claims)).toBe("Teams that use Cofork save time: Teams save 6 hours a week");
   });
 
   it("asks a person to look when a draft might contradict a fact, and lets the fact itself through", async () => {
@@ -466,7 +466,7 @@ describe("Distribution architecture", () => {
     // The example's old suggestion set was applied when it was registered.
     const earlier = (await gtm.truth.history("alpha")).length;
     const home = before.nodes.find((n) => n.id === "home");
-    // Cards from before Tract knew who wrote them are yours.
+    // Cards from before Cofork knew who wrote them are yours.
     expect(home?.by).toBeUndefined();
     const next = {
       edges: before.edges,
@@ -589,7 +589,7 @@ describe("Agents answering requests", () => {
     expect((await gtm.requests.file("alpha", ["home"], "Write the hero")).id).not.toBe(a.id);
   });
 
-  it("a request left running when Tract stopped waits for the next agent, with its steps", async () => {
+  it("a request left running when Cofork stopped waits for the next agent, with its steps", async () => {
     const r = await gtm.requests.file("alpha", [], "Find people");
     await gtm.requests.start(r.id, "claude");
     await gtm.requests.progress(r.id, "Read four forums");
@@ -810,9 +810,9 @@ describe("The .tract file", () => {
     expect(gone.claims[0]?.status).toBe("removed");
     expect(movedTo(repo, gone.claims[0]?.anchor ?? { kind: "url", raw: "", url: "" })).toBe("src/release.js");
     const found = checkOffer(gone, undefined, (c) => (c.anchor ? movedTo(repo, c.anchor) : null));
-    expect(found.filter((f) => f.level === "fail").map((f) => f.what)).toEqual([`“Swaps releases atomically”: src/deploy.js was renamed to src/release.js, and the proof is still there. Point the fact at it: tract facts move swaps-releases-atomically src/release.js`]);
+    expect(found.filter((f) => f.level === "fail").map((f) => f.what)).toEqual([`“Swaps releases atomically”: src/deploy.js was renamed to src/release.js, and the proof is still there. Point the fact at it: cofork facts move swaps-releases-atomically src/release.js`]);
     // Without a rename the fail still says what to run.
-    expect(checkOffer(gone)[0]?.what).toMatch(/tract facts move swaps-releases-atomically <file>#<words>.*tract facts drop swaps-releases-atomically/);
+    expect(checkOffer(gone)[0]?.what).toMatch(/cofork facts move swaps-releases-atomically <file>#<words>.*cofork facts drop swaps-releases-atomically/);
     const moved = await gtm.moveProof(product, "swaps-releases-atomically", "src/release.js");
     expect(moved).toMatchObject({ status: "verified", anchor: { raw: "src/release.js#mv -T /srv/next" } });
     expect(checkOffer(await gtm.truth.offer(product)).filter((f) => f.level === "fail")).toEqual([]);
@@ -865,7 +865,7 @@ describe("Finding your repos", () => {
     expect(found.find((r) => r.name === "app")?.tract).toBe(true);
     expect(installHook(app)).toBe("added");
     expect(installHook(app)).toBe("already");
-    expect(readFileSync(join(app, ".git", "hooks", "pre-commit"), "utf8")).toContain("tract check --staged || exit 1");
+    expect(readFileSync(join(app, ".git", "hooks", "pre-commit"), "utf8")).toContain("cofork check --staged || exit 1");
     expect(installHook(join(home, "Projects", "notes"))).toBe("no-git");
   });
 });
@@ -912,7 +912,7 @@ describe("Facts and their warnings agree", () => {
 });
 
 describe("Facts proven by code", () => {
-  it("are checked the first time Tract sees them; facts only docs back wait for a person", async () => {
+  it("are checked the first time Cofork sees them; facts only docs back wait for a person", async () => {
     const dir = copyProduct("gamma");
     writeFileSync(join(dir, "pricing.ts"), "export const PRICE = '$19 a month';\n");
     updateDoc(findTract(dir), (d) => {
@@ -950,7 +950,7 @@ describe("Public copy in the .tract file", () => {
     expect(readFileSync((await gtm.truth.fileOf("alpha")), "utf8")).toContain("Your client says yes");
   });
 
-  it("never overwrites a file Tract didn't write, unless you say replace", async () => {
+  it("never overwrites a file Cofork didn't write, unless you say replace", async () => {
     writeFileSync(join(dirA, "CHANGELOG.md"), "# My own notes\n");
     await gtm.assets.save("alpha", "changelog", { kind: "changelog", body: "Dec 2: receipts.", file: "CHANGELOG.md" });
     await gtm.assets.approve("alpha", "changelog", (await hashOf("changelog")));
@@ -958,7 +958,7 @@ describe("Public copy in the .tract file", () => {
     expect(readFileSync(join(dirA, "CHANGELOG.md"), "utf8")).toBe("# My own notes\n");
     await gtm.assets.publish("alpha", "changelog", true);
     expect(readFileSync(join(dirA, "CHANGELOG.md"), "utf8")).toBe("Dec 2: receipts.\n");
-    // Tract's own file: republishing new words needs no second yes. A hand edit there does.
+    // Cofork's own file: republishing new words needs no second yes. A hand edit there does.
     await gtm.assets.save("alpha", "changelog", { body: "Dec 3: undo." });
     await gtm.assets.approve("alpha", "changelog", (await hashOf("changelog")));
     await gtm.assets.publish("alpha", "changelog");
@@ -1196,12 +1196,12 @@ describe("Delivering over HTTP", () => {
     expect((await gtm.assets.list("alpha")).find((a) => a.id === "h")?.delivered?.via).toBe("copied");
   });
 
-  it("credits the app's own first-open layout to Tract, and your edits to you", async () => {
+  it("credits the app's own first-open layout to Cofork, and your edits to you", async () => {
     const app = createApp(gtm);
     const board = await gtm.truth.architecture("alpha");
     const tidied = { ...board, frames: [{ id: "lane-0", label: "Market", at: [0, 0] as [number, number], size: [400, 300] as [number, number] }] };
     expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: tidied, base: board, by: "tract" })).status).toBe(200);
-    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("Tract");
+    expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("Cofork");
     const moved = { ...tidied, frames: [...tidied.frames, { id: "frame-2", label: "Mine", at: [900, 0] as [number, number], size: [200, 200] as [number, number] }] };
     expect((await call(app, "PUT", "/api/products/alpha/architecture", { architecture: moved, base: tidied })).status).toBe(200);
     expect((await gtm.workspace("alpha")).activity[0]?.who).toBe("you");
@@ -1233,7 +1233,7 @@ describe("the inspector's proof and the top bar's commit check", () => {
     expect(excerpt("Plain words stay as they are.")).toBe("Plain words stay as they are.");
   });
 
-  it("knows whether a repo's commits run tract check", async () => {
+  it("knows whether a repo's commits run cofork check", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tract-gate-"));
     expect(hookInstalled(dir)).toBe(false);
     mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
@@ -1242,21 +1242,26 @@ describe("the inspector's proof and the top bar's commit check", () => {
     expect(hookInstalled(dir)).toBe(true);
   });
 
-  it("runs the install that wrote the hook, falls back to tract on PATH, and brings an older hook up to date", async () => {
+  it("runs the install that wrote the hook, falls back to cofork on PATH, and brings an older hook up to date", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tract-gate-"));
     mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
     const hook = join(dir, ".git", "hooks", "pre-commit");
-    writeFileSync(hook, `#!/bin/sh\necho mine\n\n# Tract: block commits that make a fact untrue.\nif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi\n`);
+    writeFileSync(hook, `#!/bin/sh\necho mine\n\n# Cofork: block commits that make a fact untrue.\nif command -v tract >/dev/null 2>&1; then tract check --staged || exit 1; else echo "tract isn't installed, so this commit's facts weren't checked." >&2; fi\n`);
     expect(installHook(dir)).toBe("added");
     const text = readFileSync(hook, "utf8");
     expect(text).toContain("echo mine");
     expect(text).toContain(hookLine());
-    const bin = fileURLToPath(new URL("../bin/tract.mjs", import.meta.url));
-    expect(text).toContain(`'${process.execPath}' '${bin}' check --staged || exit 1; elif [ -f '${bin}' ] && command -v node >/dev/null 2>&1; then node '${bin}' check --staged || exit 1; elif command -v tract`);
+    const bin = fileURLToPath(new URL("../bin/cofork.mjs", import.meta.url));
+    expect(text).toContain(`'${process.execPath}' '${bin}' check --staged || exit 1; elif [ -f '${bin}' ] && command -v node >/dev/null 2>&1; then node '${bin}' check --staged || exit 1; elif command -v cofork`);
     expect(text.match(/check --staged/g)).toHaveLength(3);
     expect(installHook(dir)).toBe("already");
+    // The line an install from before the rename wrote is replaced, not run beside the new one.
+    writeFileSync(hook, `#!/bin/sh\n${hookLine("/old/node", "/old/bin/tract.mjs").replaceAll("cofork", "tract")}\n`);
+    expect(hookInstalled(dir)).toBe(true);
+    expect(installHook(dir)).toBe("added");
+    expect(readFileSync(hook, "utf8")).toBe(`#!/bin/sh\n${hookLine()}\n`);
     // A path with a quote in it stays one word to the shell.
-    expect(hookLine("/x/no'de", "/b/tract.mjs")).toContain(`'/x/no'\\''de'`);
+    expect(hookLine("/x/no'de", "/b/cofork.mjs")).toContain(`'/x/no'\\''de'`);
   });
 });
 
@@ -1390,7 +1395,7 @@ describe("Fixing a fact the code moved", () => {
 
   it("while Claude's fix waits, the fix stands in for the fact; copy already out that says the old words stays flagged until it goes out again", async () => {
     updateDoc(findTract(dirA), (d) => {
-      d.assets = { ...d.assets, "launch-post": { kind: "post", title: "", body: "Tract drops the noise from every feed.", published: { hash: "out-1", on: "2026-12-01", file: "posts/launch.md" } } };
+      d.assets = { ...d.assets, "launch-post": { kind: "post", title: "", body: "Cofork drops the noise from every feed.", published: { hash: "out-1", on: "2026-12-01", file: "posts/launch.md" } } };
     });
     const p = await gtm.truth.propose("alpha", "fact", { claim: "drops-noise", proof: "src/clean.ts#skipNoise", text: "Skips the noise in every feed" }, "Moved.", "claude");
     const ids = (await gtm.waiting("alpha")).map((i) => i.id);
@@ -1402,7 +1407,7 @@ describe("Fixing a fact the code moved", () => {
     // It goes out again with new words: the flag ends.
     updateDoc(findTract(dirA), (d) => {
       const a = d.assets["launch-post"];
-      if (a) d.assets["launch-post"] = { ...a, body: "Tract skips the noise in every feed.", published: { hash: "out-2", on: "2026-12-03", file: "posts/launch.md" } };
+      if (a) d.assets["launch-post"] = { ...a, body: "Cofork skips the noise in every feed.", published: { hash: "out-2", on: "2026-12-03", file: "posts/launch.md" } };
     });
     expect(await flag()).toBeUndefined();
   });

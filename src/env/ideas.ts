@@ -137,7 +137,7 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
   return { goals: newest(goals), ideas: newest(ideas) };
 };
 
-// How many pages say so, for and against: each page once, and only the ones Tract found the words on.
+// How many pages say so, for and against: each page once, and only the ones Cofork found the words on.
 export const backing = (i: Pick<IdeaRead, "evidence">): { for: number; against: number; unchecked: number } => {
   const live = i.evidence.filter((e) => !e.away);
   const pages = (way: string) => new Set(live.filter((e) => e.way === way && e.check?.state === "found").map((e) => e.url.replace(/#.*$/, ""))).size;
@@ -175,7 +175,7 @@ export const IDEA_ACTS: Record<string, Act> = {
     where: "~",
     ahead: false,
     then: "It gets a folder of its own on this computer, and a place here. No code is needed, and nobody hears about it.",
-    undo: "Take it off Tract's list. The folder stays until you delete it.",
+    undo: "Take it off Cofork's list. The folder stays until you delete it.",
     shows: (i) => ((s) => [s.name, s.goal].filter(Boolean).join("\n\n"))(Start.parse(i)),
     async run(i, d) {
       const { name } = Start.parse(i);
@@ -233,14 +233,14 @@ export const IDEA_ACTS: Record<string, Act> = {
     input: Evidence,
     where: "an idea",
     needs: "nothing",
-    then: "Tract opens the page and looks for the words. It counts once they're found there.",
+    then: "Cofork opens the page and looks for the words. It counts once they're found there.",
     undo: "Put it away.",
     shows: (i) => ((e) => `${e.way === "for" ? "For it" : "Against it"}: ${e.says}\n\n“${e.words}”\n\n${e.url}`)(Evidence.parse(i)),
     async check(i, d) {
       const e = Evidence.parse(i);
       if ((await on(d, "idea")).evidence.some((x) => x.url === e.url && same(x.words, e.words))) throw new GtmError("That's there already.", 409, "invalid");
     },
-    run: async () => "Added. Tract is checking the page.",
+    run: async () => "Added. Cofork is checking the page.",
   },
   assume: {
     label: "Change its numbers",
@@ -270,7 +270,7 @@ export const IDEA_ACTS: Record<string, Act> = {
     label: "Try it for real",
     input: Try,
     where: "an idea",
-    then: "It becomes a version of its own, with its buyer, promise and price, and Tract looks for people for it each day, within the day's budget. Nobody is contacted.",
+    then: "It becomes a version of its own, with its buyer, promise and price, and Cofork looks for people for it each day, within the day's budget. Nobody is contacted.",
     undo: "Drop the version. The idea stays.",
     shows: (i) => `Try it for real\n\n${Try.parse(i).find}`,
     async check(_, d) {
@@ -338,7 +338,7 @@ export const checkEvidence = async (gtm: Gtm, now = Date.now()): Promise<number>
   }));
   return due.size;
 };
-// While Tract is open: now, whenever something is said, and each hour for the ones to try again.
+// While Cofork is open: now, whenever something is said, and each hour for the ones to try again.
 export const watchEvidence = async (gtm: Gtm): Promise<() => Promise<void>> => {
   let running: Promise<unknown> | null = null;
   let again = false;
