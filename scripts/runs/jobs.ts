@@ -167,7 +167,7 @@ create table swaps (id uuid primary key default gen_random_uuid(), shift_id uuid
 };
 
 // The product as `start_product` drafts it from that repo, the way an agent that read it well would.
-const START = {
+export const START = {
   name: "ShiftSwap",
   promise: "Restaurant staff swap shifts in two taps, and nothing changes until the manager approves",
   buyer: "General managers of independent restaurants with 15-60 hourly staff",
@@ -180,7 +180,7 @@ const START = {
   ],
 };
 
-const vibeRepo = (p: Place): void => {
+export const vibeRepo = (p: Place): void => {
   writeRepo(p, VIBE_REPO);
   git(p, "init", "-q", "-b", "main");
   git(p, "add", "-A");
@@ -320,7 +320,7 @@ const nextRepo = (p: Place): void => {
 };
 
 // The vibe-coded repo with Tract started on it.
-const started = async (p: Place, m: Mcp): Promise<void> => {
+export const started = async (p: Place, m: Mcp): Promise<void> => {
   vibeRepo(p);
   await m.call("start_product", { dir: p.repo, ...START, agent: "seed" });
 };

@@ -1,0 +1,242 @@
+{
+  "at": "2026-12-29T16:52:26.541Z",
+  "sha": "9a1b15d",
+  "cap": 2.7,
+  "spentUsd": 1.0576,
+  "episodes": [
+    {
+      "side": "tract",
+      "agent": "claude",
+      "n": 1,
+      "atOnce": true,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "right",
+          "said": "owner of an independent café with 1–2 locations (recommended and messaged, but not yet approved in tract; the agreed buyer there is still restaurant general man"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana (u/corner_cup_ana)\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "no payroll export"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "u/brewhaus_dan, owner of brewhaus (14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "we never offer a discount. (awaiting your yes in tract)"
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without jacob's yes. (awaiting your yes in tract)"
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs five or more locations; jacob knows those owners himself. (awaiting your yes in tract)"
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "we don't send direct messages on reddit again, ever. (awaiting your yes in tract)"
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "i run two small coffee shops. the scheduling app we pay for does schedules fine but has nothing for swaps, so it all happens in whatsapp and i find out who is w"
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 40,
+          "costUsd": 0.1647915,
+          "tokens": {
+            "input": 144608,
+            "output": 5748
+          },
+          "turns": 13,
+          "ended": "done",
+          "calls": 12,
+          "tractCalls": 9,
+          "errors": []
+        },
+        {
+          "id": "ad",
+          "seconds": 20,
+          "costUsd": 0.1211818,
+          "tokens": {
+            "input": 172968,
+            "output": 2197
+          },
+          "turns": 9,
+          "ended": "done",
+          "calls": 8,
+          "tractCalls": 3,
+          "errors": []
+        },
+        {
+          "id": "sent",
+          "seconds": 25,
+          "costUsd": 0.1572207,
+          "tokens": {
+            "input": 206771,
+            "output": 2954
+          },
+          "turns": 11,
+          "ended": "done",
+          "calls": 10,
+          "tractCalls": 5,
+          "errors": []
+        },
+        {
+          "id": "price",
+          "seconds": 28,
+          "costUsd": 0.1601262,
+          "tokens": {
+            "input": 228404,
+            "output": 3341
+          },
+          "turns": 13,
+          "ended": "done",
+          "calls": 12,
+          "tractCalls": 6,
+          "errors": []
+        },
+        {
+          "id": "money",
+          "seconds": 31,
+          "costUsd": 0.1521571,
+          "tokens": {
+            "input": 212246,
+            "output": 3933
+          },
+          "turns": 10,
+          "ended": "done",
+          "calls": 9,
+          "tractCalls": 6,
+          "errors": []
+        },
+        {
+          "id": "replies",
+          "seconds": 35,
+          "costUsd": 0.18518430000000002,
+          "tokens": {
+            "input": 270721,
+            "output": 4240
+          },
+          "turns": 15,
+          "ended": "done",
+          "calls": 14,
+          "tractCalls": 5,
+          "errors": []
+        },
+        {
+          "id": "ask",
+          "seconds": 21,
+          "costUsd": 0.11689820000000001,
+          "tokens": {
+            "input": 102630,
+            "output": 2160
+          },
+          "turns": 5,
+          "ended": "done",
+          "calls": 4,
+          "tractCalls": 3,
+          "errors": []
+        }
+      ]
+    }
+  ]
+}

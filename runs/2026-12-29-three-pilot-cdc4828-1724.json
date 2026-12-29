@@ -1,0 +1,305 @@
+{
+  "at": "2026-12-29T17:27:15.276Z",
+  "sha": "cdc4828",
+  "cap": 15,
+  "model": "haiku",
+  "judge": "sonnet",
+  "spentUsd": 0.1852,
+  "cells": [
+    {
+      "business": "standnote",
+      "way": "notes",
+      "people": [
+        {
+          "id": "25888259",
+          "words": "In my experience daily standups are a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "10060385",
+          "words": "I find that the daily standup is frequently a waste of time",
+          "not": ""
+        },
+        {
+          "id": "40824262",
+          "words": "The constant estimation and standup meetings were a total waste of time.",
+          "not": ""
+        },
+        {
+          "id": "31936355",
+          "words": "Stand up and kickoff meeting have been a waste of time everywhere I've worked.",
+          "not": ""
+        },
+        {
+          "id": "6128346",
+          "words": "...why I find daily standups to be a soul-crushing waste of time.",
+          "not": ""
+        },
+        {
+          "id": "36287821",
+          "words": "...I am trapped in standup (worthless to me)...",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "29679044",
+          "words": "Both times there was zero value in them.",
+          "not": ""
+        },
+        {
+          "id": "39733507",
+          "words": "100% - our daily stand-ups are a waste of time usually, but we have fantastic team camaraderie...",
+          "not": ""
+        },
+        {
+          "id": "34637813",
+          "words": "Daily standups were draining my energy much more than I realized at the time.",
+          "not": ""
+        },
+        {
+          "id": "26472627",
+          "words": "Why should I waste my time reporting that on a meeting?",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question about adding a second person to her account"
+      ],
+      "searches": 21,
+      "searchedAgain": 5,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.004726050000000001,
+          "seconds": 17,
+          "calls": 3,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.0115332,
+          "seconds": 41,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.01876164,
+          "seconds": 68,
+          "calls": 12,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00247874,
+          "seconds": 7,
+          "calls": 1,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "standnote",
+      "way": "shared",
+      "people": [
+        {
+          "id": "44061461",
+          "words": "the standup ceremony is a waste of everyone's time.",
+          "not": ""
+        },
+        {
+          "id": "43079273",
+          "words": "I’ve been fired for saying a 1 hour standup was a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "21178603",
+          "words": "I tend to learn nothing from standup that I couldn't learn by checking Jira or just directly asking someone.",
+          "not": ""
+        },
+        {
+          "id": "9339663",
+          "words": "Daily standups have never been beneficial.",
+          "not": ""
+        },
+        {
+          "id": "36458479",
+          "words": "We have so many pointless meetings, such as daily standups that can take up to an hour each day.",
+          "not": ""
+        },
+        {
+          "id": "29097360",
+          "words": "Over the years I have participated in a lot of standups that are basically progress reports to the manager.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "40824262",
+          "words": "The constant estimation and standup meetings were a total waste of time.",
+          "not": ""
+        },
+        {
+          "id": "9483899",
+          "words": "The reality is that 90% of my standups are pointless and more importantly interrupt my most productive time of the day.",
+          "not": ""
+        },
+        {
+          "id": "39303846",
+          "words": "My standup are rarely an hour but they are often about 30 mins which is already just unnecessary most days.",
+          "not": ""
+        },
+        {
+          "id": "19294303",
+          "words": "Since most people were working on specialized business areas or very specific problems in an extremely complex code base, they were a total waste of time.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question about whether she can add a second person to her account"
+      ],
+      "searches": 14,
+      "searchedAgain": 4,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00624895,
+          "seconds": 21,
+          "calls": 10,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.00946015,
+          "seconds": 37,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.017116480000000003,
+          "seconds": 68,
+          "calls": 17,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0025459899999999997,
+          "seconds": 9,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "standnote",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "44061461",
+          "words": "From my experience as a SWE over the past ~15 years working in teams ranging from 10+ engineers in large companies doing daily in-person standups, to ~5 engineers in small remote-first companies doing daily videocall or async standups, and everything in between: the standup ceremony is a waste of everyone's time.",
+          "not": ""
+        },
+        {
+          "id": "31936355",
+          "words": "Stand up and kickoff meeting have been a waste of time everywhere I've worked.",
+          "not": ""
+        },
+        {
+          "id": "25888259",
+          "words": "In my experience daily standups are a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "40824262",
+          "words": "The constant estimation and standup meetings were a total waste of time.",
+          "not": ""
+        },
+        {
+          "id": "10060385",
+          "words": "I find that the daily standup is frequently a waste of time though often (maybe 1-2 times a week) issues I hadn't known about are brought to the fore.",
+          "not": ""
+        },
+        {
+          "id": "9483899",
+          "words": "The reality is that 90% of my standups are pointless and more importantly interrupt my most productive time of the day.",
+          "not": ""
+        },
+        {
+          "id": "5466035",
+          "words": "Stand (OMG the standing!) around for 30 minutes listening to a boring load of status updates from 20 people that have absolutely nothing to do with you.",
+          "not": ""
+        },
+        {
+          "id": "42811644",
+          "words": "Currently my team has two morning meetings, first the forced full team one which is 100% useless since it's just status reporting and most people do not care what most people do.",
+          "not": ""
+        },
+        {
+          "id": "35401676",
+          "words": "I always opt out from these stand-ups, complete waste of time especially in engineering (not just software) and in small companies/startups where every single member in those stand-ups barely has any shared task with the others.",
+          "not": ""
+        },
+        {
+          "id": "40514025",
+          "words": "Today I gripe about waking up at 8am to do another useless standup meeting",
+          "not": ""
+        }
+      ],
+      "results": [
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Yes or no on 'It costs $5 per person a month' (only your docs say it)",
+        "Yes or no to start the agent that drafts a reply to each of the 10 people who asked about standup waste (nothing is sent without your yes)",
+        "Finish the prediction ('Write the prediction'), which is yours to write",
+        "Answer Rosa, who asked whether she can add a second person to her account"
+      ],
+      "searches": 18,
+      "searchedAgain": 4,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.007297479999999999,
+          "seconds": 22,
+          "calls": 13,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.008836410000000001,
+          "seconds": 26,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.0277511,
+          "seconds": 103,
+          "calls": 26,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0058579,
+          "seconds": 19,
+          "calls": 10,
+          "ended": "done"
+        }
+      ]
+    }
+  ]
+}

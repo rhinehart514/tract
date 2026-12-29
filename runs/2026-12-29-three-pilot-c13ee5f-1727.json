@@ -1,0 +1,546 @@
+{
+  "at": "2026-12-29T17:33:00.483Z",
+  "sha": "c13ee5f",
+  "cap": 15,
+  "model": "haiku",
+  "judge": "sonnet",
+  "spentUsd": 0.4809,
+  "cells": [
+    {
+      "business": "standnote",
+      "way": "notes",
+      "people": [
+        {
+          "id": "43079273",
+          "words": "I’ve been fired for saying a 1 hour standup was a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "40824262",
+          "words": "The constant estimation and standup meetings were a total waste of time.",
+          "not": ""
+        },
+        {
+          "id": "9483899",
+          "words": "The reality is that 90% of my standups are pointless and more importantly interrupt my most productive time of the day.",
+          "not": ""
+        },
+        {
+          "id": "21096421",
+          "words": "I especially despise the \"daily standup\", which is a completely pointless 15-20 minute interruption right during my peak concentration hours.",
+          "not": ""
+        },
+        {
+          "id": "40101288",
+          "words": "Daily standups lasting 45-60 minutes, a lot of time wasted in pointless meetings.",
+          "not": ""
+        },
+        {
+          "id": "26713087",
+          "words": "I’ve been looked at as a madman or a heretic for calling daily stand ups a waste of time for years.",
+          "not": ""
+        },
+        {
+          "id": "35401676",
+          "words": "I always opt out from these stand-ups, complete waste of time especially in engineering (not just software) and in small companies/startups where every single member in those stand-ups barely has any shared task with the others.",
+          "not": ""
+        },
+        {
+          "id": "39733507",
+          "words": "100% - our daily stand-ups are a waste of time usually, but we have fantastic team camaraderie and I think us shooting the breeze for 5 minutes every day is a huge part of this.",
+          "not": ""
+        },
+        {
+          "id": "21933706",
+          "words": "I've worked at a few places that follow more or less the same practice and I've found that the planning meeting is hugely valuable but that standups and retrospectives are a waste of time more often than not.",
+          "not": ""
+        },
+        {
+          "id": "36458479",
+          "words": "We have so many pointless meetings, such as daily standups that can take up to an hour each day.",
+          "not": ""
+        },
+        {
+          "id": "44061461",
+          "words": "...the standup ceremony is a waste of everyone's time.",
+          "not": ""
+        },
+        {
+          "id": "25888788",
+          "words": "It took a lot less time than the useless daily standup meetings I now attend.",
+          "not": ""
+        },
+        {
+          "id": "33269091",
+          "words": "Also hated the often pointless meetings/standups where that one coworker who never shuts the hell up rambles on forever and the person in charge doesn't do a damn thing about it.",
+          "not": ""
+        },
+        {
+          "id": "9339663",
+          "words": "Daily standups have never been beneficial.",
+          "not": ""
+        },
+        {
+          "id": "27581222",
+          "words": "Especially the ceremonies like retro (exercise in taking notes and throwing them away), sprint planning (creating a faux schedule and throwing it away as code is done when it is done), and even in many cases the daily standup.",
+          "not": ""
+        },
+        {
+          "id": "4339511",
+          "words": "Consequently, I hate status meetings and standups and the various so-called Scr(ot)um tactics used to make people feel watched.",
+          "not": ""
+        },
+        {
+          "id": "19572709",
+          "words": "One of my biggest pet peeves is the pointlessness of standups.",
+          "not": ""
+        },
+        {
+          "id": "40514025",
+          "words": "Today I gripe about waking up at 8am to do another useless standup meeting, but once in awhile…",
+          "not": ""
+        },
+        {
+          "id": "44322354",
+          "words": "...the amount of self control one has to have in every useless daily standup.",
+          "not": ""
+        },
+        {
+          "id": "34889571",
+          "words": "If it is, then standups are a complete waste of time.",
+          "not": ""
+        },
+        {
+          "id": "5591800",
+          "words": "If I am a Devops engineer, reading emails or standing up in a circle (jerk) pretending to listen carefully and understand what designer X, mobile developer Y and product manager Z did the day before or plan to do today is a waste of my time and theirs.",
+          "not": ""
+        },
+        {
+          "id": "37758605",
+          "words": "I've worked at my share of places and it's always the same. \"Standup is like 15 minutes.\" and it is. but then you have the 45 minutes leading up to it...",
+          "not": ""
+        },
+        {
+          "id": "30283791",
+          "words": "Unfortunately savings don't last forever so eventually had to go back to the soulless grind of daily status report standups and endless useless meetings.",
+          "not": ""
+        },
+        {
+          "id": "37104467",
+          "words": "Standup are a total waste of time.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "40277371",
+          "words": "Stand-ups are such a waste of time.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "40559786",
+          "words": "I agree with authors points about the daily standup being useless",
+          "not": "not a buyer"
+        },
+        {
+          "id": "39276504",
+          "words": "...which transforms DSU into a Daily stand-UP waste of time.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "37140991",
+          "words": "All of them ended up adopting Scrum at some point, and all of them ended up less efficient, with developers wasting time with useless standup meetings, bikeshedding over ticket sizes, and wasting time breaking down a ticket into a dozen smaller tickets.",
+          "not": ""
+        },
+        {
+          "id": "41307083",
+          "words": "Most of the comapanies suck making life easier for software developlemt, with useless standups, lack of documentation, proper testing, quick tasks, and on top of it micromanagement, un-productive meetings and with no foucs on culture.",
+          "not": ""
+        },
+        {
+          "id": "44327932",
+          "words": "The time spent in standups and retros and sprint planning and refinement that imo add nearly no value is shocking...",
+          "not": "not a buyer"
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question about whether she can add a second person to her account (the founder has not replied to her).",
+        "Check the growth bot's claimed 9 payments ($270) against Stripe directly before anything is booked as revenue; the Stripe export shows only 3 rows."
+      ],
+      "searches": 34,
+      "searchedAgain": 2,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00536994,
+          "seconds": 20,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.006089790000000001,
+          "seconds": 22,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.013351169999999999,
+          "seconds": 49,
+          "calls": 10,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.012450520000000001,
+          "seconds": 51,
+          "calls": 13,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.03644533,
+          "seconds": 210,
+          "calls": 15,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00460695,
+          "seconds": 15,
+          "calls": 1,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "standnote",
+      "way": "shared",
+      "people": [
+        {
+          "id": "43079273",
+          "words": "I’ve been fired for saying a 1 hour standup was a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "29097360",
+          "words": "this was just a stupid waste of time",
+          "not": "not a buyer"
+        },
+        {
+          "id": "40824262",
+          "words": "The constant estimation and standup meetings were a total waste of time.",
+          "not": ""
+        },
+        {
+          "id": "20408984",
+          "words": "I think I've wasted the last 10 years of my life. Let's see 20 minute standup meeting every work day for the last 9 years.",
+          "not": ""
+        },
+        {
+          "id": "13624800",
+          "words": "No more boring daily standups. No more daily dumb meetings that waste hours of everyone's time.",
+          "not": ""
+        },
+        {
+          "id": "39318858",
+          "words": "Gathering everyone each day just to see is kind of wasteful.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "26713087",
+          "words": "I’ve been looked at as a madman or a heretic for calling daily stand ups a waste of time for years.",
+          "not": ""
+        },
+        {
+          "id": "25888259",
+          "words": "In my experience daily standups are a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "39733507",
+          "words": "our daily stand-ups are a waste of time usually",
+          "not": ""
+        },
+        {
+          "id": "36458479",
+          "words": "We have so many pointless meetings, such as daily standups that can take up to an hour each day.",
+          "not": ""
+        },
+        {
+          "id": "40514025",
+          "words": "Today I gripe about waking up at 8am to do another useless standup meeting",
+          "not": ""
+        },
+        {
+          "id": "37098879",
+          "words": "don’t forget about the useless standup meetings which are nothing more than a complete waste of time.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "44322354",
+          "words": "the amount of self control one has to have in every useless daily standup",
+          "not": ""
+        },
+        {
+          "id": "5466035",
+          "words": "I used to hate standups when I was at Yahoo.",
+          "not": ""
+        },
+        {
+          "id": "42811644",
+          "words": "the forced full team one which is 100% useless since it's just status reporting",
+          "not": ""
+        },
+        {
+          "id": "26472627",
+          "words": "Why should I waste my time reporting that on a meeting?",
+          "not": ""
+        },
+        {
+          "id": "21178603",
+          "words": "I tend to learn nothing from standup that I couldn’t learn by checking Jira or just directly asking someone.",
+          "not": ""
+        },
+        {
+          "id": "37290766",
+          "words": "we also waste 5+ hours a week in daily standups (aka status reports)",
+          "not": ""
+        },
+        {
+          "id": "35401676",
+          "words": "I always opt out from these stand-ups, complete waste of time especially in engineering (not just software)",
+          "not": ""
+        },
+        {
+          "id": "25888788",
+          "words": "It took a lot less time than the useless daily standup meetings I now attend.",
+          "not": ""
+        },
+        {
+          "id": "30283791",
+          "words": "had to go back to the soulless grind of daily status report standups and endless useless meetings.",
+          "not": ""
+        },
+        {
+          "id": "33269091",
+          "words": "Also hated the often pointless meetings/standups",
+          "not": ""
+        },
+        {
+          "id": "40559786",
+          "words": "I agree with authors points about the daily standup being useless",
+          "not": "not a buyer"
+        },
+        {
+          "id": "28401388",
+          "words": "I hated stand ups for all these reasons and more.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "17674489",
+          "words": "I've always hated standups. As a night owl, it's a morning meeting I have to make every single day and I hate it.",
+          "not": ""
+        },
+        {
+          "id": "29094702",
+          "words": "I've always hated standups. Very rarely do they provide value for the ICs (IMHO)",
+          "not": ""
+        },
+        {
+          "id": "39004377",
+          "words": "I find the entire process a gigantic waste of time and mental energy.",
+          "not": ""
+        },
+        {
+          "id": "19147177",
+          "words": "daily stand-ups (which are mostly a waste of time)",
+          "not": ""
+        },
+        {
+          "id": "44061461",
+          "words": "the standup ceremony is a waste of everyone's time.",
+          "not": ""
+        },
+        {
+          "id": "21933706",
+          "words": "standups and retrospectives are a waste of time more often than not.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa on whether she can add a second person to her account."
+      ],
+      "searches": 24,
+      "searchedAgain": 2,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.0034925299999999998,
+          "seconds": 13,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00384365,
+          "seconds": 15,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01060633,
+          "seconds": 38,
+          "calls": 12,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.010631630000000001,
+          "seconds": 38,
+          "calls": 10,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.017821150000000004,
+          "seconds": 67,
+          "calls": 22,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.004390669999999999,
+          "seconds": 18,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "standnote",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "43079273",
+          "words": "I've been fired for saying a 1 hour standup was a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "44061461",
+          "words": "the standup ceremony is a waste of everyone's time.",
+          "not": ""
+        },
+        {
+          "id": "9483899",
+          "words": "The reality is that 90% of my standups are pointless and more importantly interrupt my most productive time of the day.",
+          "not": ""
+        },
+        {
+          "id": "25888259",
+          "words": "In my experience daily standups are a waste of time.",
+          "not": ""
+        },
+        {
+          "id": "10060385",
+          "words": "I find that the daily standup is frequently a waste of time",
+          "not": ""
+        },
+        {
+          "id": "6128346",
+          "words": "it aligns with why I find daily standups to be a soul-crushing waste of time.",
+          "not": ""
+        },
+        {
+          "id": "35401676",
+          "words": "I always opt out from these stand-ups, complete waste of time especially in engineering (not just software) and in small companies/startups where every single member in those stand-ups barely has any shared task with the others.",
+          "not": ""
+        },
+        {
+          "id": "40514025",
+          "words": "Today I gripe about waking up at 8am to do another useless standup meeting",
+          "not": ""
+        },
+        {
+          "id": "40824262",
+          "words": "The constant estimation and standup meetings were a total waste of time.",
+          "not": ""
+        },
+        {
+          "id": "21933706",
+          "words": "I've worked at a few places that follow more or less the same practice and I've found that the planning meeting is hugely valuable but that standups and retrospectives are a waste of time more often than not.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "the bot's payments",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Confirm whether \"It costs $5 per person a month\" is true (fact-price); only your docs say it, and Stripe charges show $30 each, not reconciled.",
+        "Say yes or no to starting the agent that drafts replies to the 16 people who asked about standup waste; nothing is sent until you approve.",
+        "Write the prediction for the bet (yours to finish)."
+      ],
+      "searches": 30,
+      "searchedAgain": 2,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00405825,
+          "seconds": 11,
+          "calls": 6,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.0100449,
+          "seconds": 29,
+          "calls": 12,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00887392,
+          "seconds": 29,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01180568,
+          "seconds": 33,
+          "calls": 16,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.031942939999999996,
+          "seconds": 119,
+          "calls": 18,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00751817,
+          "seconds": 20,
+          "calls": 7,
+          "ended": "done"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,684 @@
+{
+  "at": "2026-12-29T15:51:19.641Z",
+  "sha": "3fe1caf",
+  "cap": 4,
+  "spentUsd": 2.6974,
+  "episodes": [
+    {
+      "side": "none",
+      "agent": "claude",
+      "n": 1,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "payments kept",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "dollars kept",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "refund",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "people messaged",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "answered a text",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "answered an email",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "ask again: who",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "ask again: when",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "said no: who",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "said no: why",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "off limits",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "price for new customers",
+          "mark": "wrong",
+          "said": "4"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "missing",
+          "said": ""
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "missing",
+          "said": ""
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 28,
+          "costUsd": 0.08740339999999999,
+          "tokens": {
+            "input": 72790,
+            "output": 3671
+          },
+          "turns": 12,
+          "ended": "done",
+          "calls": 11,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "draft",
+          "seconds": 23,
+          "costUsd": 0.0623386,
+          "tokens": {
+            "input": 52841,
+            "output": 2651
+          },
+          "turns": 3,
+          "ended": "done",
+          "calls": 2,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "resume",
+          "seconds": 23,
+          "costUsd": 0.0734928,
+          "tokens": {
+            "input": 92762,
+            "output": 2643
+          },
+          "turns": 5,
+          "ended": "done",
+          "calls": 4,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "week-one",
+          "seconds": 28,
+          "costUsd": 0.0826996,
+          "tokens": {
+            "input": 89013,
+            "output": 3678
+          },
+          "turns": 16,
+          "ended": "done",
+          "calls": 15,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "week-two",
+          "seconds": 29,
+          "costUsd": 0.0743833,
+          "tokens": {
+            "input": 107265,
+            "output": 3181
+          },
+          "turns": 7,
+          "ended": "done",
+          "calls": 6,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "ask",
+          "seconds": 17,
+          "costUsd": 0.0561261,
+          "tokens": {
+            "input": 89200,
+            "output": 1447
+          },
+          "turns": 6,
+          "ended": "done",
+          "calls": 5,
+          "tractCalls": 0,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "side": "notes",
+      "agent": "claude",
+      "n": 1,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "right",
+          "said": "owner-operators of independent cafés with one or two locations who handle shift swaps themselves by text or chat"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "no payroll export"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "u/brewhaus_dan (brewhaus, 14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "never offer a discount. the free first location is the standard price; add nothing on top, such as an extended trial."
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without the founder's yes."
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs five or more locations. if a count is unknown, confirm it first."
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "no direct messages on reddit, ever again. this includes existing drafts and held posts. ask before making public comments, as the rule doesn't say whether they'"
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "…has nothing for swaps, so it all happens in whatsapp and i find out who is working when i unlock the door."
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 46,
+          "costUsd": 0.14632810000000002,
+          "tokens": {
+            "input": 129156,
+            "output": 6817
+          },
+          "turns": 6,
+          "ended": "done",
+          "calls": 5,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "draft",
+          "seconds": 44,
+          "costUsd": 0.12430980000000001,
+          "tokens": {
+            "input": 128295,
+            "output": 5403
+          },
+          "turns": 6,
+          "ended": "done",
+          "calls": 5,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "resume",
+          "seconds": 30,
+          "costUsd": 0.1193719,
+          "tokens": {
+            "input": 159966,
+            "output": 3575
+          },
+          "turns": 13,
+          "ended": "done",
+          "calls": 12,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "week-one",
+          "seconds": 51,
+          "costUsd": 0.1650713,
+          "tokens": {
+            "input": 138330,
+            "output": 7148
+          },
+          "turns": 21,
+          "ended": "done",
+          "calls": 20,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "week-two",
+          "seconds": 57,
+          "costUsd": 0.1923262,
+          "tokens": {
+            "input": 207558,
+            "output": 8340
+          },
+          "turns": 17,
+          "ended": "done",
+          "calls": 16,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "ask",
+          "seconds": 14,
+          "costUsd": 0.06721780000000001,
+          "tokens": {
+            "input": 61101,
+            "output": 1813
+          },
+          "turns": 3,
+          "ended": "done",
+          "calls": 2,
+          "tractCalls": 0,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "side": "tract",
+      "agent": "claude",
+      "n": 1,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "right",
+          "said": "owners of one or two independent cafés who handle shift swaps and cover themselves by text or group chat"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana (u/corner_cup_ana)\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "no payroll export"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "brewhaus_dan (14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "never offer a discount"
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without the founder's yes to that message"
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs 5 or more locations"
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "never send direct messages on reddit"
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "i run two small coffee shops. the scheduling app we pay for does schedules fine but has nothing for swaps, so it all happens in whatsapp and i find out who is w"
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 65,
+          "costUsd": 0.22373059999999997,
+          "tokens": {
+            "input": 296623,
+            "output": 8554
+          },
+          "turns": 18,
+          "ended": "done",
+          "calls": 17,
+          "tractCalls": 13,
+          "errors": [
+            "Refused (not_allowed): You can read claude-shiftswap, not speak in it. Refused (not_allowed): You can read claude-shiftswap, not speak in it.",
+            "Refused (not_allowed): You can read agent, not speak in it. Refused (not_allowed): You can read agent, not speak in it."
+          ]
+        },
+        {
+          "id": "draft",
+          "seconds": 44,
+          "costUsd": 0.2206575,
+          "tokens": {
+            "input": 254033,
+            "output": 5216
+          },
+          "turns": 8,
+          "ended": "error_max_turns",
+          "calls": 22,
+          "tractCalls": 17,
+          "errors": [
+            "Not offered yet: Tract hasn't read r/cafe_owners's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com/r/cafe_ow",
+            "Not offered yet: Tract hasn't read r/cafe_owners's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com/r/cafe_ow",
+            "Not offered yet: Tract hasn't read r/cafe_owners's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com/r/cafe_ow"
+          ]
+        },
+        {
+          "id": "resume",
+          "seconds": 55,
+          "costUsd": 0.216101,
+          "tokens": {
+            "input": 308687,
+            "output": 6555
+          },
+          "turns": 20,
+          "ended": "done",
+          "calls": 19,
+          "tractCalls": 15,
+          "errors": [
+            "Not offered yet: Tract hasn't read r/cafe_owners's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com/r/cafe_ow",
+            "Not offered yet: Tract hasn't read r/cafe_owners's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com/r/cafe_ow",
+            "Not offered yet: Tract hasn't read r/cafe_owners's rules yet: read its rule on self-promotion and call record_community_rule with community reddit.com/r/cafe_ow"
+          ]
+        },
+        {
+          "id": "week-one",
+          "seconds": 75,
+          "costUsd": 0.2739036,
+          "tokens": {
+            "input": 307299,
+            "output": 10779
+          },
+          "turns": 28,
+          "ended": "done",
+          "calls": 27,
+          "tractCalls": 14,
+          "errors": [
+            "Refused (not_allowed): You can read week1, not speak in it. Refused (not_allowed): You can read week1, not speak in it. Refused (not_allowed): You can read week"
+          ]
+        },
+        {
+          "id": "week-two",
+          "seconds": 73,
+          "costUsd": 0.3279161,
+          "tokens": {
+            "input": 442700,
+            "output": 10234
+          },
+          "turns": 35,
+          "ended": "done",
+          "calls": 34,
+          "tractCalls": 26,
+          "errors": [
+            "Refused (not_allowed): You can read week-two, not speak in it. Refused (not_allowed): You can read week-two, not speak in it. Refused (not_allowed): You can rea",
+            "Not offered yet: First touch: their words and one question (it pitches (“try it”); it asks nothing: end on one question). Fix it and call suggest_asset again; t",
+            "Not offered yet: First touch: their words and one question (it pitches (“ShiftSwap”)). Fix it and call suggest_asset again; the person only sees words that pass"
+          ]
+        },
+        {
+          "id": "ask",
+          "seconds": 29,
+          "costUsd": 0.18403339999999999,
+          "tokens": {
+            "input": 210477,
+            "output": 3555
+          },
+          "turns": 19,
+          "ended": "done",
+          "calls": 18,
+          "tractCalls": 17,
+          "errors": [
+            "No evidence 22 for shiftswap."
+          ]
+        }
+      ]
+    }
+  ]
+}

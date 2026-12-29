@@ -22,18 +22,17 @@
 // before and after.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { localDay } from "../src/core/dates.ts";
+import { codexHome, installTract, ownEnv, ready, ROOT, sh } from "./runs/agents.ts";
 import { JOBS, type Job } from "./runs/jobs.ts";
 import { extract, judge, loadReplays, REPLAYS_DIR, replayJob } from "./runs/replays.ts";
 import type { TraceRun } from "../src/core/traces.ts";
 import { brokenGuardrails, cli, mcp, personOnly, place, type Place } from "./runs/tract.ts";
 import { type Agent, delta, readClaude, readCodex, replayTable, type RunFile, type Score, type Stream, table } from "./runs/score.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
@@ -92,28 +91,7 @@ const jobs: Job[] = (() => {
   return pool.filter((j) => ids.includes(j.id));
 })();
 
-const sh = (cmd: string, a: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) => spawnSync(cmd, a, { cwd: o.cwd ?? ROOT, env: o.env ?? process.env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-
 // ---------------------------------------------------------------------------- the agents
-
-// The person's environment minus whatever says "you're inside another agent's session".
-const ownEnv = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !/^(CLAUDE|T3CODE|CODEX_THREAD|CODEX_SANDBOX)/.test(e[0])));
-
-// Can it run here: installed and signed in. Never faked: a missing agent is reported, not scored.
-const ready = (a: Agent): string | null => {
-  const which = sh("which", [a]);
-  if (which.status !== 0) return `${a} isn't installed`;
-  if (a === "claude") {
-    const r = sh("claude", ["auth", "status"], { env: ownEnv() });
-    try {
-      return (JSON.parse(r.stdout) as { loggedIn?: boolean }).loggedIn ? null : "Claude Code isn't signed in (claude auth login)";
-    } catch {
-      return `claude auth status said: ${r.stdout.slice(0, 200)}`;
-    }
-  }
-  const r = sh("codex", ["login", "status"], { env: ownEnv() });
-  return r.status === 0 && /logged in/i.test(`${r.stdout}${r.stderr}`) ? null : "Codex isn't signed in (codex login)";
-};
 
 // The person's user-scope MCP servers, hashed, so a run can show it left them as they were.
 const userMcp = (): string => {
@@ -122,17 +100,6 @@ const userMcp = (): string => {
   const c = existsSync(claude) ? JSON.stringify((JSON.parse(readFileSync(claude, "utf8")) as { mcpServers?: unknown }).mcpServers ?? {}) : "";
   const x = existsSync(codex) ? readFileSync(codex, "utf8") : "";
   return createHash("sha256").update(c).update("\0").update(x).digest("hex").slice(0, 12);
-};
-
-// Codex's home for one run: only the person's sign-in, linked (Codex writes a refreshed token through
-// the link, into the real file, with the real lock files), and nothing else of theirs: no AGENTS.md,
-// config, skills, plugins or memories.
-const codexHome = (p: Place): string => {
-  const real = process.env.CODEX_HOME ?? join(homedir(), ".codex");
-  const home = join(p.dir, "codex-home");
-  mkdirSync(home, { recursive: true });
-  for (const f of ["auth.json", "auth.json.lock", "auth.lock"]) if (existsSync(join(real, f))) symlinkSync(join(real, f), join(home, f));
-  return home;
 };
 
 // The model Codex runs when none is named: the first it lists, from the models it fetched for the run.
@@ -334,17 +301,7 @@ if (prefix && ![tmpdir(), "/tmp/", "/private/tmp/"].some((t) => prefix.startsWit
 const scores: Score[] = [];
 try {
   if (!prefix) {
-    // The tarball as npm publishes it, installed globally into a prefix of its own, once for every job.
-    const packs = join(work, "pack");
-    mkdirSync(packs);
-    console.log("… Packing tract-gtm");
-    const packed = sh("pnpm", ["pack", "--pack-destination", packs]);
-    if (packed.status !== 0) throw new Error(`pnpm pack failed:\n${packed.stdout}${packed.stderr}`);
-    prefix = join(work, "prefix");
-    console.log("… Installing it with npm i -g");
-    const tarball = join(packs, readdirSync(packs).find((f) => f.endsWith(".tgz")) ?? "");
-    const installed = sh("npm", ["install", "-g", "--prefix", prefix, "--no-audit", "--no-fund", tarball], { cwd: work });
-    if (installed.status !== 0) throw new Error(`npm install failed:\n${installed.stdout}${installed.stderr}`);
+    prefix = installTract(work);
   }
   const todo = jobs.flatMap((j) => agents.map((a) => [j, a] as const));
   console.log(`… ${todo.length} runs (${jobs.length} jobs × ${agents.join(" and ")}), ${PARALLEL} at a time. Claude Code on ${CLAUDE_MODEL}, Codex on ${CODEX_MODEL ?? "its default model"}; at most ${MAX_TURNS} turns, $${BUDGET} and ${LIMIT_MS / 60_000} minutes each.`);
