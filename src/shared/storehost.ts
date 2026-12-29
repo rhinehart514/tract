@@ -37,6 +37,21 @@ const HERE = fileURLToPath(import.meta.url);
 export const socketOf = (dir: string): string => `${tmpdir().replace(/\/$/, "")}/tract-${createHash("sha256").update(resolve(dir)).digest("hex").slice(0, 16)}.sock`;
 const lockOf = (dir: string): string => `${resolve(dir)}.lock`;
 export const logOf = (dir: string): string => `${resolve(dir)}.log`;
+// Where the folder's live host said it listens. The temp folder isn't the same for every process
+// (a job started without TMPDIR gets /tmp), so a host is found by its own word, not by guessing: two
+// processes that guessed differently each took the other's host for lost and stopped it.
+const servingAt = (dir: string): string | null => {
+  try {
+    const pid = Number(readFileSync(lockOf(dir), "utf8").trim());
+    if (!pid || !alive(pid)) return null;
+    const mark = `[${pid}] serving `;
+    const line = readFileSync(logOf(dir), "utf8").split("\n").findLast((l) => l.includes(mark));
+    return line ? line.slice(line.lastIndexOf(" on ") + 4) : null;
+  } catch {
+    return null;
+  }
+};
+const reachAt = (dir: string): string => servingAt(dir) ?? socketOf(dir);
 export const importReportOf = (dir: string): string => `${resolve(dir)}.import.json`;
 
 type Request =
@@ -95,8 +110,9 @@ const takeLock = (lock: string): boolean => {
 const orphanOf = (dir: string): number | null => {
   try {
     const pid = Number(readFileSync(lockOf(dir), "utf8").trim());
-    if (!pid || pid === process.pid || !alive(pid) || existsSync(socketOf(dir))) return null;
-    if (!readFileSync(logOf(dir), "utf8").includes(`[${pid}] serving `)) return null;
+    if (!pid || pid === process.pid || !alive(pid)) return null;
+    const at = servingAt(dir);
+    if (!at || existsSync(at)) return null;
     const command = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
     return command.includes("storehost") && command.includes("--host") ? pid : null;
   } catch {
@@ -421,7 +437,6 @@ const lastLog = (dir: string): string => {
 // The store a process uses: the folder's host, started if nobody has. `waitMs`: how long to wait
 // for a host to come up (moving a big SQLite file in can take a while the first time).
 export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: string; waitMs?: number } = {}): Promise<WorkspaceStore> => {
-  const path = socketOf(dir);
   const sqlite = o.sqlite ?? defaultSqlitePath();
   let socket: Socket | null = null;
   let connecting: Promise<Socket> | null = null;
@@ -487,7 +502,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
       const deadline = Date.now() + (o.waitMs ?? Number(process.env.TRACT_STORE_WAIT_MS ?? 120_000));
       let spawned = 0;
       for (;;) {
-        const s = await tryConnect(path);
+        const s = await tryConnect(reachAt(dir));
         if (s && (await upToDate(s, dir))) {
           socket = attach(s);
           return s;
@@ -583,7 +598,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
 
 // What the host that owns a folder says about itself: where, since when, and what it moved in.
 export const hostInfo = async (dir = defaultStorePath()): Promise<HostInfo | null> => {
-  const s = await tryConnect(socketOf(dir));
+  const s = await tryConnect(reachAt(dir));
   if (!s) return null;
   return new Promise((r) => {
     let buf = "";
@@ -600,7 +615,7 @@ export const hostInfo = async (dir = defaultStorePath()): Promise<HostInfo | nul
 
 // Stop the host that owns a folder, if one is running, and wait until it let go of the folder.
 export const stopHost = async (dir: string): Promise<void> => {
-  const s = await tryConnect(socketOf(dir));
+  const s = await tryConnect(reachAt(dir));
   if (!s) return;
   await new Promise<void>((r) => {
     s.on("close", () => r());

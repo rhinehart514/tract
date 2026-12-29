@@ -284,7 +284,34 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     }));
   };
 
-  const once = async (q: Look, from: Speaker): Promise<Seen> => {
+  // Several windows on the same thing ask the same question, again and again. One read of it runs at
+  // a time and one waits; whoever asks meanwhile gets the one that hasn't begun, so nobody is ever
+  // told how things were before they asked.
+  const reading = new Map<string, { now: Promise<unknown>; next: Promise<Seen> | null }>();
+  const once = (q: Look, from: Speaker): Promise<Seen> => {
+    // What's read depends on what they may see, not on who they are.
+    const key = JSON.stringify([{ ...q, unless: undefined, wait: undefined }, from.reads, from.speaks, from.people]);
+    const line = reading.get(key);
+    if (line) {
+      line.next ??= line.now.then(() => begin(key, q, from));
+      return line.next;
+    }
+    // The first waits a moment, for the ones asked along with it.
+    const at: { now: Promise<unknown>; next: Promise<Seen> | null } = { now: new Promise((r) => setTimeout(r, 5)), next: null };
+    reading.set(key, at);
+    return (at.next = at.now.then(() => begin(key, q, from)));
+  };
+  const begin = (key: string, q: Look, from: Speaker): Promise<Seen> => {
+    const seen = readOnce(q, from);
+    const at: { now: Promise<unknown>; next: Promise<Seen> | null } = { now: Promise.resolve(), next: null };
+    const done = () => {
+      if (!at.next && reading.get(key) === at) reading.delete(key);
+    };
+    at.now = seen.then(done, done);
+    reading.set(key, at);
+    return seen;
+  };
+  const readOnce = async (q: Look, from: Speaker): Promise<Seen> => {
     const at = plainAddress(q.at ?? "");
     const { space, kind: atKind } = partsOfAddress(at);
     let thing: Draft;

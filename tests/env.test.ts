@@ -321,3 +321,27 @@ describe("one product that can't be read", () => {
     }
   });
 });
+
+describe("several windows on the same thing", () => {
+  it("share one read, and nobody is told how it was before they asked", async () => {
+    let reads = 0;
+    const counted = createEnv({ ...gtm, truth: { ...gtm.truth, list: async () => (reads++, gtm.truth.list()) } });
+    const alone = await counted.look({ kind: "said" }, person);
+    const each = reads;
+    reads = 0;
+    const seen = await Promise.all([person, agent, person, agent].map((from) => counted.look({ kind: "said" }, from)));
+    expect(reads).toBe(each);
+    expect(seen.every((s) => s.version === alone.version)).toBe(true);
+    // Asked while an earlier read is under way, after something was said: it's in the answer.
+    const early = counted.look({ kind: "said" }, person);
+    await new Promise((r) => setTimeout(r, 6));
+    await one(agent, { is: "think", says: "Said while a read was under way.", about: P });
+    const late = await counted.look({ kind: "said" }, person);
+    await early;
+    expect(JSON.stringify(late.groups)).toContain("Said while a read was under way.");
+    // Someone who may see less never gets their answer.
+    const [all, none] = await Promise.all([counted.look({}, person), counted.look({}, { ...agent, reads: [] })]);
+    expect(all.groups.some((g) => g.kind === "product")).toBe(true);
+    expect(JSON.stringify(none)).not.toContain(P);
+  });
+});
