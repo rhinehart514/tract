@@ -166,7 +166,7 @@ try {
     const halves = await Promise.all(ways.map((w, j) => run(b, w, prefix, `shop-${i * 3 + ((i + j) % 3) + 1}`)));
     try {
       const posts = postsKept();
-      const had = new Map(against.flatMap((n) => finished(readRun(n).cells)).filter((c) => c.business === b.id).flatMap((c) => c.people.filter((p) => p.not === "" || p.not === "not a buyer").map((p) => [p.id, p.not === ""] as const)));
+      const had = new Map(against.flatMap((n) => readRun(n).cells).filter((c) => c.business === b.id && !c.broke).flatMap((c) => c.people.filter((p) => p.not === "" || p.not === "not a buyer").map((p) => [p.id, p.not === ""] as const)));
       const ids = [...new Set(halves.flatMap((h) => claimed(h.answer).map((p) => p.id)))].sort();
       const fresh = await judge(b, ids.filter((id) => !had.has(id)), posts);
       const yes = new Set([...fresh, ...ids.filter((id) => had.get(id))]);
