@@ -62,6 +62,7 @@ const start = async (cookie: string, name: string): Promise<string> => {
   const page = await call("GET", "/", { cookie });
   const launch = /name="tract-key" content="([^"]+)"/.exec(page.text)?.[1] ?? "";
   const made = await makeKey();
+  if (!launch) throw new Error(`No key in the page: ${page.status} ${page.text.slice(0, 500)}`);
   const { token } = (await call("POST", "/api/key", { cookie, headers: { "x-tract-key": launch }, body: { public: made.public } })).json as { token: string };
   const one = async (s: Record<string, unknown>) => ((await call("POST", "/tract/v0/say", { cookie, key: token, body: { say: [{ id: newId(), space: "~", ...s }] } })).json as unknown as { receipts: Receipt[] }).receipts[0];
   const w = await one({ is: "want", act: "start", input: { name } });
@@ -148,7 +149,7 @@ describe("a workspace is its own", () => {
     const seal = new URL("../src/hosted/seal.ts", import.meta.url);
     writeFileSync(join(root, "secret.txt"), "the gate's");
     writeFileSync(probe, `
-      import { existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
       import { execFile, spawnSync } from "node:child_process";
       import { connect } from "node:net";
       const { seal } = await import(${JSON.stringify(seal.href)});
@@ -166,6 +167,8 @@ describe("a workspace is its own", () => {
       await t("port", () => new Promise((ok, no) => connect(${new URL(origin).port}, "127.0.0.1").once("connect", ok).once("error", no)));
       await t("program", () => new Promise((ok, no) => execFile("ls", [], (e) => (e ? no(e) : ok()))));
       tried.there = existsSync("/etc/passwd");
+      tried.stat = statSync("/etc/passwd", { throwIfNoEntry: false }) === undefined;
+      await t("asked", () => statSync("/etc/passwd"));
       tried.sync = spawnSync("ls").error?.code;
       await t("own", () => readFileSync(${JSON.stringify(join(box, "store", "PG_VERSION"))}));
       process.stdout.write(JSON.stringify(tried));`);
@@ -173,7 +176,7 @@ describe("a workspace is its own", () => {
     const r = spawnSync(process.execPath, ["--permission", ...code, `--allow-fs-read=${box}`, `--allow-fs-write=${box}`, probe], { encoding: "utf8", env: { HOME: box } });
     rmSync(probe);
     const no = "ERR_ACCESS_DENIED";
-    expect(JSON.parse(r.stdout || JSON.stringify(r.stderr))).toEqual({ other: no, gate: no, card: no, write: no, local: "EPRIVATE", name: "EPRIVATE", number: "EPRIVATE", socket: "EPRIVATE", port: "EPRIVATE", program: "ENOENT", there: false, sync: "ENOENT", own: "ALLOWED" });
+    expect(JSON.parse(r.stdout || JSON.stringify(r.stderr))).toEqual({ other: no, gate: no, card: no, write: no, local: "EPRIVATE", name: "EPRIVATE", number: "EPRIVATE", socket: "EPRIVATE", port: "EPRIVATE", program: "ENOENT", there: false, stat: true, asked: no, sync: "ENOENT", own: "ALLOWED" });
   });
 });
 

@@ -71,6 +71,17 @@ const nothingOutside = (): void => {
       return false;
     }
   };
+  // Asked the other way: what's there, or nothing if it isn't.
+  const wrapped = (ask: typeof files.statSync) =>
+    Object.assign((...args: Parameters<typeof files.statSync>) => {
+      try {
+        return ask(...args);
+      } catch (e) {
+        if (args[1]?.throwIfNoEntry === false && (e as NodeJS.ErrnoException).code === "ERR_ACCESS_DENIED") return undefined;
+        throw e;
+      }
+    }, ask);
+  Object.assign(files, { statSync: wrapped(files.statSync), lstatSync: wrapped(files.lstatSync) });
 };
 
 export const seal = (): void => {
