@@ -73,7 +73,7 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
       const record = await recordOf(evidence, input);
       const same = await db.one("select * from signals where product = ? and evidence_id = ?", input.product, record.id);
       if (same) return { signal: toSignal(same), created: false };
-      const entityId = input.entity ? await resolveEntity(db, input.entity, input.product) : null;
+      const entityId = input.entity ? await resolveEntity(db, input.entity, input.product, input.sourceUrl) : null;
       const made = await db.one(
         `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version, evidence_id)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, tract_now()), ?, ?, ?, ?) returning id`,

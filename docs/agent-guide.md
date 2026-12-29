@@ -45,6 +45,7 @@ it's going), [product-map.md](product-map.md) (the sections and their status), t
 | `src/env/capabilities.ts`, `src/signal/capabilities.ts` | Finding, connecting and using what Tract doesn't have. |
 | `src/core/brought.ts`, `src/signal/bring.ts`, `src/env/brought.ts`, `web/src/work/files.ts` | Bringing in a link or a file as rows to work with ([adr 0044](adr/0044-anything-brought-in.md)). A new site to read is a branch in `readLink`; a new file type is a reader in `files.ts`. |
 | `src/core/brief.ts` | What every surface comes to in a line, and what may not be hidden ([adr 0045](adr/0045-every-surface-sums-itself-up.md)). A new kind of surface needs a case here. |
+| `src/core/whose.ts`, `src/env/whose.ts` | Whose words are whose: one record a person, however they were kept ([adr 0047](adr/0047-one-record-a-person.md)). |
 | `src/core/live.ts`, `src/signal/live.ts`, `src/env/live.ts` | Putting a page live after a yes, opening it from outside, looking again ([adr 0046](adr/0046-put-live-and-looked-at.md)). Tests and scripts pass their own `hosting` to `createGtm`: never let one reach a real account. |
 | `src/always.ts`, `src/server/launchd.ts` | `tract on` and `tract off`: started by the computer, and again when it stops. `TRACT_LAUNCHCTL=off` writes the file and loads nothing. |
 | `src/env/cards.ts` | What was written on the old board and its notes page, read-only as the `card` kind. |

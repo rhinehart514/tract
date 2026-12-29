@@ -31,7 +31,7 @@ import { standsKind } from "./stands.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
 import { WORK_KIND } from "./workkind.ts";
 import { lessonsFor } from "./lessons.ts";
-import { allows, noAddresses, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
+import { pathOfPage, allows, noAddresses, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
 export type Draft = Omit<Thing, "version">;
 export interface Ctx {
@@ -396,12 +396,14 @@ const stopping = (k: Kept, became: Settled | undefined): Can[] => {
   if (typeof act !== "string") return [];
   return [{ ...canDo("stop-allowing"), input: { type: "object", properties: { act: { type: "string", enum: [act], default: act } }, required: ["act"], additionalProperties: false } }];
 };
+// Enough to know what was read without a month of days.
+const NUMBERS_TOLD = 6;
 const saidWords = (k: Kept, granted: GrantedPack[]): string => {
   const s = k.s;
   switch (s.is) {
     case "saw":
       if (s.event) return s.event.says;
-      return s.words ? `“${s.words.text}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}`;
+      return s.words ? `“${s.words.text}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}: ${(s.numbers ?? []).slice(0, NUMBERS_TOLD).map((n) => `${n.metric}${n.about ? ` on ${pathOfPage(n.about) ?? n.about}` : ""} ${n.value} (${shortDay(n.day)})`).join(", ")}${(s.numbers?.length ?? 0) > NUMBERS_TOLD ? ", and more" : ""}`;
     case "did":
     case "think":
       return s.says;
@@ -421,7 +423,8 @@ export const saidThing = async (c: Pick<Ctx, "said" | "from">, k: Kept, granted:
   const ref = s.is === "answer" ? s.to : s.is === "think" ? s.about : s.is === "did" ? s.for : s.is === "want" ? s.on : s.is === "unsay" ? s.of : undefined;
   const event = s.is === "saw" ? s.event : undefined;
   // Something that happened to a person is told only to whoever may see people in that product.
-  const hidden = Boolean(event && (event.who || event.facts?.said)) && !allows(c.from.people, s.space);
+  const words = s.is === "saw" ? s.words : undefined;
+  const hidden = Boolean(words?.who || (event && (event.who || event.facts?.said))) && !allows(c.from.people, s.space);
   const says = hidden ? "Something that happened to someone" : ((w) => (allows(c.from.people, s.space) ? w : noAddresses(w)))(plainText(saidWords(k, granted)));
   const can = stopping(k, became);
   return {
@@ -434,7 +437,9 @@ export const saidThing = async (c: Pick<Ctx, "said" | "from">, k: Kept, granted:
     by: k.by,
     ...(s.is === "want" ? { state: became?.state === "approved" && !granted.some((g) => g.pack.acts?.some((a) => a.id === s.act)) ? GONE : WANT[became?.state ?? "waiting"], asks: { act: s.act, on: s.on ?? null, input: s.input ?? {} } } : {}),
     ...(plan ? { more: [plan.shows], waits: { plan, digest: await digestOf(plan) } } : s.is === "want" ? { more: [planOf(s.space, k, granted)?.shows ?? ""] } : says.length > 140 ? { more: [says] } : {}),
-    ...((url) => (url ? { open: { label: "Where it was said", url } } : {}))(s.is === "saw" && s.words ? webLink(s.words.url) : null),
+    ...((url) => (url ? { open: { label: "Where it was said", url } } : {}))(words && !hidden ? webLink(words.url) : null),
+    // Who said it and where, always beside the words.
+    ...(words && !hidden && s.is === "saw" ? { more: [...(says.length > 140 ? [says] : []), `${words.who ? `Said by ${oneLine(words.who)}, read in` : "From"} ${oneLine(s.from)}.${words.note ? ` ${oneLine(words.note)}` : ""}`] } : {}),
     ...((url) => (url ? { open: { label: "Where it happened", url } } : {}))(event && !hidden && event.url ? webLink(event.url) : null),
     ...(event && !hidden ? { more: [...(says.length > 140 ? [says] : []), `${sortOf(event.sort).says}, from ${s.is === "saw" ? s.from : ""}.`] } : {}),
     ...(ref ? { links: [{ as: s.is === "answer" ? "answers" : s.is === "did" ? (s.failed ? "couldn't do" : "carries out") : s.is === "unsay" ? "takes back" : "about", to: ref, name: ref }] } : {}),

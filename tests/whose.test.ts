@@ -1,0 +1,127 @@
+// One record a person, however an agent kept them, always with who said it and where; and nothing said
+// alongside a mistake is lost.
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { rmSync } from "node:fs";
+import { createGtm, type Gtm } from "../src/app.ts";
+import { nameOf, someonesOf, type Saying } from "../src/core/whose.ts";
+import { createEnv, type Env } from "../src/env/index.ts";
+import type { Speaker } from "../src/env/said.ts";
+import { buildTwo } from "../src/mcp/two.ts";
+import { newId } from "../src/protocol/client.ts";
+import { memoryStore } from "../src/shared/store.ts";
+import { kitshop } from "./kitshop.ts";
+
+const P = "kitshop";
+const HN = (n: number) => `https://news.ycombinator.com/item?id=${n}`;
+const agent: Speaker = { key: "1", who: { name: "Codex", is: "agent" }, publicKey: "", reads: null, speaks: null, people: null };
+const saying = (o: Partial<Saying>): Saying => ({ at: `p/said/${Math.random()}`, who: "dana", url: HN(1), from: "HN", words: "Cron died and nobody knew", note: "", day: "2026-12-01", entity: null, ...o });
+
+describe("who is one person", () => {
+  const n = (...s: Partial<Saying>[]) => someonesOf(s.map(saying)).length;
+  it("reads a name the ways agents write it", () => {
+    for (const w of ["dana", "@dana", "u/dana", "/u/dana", " dana ", "dana (HN, 2026-02-24)"]) expect(nameOf(w)).toBe("dana");
+  });
+  it("joins a handle on one site, and nothing it isn't sure of", () => {
+    expect(n({}, { who: "@Dana", url: HN(2), from: "Hacker News" })).toBe(1);
+    expect(n({}, { url: "https://www.reddit.com/r/x/1" })).toBe(2);
+    expect(n({ url: "https://twitter.com/dana/status/1" }, { url: "https://x.com/dana/status/2" })).toBe(1);
+    // Two people can share a display name.
+    expect(n({ who: "Dana Lee", url: "https://linkedin.com/a" }, { who: "Dana Lee", url: "https://linkedin.com/b" })).toBe(2);
+    expect(n({ who: "Rosa", url: null, from: "Stripe" }, { who: "Rosa", url: null, from: "texts" })).toBe(2);
+    // Two people on one page stay two.
+    expect(n({}, { who: "lee" })).toBe(2);
+  });
+  it("counts the same words once and keeps the fuller of them", () => {
+    const [p] = someonesOf([saying({}), saying({ words: "Cron died and nobody knew. For a week!" }), saying({ url: HN(2), words: "Another one" })]);
+    expect(p?.sayings.map((s) => s.words)).toEqual(["Cron died and nobody knew. For a week!", "Another one"]);
+    expect(p?.all.length).toBe(3);
+  });
+});
+
+describe("a person kept any way", () => {
+  let gtm: Gtm;
+  let env: Env;
+  let dir: string;
+  beforeAll(async () => {
+    ({ dir } = kitshop());
+    gtm = await createGtm(await memoryStore(), () => Promise.resolve([]));
+    await gtm.truth.register(dir);
+    env = createEnv(gtm);
+  });
+  afterAll(async () => {
+    await gtm.store.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const say = async (s: object) => (await env.say([{ id: newId(), space: P, ...s }], agent))[0];
+  const people = async (from = agent) => (await env.look({ at: P, kind: "person" }, from)).groups[0]?.things ?? [];
+  type Out = { content: { text: string }[]; isError?: boolean };
+  const tool = async (name: string, a: unknown) => { const t = (buildTwo(gtm, { cwd: dir }) as unknown as { _registeredTools: Record<string, { handler: (a: unknown, x: unknown) => Promise<Out>; inputSchema: { parse(v: unknown): unknown } }> })._registeredTools[name]; return (await t?.handler(t.inputSchema.parse(a), {}))?.content[0]?.text ?? ""; };
+
+  it("is one record, whole, with every source", async () => {
+    const long = `My backup cron jobs "succeed" and write empty files. ${"It went on for weeks. ".repeat(8)}The end.`;
+    const first = await say({ is: "saw", from: "Hacker News", words: { text: long, url: HN(10), who: "pearl", note: "Runs their own servers" } });
+    expect(first).toMatchObject({ was: "kept" });
+    expect(first).not.toHaveProperty("says");
+    const before = (await people()).find((t) => t.name === "pearl")?.at ?? "";
+    expect(await say({ is: "saw", from: "hn", event: { sort: "complained", says: "Lost a night's data", who: "@pearl", url: HN(11) } })).toMatchObject({ was: "kept", says: expect.stringContaining("pearl was already here [kitshop/person/said-") as string });
+    // The older way in, twice: one row in the store, and it takes in what was only said.
+    for (const n of [12, 13]) await gtm.signal.addSignal({ product: P, kind: "person", title: "pearl again", evidence: `Words ${n}`, sourceUrl: HN(n), sourceName: "Hacker News", entity: { name: "pearl" } });
+    const mine = (await people()).filter((t) => t.name === "pearl");
+    expect(mine.length).toBe(1);
+    const told = mine[0]?.more?.join("\n") ?? "";
+    for (const part of [long, HN(10), "Runs their own servers", "Lost a night's data", HN(11), "Words 12", "Words 13"]) expect(told).toContain(part);
+    // The address first given out still opens them.
+    expect((await env.look({ at: before }, agent)).thing?.at).toBe(mine[0]?.at);
+    expect(await say({ is: "saw", from: "HN", words: { text: long, url: HN(10), who: "pearl" } })).toMatchObject({ says: expect.stringContaining("still count once") as string });
+  });
+
+  it("is told in full where things stand, once", async () => {
+    const all = await tool("look", { at: P, kind: "stands" });
+    expect(all.split("Runs their own servers").length).toBe(2);
+    expect(all).toContain(HN(10));
+  });
+
+  it("keeps where words came from when nobody was named", async () => {
+    await say({ is: "saw", from: "Hacker News comment by lone_wolf", words: { text: "Whiteboards are nonsense", url: HN(20) } });
+    const all = await tool("look", { at: P, kind: "stands" });
+    expect(all).toMatch(/Whiteboards are nonsense.*lone_wolf.*item\?id=20/);
+  });
+
+  it("shows the numbers that were read, not only how many", async () => {
+    await say({ is: "saw", from: "Stripe export", numbers: [{ metric: "refunded (re_live_52)", day: "2026-12-01", value: 30 }] });
+    expect(await tool("look", { at: P, kind: "stands" })).toContain("refunded (re_live_52) 30 (Dec 1)");
+  });
+
+  it("tells nobody's name or words to whoever may not see people", async () => {
+    const blind = { ...agent, people: [] };
+    expect(await people(blind)).toEqual([]);
+    for (const kind of ["stands", "said", "signal"]) expect(JSON.stringify(await env.look({ at: P, kind }, blind))).not.toMatch(/pearl|empty files/);
+    const r = (await env.say([{ id: newId(), space: P, is: "saw", from: "HN", words: { text: "More", url: HN(14), who: "pearl" } }], blind))[0];
+    expect(r).toMatchObject({ was: "kept" });
+    expect(JSON.stringify(r)).not.toContain("already here");
+  });
+
+  it("refuses one bad statement alone, with where it goes instead", async () => {
+    const said = await tool("say", { say: [
+      { is: "saw", id: "a1", from: "HN", words: { text: "One", url: HN(30), who: "ann" } },
+      { is: "saw", id: "a2", from: "HN", words: { text: "Two", url: HN(31) }, about: "a buyer" },
+      { is: "saw", id: "a3", from: "HN", words: { text: "Three", url: HN(32), about: "by bob, 2026" } },
+      { is: "answer", id: "a4", to: `${P}/said/1`, yes: true, digest: "x", signed: "x" },
+    ] });
+    const lines = said.split("\n");
+    expect(lines.length).toBe(4);
+    expect(lines[0]).toMatch(/^Kept/);
+    expect(lines[1]).toMatch(/^Refused \(invalid\)/);
+    expect(lines[2]).toMatch(/isn't an address.*`who`/);
+    expect(lines[3]).toMatch(/^Refused/);
+  });
+
+  it("says where it is when an id is used again for other words", async () => {
+    const s = (text: string) => env.say([{ id: "hn-40", space: P, is: "saw", from: "HN", words: { text, url: HN(40), who: "cy" } }], agent);
+    const [a] = await s("Short");
+    const [b] = await s("Short, and more");
+    expect(b).toMatchObject({ was: "refused", code: "same_id" });
+    expect(b?.was === "refused" ? b.says : "").toContain(a?.was === "kept" ? a.at : "?");
+  });
+});

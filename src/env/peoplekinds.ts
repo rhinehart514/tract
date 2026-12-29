@@ -9,12 +9,34 @@ import type { State } from "../protocol/types.ts";
 import { canDo } from "./acts.ts";
 import { prefill } from "./coveracts.ts";
 import { allows } from "./said.ts";
+import type { Saying, Someone } from "../core/whose.ts";
+import { oneLine } from "../protocol/words.ts";
+import { idOf, someonesIn } from "./whose.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 
 const STAGE: Record<RelationshipStage, string> = { asked: "Asked", told: "Told", tried: "Tried it", paid: "Paid", left: "Left" };
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const SIDE = { said: "Said", sent: "Sent", back: "Back" } as const;
 
-const personThing = (c: Ctx, r: Relationship, themes: Set<string>): Draft => {
+// What they said, word for word and with where: never cut to fit.
+const saidRow = (s: Saying): string => `${shortDay(s.day)} · Said: “${oneLine(s.words)}” (${[s.from, s.url].filter(Boolean).join(", ")})${s.note ? ` ${s.note}` : ""}`;
+// Somebody whose words were kept, and who nothing has gone to or come from.
+const someoneThing = (c: Ctx, p: Someone): Draft => {
+  const last = p.sayings.at(-1);
+  return {
+    at: addressOf(c.product, "person", idOf(p)),
+    kind: "person",
+    name: p.name,
+    says: `Said ${shortDay(last?.day ?? "")}: “${clip(oneLine(last?.words ?? ""), 90)}”`,
+    day: last?.day ?? "",
+    state: { id: "asked", label: STAGE.asked, tone: "quiet" },
+    more: p.sayings.map(saidRow),
+    links: p.sayings.map((s) => ({ as: "kept as", to: s.at, name: s.from })),
+  };
+};
+const personThing = (c: Ctx, r: Relationship, themes: Set<string>, p: Someone | undefined): Draft => {
+  // Their words come from what was kept, whole; the thread has what went to them and came back.
+  const told = [...(p?.sayings ?? []).map((s) => ({ on: s.day, row: saidRow(s) })), ...r.thread.filter((t) => !(p && t.side === "said")).map((t) => ({ on: t.on.slice(0, 10), row: `${shortDay(t.on.slice(0, 10))} · ${SIDE[t.side]}: ${t.what}${t.link ? ` (${t.link})` : ""}` }))].sort((a, b) => a.on.localeCompare(b.on));
   const last = r.thread.at(-1);
   const waits = r.waiting?.on === "you";
   const theirs = r.asks.flatMap((a) => a.themes).find((t) => themes.has(t.toLowerCase()));
@@ -30,7 +52,7 @@ const personThing = (c: Ctx, r: Relationship, themes: Set<string>): Draft => {
     more: [
       `${STAGE[r.stage]} since ${shortDay(r.since.slice(0, 10))}.${r.quiet ? " Quiet lately." : ""}`,
       ...(r.entity.email ? [r.entity.email] : []),
-      ...r.thread.map((t) => `${shortDay(t.on.slice(0, 10))} · ${SIDE[t.side]}: ${t.what}${t.link ? ` (${t.link})` : ""}`),
+      ...told.map((t) => t.row),
       ...r.promises.map((p) => `${p.late ? "Late" : "Due"} ${shortDay(p.due)}: you promised “${p.says}”`),
     ],
     can: [prefill("result", { person: r.entity.id }, sent ? { ref: sent } : {}), ...(theirs ? [prefill("build-ask", { theme: theirs.toLowerCase() })] : [])],
@@ -38,16 +60,25 @@ const personThing = (c: Ctx, r: Relationship, themes: Set<string>): Draft => {
 };
 
 export const PEOPLE: Kind = {
-  id: "person", one: "Person", many: "People", says: "Each person or company, by how far they've come, with everything said, sent and heard back.",
+  id: "person", one: "Person", many: "People", says: "Each person or company, by how far they've come, with everything said, sent and heard back. One record each, however and however often they were kept.",
   async list(c) {
     if (!allows(c.from.people, c.product)) return [];
-    const [rels, asks] = await Promise.all([c.gtm.relationships(c.product), c.gtm.asks(c.product)]);
+    const [rels, asks, all] = await Promise.all([c.gtm.relationships(c.product), c.gtm.asks(c.product), someonesIn(c.gtm, c.product)]);
+    const by = new Map(all.flatMap((p) => (p.entity === null ? [] : [[p.entity, p] as const])));
     // Only what isn't already being built.
     const themes = new Set(asks.filter((a) => !a.change || ["proposed", "failed", "closed"].includes(a.change.status)).map((a) => a.theme.toLowerCase()));
     const weight = (r: Relationship) => (r.waiting?.on === "you" ? 0 : 1);
-    return [...rels]
+    const known = [...rels]
       .sort((a, b) => weight(a) - weight(b) || RELATIONSHIP_STAGES.indexOf(a.stage) - RELATIONSHIP_STAGES.indexOf(b.stage) || (a.last < b.last ? 1 : -1))
-      .map((r) => personThing(c, r, themes));
+      .map((r) => personThing(c, r, themes, by.get(r.entity.id)));
+    const shown = new Set(rels.map((r) => r.entity.id));
+    return [...known, ...all.filter((p) => p.entity === null || !shown.has(p.entity)).map((p) => someoneThing(c, p)).reverse()];
+  },
+  // Any address they were ever given still finds them.
+  async get(c, id) {
+    if (!/^said-\d+$/.test(id) || !allows(c.from.people, c.product)) return null;
+    const p = (await someonesIn(c.gtm, c.product)).find((x) => x.all.some((s) => s.at === addressOf(c.product, "said", id.slice(5))));
+    return p ? ((await PEOPLE.list(c)).find((d) => d.at === addressOf(c.product, "person", idOf(p))) ?? null) : null;
   },
 };
 

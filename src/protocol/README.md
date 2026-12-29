@@ -59,6 +59,8 @@ What a receipt's `was` means: `kept`; `had` (already here); `waiting` (for a per
 
 **Something that happened** is `event`: a `sort` (one lowercase word like `cancelled`, or a pack's id and a slash), what it `says`, and if you have them its `url`, `who` it's from, the `ref` on the link it came through, the `day`, the page it's `about`, and `facts` (`{"plan": "pro"}`; their exact words go in `facts.said`). The same `from` and `key` again is the same event, read as the latest. Refused: a `sort` with its own way in (`found`, `fell`, `rose`, and every kind of result: `payment`, `signup`, `reply`, `cancel`, `visit` and the rest), a day that hasn't happened, and an email address anywhere in it. `who` and their words are told only to whoever may see people.
 
+**Words** are `text`, exactly as written, and the `url` they're on. Add `who` said them, as the page names them, and a `note` on why it matters. Everything kept from one person, as words, as an event with `who` or as a find, is one record under kind `person`, with each source beside it. The receipt's `says` tells you when they were already here. Words with `who` are told only to whoever may see people.
+
 **A `did` about no page** is listed and can't be judged. One that only carries out a want isn't a change to the product, so it's listed with what was said and not with what was done; give it `about` if it changed pages.
 
 **A `did` written down late isn't judged.** Numbers reach Tract about three days after the day they're for. Something first written down after its numbers could be seen is shown, and its `state.label` says it was late, so nobody can pick what to take credit for.

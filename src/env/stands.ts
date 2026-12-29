@@ -13,11 +13,12 @@ import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { PEOPLE } from "./peoplekinds.ts";
 import { allows } from "./said.ts";
 import { signalsIn } from "./signals.ts";
+import { someonesIn } from "./whose.ts";
 
 // Long enough for a note in full, short enough that a pasted page doesn't push the rest out.
 const LINE = 700;
 // How much of each part is told. The rest is said to be there, with how to read it.
-const ROOM = { waiting: 4000, people: 6000, lately: 9000, money: 2000 };
+const ROOM = { waiting: 4000, people: 18000, lately: 9000, money: 2000 };
 const COMMITS = 8;
 
 const cut = (s: string, n = LINE) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -56,12 +57,14 @@ export const standsKind = (from: { waiting(c: Ctx): Promise<Draft[]>; said(c: Ct
     const money = [...came.outcomes]
       .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
       .map((o) => row(`${shortDay(o.observedAt.slice(0, 10))}: ${o.currency ? `${moneyWords(o.currency, o.value)} ${o.kind}` : kindWords(o.kind, o.value)}, for “${o.ref}”, from ${o.source}${o.sourceRef ? ` (${o.sourceRef})` : ""}`));
-    const who = persons.map((p) => row(`${p.name}. ${p.state?.label ?? ""}. ${(p.more ?? []).slice(0, 1).join("")} ${(p.more ?? []).slice(1).slice(-3).join(" / ")}`, p.at));
+    const who = persons.map((p) => row(`${p.name}. ${p.state?.label ?? ""}. ${(p.more ?? []).slice(-4).join(" / ")}`, p.at));
+    // Told under whoever said it, so not again below.
+    const theirs = new Set((people ? await someonesIn(c.gtm, c.product) : []).flatMap((p) => p.all.map((s) => s.at)));
     // What's waiting is told above; moving through a statement's own words, then who said it.
     const open = new Set(waiting.map((w) => w.at));
-    const spoken = said.filter((s) => !open.has(s.at)).map((s) => ({ day: s.day ?? "", words: `${s.state ? `${s.state.label}: ` : ""}${s.more?.find((m) => m.startsWith(s.name.replace(/…$/, ""))) ?? s.name}${s.state && s.says ? ` ${s.says}` : ""}${s.by ? ` (${s.by.name})` : ""}`, at: s.at }));
+    const spoken = said.filter((s) => !open.has(s.at) && !theirs.has(s.at)).map((s) => ({ day: s.day ?? "", words: `${s.state ? `${s.state.label}: ` : ""}${s.more?.find((m) => m.startsWith(s.name.replace(/…$/, ""))) ?? s.name}${s.state && s.says ? ` ${s.says}` : ""}${s.open && s.more?.length ? ` ${s.more.at(-1) ?? ""}` : ""}${s.open ? ` ${s.open.url}` : ""}${s.by ? ` (${s.by.name})` : ""}`, at: s.at }));
     // Found by a tool or an older client, so never said here.
-    const found = [...signals.values()].filter((s) => s.id.startsWith("find-") && (people || !s.person)).map((s) => ({ day: s.day, words: [s.who, s.says, s.words && s.words !== s.says ? `“${s.words}”` : "", `(${s.from})`].filter(Boolean).join(" "), at: s.at }));
+    const found = [...signals.values()].filter((s) => s.id.startsWith("find-") && !theirs.has(s.at) && (people || !s.person)).map((s) => ({ day: s.day, words: [s.who, s.says, s.words && s.words !== s.says ? `“${s.words}”` : "", `(${s.from})`].filter(Boolean).join(" "), at: s.at }));
     const commits = happened.history.filter((t) => !/^s\d+$/.test(t.id)).slice(0, COMMITS).map((t) => ({ day: t.day, words: t.says, at: addressOf(c.product, "change", t.id) }));
     const lately = [...spoken, ...found, ...commits].sort((a, b) => b.day.localeCompare(a.day)).map((x) => row(`${x.day ? `${shortDay(x.day)}: ` : ""}${x.words}`, x.at));
     return [{
