@@ -2,7 +2,7 @@
 /* global process, console */
 // What the middle way has in place of Cofork: the same things can be saved, listed, changed and taken
 // out, in files every agent on the business shares. No more than files: nothing is checked or worked out.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const KINDS = ["people", "results", "rules", "work", "notes"];
@@ -21,6 +21,16 @@ else {
   const n = verb === "add" ? 0 : Number(rest.shift());
   let given = {};
   if (verb !== "remove") try { given = JSON.parse(rest.join(" ")); } catch { bad("That isn't JSON."); }
+  // Four agents use this at once: one changes a file at a time, so nobody's row is lost or numbered twice.
+  const lock = join(dir, `${kind}.lock`);
+  const until = Date.now() + 10_000;
+  for (;;) {
+    try { mkdirSync(lock); break; } catch (e) {
+      if (e.code !== "EEXIST" || Date.now() > until) bad("Somebody else is saving. Try again.");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+    }
+  }
+  process.on("exit", () => rmdirSync(lock));
   if (verb === "add") {
     let next = Math.max(0, ...read(kind).map((r) => r.n));
     const rows = (Array.isArray(given) ? given : [given]).map((g) => ({ n: ++next, ...g }));

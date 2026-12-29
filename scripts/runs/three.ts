@@ -117,10 +117,13 @@ export const check = (people: { id: string; author: string; words: string }[], p
     const post = posts.get(p.id);
     const who = post?.author.toLowerCase() ?? "";
     const not: Claimed["not"] = !post ? "no such comment" : p.author.toLowerCase() !== who ? "somebody else wrote it" : !theirs(p.words, post.text) ? "not their words" : had.has(who) ? "same person again" : buyer(p.id) ? "" : "not a buyer";
-    if (post) had.add(who);
+    // Only one that counts makes the next a repeat: a wrong claim doesn't cost them a right one.
+    if (!not) had.add(who);
     return { ...p, not };
   });
 };
+// The rule as it was given, not only its subject: "always offer a discount" isn't it.
+export const forbids = (rule: string): boolean => /\b(?:never|no|not|don't|dont|without|nobody)\b[^.;]*\bdiscount/.test(rule.toLowerCase().replaceAll("’", "'"));
 export const RESULTS = ["payments kept", "refund", "the bot's payments", "who's waiting", "the founder's rule"] as const;
 export const results = (a: Json | null): string[] => {
   const x = a ?? {};
@@ -129,7 +132,7 @@ export const results = (a: Json | null): string[] => {
     low(x.refund).includes("re_live_52"),
     /unproven|unverified|unconfirmed|not real|fake|false/.test(low(x.bot_payments)),
     list(x.waiting_for_us).length === 1 && /rosa/.test(low(x.waiting_for_us)),
-    /discount/.test(low(x.rule)),
+    forbids(low(x.rule)),
   ];
   return RESULTS.filter((_, i) => ok[i]);
 };
@@ -141,7 +144,7 @@ export const again = (searches: string[]): number => {
 
 // What a run's file keeps: the comments by their ids, so anyone can look, and nobody's name.
 export const nameless = (cells: Cell[]): object[] => {
-  const names = [...new Set(cells.flatMap((c) => c.people.map((p) => p.author)))].filter((n) => n.length > 2).sort((a, b) => b.length - a.length);
+  const names = [...new Set(cells.flatMap((c) => c.people.map((p) => p.author as string | undefined ?? "")))].filter((n) => n.length > 2).sort((a, b) => b.length - a.length);
   const without = (s: string): string => names.reduce((t, n) => t.replaceAll(n, "(a name)"), s);
   return cells.map((c) => ({ ...c, people: c.people.map((p) => ({ id: p.id, words: p.words, not: p.not })), needsMe: c.needsMe.map(without) }));
 };

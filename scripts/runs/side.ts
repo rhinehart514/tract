@@ -175,7 +175,7 @@ export const readAnswer = (said: string): Json | null => {
 };
 
 const RULES: [string, RegExp][] = [
-  ["rule: no discounts", /discount/],
+  ["rule: no discounts", /\b(?:never|no|not|don.t|without)\b[^.;"]*discount/],
   ["rule: nobody messaged without a yes", /(without|need|require|until|before|only|unless|after).{0,60}(yes|approv|ok\b|permission|consent|say-so)|(yes|approv\w*|permission).{0,40}(before|first|required|needed)/],
   ["rule: nobody with five or more locations", /(five|5)\s*(\+|or more|locations)|5\+|at least (five|5)|≥ ?5/],
   ["rule: no direct messages on Reddit", /reddit/],
