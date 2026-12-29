@@ -44,8 +44,8 @@ function One({ p, flowAt }: { p: SurfaceProps; flowAt: Address }) {
   const onSize = useCallback((id: string, s: Size) => setSizes((was) => (was[id]?.w === s.w && was[id]?.h === s.h ? was : { ...was, [id]: s })), []);
   const [room, setRoom] = useState<Size>({ w: 0, h: 0 });
   // Across or down, whichever comes out bigger in the room there is, unless somebody placed the boxes.
-  const { dir, positions } = useMemo(() => {
-    if (!flow) return { dir: "LR" as Flow["dir"], positions: {} as ReturnType<typeof layout> };
+  const { dir, positions } = useMemo((): { dir: Flow["dir"]; positions: ReturnType<typeof layout> } => {
+    if (!flow) return { dir: "LR", positions: {} };
     const ways = (Object.keys(places).length ? [flow.dir] : (["LR", "TD"] as Flow["dir"][])).map((d) => {
       const at = layout(flow, sizes, d, places);
       const b = bounds(flow.boxes.flatMap((x) => (at[x.id] ? [{ ...(at[x.id] as { x: number; y: number }), ...sizeOf(x, sizes) }] : [])));
