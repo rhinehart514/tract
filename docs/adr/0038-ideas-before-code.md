@@ -17,6 +17,9 @@ Decided:
    once for each page. Not there, or the page wouldn't open, it's shown and doesn't count. This is the one
    thing kept beside the statements (`signal_quotes`). Tract doesn't judge whether the quote means what the
    agent says it means; the words and the link are there to read.
+   A business's own records count too, apart (added 2026-12-29): evidence can name something brought in here in
+   place of a page, and Tract looks for the words in it. They're shown as "your records", never added to what
+   other people's pages say, since whoever brought one in could have written it.
 4. **An idea's money is four guesses and a sum**, with who set them and where they come from. The app
    recalculates as you move them and keeps nothing until you say so.
 5. **An agent looking for ideas may say three things**: `idea`, `evidence`, `assume`. It reads the open web, so

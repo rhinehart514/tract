@@ -82,7 +82,7 @@ describe("brought in", () => {
   });
 
   it("a sheet lands in the workspace as rows, at once, with what it comes to", async () => {
-    expect(await done("import", { name: "customers.csv", text: csv })).toBe("“customers.csv” is here: 3 rows. kit/surface/main.customers-csv.");
+    expect(await done("import", { name: "customers.csv", text: csv })).toBe("“customers.csv” is here: 3 rows. kit/surface/main.customers-csv. To quote it or build on it: kit/source/customers.");
     const w = await look({ at: "kit/workspace/main" });
     const g = w.groups.find((x) => x.kind === "customers-csv");
     expect(g?.things.map((t) => t.name)).toEqual(["Ann", "Bo", "Cy"]);

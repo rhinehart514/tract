@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import { challengeAsk, enoughWords, exploreAsk, sumWords, type Sums } from "../core/ideas.ts";
+import { challengeAsk, enoughWords, exploreAsk, sumWords, wordsIn, type Sums } from "../core/ideas.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Address, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -27,12 +27,15 @@ const Idea = z.strictObject({
   price: Line(80).optional().describe("What it would cost them"),
   wrong_if: Line(300).describe("What would show it's wrong, that somebody could go and check"),
 });
-const Evidence = z.strictObject({
-  way: z.enum(["for", "against"]),
-  says: Line(300).describe("What it shows, in your words"),
-  words: Line(600).refine(enoughWords, "Quote at least four words, copied from the page").describe("Copied exactly from the page"),
-  url: z.url({ protocol: /^https?$/ }).max(600),
-});
+const Evidence = z
+  .strictObject({
+    way: z.enum(["for", "against"]),
+    says: Line(300).describe("What it shows, in your words"),
+    words: Line(600).refine(enoughWords, "Quote at least four words, copied from the page").describe("Copied exactly from the page or the record"),
+    url: z.url({ protocol: /^https?$/ }).max(600).optional().describe("The public page the words are on"),
+    record: z.string().max(300).optional().describe("Or the address of something brought in here (an item, or its source) that has the words: your own search numbers, an audit, a sales export"),
+  })
+  .refine((e) => (e.url === undefined) !== (e.record === undefined), "Give a url or a record: one of the two");
 const Amount = z.number().min(0).max(1_000_000_000);
 const Assume = z.strictObject({
   people: Amount.describe("How many you could reach in a month"),
@@ -63,6 +66,8 @@ export interface GoalRead extends Base {
 }
 export interface EvidenceRead extends Base, z.infer<typeof Evidence> {
   idea: Address;
+  // What a record it quotes is called, and who brought that in. Null when it's gone, or it's a page.
+  source: { name: string; by: string } | null;
   check: QuoteCheck | null;
 }
 export interface IdeaRead extends Base, z.infer<typeof Idea> {
@@ -114,7 +119,7 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
       const i = Evidence.safeParse(input);
       const idea = ideas.get(seqAt(on, "idea"));
       if (!i.success || !idea) continue;
-      const e: EvidenceRead = { ...base(k, "evidence"), ...i.data, idea: idea.at, check: null };
+      const e: EvidenceRead = { ...base(k, "evidence"), ...i.data, idea: idea.at, check: null, source: null };
       evidence.set(k.seq, e);
       idea.evidence.push(e);
     } else if (act === "assume") {
@@ -129,19 +134,36 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
     const id = Number(partsOfAddress(made(s.says, product, "work") ?? "").id);
     if (on && id && ["work", "explore", "challenge", "round"].includes(act)) work.set(on, [...(work.get(on) ?? []), id]);
   }
-  const checks = await gtm.quotes.of([...evidence.values()].map((e) => quoteId(e.url, e.words)));
-  for (const e of evidence.values()) e.check = checks.get(quoteId(e.url, e.words)) ?? null;
+  const checks = await gtm.quotes.of([...evidence.values()].flatMap((e) => (e.url ? [quoteId(e.url, e.words)] : [])));
+  for (const e of evidence.values())
+    if (e.url) e.check = checks.get(quoteId(e.url, e.words)) ?? null;
+    else if (e.record) Object.assign(e, await inRecord(gtm, product, e.record, e.words));
   for (const x of [...goals.values(), ...ideas.values(), ...evidence.values()]) x.away = away.get(x.at) ?? null;
   for (const x of [...goals.values(), ...ideas.values()]) x.work = work.get(x.at) ?? [];
   const newest = <T extends Base>(m: Map<number, T>) => [...m.values()].sort((a, b) => b.seq - a.seq);
   return { goals: newest(goals), ideas: newest(ideas) };
 };
 
+// Whether words are in something brought in. It's here already, so it's looked at each time and nothing is kept.
+const inRecord = async (gtm: Gtm, product: string, record: Address, words: string): Promise<Pick<EvidenceRead, "check" | "source">> => {
+  const { space, kind, id } = partsOfAddress(record);
+  const dot = kind === "item" ? id.lastIndexOf(".") : id.length;
+  const s = space === product && BROUGHT.has(kind) ? await gtm.brought.read(product, id.slice(0, dot)) : null;
+  const items = s?.items.filter((i) => kind === "source" || i.n === Number(id.slice(dot + 1))) ?? [];
+  const is = (state: QuoteCheck["state"], why = "") => ({ state, why, tries: 1, at: "" });
+  if (!s || !items.length) return { check: is("unread", "it was taken out"), source: null };
+  return { check: is(items.some((i) => wordsIn(i.text, words)) ? "found" : "missing"), source: { name: s.name, by: s.by.name } };
+};
+
 // How many pages say so, for and against: each page once, and only the ones Tract found the words on.
-export const backing = (i: Pick<IdeaRead, "evidence">): { for: number; against: number; unchecked: number } => {
+// A business's own records are counted beside them, never with them: whoever brought one in could have
+// written it, and nobody outside has.
+export const backing = (i: Pick<IdeaRead, "evidence">): { for: number; against: number; unchecked: number; own: { for: number; against: number } } => {
   const live = i.evidence.filter((e) => !e.away);
-  const pages = (way: string) => new Set(live.filter((e) => e.way === way && e.check?.state === "found").map((e) => e.url.replace(/#.*$/, ""))).size;
-  return { for: pages("for"), against: pages("against"), unchecked: live.filter((e) => !e.check).length };
+  const found = (way: string) => live.filter((e) => e.way === way && e.check?.state === "found");
+  const pages = (way: string) => new Set(found(way).flatMap((e) => (e.url ? [e.url.replace(/#.*$/, "")] : []))).size;
+  const records = (way: string) => new Set(found(way).flatMap((e) => (e.record ? [e.record] : []))).size;
+  return { for: pages("for"), against: pages("against"), own: { for: records("for"), against: records("against") }, unchecked: live.filter((e) => !e.check).length };
 };
 
 // ---- acts
@@ -233,14 +255,20 @@ export const IDEA_ACTS: Record<string, Act> = {
     input: Evidence,
     where: "an idea",
     needs: "nothing",
-    then: "Tract opens the page and looks for the words. It counts once they're found there.",
+    then: "Tract opens the page, or the record you brought in, and looks for the words. It counts once they're found there. Your own records are counted apart from what other people's pages say.",
     undo: "Put it away.",
-    shows: (i) => ((e) => `${e.way === "for" ? "For it" : "Against it"}: ${e.says}\n\n“${e.words}”\n\n${e.url}`)(Evidence.parse(i)),
+    shows: (i) => ((e) => `${e.way === "for" ? "For it" : "Against it"}: ${e.says}\n\n“${e.words}”\n\n${e.url ?? e.record ?? ""}`)(Evidence.parse(i)),
     async check(i, d) {
       const e = Evidence.parse(i);
-      if ((await on(d, "idea")).evidence.some((x) => x.url === e.url && same(x.words, e.words))) throw new GtmError("That's there already.", 409, "invalid");
+      if ((await on(d, "idea")).evidence.some((x) => x.url === e.url && x.record === e.record && same(x.words, e.words))) throw new GtmError("That's there already.", 409, "invalid");
+      if (e.record === undefined) return;
+      // Rows can name people, so whoever can't see them here can't ask what's in one either.
+      if (!d.people) throw new GtmError("What was brought in can hold people's details, and this key can't see those.", 403, "invalid");
+      const { check } = await inRecord(d.gtm, d.space, e.record, e.words);
+      if (check?.state === "unread") throw new GtmError(`There's nothing brought in at ${e.record}. Look at kind "source" for what's here.`, 404, "not_found");
+      if (check?.state === "missing") throw new GtmError("Those words aren't in that record. Copy them exactly as they are there.", 400, "invalid");
     },
-    run: async () => "Added. Tract is checking the page.",
+    run: async (i) => (i.url ? "Added. Tract is checking the page." : "Added. The words are in that record."),
   },
   assume: {
     label: "Change its numbers",
@@ -331,7 +359,7 @@ export const checkEvidence = async (gtm: Gtm, now = Date.now()): Promise<number>
   for (const p of await gtm.truth.list())
     for (const i of (await readThinking(gtm, p.id)).ideas)
       for (const e of i.evidence)
-        if (!e.away && (!e.check || (e.check.state === "unread" && e.check.tries < TRIES && now - Date.parse(e.check.at) > AGAIN))) due.set(quoteId(e.url, e.words), e);
+        if (e.url && !e.away && (!e.check || (e.check.state === "unread" && e.check.tries < TRIES && now - Date.parse(e.check.at) > AGAIN))) due.set(quoteId(e.url, e.words), { url: e.url, words: e.words });
   const left = [...due.values()];
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let e = left.shift(); e; e = left.shift()) await gtm.quotes.check(e.url, e.words);
