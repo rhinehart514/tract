@@ -1,0 +1,82 @@
+// Where a product stands, in one read: what it sells, what waits on the person, its rules, the money
+// that came back, who's in front of it, and what was lately said and done, in the words it was said in.
+// Before this, an agent picking up somebody else's work opened each of those one at a time. It holds
+// nothing of its own: every line is another kind's, seen by whoever may see that one.
+
+import type { Offer } from "../core/types.ts";
+import { shortDay } from "../core/dates.ts";
+import { kindWords, moneyWords } from "../core/outcomes.ts";
+import { addressOf } from "../protocol/client.ts";
+import { oneLine } from "../protocol/words.ts";
+import type { Address } from "../protocol/types.ts";
+import type { Ctx, Draft, Kind } from "./kinds.ts";
+import { PEOPLE } from "./peoplekinds.ts";
+import { allows } from "./said.ts";
+import { signalsIn } from "./signals.ts";
+
+// Long enough for a note in full, short enough that a pasted page doesn't push the rest out.
+const LINE = 700;
+// How much of each part is told. The rest is said to be there, with how to read it.
+const ROOM = { waiting: 4000, people: 6000, lately: 9000, money: 2000 };
+const COMMITS = 8;
+
+const cut = (s: string, n = LINE) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const row = (words: string, at?: Address) => `- ${cut(oneLine(words))}${at ? ` [${at}]` : ""}`;
+// Whole lines until the room runs out, then how many are left and where: never a silent end.
+const part = (title: string, rows: string[], room: number, kind: string): string[] => {
+  if (!rows.length) return [];
+  const kept: string[] = [];
+  let used = 0;
+  for (const r of rows) {
+    if (kept.length && used + r.length > room) break;
+    kept.push(r);
+    used += r.length;
+  }
+  const left = rows.length - kept.length;
+  return [[`${title} (${rows.length})`, ...kept, ...(left ? [`- And ${left} more: look at kind "${kind}".`] : [])].join("\n")];
+};
+
+const sells = (o: Offer): string => {
+  const who = o.audiences.map((a) => a.who).filter(Boolean).join("; ");
+  const rows = [["Promise", o.primaryPromise], ["For", who], ["Offer", o.offer], ["Price", o.price], ["Not for", o.disqualifiers.join("; ")], ["Betting on", o.bet?.primary ?? ""]].flatMap(([k, v]) => (v ? [row(`${k ?? ""}: ${v}`)] : []));
+  return ["What it sells, as agreed", ...(rows.length ? rows : ["- Nothing written down yet."])].join("\n");
+};
+const ruleWords = (r: Offer["rules"][number]): string => `${r.kind === "note" ? "" : `${r.kind.replace("_", " ")}: `}${r.value}${r.scope === "global" ? "" : ` (${r.scope.replace(":", " ")})`}`;
+
+export const standsKind = (from: { waiting(c: Ctx): Promise<Draft[]>; said(c: Ctx): Promise<Draft[]> }): Kind => ({
+  id: "stands",
+  one: "Where things stand",
+  many: "Where things stand",
+  says: "All of it in one read: what's sold, what waits, the rules, the money, the people, and what was lately said and done, in full.",
+  asked: true,
+  async list(c) {
+    const people = allows(c.from.people, c.product);
+    const [offer, waiting, came, persons, said, signals, happened] = await Promise.all([c.gtm.truth.offer(c.product), from.waiting(c), c.gtm.results(c.product), PEOPLE.list(c), from.said(c), signalsIn(c), c.happened()]);
+    const waits = waiting.map((w) => row([w.name, ...(w.more ?? [w.says])].filter((x, i, all) => x && !all.slice(i + 1).some((y) => y.startsWith(x.replace(/…$/, "")))).join(" "), w.at));
+    const money = [...came.outcomes]
+      .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
+      .map((o) => row(`${shortDay(o.observedAt.slice(0, 10))}: ${o.currency ? `${moneyWords(o.currency, o.value)} ${o.kind}` : kindWords(o.kind, o.value)}, for “${o.ref}”, from ${o.source}${o.sourceRef ? ` (${o.sourceRef})` : ""}`));
+    const who = persons.map((p) => row(`${p.name}. ${p.state?.label ?? ""}. ${(p.more ?? []).slice(0, 1).join("")} ${(p.more ?? []).slice(1).slice(-3).join(" / ")}`, p.at));
+    // What's waiting is told above; moving through a statement's own words, then who said it.
+    const open = new Set(waiting.map((w) => w.at));
+    const spoken = said.filter((s) => !open.has(s.at)).map((s) => ({ day: s.day ?? "", words: `${s.state ? `${s.state.label}: ` : ""}${s.more?.find((m) => m.startsWith(s.name.replace(/…$/, ""))) ?? s.name}${s.state && s.says ? ` ${s.says}` : ""}${s.by ? ` (${s.by.name})` : ""}`, at: s.at }));
+    // Found by a tool or an older client, so never said here.
+    const found = [...signals.values()].filter((s) => s.id.startsWith("find-") && (people || !s.person)).map((s) => ({ day: s.day, words: [s.who, s.says, s.words && s.words !== s.says ? `“${s.words}”` : "", `(${s.from})`].filter(Boolean).join(" "), at: s.at }));
+    const commits = happened.history.filter((t) => !/^s\d+$/.test(t.id)).slice(0, COMMITS).map((t) => ({ day: t.day, words: t.says, at: addressOf(c.product, "change", t.id) }));
+    const lately = [...spoken, ...found, ...commits].sort((a, b) => b.day.localeCompare(a.day)).map((x) => row(`${x.day ? `${shortDay(x.day)}: ` : ""}${x.words}`, x.at));
+    return [{
+      at: addressOf(c.product, "stands", "now"),
+      kind: "stands",
+      name: "Where things stand",
+      says: waiting.length ? "What waits for the person's yes hasn't happened yet: until it does, what's agreed is still true." : "Nothing waits for the person.",
+      more: [
+        sells(offer),
+        ...part("Waiting for the person", waits, ROOM.waiting, "waiting"),
+        ...part("Rules", offer.rules.map((r) => row(ruleWords(r))), Infinity, "stands"),
+        ...part("What came back", money, ROOM.money, "signal"),
+        ...part("People", who, ROOM.people, "person"),
+        ...part("Said and done, newest first", lately, ROOM.lately, "said"),
+      ],
+    }];
+  },
+});

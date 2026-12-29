@@ -3,7 +3,7 @@
 
 import type { Gtm } from "../app.ts";
 import type { Who } from "../protocol/types.ts";
-import { allows, saidAt } from "./said.ts";
+import { allows, noAddresses, saidAt } from "./said.ts";
 
 export interface Lesson {
   at: string;
@@ -28,7 +28,7 @@ export const lessonsFor = async (gtm: Gtm, product: string, job = "", reads: str
   const o = await gtm.truth.offer(product).catch(() => null);
   const mine = words([job, o?.primaryPromise, o?.offer, ...(o?.audiences ?? []).map((a) => a.who), o?.bet?.says].filter(Boolean).join(" "));
   return all
-    .flatMap((k): Lesson[] => (k.s.is === "think" ? [{ at: saidAt(k.s.space, k.seq), space: k.s.space, about: k.s.about, says: k.s.says, by: k.by.name, who: k.by, day: k.day, fit: [...words(k.s.says)].filter((w) => mine.has(w)).length }] : []))
+    .flatMap((k): Lesson[] => (k.s.is === "think" ? [{ at: saidAt(k.s.space, k.seq), space: k.s.space, about: k.s.about, says: noAddresses(k.s.says), by: k.by.name, who: k.by, day: k.day, fit: [...words(k.s.says)].filter((w) => mine.has(w)).length }] : []))
     .sort((a, b) => b.fit - a.fit)
     .slice(0, MOST);
 };

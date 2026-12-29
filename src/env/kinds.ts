@@ -27,10 +27,11 @@ import { LIVES } from "./live.ts";
 import { FLOWS, STEPS } from "./flows.ts";
 import { NEXT, WORKED } from "./growth.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
+import { standsKind } from "./stands.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
 import { WORK_KIND } from "./workkind.ts";
 import { lessonsFor } from "./lessons.ts";
-import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
+import { allows, noAddresses, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
 export type Draft = Omit<Thing, "version">;
 export interface Ctx {
@@ -421,7 +422,7 @@ export const saidThing = async (c: Pick<Ctx, "said" | "from">, k: Kept, granted:
   const event = s.is === "saw" ? s.event : undefined;
   // Something that happened to a person is told only to whoever may see people in that product.
   const hidden = Boolean(event && (event.who || event.facts?.said)) && !allows(c.from.people, s.space);
-  const says = hidden ? "Something that happened to someone" : plainText(saidWords(k, granted));
+  const says = hidden ? "Something that happened to someone" : ((w) => (allows(c.from.people, s.space) ? w : noAddresses(w)))(plainText(saidWords(k, granted)));
   const can = stopping(k, became);
   return {
     ...(can.length ? { can } : {}),
@@ -447,14 +448,13 @@ const said = async (c: Ctx, is?: Kept["s"]["is"][], open = false): Promise<Draft
   return Promise.all(ks.map((k) => saidThing(c, k, granted, settled)));
 };
 
+const waitingAll = async (c: Ctx, run: RunPort): Promise<Draft[]> => {
+  const [{ items, approvals }, wants] = await Promise.all([waitingHere(c), said(c, ["want"], true)]);
+  return [...(await toPost(c)), ...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
+};
 export const createKinds = (run: RunPort): Kind[] => [
-  {
-    id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.",
-    async list(c) {
-      const [{ items, approvals }, wants] = await Promise.all([waitingHere(c), said(c, ["want"], true)]);
-      return [...(await toPost(c)), ...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
-    },
-  },
+  { id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.", list: (c) => waitingAll(c, run) },
+  standsKind({ waiting: (c) => waitingAll(c, run), said: (c) => said(c) }),
   GOALS,
   IDEAS,
   EVIDENCE,
