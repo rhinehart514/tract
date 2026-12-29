@@ -66,6 +66,15 @@ export const StatementIn = z.discriminatedUnion("is", [
     numbers: z.array(z.strictObject({ metric: z.string().min(1).max(160), about: At.optional(), day: Day, value: z.number() })).min(1).max(5000).optional(),
     words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), who: z.string().trim().min(1).max(200).optional().describe("Who said it, as the page names them. Everything kept from one person becomes one record"), note: z.string().trim().min(1).max(500).optional().describe("Why it matters, in your words"), about: At.optional().describe("Only an address, like acme/page/%2Fprices. Leave it out otherwise") }).optional(),
     event: Happening.optional(),
+    payments: z.array(z.strictObject({
+      id: z.string().trim().min(1).max(200).describe("The tool's own id for it, like cs_live_…"),
+      amount: z.number().positive().max(100_000_000),
+      currency: z.string().regex(/^[A-Z]{3}$/, "a currency is three capitals, like USD"),
+      state: z.enum(["paid", "refunded", "failed"]),
+      refund: z.string().trim().min(1).max(200).optional().describe("The tool's own id for the refund"),
+      who: z.string().trim().min(1).max(200).optional(),
+      day: Day.optional(),
+    })).min(1).max(500).optional().describe("Each payment a tool or its export shows, with its id. Kept as evidence; it isn't counted as money earned until a person or the tool confirms it"),
   }),
   z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional().describe("Only with `for`"), spent: z.number().min(0).max(1_000_000).optional().describe("Only with `for`. Otherwise put what it cost in `says`") }),
   z.strictObject({ ...base, is: z.literal("think"), says: Says, about: At, because: z.array(At).max(20).optional() }),
@@ -567,7 +576,11 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       let input: Record<string, unknown> = {};
       switch (s.is) {
         case "saw":
-          if ([s.numbers, s.words, s.event].filter(Boolean).length !== 1) throw new No("invalid", "Say numbers, words or something that happened: one of the three.");
+          if ([s.numbers, s.words, s.event, s.payments].filter(Boolean).length !== 1) throw new No("invalid", "Say `numbers`, `words`, an `event` or `payments`: one of the four in each statement.");
+          for (const p of s.payments ?? []) {
+            if (p.day !== undefined && p.day > today()) throw new No("invalid", `${p.day} hasn't happened yet.`);
+            if ([p.id, p.refund, p.who].some((v) => v !== undefined && EMAIL.test(v))) throw new No("invalid", "Leave email addresses out. Use the tool's own id, and the name it gives them.");
+          }
           for (const n of s.numbers ?? []) {
             pageIn(s.space, n.about);
             if (n.about !== undefined && pathOfPage(n.about) === null) throw new No("invalid", `A number is about a page: ${addressOf(s.space, "page", "/prices")}. Leave \`about\` out for the whole site.`);
@@ -578,7 +591,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (s.event) {
             const e = s.event;
             // Money, numbers and finds come with their own proof, so an event can't claim to be one.
-            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? `File it as a result: {"is": "want", "act": "result", "input": {"kind": "${e.sort}", "ref": "<the copy or person it came from>", "value": <the amount or how many>, "on": "<the day>", "source": "<the tool that shows it>"}}, with "currency" for money.` : isClock(e.sort) ? "The clock starts those by itself." : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
+            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? `File it as a result: {"is": "want", "act": "result", "input": {"kind": "${e.sort}", "ref": "<the copy or person it came from>", "value": <the amount or how many>, "on": "<the day>", "source": "<the tool that shows it>"}}, with "currency" for money. To only keep what an export shows, with each one's id, say \`payments\`.` : isClock(e.sort) ? "The clock starts those by itself." : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
             pageIn(s.space, e.about);
             if (e.day !== undefined && e.day > today()) throw new No("invalid", `${e.day} hasn't happened yet.`);
             if ([e.says, e.who, e.key, ...Object.values(e.facts ?? {})].some((v) => typeof v === "string" && EMAIL.test(v))) throw new No("invalid", "Leave email addresses out. Use the source's own id for them.");

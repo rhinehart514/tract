@@ -20,6 +20,13 @@ quotes and no names.
 5. **The receipt says when they were already here,** so the next agent learns it when it matters.
 6. **One statement that doesn't read is refused alone.** What was said with it is kept.
 
+## Added the same day: payments as they were read
+
+With people put right, seven of eight businesses handed over payments as totals, with no ids: nothing took a payment as
+read, only as money to confirm. `saw` now takes `payments`, each with the tool's own id. They need no yes, are shown
+apart as not confirmed, and are never counted or added up: what was earned is still only what a person or the tool said
+happened (0001, 0005).
+
 ## Limits
 
 - One person on two sites is two records: nothing here proves they're the same.

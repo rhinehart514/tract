@@ -97,13 +97,13 @@ export const createSaid = (db: Sql) => {
   const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
   // Everything said in a space, newest first, less what was taken back and the taking back itself.
   // (`at_ref <> ''` below is what lets the partial index be used.)
-  // `numbers`: of what was seen, only what carries numbers. `named`: only what says who. `open`: only wants nobody has answered.
-  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number; numbers?: boolean; named?: boolean; open?: boolean } = {}): Promise<Kept[]> =>
+  // `numbers`: of what was seen, only what carries numbers. `named`: only what says who. `payments`: only what lists some. `open`: only wants nobody has answered.
+  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number; numbers?: boolean; named?: boolean; payments?: boolean; open?: boolean } = {}): Promise<Kept[]> =>
     (
       await db.all(
         `select * from env_statements e where space = ? and quiet = 0 and is_a in (select json_array_elements_text(?::json)) and seq < ?
            and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
-           ${o.numbers ? `and (is_a <> 'saw' or body like '%"numbers":[%')` : ""}${o.named ? ` and body like '%"who":%'` : ""}${o.open ? " and not exists (select 1 from env_settled s where s.want = e.seq)" : ""}
+           ${o.numbers ? `and (is_a <> 'saw' or body like '%"numbers":[%')` : ""}${o.named ? ` and body like '%"who":%'` : ""}${o.payments ? ` and body like '%"payments":[%'` : ""}${o.open ? " and not exists (select 1 from env_settled s where s.want = e.seq)" : ""}
          order by seq desc limit ?`,
         space,
         JSON.stringify(o.is ?? ["saw", "did", "think", "want", "answer"]),

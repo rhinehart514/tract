@@ -12,7 +12,7 @@ import { OWN_WAKE } from "../core/wakes.ts";
 import { TRACTS } from "../env/flowstore.ts";
 import { createEnv, LookIn, StatementIn } from "../env/index.ts";
 import { plainAddress, type Speaker } from "../env/said.ts";
-import { partsOfAddress } from "../protocol/client.ts";
+import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { tell } from "../protocol/words.ts";
 import type { Receipt } from "../protocol/types.ts";
 import { build } from "../shared/build.ts";
@@ -26,8 +26,8 @@ look reads a place. Leave \`at\` out for everything, "acme" for a product, or an
 
 say adds statements, each with an id you make up (the same id again is never kept twice). Leave \`space\` out for your own product:
 - did: something finished that git doesn't show (a post, a price), with the day and the pages it was about.
-- saw: numbers you read somewhere, by day, or someone's exact words with their url and who said them (\`who\`). That's how a person you found is kept: everything from one person is one record, under kind "person", and the receipt says when they were already here.
-- think: your view about one address. Shown as yours, never as fact.
+- saw: numbers you read somewhere, by day, or someone's exact words with their url and who said them (\`who\`). That's how a person you found is kept: everything from one person is one record, under kind "person", and the receipt says when they were already here. Payments in a tool or an export go in \`payments\`, each with its own id, never as a total: they're kept as evidence and wait for nobody.
+- think: your view about one address, or about the product when you leave \`about\` out. Shown as yours, never as fact.
 - want: an act from \`can\` in a look, with its input (look at ~ with kind "act" for every one). Most wait for the person's yes; tell them where. Only a person can answer. If you keep asking for the same thing, ask once for \`allow\` with a limit. Working on a goal the person handed over, put its address in \`for\`: inside its limits nothing waits.
 - unsay: take back one of your own.
 What happens by itself: a signal is something that happened (file one with saw and \`event\`), a flow says what should follow it, and a wake is a turn in one waiting for an agent. Look at kind "wake", want \`take\` on one, do it, then \`hand-back\`.
@@ -130,11 +130,16 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   // `answer` is left out of what it says it takes: only a person's key can sign one.
   // `space` can be left out: agents that had to give one made names up for it.
   const Space = StatementIn.options[0].shape.space.optional().describe("The product's id. Leave it out for your own. \"~\" for what's for every product.");
-  const Sayable = z.discriminatedUnion("is", StatementIn.options.filter((x) => x.shape.is.value !== "answer").map((x) => x.extend({ space: Space })) as unknown as [(typeof StatementIn.options)[0], ...typeof StatementIn.options]);
+  const Sayable = z.discriminatedUnion("is", StatementIn.options.filter((x) => x.shape.is.value !== "answer").map((x) => (x.shape.is.value === "think" ? x.extend({ space: Space, about: z.string().min(1).max(600).optional().describe("An address. Leave it out for the product itself") }) : x.extend({ space: Space }))) as unknown as [(typeof StatementIn.options)[0], ...typeof StatementIn.options]);
   // One that doesn't read is refused alone, with why: it doesn't lose the others said with it.
   const Unread = z.looseObject({}).describe("Refused, with why") as unknown as typeof Sayable;
   // Left out, it's the product of what it's about, else this connection's own.
   const placed = async (s: z.infer<typeof Sayable>): Promise<z.infer<typeof Sayable>> => {
+    const at = await spaced(s);
+    // A view about nothing in particular is about the product.
+    return at.is === "think" && (at.about as string | undefined) === undefined && typeof at.space === "string" ? { ...at, about: addressOf(at.space) } : at;
+  };
+  const spaced = async (s: z.infer<typeof Sayable>): Promise<z.infer<typeof Sayable>> => {
     if ((s.space as string | undefined) !== undefined) return s;
     const about = s.is === "think" ? s.about : s.is === "want" ? s.on : s.is === "unsay" ? s.of : s.is === "did" ? s.for : undefined;
     // What isn't an address is refused with the rest of what's wrong with it, alone.

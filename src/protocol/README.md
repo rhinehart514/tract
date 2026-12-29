@@ -44,7 +44,7 @@ Every statement has an `id` you make up (any text up to 200 characters), unique 
 
 | | |
 | --- | --- |
-| `saw` | You read something: `numbers` by day, `words` with their `url`, or an `event`, something that happened. One of the three, never what it means. |
+| `saw` | You read something: `numbers` by day, `words` with their `url`, an `event`, something that happened, or `payments`. One of the four, never what it means. |
 | `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out; with `"failed": true` it couldn't be, and `says` is why. `spent` is what it really cost, in dollars, when the want had `spends`. |
 | `think` | Your view `about` one address. Shown as yours, never as fact. |
 | `want` | An act, from some thing's `can`, with its `input`. `for` is the goal it's done for; `spends` is the most it may cost, in dollars. |
@@ -80,6 +80,8 @@ The first answer is the answer. If the plan has changed since it was read the re
 **A yes given ahead.** `{"is": "want", "act": "allow", "input": {"act": "work", "times": 2, "per": "day", "until": "2027-01-31"}}` asks to do one act within limits without waiting each time. A person answers it like anything else. Then the same speaker's wants inside the limits are `done` at once, and the receipt's `says` names it; past the limit they wait again. `stop-allowing` with the `act` ends it. Some acts can't be allowed ahead; `~` says which.
 
 **A goal handed over.** `hand-over`, on a goal, asks for one yes over all of it: how many `sales` (or dollars to `earn`) reach it, the most to `spend`, the last day (`until`), which acts it `may` include, how many `a_day`, and `rules`. After that, any speaker's want with `"for": <the goal's address>` that fits inside is `done` at once. One that doesn't is `waiting` as ever, and the receipt's `says` is which limit it met. The goal's `values` say what's spent, set aside and left. What an act could cost is set aside until it's known, and one nobody reported cost all of it. `take-back` ends it, needs no yes, and calls off what wasn't done.
+
+**Payments read.** `payments` lists each one a tool or its export shows: the tool's own `id`, `amount`, `currency`, `state` (`paid`, `refunded`, `failed`), and if you have them the `refund`'s id, `who` and the `day`. They're kept as evidence, need no yes and are never counted as money earned. The same `id` again is the same payment, read as the latest.
 
 **Money.** A `result` of kind `payment` or `donation` from an agent waits, and counts once a person says it happened or Tract sees Stripe's own receipt for it. Tell of it once, with the tool's own id as `source_ref`.
 
