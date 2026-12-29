@@ -37,11 +37,38 @@ of 25 for $1.06, and the last agent took 4 steps to answer where it had averaged
 A plain file remembered as well as Cofork did, and cost less, before that change and after it. Cofork has not shown that it makes an agent more
 capable than the same agent on its own.
 
+## The three environments: Cofork lost
+
+Ten made-up businesses, each run three ways by the same model (Claude Haiku 5.5) with the same search of real
+Hacker News comments. In each, four agents looked for people with the problem at once, two were cut off, another
+picked up the work and recorded payments, a refund and a rule, and a last one handed it all over. What was handed
+over was checked against the real comments, and a second model (Claude Sonnet 5.6), not told which way found whom,
+judged whether each person really had the problem.
+
+| | Plain notes | Shared files | Cofork |
+|---|---|---|---|
+| Verified buyers, of 300 | 218 | 223 | 140 |
+| Results kept right, of 50 | 50 | 50 | 41 |
+| Searches repeated | 137 of 754 | 84 of 646 | 185 of 806 |
+| Things left waiting on the founder | 17 | 13 | 63 |
+| Cost | $1.29 | $1.50 | $2.25 |
+| Verified work per dollar, against plain notes | 1.00x | 0.88x | 0.39x |
+
+**The target is 3x. Cofork delivered 0.39x, 13% of it.** It also left almost four times as much waiting on the founder as notes did.
+
+Why, from the agents' own logs: Cofork had several ways to save a person and each put them somewhere else; the way
+used most had no place for who said it; and one mistake in a batch lost everything sent with it.
+
 ## Limits
 
-- One model, one made-up business, three runs a side and one after the change. Too few to tell small differences from chance.
+- The three environments: one cheap model, one run a business. "Buyers" are people who described the problem in
+  public. Nobody was contacted and nobody paid. What waits on the founder is what the last agent said does. It
+  didn't test months of history.
+- Two agents saving to the shared files in the same moment could overwrite each other in these runs, so shared
+  files may have done a little better than shown. Fixed for the next run.
+- The side by side: one model, one made-up business, three runs a side and one after the change. Too few to tell small differences from chance.
 - The business was small enough to fit in one file, which suits notes.
-- It measured remembering. It did not measure finding buyers, coordinating, recovering or earning.
+- The side by side measured remembering. It did not measure finding buyers, coordinating, recovering or earning.
 - Codex has not been run: the attempt could not read or write files on the test computer, so it was thrown out.
 - The people who build Cofork wrote the questions and the key.
 - No level in [BENCHMARKS.md](../BENCHMARKS.md) has been run.

@@ -3,6 +3,9 @@
 **Is Cofork a fundamentally better environment for human and artificial intelligence to build businesses
 together?** These test that, not whether it's a well-architected software system.
 
+**What can an agent connected to Cofork accomplish that an equally intelligent agent with unrestricted files
+cannot?**
+
 An AI-native product should not be conventional software with an agent attached. Its underlying state,
 interaction model, execution, economics and ability to evolve should all assume intelligence is abundant.
 
@@ -28,6 +31,23 @@ agent operating through Cofork becomes substantially more capable than the same 
 **The threshold: at least 3x the verified output per dollar, or 10x less human coordination, on complex
 workloads.** If Cofork cannot demonstrate that kind of leverage, we reconsider the architecture rather than add
 more features.
+
+## The primary evaluations
+
+| Evaluation | Target |
+|---|---|
+| Time to first qualified customer response | 3x faster |
+| Cost per verified commercial outcome | 70% lower |
+| Businesses operated per human | 10x more |
+| Time to launch a commercial experiment | 5x faster |
+| Reuse of capabilities across businesses | 80% less implementation work |
+| Improvement after 100 executions | Measurably better than execution #1 |
+| Unsupported outcome claims | Zero |
+
+These are proposed targets, not proven capabilities.
+
+Verified work per dollar, against plain notes and shared files, is the regression test. Making Cofork outperform
+that baseline is an explicit engineering objective.
 
 ## 01. Native environment
 
