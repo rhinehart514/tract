@@ -4,6 +4,7 @@ import { layOut, type Surface } from "../../../src/core/workspace.ts";
 
 export const ROW = 84;
 export const GAP = 14;
+const HEADER = 44;
 
 export interface Box {
   id: string;
@@ -18,7 +19,17 @@ export interface Box {
 export const acrossFor = (width: number, room = width): number => (width < 600 ? 1 : room >= 1040 && width >= 700 ? 12 : 6);
 
 // Rows enough for what a surface holds, so one line isn't given a whole screen. Left out: its kind's own room.
-export const needOf = (s: Surface, n: number): number | null => {
+export const needOf = (s: Surface, n: number, across = 12): number | null => {
+  // Everything about the numbers in sight at once, so nothing that matters is behind a second scrollbar.
+  if (s.shows === "model" && s.model) {
+    const { inputs, outputs, cases, goal } = s.model;
+    const [side, lever, about] = [40 + inputs.length * 74 + Math.max(0, outputs.length - 1) * 28, 32 + Math.min(8, inputs.length) * 32, goal ? 70 + inputs.length * 32 : 0];
+    // One column is a thumb's: every row in it is taller.
+    const kept = (cases ?? []).filter((c) => c.id !== "try").length;
+    const under = 60 + (kept ? 110 + outputs.length * 30 + inputs.length * 28 : 0);
+    const tall = across >= 12 && (s.w ?? 12) >= 8 ? Math.max(side + lever + 20, 260 + about + 290) : 370 + side + about + lever + inputs.length * 48 + 480;
+    return Math.min(across >= 12 ? 14 : 24, Math.ceil((HEADER + tall + under + GAP) / (ROW + GAP)));
+  }
   if (s.shows === "list" && s.as !== "chart" || s.shows === "run") return n === 0 ? 2 : Math.max(2, Math.min(5, Math.ceil((60 + n * 56) / (ROW + GAP))));
   if (s.shows === "canvas") return n + (s.notes?.length ?? 0) === 0 ? 3 : n + (s.notes?.length ?? 0) <= 4 ? 4 : null;
   if (s.shows === "compare" && !s.cells && !s.rows?.length) return 3;

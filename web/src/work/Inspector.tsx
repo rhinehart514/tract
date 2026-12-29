@@ -148,6 +148,9 @@ function Goal({ goal, onSave }: { goal: string; onSave: (g: string) => void }) {
   );
 }
 
+// What only whichever agent holds a run says of it.
+const AGENTS = ["take-work", "step", "hand-in"];
+
 function One({ pick, things, verbs, onVerb, onAct, onAskAbout }: { pick: Picked; things: ReadonlyMap<Address, Thing>; verbs: VerbId[]; onVerb: (v: VerbId) => void; onAct: (on: Address, can: Can) => void; onAskAbout: () => void }) {
   const query = useMemo(() => ({ at: pick.at }), [pick.at]);
   const { seen, error, retry } = useLook(query);
@@ -175,7 +178,7 @@ function One({ pick, things, verbs, onVerb, onAct, onAskAbout }: { pick: Picked;
         </>
       )}
       <Verbs verbs={verbs} onVerb={onVerb} />
-      {t && !pick.part && <Detail thing={{ ...t, links, can: (t.can ?? []).filter((c) => c.act !== "direct" && !(verbs as string[]).includes(c.act)) }} onAsk={onAskAbout} onAct={(c) => onAct(pick.at, c)} />}
+      {t && !pick.part && <Detail thing={{ ...t, links, can: (t.can ?? []).filter((c) => c.act !== "direct" && !AGENTS.includes(c.act) && !(verbs as string[]).includes(c.act)) }} onAsk={onAskAbout} onAct={(c) => onAct(pick.at, c)} />}
       {backs.length > 0 && (
         <section aria-label="What backs it" className="space-y-1">
           <h3 className={H}>What backs it</h3>

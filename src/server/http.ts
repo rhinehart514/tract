@@ -7,7 +7,7 @@
 
 import { SAID_KINDS } from "../core/said.ts";
 import { primaryOf } from "../core/bet.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -788,12 +788,14 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path
   // that isn't /api falls back to index.html (the app routes by hash).
-  // index.html is read once and served with the launch key in it, never cached; every other built file as it is.
-  let statics: { files: MiddlewareHandler; index: string } | null = null;
+  // index.html is read again when it's built again, and served with the launch key in it, never cached; every other built file as it is.
+  let statics: { files: MiddlewareHandler; index: string; built: number } | null = null;
   const built = () => {
-    if (!statics && existsSync(join(WEB_DIR, "index.html"))) {
+    // Built again while this runs, the page names files the old one doesn't: read again when it changes.
+    const at = statSync(join(WEB_DIR, "index.html"), { throwIfNoEntry: false })?.mtimeMs;
+    if (at !== undefined && statics?.built !== at) {
       const onFound = (path: string, c: { header: (k: string, v: string) => void }) => c.header("cache-control", path.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
-      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: withKey(readFileSync(join(WEB_DIR, "index.html"), "utf8"), door.key) };
+      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: withKey(readFileSync(join(WEB_DIR, "index.html"), "utf8"), door.key), built: at };
     }
     return statics;
   };

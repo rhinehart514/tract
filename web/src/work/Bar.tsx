@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { find, nameOf, type Hit } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { KINDS, labelOf, read, VERBS, type Choice, type Command, type VerbId } from "./intent";
+import type { Here } from "./here";
 import type { Act } from "./useActs";
 
 export interface BarHandle {
@@ -52,7 +53,7 @@ const useHits = (words: string, space: string): Hit[] => {
   return got.words === words ? got.hits : [];
 };
 
-export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, businesses, picked, first, busy, onDo, onEscape, children }: {
+export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, businesses, picked, here, first, busy, onDo, onEscape, children }: {
   ref: Ref<BarHandle>;
   space: string;
   chips: Chip[];
@@ -62,6 +63,7 @@ export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, busine
   commands: Command[];
   businesses: { at: Address; name: string }[];
   picked: number;
+  here?: Here;
   // A workspace not made yet: what's typed names it.
   first: boolean;
   busy: boolean;
@@ -91,9 +93,9 @@ export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, busine
   const words = text.trim();
   const choices = useMemo<Choice[]>(() => {
     if (armed) return [];
-    if (first) return words ? [{ is: "workspace", name: words.charAt(0).toUpperCase() + words.slice(1, 80), goal: words }] : [];
-    return read(text, { picked, acts, commands });
-  }, [armed, first, words, text, picked, acts, commands]);
+    if (first) return words ? [{ is: "workspace", name: words.charAt(0).toUpperCase() + words.slice(1, 80), goal: words.length > 80 ? words : "" }] : [];
+    return read(text, { picked, acts, commands, ...(here ? { here } : {}) });
+  }, [armed, first, words, text, picked, acts, commands, here]);
   // Looking a name up is only worth it for something short enough to be one.
   const lookFor = choices.find((c) => c.is === "go")?.words ?? "";
   const hits = useHits(lookFor, space);
@@ -134,6 +136,8 @@ export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, busine
     });
   }
   const open = on && !shut && rows.length > 0;
+  // Nobody is using it: it gets out of the way of what's under it.
+  const small = !on && !words && !armed && !chips.some((c) => c.off);
   const i = Math.min(at, rows.length - 1);
 
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -186,7 +190,8 @@ export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, busine
         if (!root.current?.contains(e.relatedTarget)) setOn(false);
       }}
     >
-      {children}
+      {/* One thing above the input at a time: what's being typed, or what came of the last. */}
+      <div className={cn(open && "hidden")}>{children}</div>
       {open && (
         <ul id={`${id}l`} role="listbox" aria-label="What that could mean" className="absolute inset-x-0 bottom-full z-popover mb-2 max-h-[min(24rem,50dvh)] overflow-y-auto overscroll-contain rounded-tile bg-background p-1 shadow-float ring-1 ring-border">
           {rows.map((r, j) => (
@@ -206,9 +211,9 @@ export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, busine
           e.preventDefault();
           rows[i]?.go();
         }}
-        className="rounded-panel bg-background p-2 pl-4 shadow-float ring-1 ring-border focus-within:ring-ring/50"
+        className={cn("mx-auto rounded-panel bg-background shadow-float ring-1 ring-border focus-within:ring-ring/50", small ? "max-w-sm px-4 py-1" : "p-2 pl-4")}
       >
-        <ul aria-label="What you're asking about" className="flex flex-wrap items-center gap-1.5 pt-0.5 pb-1">
+        <ul aria-label="What you're asking about" className={cn(small && "sr-only", !small && "flex flex-wrap items-center gap-1.5 pt-0.5 pb-1")}>
           {chips.map((c) => (
             <li key={c.id} className={cn("flex max-w-full items-center gap-0.5 rounded-full text-xs", c.off ? "bg-muted pl-2.5 text-foreground" : "text-muted-foreground")}>
               <span className="max-w-56 truncate">{c.says}</span>

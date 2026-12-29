@@ -186,7 +186,7 @@ export function Compare(p: SurfaceProps) {
         const to = ids[i + step];
         if (to) move(kind, id, to);
       }}
-      className={cn(ICON, "absolute top-1/2 left-0 h-7 w-3 -translate-y-1/2 cursor-grab touch-none rounded-sm opacity-0 group-hover/head:opacity-100 pointer-coarse:w-5 pointer-coarse:opacity-40")}
+      className={cn(ICON, "absolute top-1/2 left-0 h-7 w-3 -translate-y-1/2 cursor-grab touch-none rounded-sm opacity-0 group-hover/head:opacity-100 pointer-coarse:w-6 pointer-coarse:opacity-40")}
     >
       <GripVertical className="size-3.5" aria-hidden="true" />
     </button>
@@ -241,9 +241,9 @@ export function Compare(p: SurfaceProps) {
               </div>
             </td>
             {t.cols.map((c, j) => (
-              <th key={c.id} scope="col" data-col={c.id} className={cn("group/head sticky top-0 z-raised border-b border-border bg-background px-3 py-2 text-left align-bottom font-normal pointer-coarse:pl-5", narrow && "snap-start", colOn(c) && "bg-[color-mix(in_oklch,var(--selection)_8%,var(--background))]", over("col", c.id) && "bg-muted", dragging?.id === c.id && "opacity-50")} style={{ width: col }}>
-                <div className="flex min-w-0 items-center gap-1">
-                  {grip("col", c.id, c.name, j, t.cols.map((x) => x.id))}
+              <th key={c.id} scope="col" data-col={c.id} className={cn("group/head sticky top-0 z-raised border-b border-border bg-background px-3 py-2 text-left align-bottom font-normal", narrow ? "snap-start" : "pointer-coarse:pl-7", colOn(c) && "bg-[color-mix(in_oklch,var(--selection)_8%,var(--background))]", over("col", c.id) && "bg-muted", dragging?.id === c.id && "opacity-50")} style={{ width: col }}>
+                <div className={cn("flex min-w-0 gap-1", narrow ? "flex-col items-start" : "items-center")}>
+                  {!narrow && grip("col", c.id, c.name, j, t.cols.map((x) => x.id))}
                   {editing?.kind === "col" && editing.id === c.id ? (
                     field(editing, "Name of the option", () => undefined)
                   ) : (
@@ -261,7 +261,7 @@ export function Compare(p: SurfaceProps) {
                       className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded-item text-left font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-9"
                     >
                       {c.thing?.state && <Shape tone={c.thing.state.tone} className="size-2.5" />}
-                      <span className="line-clamp-2 min-w-0 wrap-anywhere">{c.name}</span>
+                      <span className="line-clamp-3 min-w-0 wrap-break-word">{c.name}</span>
                     </button>
                   )}
                   <Tooltip label={chosen(c) ? "Chosen" : "Choose this one"}>
@@ -285,7 +285,7 @@ export function Compare(p: SurfaceProps) {
             const best = bestIn(t, r);
             return (
               <tr key={r.id} className={cn(dragging?.id === r.id && "opacity-50")}>
-                <th scope="row" data-row={r.id} className={cn(sticky, "group/head z-raised px-3 py-2 text-left align-top text-xs font-normal text-muted-foreground pointer-coarse:pl-5", rowOn(r) && "bg-[color-mix(in_oklch,var(--selection)_8%,var(--background))]", over("row", r.id) && "bg-muted")}>
+                <th scope="row" data-row={r.id} className={cn(sticky, "group/head z-raised px-3 py-2 text-left align-top text-xs font-normal text-muted-foreground pointer-coarse:pl-7", rowOn(r) && "bg-[color-mix(in_oklch,var(--selection)_8%,var(--background))]", over("row", r.id) && "bg-muted")}>
                   <div className="flex items-start gap-1">
                     {grip("row", r.id, r.name, i, rows.map((x) => x.id))}
                     {editing?.kind === "row" && editing.id === r.id ? (

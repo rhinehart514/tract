@@ -2,6 +2,7 @@
 // anything: it says what would be done. Pure, so how it reads a sentence is held by tests.
 
 import type { Shows } from "../../../src/core/workspace.ts";
+import { doIn, type Do, type Here } from "./here.ts";
 
 export const VERB_IDS = ["explore", "compare", "fork", "simulate", "execute", "watch", "verify", "reuse", "transform"] as const;
 export type VerbId = (typeof VERB_IDS)[number];
@@ -71,6 +72,8 @@ export const verbIn = (text: string): Verbed | null => {
 };
 
 export type Choice =
+  // Done here and now, by Tract itself.
+  | Do
   | { is: "agent"; words: string }
   | { is: "verb"; verb: VerbId; words: string; to?: Shows }
   | { is: "add"; shows: Shows }
@@ -93,6 +96,8 @@ export interface Context {
   // Acts Tract has: anything else isn't offered.
   acts: { id: string; label: string }[];
   commands: Command[];
+  // What's on screen, for what can be done to it at once.
+  here?: Here;
 }
 
 const URL_ONLY = /^(https?:\/\/|www\.)\S+$/i;
@@ -103,7 +108,7 @@ export const workspaceIn = (text: string): { name: string; goal: string } | null
   const rest = m?.[1]?.trim();
   if (!rest) return null;
   const name = title(rest.replace(/[.!?]+$/, ""));
-  return { name: name.length > 80 ? `${name.slice(0, 77).trimEnd()}…` : name, goal: text.trim() };
+  return { name: name.length > 80 ? `${name.slice(0, 77).trimEnd()}…` : name, goal: name.length > 80 ? title(rest) : "" };
 };
 const addIn = (low: string): Shows | null => {
   const m = /^(?:add|new|insert|put up|show me|give me|make|create)\s+(?:(?:a|an|the)\s+)?(?:new\s+)?(.{2,40})$/.exec(low);
@@ -114,6 +119,8 @@ const has = (label: string, low: string) => low.split(/\s+/).every((w) => label.
 export const read = (text: string, c: Context): Choice[] => {
   const said = text.trim();
   if (!said) return [];
+  // What can simply be done comes first, whatever else it could mean.
+  const now = c.here ? doIn(said, c.here) : [];
   const low = said.toLowerCase();
   if (said.startsWith("/")) {
     const q = low.slice(1).trim();
@@ -145,12 +152,13 @@ export const read = (text: string, c: Context): Choice[] => {
   const short = said.length < 40;
   const named = short ? [...c.commands.filter((x) => has(x.label, low)).map((x): Choice => ({ is: "command", id: x.id, label: x.label })), ...c.acts.filter((a) => !(VERB_IDS as readonly string[]).includes(a.id) && has(a.label, low)).slice(0, 3).map((a): Choice => ({ is: "act", id: a.id, label: a.label }))] : [];
   // A command said plainly leads; anything else is for an agent, as said, with the near ones under it.
-  if (out.length) return [...out, agent, ...named];
+  if (now.length || out.length) return [...now, ...(now.some((d) => d.undo) ? [] : out), agent, ...named];
   return [agent, ...named, ...(short && !go ? [{ is: "go" as const, words: said }] : [])];
 };
 
 export const labelOf = (c: Choice): string =>
-  c.is === "agent" ? "Hand to an agent"
+  c.is === "do" ? c.says
+  : c.is === "agent" ? "Hand to an agent"
   : c.is === "verb" ? `${VERBS[c.verb].label}${c.to ? ` ${KINDS.find((k) => k.shows === c.to)?.label.toLowerCase() ?? ""}` : ""}`
   : c.is === "add" ? `Add ${KINDS.find((k) => k.shows === c.shows)?.label.toLowerCase() ?? c.shows}`
   : c.is === "workspace" ? `New workspace: ${c.name}`

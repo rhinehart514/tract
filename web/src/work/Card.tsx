@@ -66,7 +66,7 @@ export const Card = memo(function Card({ surface, space, at, n, box, things, tot
   const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
   useEffect(() => {
     if (near || !el.current) return;
-    const o = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "600px" });
+    const o = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { root: el.current.closest("#main"), rootMargin: "900px" });
     o.observe(el.current);
     return () => o.disconnect();
   }, [near]);
@@ -86,7 +86,7 @@ export const Card = memo(function Card({ surface, space, at, n, box, things, tot
       onPointerDownCapture={() => h.active(surface.id)}
       style={{ width: box.w, height: box.h }}
       className={cn(
-        "group/card absolute top-0 left-0 flex flex-col rounded-panel bg-background shadow-card outline-none",
+        "group/card absolute top-0 left-0 scroll-mt-4 scroll-mb-28 flex flex-col rounded-panel bg-background shadow-card outline-none",
         glide && !dragging && "transition-[transform,width,height] duration-200 ease-out motion-reduce:transition-none",
         selected ? "ring-2 ring-selection" : "focus-visible:ring-2 focus-visible:ring-ring/60",
         tag && !selected && "ring-2 ring-claude/45",

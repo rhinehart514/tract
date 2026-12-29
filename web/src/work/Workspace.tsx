@@ -27,6 +27,7 @@ import { ask, madeAt, press, why } from "./ask";
 import { Bar, type Armed, type BarHandle, type Chip, type Done } from "./Bar";
 import { Card, HEAD, type CardHandlers } from "./Card";
 import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap, type Box, needOf } from "./grid";
+import { plainly, type Do, type Here } from "./here";
 import { Inspector, type Working } from "./Inspector";
 import { KINDS, VERB_IDS, VERBS, type Command, type VerbId } from "./intent";
 import { keepWorkspace } from "./last";
@@ -34,7 +35,7 @@ import { makeWorkspace } from "./make";
 import { changed, STAYS, touched } from "./presence";
 import { ADDABLE, starter, STARTING } from "./starts";
 import { pickKey, type Picked } from "./types";
-import { canOf, fitted, useActs, type Act } from "./useActs";
+import { fitted, useActs, type Act } from "./useActs";
 import { dataOf, useWorkspace } from "./useWorkspace";
 
 // The words as they were on screen when these were written over them.
@@ -52,6 +53,13 @@ const kept = (): boolean | null => {
     return null;
   }
 };
+const withoutHeight = <T extends Surface>(s: T): T => {
+  const next = { ...s };
+  delete next.h;
+  return next;
+};
+// A name for an address nobody has read yet.
+const spelled = (id: string): string => ((s) => s.charAt(0).toUpperCase() + s.slice(1))(id.replace(/-/g, " "));
 const keep = (open: boolean): void => {
   try {
     localStorage.setItem(INSPECTOR, open ? "1" : "0");
@@ -59,7 +67,7 @@ const keep = (open: boolean): void => {
     // Kept for this page only.
   }
 };
-const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && Boolean(t.closest("input,textarea,select,[contenteditable],[role=listbox],[role=menu]"));
+const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && Boolean(t.closest("input:not([type=range],[type=checkbox],[type=radio],[type=button]),textarea,select,[contenteditable],[role=menu]"));
 
 interface Shell {
   // The button that opens the rail, when it's folded away.
@@ -222,15 +230,17 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   const [full, setFull] = useState<string | null>(null);
   const [scroll, setScroll] = useState(0);
   const holds = useMemo(() => new Map(groups.map((g) => [g.kind, g.total || g.things.length])), [groups]);
-  const needs = useMemo(() => new Map((view?.surfaces ?? []).flatMap((s) => ((n) => (n === null ? [] : [[s.id, n] as const]))(needOf(s, holds.get(s.id) ?? 0)))), [view, holds]);
+  const needs = useMemo(() => new Map((view?.surfaces ?? []).flatMap((s) => ((n) => (n === null ? [] : [[s.id, n] as const]))(needOf(s, holds.get(s.id) ?? 0, across)))), [view, holds, across]);
   const surfaces = useMemo(() => {
     let s: (Surface & { long?: true })[] = view?.surfaces ?? [];
     // Before anybody has arranged a business's own, only what has something in it is there.
     if (view?.n === 0) s = s.filter((x) => holds.get(x.id));
+    // In one column a card of numbers is as tall as what's in it: a page that scrolls inside a page is no use to a thumb.
+    if (across === 1) s = s.map((x) => (x.shows === "model" ? withoutHeight(x) : x));
     if (order) s = moved(s, order.id, order.after);
     if (sizing) s = s.map((x) => (x.id === sizing.id ? { ...x, w: sizing.w, h: sizing.h } : x));
     return s;
-  }, [view, order, sizing, holds]);
+  }, [view, order, sizing, holds, across]);
   const laid = useMemo(() => boxes(surfaces, size.w || 1, across, needs), [surfaces, size.w, across, needs]);
   const [glide, setGlide] = useState(false);
   const placed = size.w > 0 && surfaces.length > 0;
@@ -323,12 +333,26 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     return () => window.clearTimeout(t);
   }, [note]);
 
+  // What was just made or asked for, brought into sight once it's here.
+  const [coming, setComing] = useState<string | null>(null);
+  const here = coming !== null && (view?.surfaces.some((x) => x.id === coming) ?? false);
+  useEffect(() => {
+    if (!coming || !here) return;
+    const f = requestAnimationFrame(() => {
+      canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(coming)}"]`)?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      setActive(coming);
+      setComing(null);
+    });
+    return () => cancelAnimationFrame(f);
+  }, [coming, here]);
+
   const settle = useCallback(
     (r: Outcome, label: string) => {
       if (r.was === "waiting") return setPlan({ at: r.at, kind: "want", name: label, says: label, version: r.waits.digest, waits: r.waits });
       if (r.was === "done") {
-        setNote({ says: r.says });
+        setNote({ says: plainly(r.says) });
         const made = madeAt(r.says);
+        if (made?.kind === "surface" && made.space === space && made.id.startsWith(`${id}.`)) setComing(made.id.slice(id.length + 1));
         if (made?.kind === "workspace" && !(made.space === space && made.id === id)) goTo(hashOf(addressOf(made.space, "workspace", made.id)));
         return;
       }
@@ -339,7 +363,8 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   const run = useCallback(
     async (label: string, how: () => Promise<Outcome>) => {
       setBusy(true);
-      setNote(null);
+      setPlan(null);
+      setNote({ says: `${label}…` });
       try {
         // What's still on its way is said first, so an act sees the workspace as it's drawn.
         settle(await how(), label);
@@ -350,6 +375,11 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     },
     [settle],
   );
+  const undo = useCallback(() => {
+    // An offer to undo something is over once something is.
+    toast.clear();
+    void ws.undo().then((says) => setNote({ says }), (err: Error) => setNote({ says: err.message, bad: true }));
+  }, [ws]);
 
   const add = useCallback(
     (shows: Shows, o: Partial<Surface> = {}) => {
@@ -424,10 +454,40 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     [targets, view, surfaceAt, runVerb],
   );
 
+  // Said plainly and done here: no agent, no waiting, one press to take it back.
+  const doHere = (d: Do): void => {
+    const back = { label: "Undo", run: undo };
+    if (d.undo) return undo();
+    if (d.to) return goTo(hashOf(d.to));
+    if (d.hash) return goTo(d.hash);
+    if (d.take) return take(d.take, true);
+    if (d.fill !== undefined) return handlers.fill(d.fill);
+    if (d.acts) {
+      const acts = d.acts;
+      return void run(d.says, async () => {
+        const all = await Promise.all(acts.map((a) => ask({ space, act: a.act, on: a.on })));
+        return all.find((r) => r.was !== "done") ?? (all[0] as Outcome);
+      });
+    }
+    if (d.ops) {
+      ws.arrange(d.ops);
+      toast.show(d.says, back);
+    }
+    if (d.show) setComing(d.show);
+  };
+  const around = useMemo<Here>(() => {
+    const one = [...picks.keys()].find((k) => k.startsWith(surfaceAt("")));
+    return { surfaces, active: one ? (one.slice(surfaceAt("").length).split("#")[0] ?? null) : active, businesses: businesses.filter((b) => b.at !== space), working: working.map((w) => ({ at: w.at, name: w.name, by: w.by, can: w.can.map((c) => c.act) })) };
+  }, [picks, surfaces, surfaceAt, active, businesses, space, working]);
+
   const onDo = (d: Done) => {
     const on = [...picks.values()];
     setArmed(null);
     setNote(null);
+    // Whatever was open above the input is put down, not answered: it still waits with the rest.
+    setPlan(null);
+    setForm(null);
+    if (d.is === "do") return doHere(d);
     if (d.is === "agent") {
       const mine = on.filter((p) => partsOfAddress(p.at).space === space);
       const parts = on.filter((p) => p.part).map((p) => `“${p.name}”`);
@@ -439,6 +499,8 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     }
     if (d.is === "verb") {
       const v = targets();
+      // "This" with nothing picked is nobody's guess to make.
+      if (d.verb === "transform" && !d.words && !v.length) return setNote({ says: "Click what to turn into something else, then say it again.", bad: true });
       const wants = d.verb === "reuse" || (d.verb === "transform" && !d.to) || (d.verb === "compare" && !d.words && v.filter((p) => !p.part).length < 2);
       if (!wants) return runVerb(d.verb, d.words, v, d.to);
       setArmed({ verb: d.verb });
@@ -496,13 +558,14 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   );
 
   const take = useCallback(
-    (s: string) => {
+    // `stay`: asked for in the input, so the keyboard stays there.
+    (s: string, stay = false) => {
       const name = view?.surfaces.find((x) => x.id === s)?.name ?? s;
       const next = view ? (beside(laid.boxes, s, "ArrowRight") ?? beside(laid.boxes, s, "ArrowLeft") ?? beside(laid.boxes, s, "ArrowDown") ?? beside(laid.boxes, s, "ArrowUp")) : null;
       ws.arrange([{ drop: s }]);
       setPicks((m) => new Map([...m].filter(([k]) => !k.startsWith(surfaceAt(s)))));
       setFull((f) => (f === s ? null : f));
-      requestAnimationFrame(() => (next ? canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(next)}"]`) : null)?.focus());
+      if (!stay) requestAnimationFrame(() => (next ? canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(next)}"]`) : null)?.focus());
       toast.show(`Took away ${name}`, { label: "Undo", run: () => void ws.undo().then((says) => setNote({ says })) });
     },
     [view, laid, ws, surfaceAt],
@@ -677,7 +740,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     if (typing(e.target)) return;
     if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
       e.preventDefault();
-      void ws.undo().then((says) => setNote({ says }), (err: Error) => setNote({ says: err.message, bad: true }));
+      undo();
       return;
     }
     const card = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-surface]") : null;
@@ -734,7 +797,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   // ---- what's shown
 
   const chips: Chip[] = [
-    { id: "at", says: `${business} / ${!view || id === "main" ? "Main" : view.name}` },
+    { id: "at", says: `${business} / ${id === "main" ? "Main" : (view?.name ?? spelled(id))}` },
     ...(armed ? [{ id: "verb", says: `${VERBS[armed.verb].label}${armed.to ? ` ${KINDS.find((k) => k.shows === armed.to)?.label.toLowerCase() ?? ""}` : ""}`, off: () => setArmed(null) }] : []),
     ...[...picks.entries()].slice(0, 6).map(([key, p]) => ({ id: key, says: p.name, off: () => setPicks((m) => new Map([...m].filter(([x]) => x !== key))) })),
     ...(picks.size > 6 ? [{ id: "more", says: `${picks.size - 6} more` }] : []),
@@ -769,9 +832,9 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
               <h1 ref={title} tabIndex={-1} className="truncate rounded-item px-1 font-medium text-foreground outline-none">{view?.name ?? business}</h1>
             ) : (
               <>
-                <a href={hashOf(addressOf(space, "workspace", "main"))} className="max-w-1/3 shrink-0 truncate rounded-item px-1 text-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">{business}</a>
-                <span aria-hidden="true" className="px-1 text-foreground/70">/</span>
-                <h1 ref={title} tabIndex={-1} className="truncate rounded-item px-1 font-medium text-foreground outline-none">{view?.name ?? nameOf(wsAt)}</h1>
+                <a href={hashOf(addressOf(space, "workspace", "main"))} className="max-w-1/3 shrink-0 truncate rounded-item px-1 text-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:hidden pointer-coarse:py-3">{business}</a>
+                <span aria-hidden="true" className="px-1 text-foreground/70 max-sm:hidden">/</span>
+                <h1 ref={title} tabIndex={-1} className="truncate rounded-item px-1 font-medium text-foreground outline-none">{view?.name ?? spelled(id)}</h1>
               </>
             )}
             {view?.goal && <span className="ml-2 min-w-0 truncate text-foreground/70 max-md:hidden">{view.goal}</span>}
@@ -864,7 +927,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
         </div>
 
         <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-bar px-3 pb-3 sm:px-4 sm:pb-5", inspecting && !wide && "sm:pr-80")}>
-          <Bar ref={bar} space={space} chips={chips} armed={armed} onDisarm={() => setArmed(null)} acts={acts} commands={commandsOf(space)} businesses={businesses.filter((b) => b.at !== space)} picked={picks.size} first={false} busy={busy} onDo={onDo} onEscape={() => setPicks(new Map())}>
+          <Bar ref={bar} space={space} chips={chips} armed={armed} onDisarm={() => setArmed(null)} acts={acts} commands={commandsOf(space)} businesses={businesses.filter((b) => b.at !== space)} picked={picks.size} here={around} first={false} busy={busy} onDo={onDo} onEscape={() => setPicks(new Map())}>
             {form ? (
               <div className="mb-2">
                 <ActForm key={`${form.act.id} ${form.on}`} act={form.act} about={form.on === "~" ? "A repo on GitHub, a folder on this computer, or a website" : `About ${nameOf(form.on)}`} busy={busy} onClose={() => setForm(null)} onSend={(input) => {
@@ -876,13 +939,13 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
             ) : plan ? (
               <section aria-label="Read this before you say yes" className="mb-2 max-h-[60dvh] space-y-3 overflow-y-auto rounded-panel bg-background p-4 shadow-float ring-1 ring-border">
                 <div className="flex items-center gap-3">
-                  <h2 className="flex-1 text-sm font-medium text-foreground">{canOf(of(plan.waits?.plan.act ?? "") ?? { id: "", label: plan.name, then: "", instant: false, input: {} }).label}</h2>
+                  <h2 className="flex-1 text-sm font-medium text-foreground">Go ahead with this?</h2>
                   <Button size="sm" variant="ghost" className="-mr-2 pointer-coarse:min-h-11" onClick={() => { setPlan(null); setNote({ says: "It waits with the rest of what waits on you." }); }}>Later</Button>
                 </div>
-                <Answer key={plan.version} thing={plan} onSettled={(x) => { setPlan(null); setNote({ says: `${x.yes ? "You said yes." : "You said no."} ${x.says}` }); }} />
+                <Answer key={plan.version} thing={plan} onSettled={(x) => { setPlan(null); setNote({ says: `${x.yes ? "You said yes." : "You said no."} ${plainly(x.says)}` }); }} />
               </section>
             ) : null}
-            {(note || ws.refused) && (
+            {(ws.refused || (note && !plan && !form)) && (
               <p className={cn("mx-auto mb-2 flex w-fit max-w-full items-start gap-2 rounded-tile bg-background px-3 py-2 text-xs wrap-anywhere shadow-card", note?.bad || ws.refused ? "text-destructive" : "text-foreground")}>
                 <span>{ws.refused ? `Not taken: ${ws.refused}` : note?.says}</span>
                 <button type="button" className="shrink-0 rounded-item text-muted-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11" onClick={() => { setNote(null); ws.forget(); }}>Close</button>

@@ -161,6 +161,44 @@ test("a card is taken away and put back", async ({ page }) => {
   await expect(card(page, "loops")).toBeVisible();
 });
 
+test("said plainly, it's done here and undone, with no agent", async ({ page }) => {
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ put: { id: "sums", shows: "model", name: "What it takes", model: { months: 12, inputs: [{ id: "shops", name: "Shops asked", value: 20, min: 5, max: 60 }, { id: "price", name: "Price of a box", value: 42, min: 25, max: 70, unit: "$" }], outputs: [{ id: "in", name: "Comes in", is: "shops * price", unit: "$" }] } } }] } });
+  await open(page);
+  const price = page.getByRole("textbox", { name: "Price of a box value" });
+  await input(page).fill("what if we charged 60");
+  await expect(page.getByRole("option").first()).toHaveText("Price of a box: $42 to $60");
+  await page.keyboard.press("Enter");
+  await expect(price).toHaveValue("$60");
+  await expect(card(page, "sums")).toBeInViewport();
+  // The slider still has the keyboard after a drag, and undo still undoes.
+  const slider = page.getByRole("slider", { name: "Shops asked" });
+  await slider.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(600);
+  const b = await slider.boundingBox();
+  if (!b) throw new Error("no slider");
+  await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.8, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const shops = page.getByRole("textbox", { name: "Shops asked value" });
+  await expect(shops).not.toHaveValue("20");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(shops).toHaveValue("20");
+  await expect(price).toHaveValue("$60");
+  await card(page, "sums").getByRole("button", { name: "Keep" }).click();
+  await expect(card(page, "sums").getByRole("button", { name: "Keep" })).toHaveCount(0);
+  await expect(price).toHaveValue("$60");
+
+  await input(page).fill("delete what it takes");
+  await page.keyboard.press("Enter");
+  await expect(card(page, "sums")).toHaveCount(0);
+  await input(page).fill("undo that");
+  await page.keyboard.press("Enter");
+  await expect(card(page, "sums")).toBeVisible();
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "sums" }] } });
+});
+
 test("an agent builds while a person watches", async ({ page }) => {
   await open(page);
   const [r] = await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ put: { id: "pricing", shows: "document", name: "Pricing, three ways", text: "# Pricing\n\nPer box, per month, or per shop." }, after: null }] } });

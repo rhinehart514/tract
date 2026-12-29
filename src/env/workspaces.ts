@@ -364,7 +364,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     input: Simulate,
     where: "a model, an idea, or anything with what to find out",
     needs: (i) => (i.how ? "yes" : "nothing"),
-    then: "Thousands of versions of it are worked out here, on this computer. Nothing is spent.",
+    then: "Thousands of versions are worked out here at once. Said in words, an agent builds the numbers, inside the day's budget.",
     undo: "Nothing to undo: trying numbers changes nothing.",
     shows: (i, _by, _packs, _space, on) => ((x) => ["Simulate", x.how ?? "", pointed([on]), goesInto(x.into)].filter(Boolean).join("\n\n"))(Simulate.parse(i)),
     async run(i, d) {
@@ -393,6 +393,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       const x = Transform.parse(i);
       if (x.how) return handOff(d, { verb: "transform", words: `Turn it into a ${x.to} surface. ${x.how}`, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
       const here = await surfaceOn(d);
+      if (!here && partsOfAddress(d.on ?? "").kind === "workspace") throw new GtmError("Say which thing in it, in `on`.", 400, "invalid");
       const things = here ? { ...(here.s.at ? { at: here.s.at } : {}), ...(here.s.look ? { look: here.s.look } : {}) } : d.on ? { at: [d.on] } : {};
       const name = here?.s.name ?? "From this";
       if (here && x.to === "document" && here.s.shows === "compare") return `Here: ${await add(d, x.into, { shows: "document", name, text: tableText(here.s) }, here.s.id)}.`;

@@ -31,6 +31,11 @@ one of them meant leaving the others. An agent could file into it and couldn't a
     Connecting one is a signed yes over exactly what it may do and where. Reading with it needs nothing more; doing
     anything else with it waits for a yes each time, unless a person allowed it ahead.
 11. **Every business has a workspace before anyone makes one.** The home and the map stay, as places in it.
+12. **What's said plainly is done, not handed over.** "What if we charged 60", "delete the plan", "stop the note": the
+    input does these itself, at once, with Undo (`web/src/work/here.ts`). An agent gets what takes judgement.
+13. **A page an agent wrote reads no more than its writer can.** It runs in front of a person who may see more, and it
+    keeps things where the writer reads them, so whoever sets its page or its reads must be able to read all of it.
+    A yes given ahead ends when what it was for is connected again. A plan names everything an agent is pointed at.
 
 ## Limits
 

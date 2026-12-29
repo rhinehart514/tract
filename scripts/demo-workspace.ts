@@ -55,7 +55,7 @@ export const fillWorkspace = async (want: Want, look: (at: string, kind: string)
   await want(person, B, "workspace", {
     name: "Five thousand a month", id: "five-thousand-a-month", goal: "Get to $5,000 a month without working Sundays",
     surfaces: [
-      { id: "takes", shows: "model", name: "What it takes", says: "Office birthdays, month by month", w: 12, h: 6, model: {
+      { id: "takes", shows: "model", name: "What it takes", says: "Office birthdays, month by month", w: 12, model: {
         months: 12,
         inputs: [
           { id: "offices", name: "Offices asked a month", value: 20, min: 5, max: 60 },

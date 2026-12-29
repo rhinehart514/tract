@@ -113,19 +113,22 @@ function Playing({ model, r, at, picked, onPick, change, width, height }: Surfac
         {trying && (
           <>
             <span className="text-xs text-muted-foreground tabular-nums">saved {amount(was, unit)}</span>
-            <span className="ml-auto flex gap-1">
+            <span className="ml-auto flex flex-wrap justify-end gap-1">
               <Button size="sm" variant="ghost" className="text-xs pointer-coarse:min-h-11" onClick={() => settle({})}>
                 <RotateCcw /> Back
               </Button>
               <Button
                 size="sm"
-                variant="secondary"
+                variant="ghost"
                 className="text-xs pointer-coarse:min-h-11"
                 onClick={() => {
                   const id = newId("v", cases.map((c) => c.id));
                   change({ model: { cases: [{ id: TRY, gone: true }, { id, name: `Version ${id.slice(1)}`, set }] } });
                 }}
               >
+                Save as a version
+              </Button>
+              <Button size="sm" variant="secondary" className="text-xs pointer-coarse:min-h-11" onClick={() => change({ model: { inputs: Object.entries(set).map(([id, value]) => ({ id, value })), cases: [{ id: TRY, gone: true }] } })}>
                 Keep
               </Button>
             </span>
@@ -425,7 +428,7 @@ const Row = memo(function Row({ x, value, saved, picked, onSlide, onSettle, onPi
         onPointerCancel={() => onSettle()}
         onKeyUp={() => onSettle()}
         onBlur={() => onSettle()}
-        onKeyDown={(e) => e.key !== "Escape" && e.key !== "Tab" && e.stopPropagation()}
+        onKeyDown={(e) => !e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.key !== "Tab" && e.stopPropagation()}
         className="block h-5 w-full cursor-ew-resize appearance-none bg-transparent outline-none pointer-coarse:h-11 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground [&::-moz-range-track]:h-0.5 [&::-moz-range-track]:bg-border [&::-webkit-slider-runnable-track]:h-0.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-border [&::-webkit-slider-thumb]:-mt-1.5 [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground [&::-webkit-slider-thumb]:ring-2 [&::-webkit-slider-thumb]:ring-background focus-visible:[&::-webkit-slider-thumb]:ring-selection pointer-coarse:[&::-webkit-slider-thumb]:-mt-2.5 pointer-coarse:[&::-webkit-slider-thumb]:size-5.5"
       />
       <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground tabular-nums">
