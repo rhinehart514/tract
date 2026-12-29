@@ -42,7 +42,7 @@ export const LookIn = z.strictObject({
 const base = { id: z.string().min(1).max(200), space: z.string().min(1).max(100) };
 const Says = z.string().trim().min(1).max(2000);
 const Happening = z.strictObject({
-  sort: z.string().regex(SORT, "one lowercase word like cancelled, or a pack's id and a slash"),
+  sort: z.string().regex(SORT, "one lowercase word like cancelled, or a pack's id and a slash").describe("What sort of thing happened: asked, complained, cancelled. Not money, a visit or a reply: those are results, so want the act `result`"),
   says: z.string().trim().min(1).max(8000),
   key: z.string().min(1).max(200).optional(),
   url: z.url({ protocol: /^https?$/ }).optional(),
@@ -65,7 +65,7 @@ export const StatementIn = z.discriminatedUnion("is", [
     words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), about: At.optional() }).optional(),
     event: Happening.optional(),
   }),
-  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional(), spent: z.number().min(0).max(1_000_000).optional() }),
+  z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional().describe("Only with `for`"), spent: z.number().min(0).max(1_000_000).optional().describe("Only with `for`. Otherwise put what it cost in `says`") }),
   z.strictObject({ ...base, is: z.literal("think"), says: Says, about: At, because: z.array(At).max(20).optional() }),
   z.strictObject({ ...base, is: z.literal("want"), act: z.string().min(1).max(160), on: At.optional(), input: z.record(z.string(), z.unknown()).optional(), why: z.string().trim().max(1000).optional(), for: At.optional(), spends: z.number().positive().max(1_000_000).optional(), read: z.string().max(80).optional() }),
   z.strictObject({ ...base, is: z.literal("answer"), to: At, yes: z.boolean(), digest: z.string().max(200), words: z.string().trim().max(1000).optional(), signed: z.string().max(400) }),
@@ -532,7 +532,12 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       // What's asked for in "~": what has no product of its own yet, or is about all of them.
       const forPack = s.space === "~";
       if (forPack && s.is !== "want" && s.is !== "answer" && s.is !== "unsay") throw new No("invalid", "Only something for every business is asked for in ~.");
-      if (!allows(from.speaks, s.space)) throw new No(allows(from.reads, s.space) ? "not_allowed" : "not_found", allows(from.reads, s.space) ? `You can read ${s.space}, not speak in it.` : `There's no ${s.space} here.`);
+      if (!allows(from.speaks, s.space)) {
+        // A made-up name is told apart from a real one only to whoever may see which are real.
+        const real = forPack || (await products(from)).some((p) => p.id === s.space);
+        const mine = from.speaks?.length ? ` \`space\` is a product's id, and yours is ${[...new Set(from.speaks)].join(" or ")}.` : "";
+        throw real ? new No("not_allowed", `You can read ${s.space}, not speak in it.${mine}`) : new No("not_found", `There's no product called ${s.space.slice(0, 100)} here.${mine}`);
+      }
       if (!forPack) await inSpace(from, s.space);
       // Sent again: it was already taken, whatever has happened to what it was about since.
       const before = await said.had(from, s);
@@ -561,7 +566,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (s.event) {
             const e = s.event;
             // Money, numbers and finds come with their own proof, so an event can't claim to be one.
-            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? 'File it as a result: ask for "result".' : isClock(e.sort) ? "The clock starts those by itself." : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
+            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? `File it as a result: {"is": "want", "act": "result", "input": {"kind": "${e.sort}", "ref": "<the copy or person it came from>", "value": <the amount or how many>, "on": "<the day>", "source": "<the tool that shows it>"}}, with "currency" for money.` : isClock(e.sort) ? "The clock starts those by itself." : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
             pageIn(s.space, e.about);
             if (e.day !== undefined && e.day > today()) throw new No("invalid", `${e.day} hasn't happened yet.`);
             if ([e.says, e.who, e.key, ...Object.values(e.facts ?? {})].some((v) => typeof v === "string" && EMAIL.test(v))) throw new No("invalid", "Leave email addresses out. Use the source's own id for them.");
@@ -571,7 +576,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (s.day > today()) throw new No("invalid", `${s.day} hasn't happened yet. Say it once it's done.`);
           for (const a of s.about ?? []) pageIn(s.space, a);
           if (s.for === undefined) {
-            if (s.failed || s.spent !== undefined) throw new No("invalid", "`failed` and `spent` are about something asked for: give its address in `for`.");
+            if (s.failed || s.spent !== undefined) throw new No("invalid", "`failed` and `spent` go with `for`, the address of something asked for that you carried out. For anything else leave them out and put it in `says`: \"Spent $40 on an ad.\"");
             break;
           }
           pageIn(s.space, s.for);

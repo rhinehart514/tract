@@ -60,6 +60,9 @@ export const packActWords = (packs: GrantedPack[], act: string): string => {
   return act;
 };
 
+// An address is a person's, and goes no further than whoever may see people where it was said. What was
+// learned about them can.
+export const noAddresses = (s: string): string => s.replace(/[^\s@<>()"“”,;:]+@[^\s@<>()"“”,;:]+\.[\p{L}\d-]{2,}/gu, "(an email address)");
 export const saidAt = (space: string, seq: number): string => addressOf(space, "said", String(seq));
 // The number in what was said's address, written the one way it's given out.
 export const seqOf = (id: string): number | null => (/^[1-9]\d{0,14}$/.test(id) ? Number(id) : null);

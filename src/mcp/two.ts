@@ -21,9 +21,10 @@ import { peopleGroups, peopleScope } from "./scope.ts";
 
 const HOW = `Tract holds what a product is, what was done to it, and what came of it. Two tools.
 
+To pick up where things were, look at your product with kind "stands": what's sold, what waits, the rules, money, people, and what was lately said and done, all in full in one answer. Open single things only for what it leaves out.
 look reads a place. Leave \`at\` out for everything, "acme" for a product, or any address in square brackets from an earlier answer. \`kind\` lists all of one kind (waiting, signal, flow, wake, break, change, page, work, version, fact, copy, said); text, where and order narrow it. Look before you start, and before repeating something: it says whether past work did anything. Those answers are worked out from the numbers, and nobody can write one.
 
-say adds statements, each with an id you make up (the same id again is never kept twice):
+say adds statements, each with an id you make up (the same id again is never kept twice). Leave \`space\` out for your own product:
 - did: something finished that git doesn't show (a post, a price), with the day and the pages it was about.
 - saw: numbers you read somewhere, by day, or someone's exact words with their url.
 - think: your view about one address. Shown as yours, never as fact.
@@ -118,16 +119,26 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   const answer = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], ...(isError ? { isError } : {}) });
   // Both servers that have the two verbs also say when there's work to take (events.ts).
   registerEvents(server, gtm, from);
+  // Listing one kind of a product, the product itself is told in a line. One thing looked at is told whole.
   server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
     try {
-      return answer(tell(await env.look(q, await from()), { length: q.brief ? "line" : "full", addresses: true }));
+      return answer(tell(await env.look(q, await from()), { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
     } catch (e) {
       return answer((e as Error).message, true);
     }
   });
   // `answer` is left out of what it says it takes: only a person's key can sign one.
-  const Sayable = z.discriminatedUnion("is", StatementIn.options.filter((x) => x.shape.is.value !== "answer") as [(typeof StatementIn.options)[0], ...typeof StatementIn.options]);
-  server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(Sayable).min(1).max(100) }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say }) => {
+  // `space` can be left out: agents that had to give one made names up for it.
+  const Space = StatementIn.options[0].shape.space.optional().describe("The product's id. Leave it out for your own. \"~\" for what's for every product.");
+  const Sayable = z.discriminatedUnion("is", StatementIn.options.filter((x) => x.shape.is.value !== "answer").map((x) => x.extend({ space: Space })) as unknown as [(typeof StatementIn.options)[0], ...typeof StatementIn.options]);
+  // Left out, it's the product of what it's about, else this connection's own.
+  const placed = async (s: z.infer<typeof Sayable>): Promise<z.infer<typeof Sayable>> => {
+    if ((s.space as string | undefined) !== undefined) return s;
+    const about = s.is === "think" ? s.about : s.is === "want" ? s.on : s.is === "unsay" ? s.of : s.is === "did" ? s.for : undefined;
+    return { ...s, space: (about ? partsOfAddress(about).space : "") || space?.[0] || ((await scope.bound()) ?? "") };
+  };
+  server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(Sayable).min(1).max(100) }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say: given }) => {
+    const say = await Promise.all(given.map(placed));
     if (!say.every((s) => heldTo(says, s, wake, draw, made))) return answer(`Refused, all of it: this run can only ask for ${says?.split(",").join(", ")}, each as a want${wake ? `, and hand back or let go of ${wake} alone` : ""}${draw ? `, on ${draw}` : ""}.`, true);
     const me = await from();
     // Only the statements about its own wake are Tract's, and only for the run the wake was taken for.
