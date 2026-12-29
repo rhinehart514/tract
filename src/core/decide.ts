@@ -1,5 +1,5 @@
 // What to decide first, across every product: one ranked list. Pure, so the portfolio home, a
-// product's Inbox, the phone deck, `tract status` and get_portfolio all read the same order and the
+// product's Inbox, the phone deck, `tract status` all read the same order and the
 // same count.
 //
 // A decision ranks by two things:

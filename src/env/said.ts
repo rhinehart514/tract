@@ -83,11 +83,14 @@ const hashOf = (token: string) => createHash("sha256").update(token).digest("hex
 export const createSaid = (db: Sql) => {
   const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
   // Everything said in a space, newest first, less what was taken back and the taking back itself.
-  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number } = {}): Promise<Kept[]> =>
+  // (`at_ref <> ''` below is what lets the partial index be used.)
+  // `numbers`: of what was seen, only what carries numbers. `open`: only wants nobody has answered.
+  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number; numbers?: boolean; open?: boolean } = {}): Promise<Kept[]> =>
     (
       await db.all(
         `select * from env_statements e where space = ? and is_a in (select json_array_elements_text(?::json)) and seq < ?
-           and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
+           and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
+           ${o.numbers ? `and (is_a <> 'saw' or body like '%"numbers":[%')` : ""}${o.open ? " and not exists (select 1 from env_settled s where s.want = e.seq)" : ""}
          order by seq desc limit ?`,
         space,
         JSON.stringify(o.is ?? ["saw", "did", "think", "want", "answer"]),
@@ -143,6 +146,21 @@ export const createSaid = (db: Sql) => {
       return was ? num(was.seq) : null;
     },
     list,
+    // Wants of these acts only, newest first, less what was taken back: a month of asks is never read whole.
+    async wants(space: string, acts: string[], items?: number[]): Promise<Kept[]> {
+      return (
+        await db.all(
+          `select * from env_statements e where space = ? and is_a = 'want' and (body::json->>'act') in (select json_array_elements_text(?::json))
+             and (?::text is null or (body::json->'input'->>'item') in (select json_array_elements_text(?::json)))
+             and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
+           order by seq desc`,
+          space,
+          JSON.stringify(acts),
+          items ? "y" : null,
+          JSON.stringify((items ?? []).map(String)),
+        )
+      ).map(toKept);
+    },
     async one(space: string, seq: number): Promise<Kept | null> {
       const r = await db.one("select * from env_statements where space = ? and seq = ?", space, seq);
       return r ? toKept(r) : null;
@@ -153,7 +171,7 @@ export const createSaid = (db: Sql) => {
       return (await list(p.space)).filter((k) => refOf(k.s) === at || (k.s.is === "want" && k.s.for !== undefined && plainAddress(k.s.for) === at)).reverse();
     },
     async unsaid(at: string): Promise<boolean> {
-      return (await db.one("select 1 as one from env_statements where is_a = 'unsay' and at_ref = ?", at)) !== undefined;
+      return (await db.one("select 1 as one from env_statements where is_a = 'unsay' and at_ref <> '' and at_ref = ?", at)) !== undefined;
     },
 
     // ---- what became of a want
@@ -171,14 +189,14 @@ export const createSaid = (db: Sql) => {
     },
     // What was thought in any space, newest first, less what was taken back.
     async thoughts(limit = 1000): Promise<Kept[]> {
-      return (await db.all("select * from env_statements e where is_a = 'think' and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq) order by seq desc limit ?", limit)).map(toKept);
+      return (await db.all("select * from env_statements e where is_a = 'think' and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq) order by seq desc limit ?", limit)).map(toKept);
     },
     packs,
 
     // What the record judges with: changes anyone said they made, and numbers from a pack a person
     // trusted, filed by the one who asked for it. Worked out on read, so taking either back is enough.
     async forRecord(product: string, site: string | null): Promise<{ mark: string; read: string; changes: Change[]; readings: Reading[] }> {
-      const [m, granted, said] = await Promise.all([db.one("select (select coalesce(max(seq), 0) from env_statements) as s, (select max(at) from env_settled) as t"), packs(), list(product, { is: ["did", "saw"] })]);
+      const [m, granted, said] = await Promise.all([db.one("select (select coalesce(max(seq), 0) from env_statements) as s, (select max(at) from env_settled) as t"), packs(), list(product, { is: ["did", "saw"], numbers: true })]);
       const readings = new Map<string, Reading>();
       let read = "";
       for (const k of [...said].reverse()) {

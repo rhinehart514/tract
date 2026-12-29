@@ -9,6 +9,7 @@ import type { ProductSummary, StrategyRule } from "@core/types.ts";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { ConnectorsView } from "./ConnectorsView";
+import { DailyBudget } from "./DailyBudget";
 import { YouView } from "./YouView";
 
 const RULE_WORDS = (r: StrategyRule): string => {
@@ -49,6 +50,9 @@ export function SettingsView({ product: given, products, onChanged }: { product:
           <ConnectorsView key={product} product={product} productName={productName} onChanged={onChanged} />
         </section>
       )}
+      <section aria-label="Daily budget" className="border-b border-border">
+        <DailyBudget />
+      </section>
       <section aria-label="You" className="border-b border-border">
         <h2 className="px-6 pt-5 text-sm font-medium">You, across every product</h2>
         <YouView />

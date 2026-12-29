@@ -79,11 +79,11 @@ try {
   mcp.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
   await call("tools/list");
   const changed = () => lines.some((l) => l.includes("notifications/tools/list_changed"));
-  const titleNow = async () => (await call("tools/list")).result?.tools?.find((t) => t.name === "list_products")?.title ?? "";
+  const titleNow = async () => (await call("tools/list")).result?.tools?.find((t) => t.name === "get_checks")?.title ?? "";
   const tools = await edit(
     "src/mcp/server.ts",
-    'title: "List products",',
-    'title: "List products (loop-speed)",',
+    'title: "Check the GTM",',
+    'title: "Check the GTM (loop-speed)",',
     async () => changed() && (await titleNow()).includes("loop-speed"),
     async () => {
       lines = lines.filter((l) => !l.includes("list_changed"));
@@ -126,14 +126,14 @@ try {
   const page = await browser.newPage();
   await until(async () => (await fetch(`http://127.0.0.1:${web}/`).catch(() => null))?.ok === true, 60_000);
   await page.goto(`http://127.0.0.1:${web}/`);
-  await page.getByRole("heading", { name: "Portfolio", exact: true }).waitFor({ timeout: 60_000 }).catch(() => page.getByText("Portfolio").first().waitFor());
+  await page.getByRole("heading", { level: 1 }).waitFor({ timeout: 60_000 });
   await page.evaluate(() => ((window as unknown as { kept: number }).kept = 1));
   const screen = await edit(
-    "web/src/views/PortfolioHome.tsx",
-    '<h1 className="text-sm font-medium text-foreground">Portfolio</h1>',
-    '<h1 className="text-sm font-medium text-foreground">Portfolio (loop-speed)</h1>',
-    async () => (await page.getByText("Portfolio (loop-speed)").count()) > 0,
-    async () => (await page.getByText("Portfolio (loop-speed)").count()) === 0,
+    "web/src/now/Now.tsx",
+    ">What you can ask for</h2>",
+    ">What you can ask for (loop-speed)</h2>",
+    async () => (await page.getByText("What you can ask for (loop-speed)").count()) > 0,
+    async () => (await page.getByText("What you can ask for (loop-speed)").count()) === 0,
   );
   const kept = await page.evaluate(() => (window as unknown as { kept?: number }).kept === 1);
   say(`A screen: ${screen}ms from save to the page showing it, ${kept ? "without reloading the page" : "BUT the page reloaded"} (before: pnpm build, about 1.5s, then a reload by hand)`);

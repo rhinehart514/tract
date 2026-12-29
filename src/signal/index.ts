@@ -19,7 +19,9 @@ export interface LiveSignal {
   evidence: EvidenceStore;
   addSignal(input: SignalInput): Promise<{ signal: Signal; created: boolean }>;
   signal(id: number): Promise<Signal>;
-  signals(filter?: { product?: string; status?: SignalStatus }): Promise<Signal[]>;
+  // `since`: only the ones kept at or after this time (UTC, "2026-12-28 14:03:00").
+  // `newest`: that many, latest kept first, so a late one is never cut off by stronger old ones.
+  signals(filter?: { product?: string; status?: SignalStatus; since?: string; newest?: number }): Promise<Signal[]>;
   dismiss(ids: number[], reason: string): Promise<Signal[]>;
   reopen(id: number): Promise<Signal>;
   setStatus(ids: number[], status: SignalStatus): Promise<void>;
@@ -109,7 +111,11 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
         where.push("status = ?");
         args.push(f.status);
       }
-      return (await db.all(`select * from signals ${where.length ? `where ${where.join(" and ")}` : ""} order by strength desc, observed_at desc, id limit 2000`, ...args)).map(toSignal);
+      if (f.since) {
+        where.push("created_at >= ?");
+        args.push(f.since);
+      }
+      return (await db.all(`select * from signals ${where.length ? `where ${where.join(" and ")}` : ""} order by ${f.newest ? `created_at desc, id desc limit ${Math.floor(f.newest)}` : "strength desc, observed_at desc, id limit 2000"}`, ...args)).map(toSignal);
     },
     // One transaction: every signal is found first, so an unknown id writes nothing. A signal counts
     // once toward its reason however often it's dismissed, so "Dismissed 3 times" means 3 signals.

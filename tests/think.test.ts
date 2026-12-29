@@ -57,7 +57,7 @@ afterEach(async () => {
 describe("tool names", () => {
   it("are all there, and none approves, confirms, commits or sends", () => {
     const names = Object.keys(t);
-    expect(names).toEqual(expect.arrayContaining(["comment_on_board", "group_notes", "draw_line", "arrange_board", "get_openings", "show_working"]));
+    expect(names).toEqual(expect.arrayContaining(["look", "say", "arrange_board"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
   });
 });
@@ -137,109 +137,14 @@ describe("arrange_board", () => {
   });
 });
 
-describe("comment_on_board", () => {
-  it("puts a note by Claude just right of the card, as a change the person can keep or undo", async () => {
-    const home = await card("home");
-    const r = await call("comment_on_board", { text: "People keep asking whether this works with Webflow.", on: "home", act: "Say it on the homepage" });
-    const c = await card(r.comment);
-    expect(c).toMatchObject({ kind: "note", by: "claude", on: "home", act: "Say it on the homepage", label: "People keep asking whether this works with Webflow." });
-    expect(c?.at?.[0]).toBe((home?.at?.[0] ?? 0) + CARD_W + 24);
-    const last = (await gtm.truth.history("alpha"))[0];
-    expect(last?.added).toEqual([r.comment]);
-    expect(last?.settled).toBeUndefined();
-    await gtm.truth.undo("alpha", last?.at ?? "");
-    expect(await card(r.comment)).toBeUndefined();
-  });
-
-  it("with no card, lands in open space right of everything", async () => {
-    const r = await call("comment_on_board", { text: "Nothing on the board says who pays." });
-    const b = await board();
-    const right = Math.max(...b.nodes.filter((n) => n.id !== r.comment).map((n) => n.at?.[0] ?? 0));
-    expect((await card(r.comment))?.at?.[0]).toBeGreaterThan(right + CARD_W);
-    expect((await card(r.comment))?.on).toBeUndefined();
-  });
-
-  it("refuses a card that isn't there", async () => {
-    await expect(call("comment_on_board", { text: "Hm.", on: "nope" })).rejects.toThrow(/No card "nope"/);
-  });
-
+describe("a card put beside another", () => {
   it("never lands on top of another comment", () => {
     const a: Architecture = { nodes: [{ id: "x", kind: "value", label: "X", status: "idea", at: [0, 0] }, { id: "c", kind: "note", label: "C", status: "idea", at: [CARD_W + 24, 0] }], edges: [] };
     expect(besideCard(a, "x")[1]).toBeGreaterThan(0);
   });
 });
 
-describe("group_notes", () => {
-  it("adds one idea below the notes, with a backs line from each", async () => {
-    await addNotes(["n1", "Agencies hate client logins"], ["n2", "Owners want to approve by email"], ["n3", "Unrelated"]);
-    const r = await call("group_notes", { notes: ["n1", "n2"], idea: "Approve without an account", why: "Both are about owners never signing up." });
-    const idea = await card(r.idea);
-    expect(idea).toMatchObject({ kind: "value", status: "idea", by: "claude", label: "Approve without an account", notes: "Both are about owners never signing up." });
-    expect(idea?.at?.[1]).toBeGreaterThan(0);
-    const b = await board();
-    expect(b.edges.filter((e) => e.to === r.idea)).toEqual([
-      { from: "n1", to: r.idea, label: "backs" },
-      { from: "n2", to: r.idea, label: "backs" },
-    ]);
-    // The notes are the person's and stay theirs.
-    expect((await card("n1"))?.by).toBe("you");
-  });
-
-  it("only groups notes that exist", async () => {
-    await addNotes(["n1", "One"]);
-    await expect(call("group_notes", { notes: ["n1", "home"], idea: "X", why: "Y" })).rejects.toThrow(/not a note/);
-    await expect(call("group_notes", { notes: ["n1", "gone"], idea: "X", why: "Y" })).rejects.toThrow(/No card "gone"/);
-  });
-});
-
-describe("draw_line", () => {
-  it("draws a line with its kind and words, rewrites it, and undo takes it back", async () => {
-    const r = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "opening", says: "They asked; it already does this." });
-    expect(r.drawn).toBe(true);
-    const line = () => board().then((b) => b.edges.filter((e) => (e.from === "agency-owners" && e.to === "website-check") || (e.from === "website-check" && e.to === "agency-owners")));
-    const before = await line();
-    expect(before.some((e) => e.label === "opening" && e.says === "They asked; it already does this.") || r.reversed).toBeTruthy();
-    const r2 = await call("draw_line", { from: "agency-owners", to: "website-check", kind: "conflicts", says: "The page says otherwise." });
-    // The line it took the place of is named, so nothing is overwritten silently.
-    expect(r2.replaced).toEqual({ kind: "opening", says: "They asked; it already does this." });
-    expect((await line()).filter((e) => e.label === "conflicts")).toHaveLength(1);
-    expect((await line()).some((e) => e.label === "opening")).toBe(false);
-    const changes = await gtm.truth.history("alpha");
-    expect(changes[0]?.lines?.length).toBe(1);
-    await gtm.truth.undo("alpha", changes.at(-1)?.at ?? "");
-    expect((await line()).some((e) => e.label === "opening" || e.label === "conflicts")).toBe(false);
-  });
-
-  it("goes the other way round when the person already linked the two, and says so when both ways are taken", async () => {
-    const base = await board();
-    const next = structuredClone(base);
-    next.edges = next.edges.filter((e) => !((e.from === "home" && e.to === "guides") || (e.from === "guides" && e.to === "home")));
-    next.edges.push({ from: "home", to: "guides", label: "finds" });
-    await gtm.truth.saveProduction("alpha", next, base);
-    const r = await call("draw_line", { from: "home", to: "guides", kind: "conflicts", says: "Two promises." });
-    // Named by what the link says, not by who drew it: edges don't record that.
-    expect(r.reversed).toMatch(/“finds” link already runs from home to guides/);
-    expect(r.reversed).not.toMatch(/person/);
-    const b = await board();
-    expect(b.edges.find((e) => e.from === "home" && e.to === "guides")).toEqual({ from: "home", to: "guides", label: "finds" });
-    expect(b.edges.find((e) => e.from === "guides" && e.to === "home")).toEqual({ from: "guides", to: "home", label: "conflicts", says: "Two promises." });
-    // Claude's own line is rewritten where it is.
-    expect((await call("draw_line", { from: "home", to: "guides", kind: "opening" })).replaced).toEqual({ kind: "conflicts", says: "Two promises." });
-    expect((await board()).edges.find((e) => e.from === "guides" && e.to === "home")?.label).toBe("opening");
-
-    const base2 = await board();
-    const both = structuredClone(base2);
-    both.edges = both.edges.map((e) => (e.from === "guides" && e.to === "home" ? { from: "guides", to: "home", label: "tries" } : e));
-    await gtm.truth.saveProduction("alpha", both);
-    await expect(call("draw_line", { from: "home", to: "guides", kind: "conflicts" })).rejects.toThrow(/both ways/);
-  });
-
-  it("refuses a card that isn't there", async () => {
-    await expect(call("draw_line", { from: "home", to: "nope", kind: "backs" })).rejects.toThrow(/No card "nope"/);
-  });
-});
-
-describe("get_openings", () => {
+describe("what a session starts with", () => {
   it("brings unsaid facts, recent asks, unanswered notes and the last two weeks of work", async () => {
     git("init", "-q");
     git("-c", "user.email=t@t.t", "-c", "user.name=t", "add", ".");
@@ -247,13 +152,16 @@ describe("get_openings", () => {
     const s = await gtm.signal.addSignal({ product: "alpha", kind: "person", title: "Asked on HN", evidence: "Does it work without giving the agent our client passwords?", whyNow: "", sourceName: "hn", sourceUrl: "https://news.ycombinator.com/item?id=1", strength: 60, themes: [] });
     await gtm.signal.addSignal({ product: "alpha", kind: "market", title: "A rival raised", evidence: "", whyNow: "", sourceName: "web", strength: 40, themes: [] });
     await addNotes(["n1", "Owners hate logins"], ["n2", "Answered already"]);
-    await call("comment_on_board", { text: "Yes, and the facts back it.", on: "n2" });
+    const base = await board();
+    const answered: Architecture = structuredClone(base);
+    answered.nodes.push({ id: "r1", kind: "note", label: "Yes, and the facts back it.", status: "idea", by: "claude", on: "n2" });
+    await gtm.truth.applyByAgent("alpha", answered, "claude", "An answer");
 
-    const o = await call("get_openings", {});
+    const o = await gtm.openings("alpha");
     const facts = (await gtm.truth.offer("alpha")).claims.filter((c) => c.status === "verified");
     expect(o.unsaid.length).toBeLessThanOrEqual(facts.length);
     for (const f of o.unsaid) expect(facts.map((c) => c.id)).toContain(f.id);
-    expect(o.asks).toEqual([expect.objectContaining({ id: s.signal.id, quote: "Does it work without giving the agent our client passwords?", source: "hn", url: "https://news.ycombinator.com/item?id=1", cards: [], untrusted: true })]);
+    expect(o.asks).toEqual([expect.objectContaining({ id: s.signal.id, quote: "Does it work without giving the agent our client passwords?", source: "hn", url: "https://news.ycombinator.com/item?id=1", cards: [] })]);
     expect(o.loose).toEqual([{ id: "n1", label: "Owners hate logins" }]);
     expect(o.work).toEqual([expect.objectContaining({ subject: "Team invites", files: expect.arrayContaining(["strelva.tract"]) })]);
   });
@@ -268,24 +176,6 @@ describe("get_openings", () => {
   it("leaves a note that backs an idea out of the loose ones", () => {
     const a: Architecture = { nodes: [{ id: "n", kind: "note", label: "N", status: "idea" }, { id: "i", kind: "value", label: "I", status: "idea" }], edges: [{ from: "n", to: "i", label: "backs" }] };
     expect(looseNotes(a)).toEqual([]);
-  });
-});
-
-describe("show_working", () => {
-  it("on a request: its progress and the cards it's on", async () => {
-    const r = await gtm.requests.file("alpha", ["home"], "Look at the homepage");
-    await call("show_working", { on: ["home", "guides"], doing: "Checking the hero against the facts", request_id: r.id });
-    expect(await gtm.requests.get(r.id)).toMatchObject({ progress: "Checking the hero against the facts", on: ["home", "guides"], status: "open" });
-  });
-
-  it("without one: a short-lived line the board reads", async () => {
-    await call("show_working", { on: ["home"], doing: "Reading what buyers asked" });
-    expect((await gtm.workspace("alpha")).presence).toEqual([expect.objectContaining({ who: "Claude Code", on: ["home"], doing: "Reading what buyers asked" })]);
-    expect(await gtm.requests.presence("alpha", -1000)).toEqual([]);
-  });
-
-  it("refuses cards that aren't there", async () => {
-    await expect(call("show_working", { on: ["nope"], doing: "x" })).rejects.toThrow(/No card/);
   });
 });
 
@@ -312,7 +202,7 @@ describe("tract context", () => {
     expect(text).toContain("- Claude on Homepage: Note 1 [Park it]");
     expect(text).toContain("True, not said anywhere yet");
     expect(lines.length).toBeLessThanOrEqual(40);
-    expect(lines.at(-1)).toMatch(/get_openings/);
+    expect(lines.at(-1)).toMatch(/look first/);
   });
 
   it("leaves out what the file doesn't say yet", () => {

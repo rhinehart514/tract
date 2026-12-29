@@ -7,6 +7,7 @@
 // same agent within a while of each other fall into the same run when nobody named one. A run is
 // judged, kept or undone as one.
 
+import { oneLine } from "../protocol/words.ts";
 import type { ActivityEntry, ActivityKind, AgentRun, OpenRun, Architecture, ArchNode, BoardChange, Checkpoint, Snapshot } from "../core/types.ts";
 import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts";
 import { unquote } from "../core/claimtext.ts";
@@ -108,8 +109,10 @@ const touched = (d: BoardDiff): string[] => [...new Set([...d.added, ...d.change
 
 // Who an MCP client is, by the name it gives when it connects.
 export const agentName = (client: string | undefined): string => {
-  const c = (client ?? "").toLowerCase();
-  if (!c) return "An agent";
+  const given = oneLine(client ?? "").slice(0, 60);
+  const c = given.toLowerCase();
+  // A client names itself, and what "You" said counts as the person's own word.
+  if (!c || ["you", "tract"].includes(c.replace(/[^\p{L}]/gu, ""))) return "An agent";
   if (c.includes("claude")) return "Claude Code";
   if (c.includes("codex")) return "Codex";
   if (c.includes("cursor")) return "Cursor";
@@ -117,7 +120,7 @@ export const agentName = (client: string | undefined): string => {
   if (c.includes("windsurf") || c.includes("codeium")) return "Windsurf";
   if (c.includes("zed")) return "Zed";
   if (c.includes("gemini")) return "Gemini";
-  return client ?? "An agent";
+  return given;
 };
 
 export interface Activity {
@@ -341,7 +344,10 @@ export const createActivity = (db: Sql): Activity => {
       }),
     async checkpoint(product, idOrName) {
       const r = typeof idOrName === "number" ? await db.one("select * from checkpoints where product = ? and id = ?", product, idOrName) : await db.one("select * from checkpoints where product = ? and lower(name) = lower(?) order by id desc limit 1", product, idOrName);
-      if (!r) throw new Error(`No checkpoint ${typeof idOrName === "number" ? `#${idOrName}` : `“${idOrName}”`}. list_checkpoints says which there are.`);
+      if (!r) {
+        const names = (await db.all("select name from checkpoints where product = ? order by id desc limit 10", product)).map((x) => `“${str(x.name)}”`);
+        throw new Error(`No checkpoint ${typeof idOrName === "number" ? `#${idOrName}` : `“${idOrName}”`}. ${names.length ? `There are: ${names.join(", ")}.` : "None has been saved."}`);
+      }
       return checkpointOf(r);
     },
     settings: async (product, prefix) => new Map((await db.all("select key, value from product_settings where product = ? and key like ?", product, `${prefix}%`)).map((r) => [str(r.key), str(r.value)])),

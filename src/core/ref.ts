@@ -19,6 +19,14 @@ export const isWebUrl = (s: string): boolean => {
     return false;
   }
 };
+// The link as it may be shown and opened: http or https, nobody's name before the host, and written out
+// when what was typed isn't what would be opened (a look-alike letter, a line break).
+export const webLink = (s: string): string | null => {
+  if (!isWebUrl(s)) return null;
+  const u = new URL(s);
+  if (u.username || u.password) return null;
+  return u.href === s || u.href === `${s}/` ? s : u.href;
+};
 
 const STRIPE_LINK = /^(?:buy|checkout)\.stripe\.com$/i;
 export const isPaymentLink = (u: URL): boolean => STRIPE_LINK.test(u.hostname);

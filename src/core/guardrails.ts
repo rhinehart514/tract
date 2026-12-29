@@ -66,8 +66,8 @@ export const personOnly = (cmd: string, args: string[]): PersonOnly | null => {
   if (cmd === "subjects" && words[0] === "merge") return { what: "Merging two subjects" };
   // These start a paid agent run.
   if ((cmd === "change" || cmd === "changes") && args.includes("--start")) return { what: "Starting a change an agent proposed" };
-  if (cmd === "change" && words.length) return { what: "Starting a paid run to change the product", instead: "You can propose the change with propose_code_change (the tract MCP); it waits for them." };
-  if (cmd === "build" && words.length) return { what: "Starting a paid run to build what people asked for", instead: "You can propose it with propose_code_change and its theme (the tract MCP); it waits for them." };
+  if (cmd === "change" && words.length) return { what: "Starting a paid run to change the product", instead: "You can ask for it with say (want the act code) on the tract MCP; it waits for them." };
+  if (cmd === "build" && words.length) return { what: "Starting a paid run to build what people asked for", instead: "You can ask for it with say (want the act build-ask and its theme) on the tract MCP; it waits for them." };
   return null;
 };
 

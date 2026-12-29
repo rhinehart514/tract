@@ -5,15 +5,17 @@ Reality outside the repo: what agents and people record, and competitor pages.
 ## Language
 
 **Signal**:
-Something observed that matters to a product, with evidence. Shown as a "find".
+Something observed that matters to a product, with evidence. Shown as a "find". The store's `signals` rows.
 _Avoid_: lead, prospect
+
+The protocol's `signal` kind (docs/adr/0042) is wider: anything that happened that should change what's done next (a find, a result, a break, or an event a program filed), read over all of them by `src/env/signals.ts`. Flows start from that one.
 
 **Entity**:
 Who or what a signal is about: a person, a company, a surface such as a directory, or a query. Shared by every product. A rival or partner subject in a product's file matches a company entity by domain; the match is read each time, never copied into the file.
 _Avoid_: contact, lead
 
 **Connector**:
-A tool the person already connected to Claude (Vercel, Gmail, Stripe…). Put on a product's board, it lets agents read it, never change it. Shown as a "tool".
+A tool the person already connected to Claude (Vercel, Gmail, Stripe…). Turned on for a product in Settings, it lets agents read it, never change it. Shown as a "tool".
 _Avoid_: integration, source
 
 **Reading**:

@@ -34,7 +34,3 @@ export function MenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
     />
   );
 }
-
-export function MenuSeparator() {
-  return <MenuPrimitive.Separator className="my-1 h-px bg-border" />;
-}

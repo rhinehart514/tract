@@ -24,9 +24,6 @@ export const problems = (a: Architecture): string[] => {
 
 const edgeKey = (e: ArchEdge): string => `${e.from}->${e.to}`;
 
-// People, needs and promises have no status of their own; only what you build and who could send them do.
-export const hasStatus = (k: NodeKind): boolean => k === "surface" || k === "conversion" || k === "loop" || k === "partner";
-
 // The four lanes, left to right: who, where, proof, pay; sticky notes to the right of them.
 // Rows stack within a lane. Only where a card starts; after that it goes wherever it's put.
 export const COLUMN: Record<NodeKind, number> = { audience: 0, intent: 0, competitor: 0, surface: 1, partner: 1, value: 2, conversion: 3, loop: 3, note: 4 };

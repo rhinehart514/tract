@@ -67,7 +67,7 @@ export function Sheet({
           <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 md:px-5">
             <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</Dialog.Title>
             <Dialog.Close
-              aria-label="Back to the board"
+              aria-label="Close"
               className="grid size-8 place-items-center rounded-item text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <X className="size-4" />

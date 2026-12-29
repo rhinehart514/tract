@@ -115,20 +115,16 @@ test("a yes is given from the home with nothing but a keyboard", async ({ page }
   // From the top of the page, by Tab alone, to the button; arrows move along the rows on the way.
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to what's here" })).toBeFocused();
-  const open = row.getByRole("button", { name: /^Answer/ });
-  for (let n = 0; n < 60 && !(await open.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press("Tab");
-  await expect(open).toBeFocused();
-  await page.keyboard.press("Enter");
-  // The whole of what a yes covers, and how to take it back.
+  // The whole of what a yes covers, and how to take it back, is in the row before there's a yes to press.
   await expect(row.getByText("Why: It carried most of what was lost.")).toBeVisible();
   await expect(row.getByText("To undo: Stop it any time.")).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(row.getByRole("button", { name: "Yes" })).toBeFocused();
+  const yes = row.getByRole("button", { name: "Yes" });
+  for (let n = 0; n < 60 && !(await yes.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press("Tab");
+  await expect(yes).toBeFocused();
   await page.keyboard.press("Enter");
-  // What came of it is where the question was, has the focus, and goes on from there.
-  const came = waiting(page).getByText(/^You said yes\. Saved as/);
-  await expect(came).toBeFocused();
-  await expect(waiting(page).getByText(/To undo: Stop it any time/)).toBeVisible();
+  // What came of it is where the question was, with how to take it back.
+  await expect(waiting(page).getByText(/^You said yes\. Saved as/)).toBeVisible();
+  await expect(waiting(page).getByText(/To undo: Stop it any time/).first()).toBeVisible();
   if (r.was !== "waiting") throw new Error("not waiting");
   expect((await bot.c.look({ at: r.at })).thing?.state?.id).toBe("done");
 });
@@ -417,7 +413,8 @@ test("stopping an agent is one press, since its plan is the sentence under the b
 
 test("all that waits on you is a place too, read through the protocol, with one count of it everywhere", async ({ page }) => {
   await bot.say({ is: "want", act: "work", input: { ask: "Write down who asked about the price" } });
-  const total = (await bot.c.look({ kind: "waiting" })).groups[0]?.total ?? 0;
+  // What's counted is what has a yes or no; the rest is finished whenever.
+  const total = (await bot.c.look({ kind: "waiting" })).groups[0]?.things.filter((t) => t.waits).length ?? 0;
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^Waiting on you ?${total}$`) })).toBeVisible();
   const asked: string[] = [];
@@ -431,15 +428,15 @@ test("all that waits on you is a place too, read through the protocol, with one 
   await expect(page).toHaveURL(/#\/waiting$/);
   await expect(h1(page)).toBeFocused();
   await expect(h1(page)).toContainText("Waiting on you");
-  await expect(h1(page)).toContainText(`${total} things wait on you.`);
-  await expect(page).toHaveTitle(/^Waiting on you: \d+ things wait on you/);
+  await expect(h1(page)).toContainText(`${total} need your yes.`);
+  await expect(page).toHaveTitle(/^Waiting on you: \d+ needs? your yes/);
   await expect(page.getByRole("link", { name: "Skip to what's here" })).toHaveCount(1);
   const row = waiting(page).getByRole("listitem").filter({ hasText: "Write down who asked about the price" });
   await row.getByRole("button", { name: /^Answer/ }).click();
   await row.getByRole("button", { name: "No", exact: true }).click();
   await expect(waiting(page).getByText("You said no. Said no. Nothing was done.")).toBeFocused();
   // Counted again by the server, not here.
-  await expect(h1(page)).toContainText(`${total - 1} things wait on you.`);
+  await expect(h1(page)).toContainText(`${total - 1} need your yes.`);
   // An ask from here is about nobody's product until one is picked.
   await page.getByRole("textbox", { name: /Find anything/ }).fill("find out why fewer people come back each month");
   await page.getByRole("button", { name: "Choose a product" }).click();
@@ -476,12 +473,13 @@ test("where you are is in the title and has the focus, and Back returns to the r
   await expect(page.getByRole("navigation", { name: "Where you are" }).getByRole("link", { name: /acme/i })).toBeVisible();
 });
 
-test("what waits and can't be answered here goes to where it is finished", async ({ page }) => {
+test("what waits and isn't a yes or no is finished on its own row", async ({ page }) => {
   await page.goto("/#/in/acme");
   const row = waiting(page).getByRole("listitem").filter({ hasText: "Write the prediction" });
   await row.getByRole("button", { name: /^More about/ }).click();
-  await row.getByRole("button", { name: "Finish it on the board" }).click();
-  await expect(page).toHaveURL(/#\/p\/acme/);
+  await row.getByRole("button", { name: "Write its prediction" }).click();
+  await expect(page.getByRole("textbox", { name: "What you expect" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/in\/acme/);
 });
 
 test("going into a product already seen coming is instant, and nothing jumps when the rest lands", async ({ page }) => {
@@ -566,7 +564,7 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
       await expect(h1(page)).toContainText("/prices");
       await clean("a part");
       await page.goto("/#/waiting");
-      await expect(h1(page)).toContainText("things wait on you");
+      await expect(h1(page)).toContainText("need your yes");
       await clean("what waits");
     });
   });

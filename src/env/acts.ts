@@ -15,9 +15,14 @@ import type { Address, Can, Pack, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
+import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
+import { itemOfRef } from "./flowstore.ts";
+import { FLOW_ACTS, putAwayAct } from "./flows.ts";
+import { GROWTH_ACTS } from "./growth.ts";
 import { HANDOVER_ACTS } from "./handover.ts";
 import { IDEA_ACTS } from "./ideas.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
+import { WAKE_ACTS } from "./wakes.ts";
 import { addressOf } from "../protocol/client.ts";
 
 const PackId = z.string().max(100).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "A pack's id is a domain its maker holds: citewatch.example");
@@ -46,10 +51,18 @@ export interface Doing {
   on: Address | null;
   by: Who;
   why: string;
+  // Whose it is (Speaker.key), whether that's a person signed in, and whether they may see people here.
+  key: string;
+  person: boolean;
+  people: boolean;
+  // The products they may read; null is all of them.
+  reads: string[] | null;
 }
 export interface Act {
   label: string;
   input: z.ZodType<Record<string, unknown>>;
+  // What a form asks for, when that's more than every use of it needs.
+  form?: z.ZodType<Record<string, unknown>>;
   // A sentence for the person: what a yes starts.
   then: string;
   undo: string | null;
@@ -86,7 +99,7 @@ const Branch = z
     find: z.string().trim().min(10).max(300).describe("Who to look for, in the words they'd use"),
   })
   .refine((b) => [b.buyer, b.promise, b.price].filter(Boolean).length === 1, "Change one thing, so the two compare: a buyer, a promise or a price");
-const Predict = z.strictObject({ says: z.string().trim().min(1).max(300).describe("What you expect"), pass: z.string().trim().min(1).max(200).describe("What has to happen: 3 pay"), by: Day });
+const Predict = z.strictObject({ says: z.string().trim().min(1).max(300).describe("What you expect").meta({ title: "What you expect" }), pass: z.string().trim().min(1).max(200).describe("What has to happen: 3 pay").meta({ title: "What has to happen" }), by: Day.meta({ title: "By when" }) });
 const DraftIn = z.strictObject({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/, "Use lowercase-with-dashes").describe("Its name, which rides on its links: what comes back counts by it"), kind: z.enum(ASSET_KINDS), title: z.string().trim().max(300).default(""), body: z.string().trim().min(1).max(20_000) });
 const BetIn = z
   .strictObject({
@@ -124,13 +137,15 @@ const onlyOn = (d: Doing, kind: string, what: string): string => {
   return p.id;
 };
 const versionOn = async (d: Doing) => {
-  const id = onlyOn(d, "version", "version");
+  // Also asked right on a waiting prediction or call (./coveracts.ts).
+  const id = partsOfAddress(d.on ?? "").kind === "waiting" ? await pageOn(d) : onlyOn(d, "version", "version");
   const b = (await d.gtm.branches(d.space)).find((x) => x.id === id);
   if (!b) throw new GtmError(`There's no version ${id}.`, 404, "not_found");
   return b;
 };
 const copyOn = async (d: Doing) => {
-  const id = onlyOn(d, "copy", "words");
+  const waits = (await waitingOn(d))?.ref?.asset;
+  const id = waits ?? onlyOn(d, "copy", "words");
   const a = (await d.gtm.assets.list(d.space)).find((x) => x.id === id);
   if (!a) throw new GtmError(`There are no words called ${id}.`, 404, "not_found");
   return a;
@@ -155,6 +170,14 @@ export const ACTS: Record<string, Act> = {
   ...IDEA_ACTS,
   // ---- a goal agents work on by themselves, inside limits (./handover.ts)
   ...HANDOVER_ACTS,
+  // ---- what should happen when something happens, and whose turn it is (./flows.ts, ./wakes.ts)
+  ...FLOW_ACTS,
+  // ---- loops that learn from each other (./growth.ts)
+  ...GROWTH_ACTS,
+  "put-away": putAwayAct(IDEA_ACTS["put-away"] as Act),
+  ...WAKE_ACTS,
+  // ---- what only the old board could do (./coveracts.ts)
+  ...COVER_ACTS,
 
   work: {
     label: "Ask an agent",
@@ -283,9 +306,9 @@ export const ACTS: Record<string, Act> = {
     input: Nothing,
     where: "a version",
     covers: ["delete pages/:page"],
-    then: "Its board, its offer and its prediction go. What came back stays on record.",
+    then: "Its cards, its offer and its prediction go. What came back stays on record.",
     undo: "The product file's git history has it.",
-    shows: () => "Drop this version: its board, its offer and its prediction.",
+    shows: () => "Drop this version: its cards, its offer and its prediction.",
     check: async (_, d) => {
       if ((await versionOn(d)).main) throw new GtmError("Main can't be dropped.", 422, "invalid");
     },
@@ -387,7 +410,7 @@ export const ACTS: Record<string, Act> = {
     shows(i) {
       const r = ResultIn.parse(i);
       const what = r.currency ? `${moneyWords(r.currency, r.value)} ${r.kind}` : kindWords(r.kind, r.value);
-      return [`${what} on ${fullDay(r.on)}, for “${r.ref}”.`, r.source_ref ? `${r.source} is said to show it, as ${r.source_ref}. Look it up there before you say yes.` : `It's said to be from ${r.source}, with nothing to look it up by.`, ...(r.person ? ["It's tied to someone in your people."] : [])].join("\n\n");
+      return [`${what} on ${fullDay(r.on)}, for ${itemOfRef(r.ref) === null ? `“${r.ref}”` : "something a flow sent"}.`, r.source_ref ? `${r.source} is said to show it, as ${r.source_ref}. Look it up there before you say yes.` : `It's said to be from ${r.source}, with nothing to look it up by.`, ...(r.person ? ["It's tied to someone in your people."] : [])].join("\n\n");
     },
     async check(i, d) {
       const r = ResultIn.parse(i);
@@ -404,6 +427,11 @@ export const ACTS: Record<string, Act> = {
         const [a, all] = await Promise.all([d.gtm.assets.list(d.space).then((x) => x.find((y) => y.id === id)), d.gtm.results(d.space)]);
         const t = all.byAsset[id];
         await d.gtm.activity.record(d.space, { page: (await d.gtm.truth.pages(d.space)).page, who: r.source, kind: "number", said: `${a?.title.trim() ? `“${a.title.trim()}”` : id}: ${(t && totalsLine(t)) || "1 result"}`, cards: a?.card ? [a.card] : [] });
+      }
+      const item = itemOfRef(r.ref);
+      if (item !== null) {
+        const who = (await d.gtm.flows.item(item))?.walker.facts.who;
+        return `Counted${typeof who === "string" && d.people ? ` for ${who}` : ""}.`;
       }
       return `Counted${id ? ` on ${addressOf(d.space, "copy", id)}` : `, though no words are called ${r.ref} yet`}.`;
     },
@@ -561,7 +589,7 @@ const schemaOf = (id: string): Record<string, unknown> | undefined => {
   const a = ACTS[id];
   if (!a) return undefined;
   let s = schemas.get(id);
-  if (!s) schemas.set(id, (s = z.toJSONSchema(a.input, { io: "input" }) as Record<string, unknown>));
+  if (!s) schemas.set(id, (s = z.toJSONSchema(a.form ?? a.input, { io: "input" }) as Record<string, unknown>));
   return s;
 };
 export const canDo = (id: string): Can => {

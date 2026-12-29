@@ -14,7 +14,9 @@ export function Field({ name, given, root, required, raw, onRaw, wrong, at }: { 
   const help = typeof s.description === "string" ? s.description : how === "lines" ? "One on each line" : how === "json" ? "As JSON" : "";
   const bad = wrong.get(at);
   if (how === "group" && typeof raw === "object") {
-    const inside = fields(s).map((f) => <Field key={f.name} name={f.name} given={f.schema} root={root} required={f.required} raw={raw[f.name] ?? ""} onRaw={(r) => onRaw({ ...raw, [f.name]: r })} wrong={wrong} at={at ? `${at}.${f.name}` : f.name} />);
+    // A pick with one thing in it isn't a choice: it was filled in by whatever offered the act, so it's
+    // sent as it is and never shown.
+    const inside = fields(s).filter((f) => !(f.required && f.schema.enum && (f.schema.enum as unknown[]).length === 1 && f.schema.default !== undefined)).map((f) => <Field key={f.name} name={f.name} given={f.schema} root={root} required={f.required} raw={raw[f.name] ?? ""} onRaw={(r) => onRaw({ ...raw, [f.name]: r })} wrong={wrong} at={at ? `${at}.${f.name}` : f.name} />);
     // The form itself is a group with no name of its own.
     if (!name) return <div className="space-y-3">{inside}</div>;
     return (

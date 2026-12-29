@@ -3,7 +3,7 @@
 // a kind needs its own case here, the thing isn't saying enough about itself; fix it there.
 // Three rules: the most important first, nothing said twice, and nothing only a colour or a mark says.
 
-import type { Can, Day, Group, Plan, Seen, Series, State, Thing, Value } from "./types.ts";
+import type { Can, Day, Group, Plan, Seen, Series, Thing, Value } from "./types.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const dayWords = (d: Day, now: Date = new Date()): string => {
@@ -18,8 +18,6 @@ const daysBetween = (a: Day, b: Day) => Math.round((at(b) - at(a)) / DAY);
 const dayOf = (now: Date): Day => new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
 export const numberWords = (n: number): string => (n !== 0 && Math.abs(n) < 0.05 ? "under 0.1" : Math.abs(n) >= 10 ? Math.round(n).toLocaleString("en-US") : String(Math.round(n * 10) / 10));
-// The word for a tone, for where there's no colour or shape: nothing for the quiet ones.
-export const TONE_WORDS: Record<State["tone"], string> = { good: "Good", bad: "Bad", wait: "Waiting", quiet: "" };
 export const HOW_WORDS = { median: "the middle day of", mean: "the average of", sum: "all of", latest: "the last of" } as const;
 
 const count = (n: number, unit = ""): string => {
@@ -31,8 +29,10 @@ export const valueWords = (v: Value, now: Date = new Date()): string => `${v.lab
 
 // Words other people wrote can carry marks that move a terminal's cursor or turn text round: shown as
 // what they are, so what's read is what's there.
-export const plainText = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]|\p{Bidi_Control}/gu, "\uFFFD");
-const oneLine = (s: string) => plainText(s).replace(/\s+/g, " ").trim();
+export const plainText = (s: string): string => s.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/[^\P{Cc}\n\t]|[\p{Bidi_Control}\u200B\u2060-\u2064\uFEFF\u{E0000}-\u{E007F}]/gu, "\uFFFD");
+// Whether something in it would be read as other than what it is.
+export const hides = (s: string): boolean => plainText(s) !== s.replace(/\r\n?|[\u2028\u2029]/g, "\n");
+export const oneLine = (s: string) => plainText(s).replace(/\s+/g, " ").trim();
 // Compared by its words alone, so a comma or a capital doesn't make a repeat look new.
 const bare = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}%$]+/gu, " ").trim()} `;
 const long = (s: string) => bare(s).trim().split(" ").length > 2;

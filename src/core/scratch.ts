@@ -37,6 +37,3 @@ export const versionOf = (text: string): string => {
 
 // The file's words, as JSON Canvas writes them: tabs, nodes then edges.
 export const canvasText = (c: JsonCanvas): string => `${JSON.stringify({ ...c, nodes: c.nodes, edges: c.edges }, null, "\t")}\n`;
-
-// A new note's id: 16 hex characters, like Obsidian's.
-export const noteId = (): string => Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join("");

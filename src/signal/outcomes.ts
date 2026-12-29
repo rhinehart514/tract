@@ -101,6 +101,12 @@ export const checkOutcome = (o: OutcomeInput): Required<Omit<OutcomeInput, "asse
   return { product: o.product, ref, asset: o.asset, kind: o.kind, value, currency, observedAt, source, sourceRef, key, event, createdBy: o.createdBy.trim() || "agent" };
 };
 
+// What a person pressed ("They paid") rather than a tool showed. Its own id starts with this.
+export const BY_HAND = "heard ";
+// The same payment, told by the person and by the tool that took it, is this many days apart at most.
+const SAME_DAYS = 7;
+const apart = (a: string, b: string): number => Math.abs(Date.parse(a.slice(0, 10)) - Date.parse(b.slice(0, 10))) / 86_400_000;
+
 export const createOutcomes = (db: Sql): Outcomes => ({
   check: (o) => void checkOutcome(o),
   record(input) {
@@ -110,6 +116,21 @@ export const createOutcomes = (db: Sql): Outcomes => ({
       if (o.sourceRef) {
         const dup = await db.one("select * from signal_outcomes where product = ? and source = ? and source_ref = ?", o.product, o.source, o.sourceRef);
         if (dup) return { outcome: toOutcome(dup), duplicate: true };
+      }
+      // One payment is one result, whichever of the two told of it first. The tool's own details win.
+      if (MONEY_KINDS.includes(o.kind) && o.sourceRef) {
+        const hand = o.source === "you" && o.sourceRef.startsWith(BY_HAND);
+        const same = (await db.all("select * from signal_outcomes where product = ? and ref = ? and kind = ? order by id", o.product, o.ref, o.kind))
+          .map(toOutcome)
+          .filter((x) => (x.source === "you" && (x.sourceRef ?? "").startsWith(BY_HAND)) !== hand && (hand ? x.sourceRef !== null : true) && apart(x.observedAt, o.observedAt) <= SAME_DAYS)
+          // "They paid" with no amount is whatever the tool says it was.
+          .filter((x) => ((byHand) => byHand.currency === null || (x.currency === o.currency && x.value === o.value))(hand ? o : x))
+          .sort((a, b) => apart(a.observedAt, o.observedAt) - apart(b.observedAt, o.observedAt) || a.id - b.id)[0];
+        if (same && hand) return { outcome: same, duplicate: true };
+        if (same) {
+          const now = await db.one("update signal_outcomes set value = ?, currency = ?, observed_at = ?, source = ?, source_ref = ?, key = ?, event = ? where id = ? returning *", o.value, o.currency, o.observedAt, o.source, o.sourceRef, o.key, o.event, same.id);
+          return { outcome: toOutcome(now as Row), duplicate: true };
+        }
       }
       const made = await db.one(
         "insert into signal_outcomes (product, ref, asset, kind, value, currency, observed_at, source, source_ref, key, event, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *",

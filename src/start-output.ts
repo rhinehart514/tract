@@ -1,4 +1,4 @@
-// What `tract start` says: a short result a founder understands (what it found, the board link, one next
+// What `tract start` says: a short result a founder understands (what it found, the app link, one next
 // step with the words to paste) and a plain disclosure of what it changed. Each rule it wrote and each
 // step it took stay behind --verbose. Also the awkward starts (no git, an empty folder, a read-only repo)
 // that end in a plain fix, and the one place an unexpected error becomes a sentence instead of a stack.
@@ -80,10 +80,10 @@ export const preflight = (dir: string): Preflight => {
   // A product already written down has its name and promise: what the repo lacks no longer matters.
   if (names.some((f) => f.endsWith(".tract"))) return { stop: null, notes };
   const readme = README_NAMES.map((n) => readIf(join(dir, n))).find((t): t is string => t !== null);
-  if (readme === undefined && !existsSync(join(dir, "package.json"))) notes.push("There is no README or package.json to read, so the product is named after its folder and the promise is blank. Write both on the board.");
+  if (readme === undefined && !existsSync(join(dir, "package.json"))) notes.push("There is no README or package.json to read, so the product is named after its folder and the promise is blank. Write both in the .tract file or ask your agent to.");
   else if (readme !== undefined) {
     const template = templateReadme(readme);
-    if (template) notes.push(`The README is ${template}'s template, so Tract ignored it. Write the promise on the board.`);
+    if (template) notes.push(`The README is ${template}'s template, so Tract ignored it. Write the promise in the .tract file or ask your agent to.`);
   }
   return { stop: null, notes };
 };
@@ -147,7 +147,7 @@ export const foundLines = (r: Report): string[] => {
     ["Buyer", o.audiences[0]?.who || "not written yet"],
     ["Offer", sells || "not written yet"],
     ["Facts", facts],
-    ["Board", r.link],
+    ["App", r.link],
   ];
   return [`${o.name} is set up.`, ...rows.map(([k, v]) => `  ${k.padEnd(9)}${v}`)];
 };
@@ -175,9 +175,9 @@ export interface Situation {
 }
 
 export const nextStep = (s: Situation): string[] => {
-  if (s.drafted && !s.facts.waiting) return [`Next: open the board and take the first thing under "Waiting on you".${s.facts.all ? "" : " No fact is written yet: ask your agent for what the code proves."}`];
-  if (s.drafted) return ["Next: open the board, read each fact beside its proof in your code, and confirm the ones that are true. Nothing counts until you do."];
-  if (s.drafting) return ["Next: Claude is still drafting. Open the board in a few minutes: the draft lands there for you to keep or undo."];
+  if (s.drafted && !s.facts.waiting) return [`Next: open the app and take the first thing under "Waiting on you".${s.facts.all ? "" : " No fact is written yet: ask your agent for what the code proves."}`];
+  if (s.drafted) return ["Next: open the app, read each fact beside its proof in your code, and confirm the ones that are true. Nothing counts until you do."];
+  if (s.drafting) return ["Next: Claude is still drafting. Open the app in a few minutes: what it drafted waits there for you to keep or undo."];
   if (s.codex !== null) {
     return [`Next: ${s.codex ? "paste this into Codex" : "run `tract setup` (it adds Tract to Codex), then paste this into Codex"}, in this folder:`, "  Set up Tract for this product: call get_checks with started: true on the tract MCP, and do what it says is missing."];
   }

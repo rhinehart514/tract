@@ -7,6 +7,7 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 - [Product Truth](./src/truth/GLOSSARY.md): what you sell and who it's for, verified against the code
 - [Live Signal](./src/signal/GLOSSARY.md): reality outside the repo: signals, buyers, the market
 - [Strategy Canvas](./src/canvas/GLOSSARY.md): what waits on a person (the gate), and whether everything said still agrees
+- The environment (`src/env`, over the four): signals, flows and wakes (docs/adr/0042), answered through the protocol's two verbs
 
 ## Relationships
 
@@ -15,6 +16,7 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 - **Live Signal → Product Truth**: `SignalsDismissed` (the same reason three times) becomes a rule proposal
 - **Copy → Live Signal**: sending a reply marks the signals it answers
 - **Live Signal + Product Truth → relationships**: a person's stage (asked, told, tried, paid, left, quiet) is derived in `src/core/relationships.ts` from their signals, the copy that went to them and the results tied to them, joined in `src/app.ts` when read; nothing about it is stored or typed. Their **thread** (what they said, what went to them, what came back), the **promises** dated in copy that went to them, and who it waits on (**waiting on you**, **no answer yet** after 24 hours) are derived the same way in `src/core/thread.ts`. A result typed as one sentence ("Dee replied") is read in `src/core/said.ts`
+- **Signals → flows → wakes**: `src/env/signals.ts` reads finds, results, breaks and filed events as one kind; `src/env/engine.ts` moves each along the flows that are on and makes a wake when it's someone's turn. Rows are in `gtm.flows`; the drawing's words are `src/core/flow.ts`
 - **Shared**: contexts reference each other by id only (signal, entity, copy); queries go through narrow ports
 - **Product Truth ↔ Live Signal**: a rival or partner subject (in the `.tract` file) matches a company entity (in the database) by domain, joined in `src/app.ts` when read
 
@@ -22,7 +24,9 @@ Tract is go-to-market as code: each product's strategy in a `.tract` file next t
 
 The app uses plain words for someone new to GTM: a Signal is a **find**, an Asset is **copy**, dismissing is **not for us**, a claim is a **fact**, a claim's anchor is its **proof**, the gate is **waiting on you** (decisions only, one count everywhere: the top bar, the rail, the product menu, the home; setup and warnings are **checks** or **setup**), and a claim that is verified is **backed**, an audience subject is a **group of buyers**, and a rival is an **alternative**. Relationships are **people**, listed by stage (**asked**, **told**, **tried it**, **paid**, **left**, **quiet**); a shipped change that answers asks is **N people asked for X. It shipped**.
 
-On the board, after a design file: the product's file holds **main** and its **branches** (one is open, and the top bar always says which), each with **frames** (named regions you draw) holding cards. A card's **shape** is how it looks (a person or company, a quote, a page, a number, a bet, a statement, stages, a channel, a group, a note) and its **area** is which part of the go-to-market it's in (portfolio, intelligence, strategy, distribution, creative, revenue, customer, experiments, operations), shown as one pastel dot.
+The **map** is every loop in every business on one picture (docs/specs/growth-map.md). A **signal** is something that happened that should change what's done next: said on screen as what happened, with what it **cost** whoever sent it (money, words, a click) and what proves it. A **flow** is what should happen when something happens: a drawing of **boxes**, **turned on** with a signed yes and three limits (how many a day, how much, until when), and **turned off** without one. A **wake** is one turn of work waiting for an agent or a person: **taken** for an hour, **handed back** or **let go**. What waits for your yes is **waiting on you**; what was done with nobody asked is **done without you**.
+
+The product's `.tract` file holds **main** and its **branches** (one is open), each with cards. What was written on the old board and its notes page is read-only, as the `card` kind.
 
 Each branch has its own **offer** (its promise, price, offer line and who it sells to, or the product's). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.
 
@@ -46,7 +50,7 @@ says a retired word: `tests/vocabulary.test.ts` reads this table and fails if on
 | Fork | New branch | A git word for the same act, with two names on one screen |
 | Said it | Asked | A person's stages are asked, told, tried it, paid, left, quiet |
 | To look at, Needs you, to decide | Waiting on you | Four names for what waits on a person |
-| Map | Board | The free layout of the cards; the Map was the lanes it replaced |
+| Board | Map | The old board is gone (adr 0042); every loop in every business is the map |
 | Write the bet, Finish the bet, Count the bet | Write the prediction, Finish the prediction, Count it | A branch is the bet; its prediction is the number by a date. Three names for writing it was one too many |
 | No branch called yet | No prediction has reached its date yet | "Called" was a poker word for scoring a prediction |
 | Pass line | What counts as passing | A bet's stop rule, in plain words |

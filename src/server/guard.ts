@@ -59,9 +59,9 @@ const same = (a: string, b: string): boolean => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-// Reads the browser can't send a header with (the live stream, a page's picture in an <img>): they're
+// Reads the browser can't send a header with (the live stream): they're
 // same-origin reads only, and the Host and Sec-Fetch-Site checks cover them.
-const KEYLESS = /^\/api\/(events|shots\/\d+)$/;
+const KEYLESS = /^\/api\/events$/;
 
 const CROSS_SITE = "Tract doesn't take requests from other websites.";
 

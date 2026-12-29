@@ -26,6 +26,8 @@ export const addressIn = (hash: string): Address => {
 
 // All there is of one kind, wherever it is: #/waiting is what waits on you, across every product.
 export const WAITING = "#/waiting";
+// Every loop in every business, as one picture.
+export const MAP = "#/map";
 export const kindIn = (hash: string): string => (/^#\/waiting\/?$/.test(hash.split("?")[0] ?? "") ? "waiting" : "");
 
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;

@@ -10,12 +10,16 @@ import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical, digestOf, verifyAnswer } from "../protocol/sign.ts";
-import { PROTOCOL, type Group, type Look, type Receipt, type Refusal, type Seen, type Statement, type Thing, type Who } from "../protocol/types.ts";
+import { isResult, isTracts, SORT } from "../core/signals.ts";
+import { PROTOCOL, type Group, type Look, type Receipt, type Refusal, type Seen, type Statement, type Thing } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { serial, type Serial } from "../shared/serial.ts";
 import { ACTS, actOf, canDo, checkInput, needsOf, type Doing } from "./acts.ts";
 import { goalFor, goalMark, ROUND } from "./handover.ts";
 import { markOf, standingFor } from "./standing.ts";
+import { seesSaid } from "./wakes.ts";
+import { oneNext } from "./growth.ts";
+import { across, inOrder, MORNING, running } from "./morning.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Speaker } from "./said.ts";
 
@@ -35,6 +39,18 @@ export const LookIn = z.strictObject({
 });
 const base = { id: z.string().min(1).max(200), space: z.string().min(1).max(100) };
 const Says = z.string().trim().min(1).max(2000);
+const Happening = z.strictObject({
+  sort: z.string().regex(SORT, "one lowercase word like cancelled, or a pack's id and a slash"),
+  says: z.string().trim().min(1).max(8000),
+  key: z.string().min(1).max(200).optional(),
+  url: z.url({ protocol: /^https?$/ }).optional(),
+  about: At.optional(),
+  who: z.string().trim().min(1).max(200).optional(),
+  ref: z.string().trim().min(1).max(100).optional(),
+  day: Day.optional(),
+  facts: z.record(z.string().min(1).max(60), z.union([z.string().max(8000), z.number(), z.boolean()])).optional(),
+});
+const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 export const StatementIn = z.discriminatedUnion("is", [
   z.strictObject({
     ...base,
@@ -42,6 +58,7 @@ export const StatementIn = z.discriminatedUnion("is", [
     from: z.string().trim().min(1).max(100),
     numbers: z.array(z.strictObject({ metric: z.string().min(1).max(160), about: At.optional(), day: Day, value: z.number() })).min(1).max(5000).optional(),
     words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), about: At.optional() }).optional(),
+    event: Happening.optional(),
   }),
   z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional(), spent: z.number().min(0).max(1_000_000).optional() }),
   z.strictObject({ ...base, is: z.literal("think"), says: Says, about: At, because: z.array(At).max(20).optional() }),
@@ -128,10 +145,10 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const kinds = createKinds(port);
   const kindOf = (id: string): Kind | undefined => kinds.find((k) => k.id === id);
 
-  const context = (from: Speaker, product: string): Ctx => {
+  const context = (from: Speaker, product: string, memo: Ctx["memo"] = new Map()): Ctx => {
     const had = new Map<string, Promise<Happened>>();
     return {
-      gtm, said, from, product,
+      gtm, said, from, product, memo,
       happened(pages) {
         let h = had.get(pages ?? "");
         if (!h) had.set(pages ?? "", (h = gtm.record.happened({ product, ...(pages ? { pages: pages.split(",") } : {}) })));
@@ -151,7 +168,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const saidOne = async (c: Ctx, id: string): Promise<Draft> => {
     const seq = seqOf(id);
     const k = seq ? await said.one(c.product, seq) : null;
-    if (!k) throw new GtmError("Nothing was said there.", 404, "not_found");
+    if (!k || !seesSaid(c.from.people, c.product, k)) throw new GtmError("Nothing was said there.", 404, "not_found");
     const t = await saidThing(c, k, await said.packs(), await said.settledBy([k.seq]));
     if (!(await said.unsaid(saidAt(c.product, k.seq)))) return t;
     delete t.waits;
@@ -210,34 +227,63 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     if (space === "~") ({ thing, groups } = await describe(from, q));
     else if (!at) {
       const ps = await products(from);
-      const cs = ps.map((p) => context(from, p.id));
+      const memo: Ctx["memo"] = new Map();
+      const cs = ps.map((p) => context(from, p.id, memo));
+      const many = <T>(each: (c: Ctx, i: number) => Promise<T[]>) => Promise.all(cs.map((c, i) => each(c, i).catch(lost<T[]>(() => [])))).then((x) => x.flat());
+      const waitsAll = async (k: Kind) => inOrder(gtm, [...(from.reads === null ? await asked(context(from, "~")) : []), ...(await many((c) => k.list(c)))]);
       if (q.kind && q.kind !== "product") {
-        const k = kindOf(q.kind);
-        if (!k) throw new GtmError(`There's no kind called ${q.kind}. There's product, ${kindsHere(kinds)}.`, 404, "not_found");
-        const all = [...(k.id === "waiting" && from.reads === null ? await asked(context(from, "~")) : []), ...(await Promise.all(cs.map((c) => k.list(c).catch(lost<Draft[]>(() => []))))).flat()];
-        groups = [[k, all.sort((a, b) => ((b.day ?? "") < (a.day ?? "") ? -1 : (b.day ?? "") > (a.day ?? "") ? 1 : 0))]];
+        const k = MORNING.find((m) => m.id === q.kind) ?? kindOf(q.kind);
+        if (!k) throw new GtmError(`There's no kind called ${q.kind}. There's product, ${kindsHere([...MORNING, ...kinds])}.`, 404, "not_found");
+        const byDay = (a: Draft, b: Draft) => ((b.day ?? "") < (a.day ?? "") ? -1 : (b.day ?? "") > (a.day ?? "") ? 1 : 0);
+        // Each in the order it's read in: what waits by what it costs, the rest newest first.
+        const all = k.id === "waiting" ? await waitsAll(k) : MORNING.includes(k) ? across(k.id, await many((c) => k.list(c))) : k.id === "next" ? oneNext(await many((c) => k.list(c))) : (await many((c) => k.list(c))).sort(byDay);
+        groups = [[k, all]];
+        thing = { at: "", kind: "everything", name: "Everything", says: ps.length ? `${ps.length} products.` : "No product here yet.", can: [canDo("start"), canDo("pack")] };
       } else {
+        // The morning, in the order a person takes it: what needs them, what was done, what happened, how they're doing.
         const wait = q.kind ? undefined : kindOf("waiting");
-        const [here, waits, packWants] = await Promise.all([Promise.all(cs.map((c, i) => productThing(c, addressOf(c.product)).catch(lost(() => unreadable(c.product, ps[i]?.name))))), wait ? Promise.all(cs.map((c) => wait.list(c).catch(lost<Draft[]>(() => [])))) : [], from.reads === null ? asked(context(from, "~")) : []]);
+        const [here, waits, rest, runs] = await Promise.all([
+          Promise.all(cs.map((c, i) => productThing(c, addressOf(c.product)).catch(lost(() => unreadable(c.product, ps[i]?.name))))),
+          wait ? waitsAll(wait) : [],
+          wait ? Promise.all(MORNING.map(async (k): Promise<[Kind, Draft[]]> => [k, across(k.id, await many((c) => k.list(c)))])) : [],
+          wait ? many(async (c, i) => [await running(c, ps[i]?.name ?? c.product)]) : [],
+        ]);
         // What fell first, then what rose, then the steady ones.
         const rank = (d: Draft) => ({ bad: 0, good: 1, quiet: 2, wait: 3 })[d.state?.tone ?? "wait"];
-        groups = [[{ id: "product", many: "Products" }, here.sort((a, b) => rank(a) - rank(b))], ...(wait ? [[wait, [...packWants, ...waits.flat()]] as [Kind, Draft[]]] : [])];
+        const byTone = here.sort((a, b) => rank(a) - rank(b));
+        groups = [...(wait ? [[wait, waits] as [Kind, Draft[]], ...rest] : []), [{ id: "product", many: "Products" }, byTone]];
+        const moved = byTone.filter((d) => d.state?.id === "fell" || d.state?.id === "rose");
+        // Calm is only claimed where numbers were read, and said only when nothing waits.
+        const calm = byTone.some((d) => d.series?.length) ? "Nothing broke." : "";
+        const health = moved.length ? moved.slice(0, 2).map((d) => `${d.name}: ${d.says}`).join(" ") : calm;
+        const yes = waits.filter((d) => d.waits).length;
+        // What's finished some other way is listed, and nothing is stuck on it.
+        const post = waits.filter((d) => d.state?.id === "post").length;
+        const need = [yes ? `${yes} ${yes === 1 ? "needs" : "need"} your yes.` : "", post ? `${post} to post.` : ""].filter(Boolean).join(" ") || "Nothing needs you.";
+        const lines = runs.flatMap((r) => r.lines);
+        // With nothing set to happen by itself, the first thing to do is say what should.
+        const first = ps[0];
+        const idle = first !== undefined && wait !== undefined && !runs.some((r) => r.flows);
+        thing = {
+          at: "", kind: "everything", name: "Everything",
+          // What broke is said beside what needs them; that all's calm, only when nothing does.
+          says: ps.length ? (wait ? ((yes || post) && !moved.length ? need : [need, health].filter(Boolean).join(" ")) : health || "No numbers yet.") : "No product here yet.",
+          more: [...(idle ? ["Nothing happens by itself yet."] : []), ...lines.slice(0, 5), ...(lines.length > 5 ? [`And ${lines.length - 5} more running.`] : [])],
+          ...(idle && first ? { links: [{ as: "say what should happen", to: addressOf(first.id), name: first.name }] } : {}),
+          can: [canDo("start"), canDo("pack")],
+        };
       }
-      const moved = (groups.find(([k]) => k.id === "product")?.[1] ?? []).filter((d) => d.state?.id === "fell" || d.state?.id === "rose");
-      const read = (groups.find(([k]) => k.id === "product")?.[1] ?? []).filter((d) => d.state?.id !== "unread" && d.state?.id !== "unreadable").length;
-      const calm = read === ps.length ? "Nothing broke from what it had been doing." : read ? `Nothing broke in the ${read} of ${ps.length} products being read.` : "Nothing is being read, so there's no telling how they're doing.";
-      thing = { at: "", kind: "everything", name: "Everything", says: ps.length ? (moved.length ? moved.slice(0, 2).map((d) => `${d.name}: ${d.says}`).join(" ") : q.kind && q.kind !== "product" ? `${ps.length} products.` : calm) : "No product here yet.", can: [canDo("start"), canDo("pack")] };
     } else {
       const f = await find(from, at);
       thing = f.thing;
       if (atKind) path.push({ as: "in", to: addressOf(space), name: (await products(from)).find((p) => p.id === space)?.name ?? space });
       if (!f.kind) {
-        const shown = kinds.filter((k) => wanted(k.id));
+        const shown = kinds.filter((k) => wanted(k.id) && (q.kind === k.id || !k.asked));
         if (!shown.length) throw new GtmError(`There's no kind called ${q.kind ?? ""}. There's ${kindsHere(kinds)}.`, 404, "not_found");
         groups = await Promise.all(shown.map(async (k): Promise<[Kind, Draft[]]> => [k, await k.list(f.c)]));
       } else if (f.kind.inside) groups = (await f.kind.inside(f.c, f.id)).filter((g) => wanted(g.kind)).map((g) => [kindOf(g.kind) ?? { id: g.kind, many: g.kind }, g.things]);
       if (f.kind && f.kind.id !== "said") {
-        const about = await said.about(at);
+        const about = (await said.about(at)).filter((k) => seesSaid(from.people, space, k));
         // A goal can have hundreds of things done for it, so the latest come first.
         if (f.kind.id === "goal") about.reverse();
         const [packs, settled] = await Promise.all([said.packs(), said.settledBy(about.map((k) => k.seq))]);
@@ -257,7 +303,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       }
       if (!kept.length && !filtering) return [];
       const { things, more } = pageOf(kept, q.after, limit);
-      return [{ kind: k.id, label: k.many, total: kept.length, things: things.map(versioned).map((t) => (q.brief || !q.kind ? { ...brief(t), ...(t.waits && !q.brief ? { waits: t.waits, ...(t.more ? { more: t.more } : {}) } : {}), ...(t.kind === "product" && !q.brief && t.series ? { series: t.series } : {}) } : t)), more }];
+      return [{ kind: k.id, label: k.many, total: kept.length, things: things.map(versioned).map((t) => (q.brief || !q.kind ? { ...brief(t), ...((k.id === "happened" || k.id === "sent" || k.id === "unpaid" || t.state?.id === "post") && !q.brief && t.can ? { can: t.can } : {}), ...(t.waits && !q.brief ? { waits: t.waits, ...(t.more ? { more: t.more } : {}) } : {}), ...(t.kind === "product" && !q.brief && t.series ? { series: t.series } : {}) } : t)), more }];
     });
     const t = versioned(thing);
     return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
@@ -304,12 +350,13 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   };
 
   type Wanted = Extract<Statement, { is: "want" }>;
-  const doingOf = (s: Wanted, by: Who): Doing => ({ gtm, runner: runner(), space: s.space, on: s.on ?? null, by, why: s.why ?? "" });
+  type Asker = Pick<Speaker, "key" | "who" | "publicKey" | "people" | "reads">;
+  const doingOf = (s: Wanted, from: Asker): Doing => ({ gtm, runner: runner(), space: s.space, on: s.on ?? null, by: from.who, why: s.why ?? "", key: from.key, reads: from.reads, person: from.who.is === "person" && from.publicKey !== "", people: allows(from.people, s.space) });
   // What a yes starts: Tract's own act is done here; a pack's is its maker's to do.
-  const carryOut = (seq: number, s: Wanted, by: Who, input: Record<string, unknown>): Promise<string> =>
+  const carryOut = (seq: number, s: Wanted, from: Asker, input: Record<string, unknown>): Promise<string> =>
     finish(seq, async () => {
       const own = actOf(s.act);
-      if (own) return { state: "done", says: await own.run(input, doingOf(s, by)) };
+      if (own) return { state: "done", says: await own.run(input, doingOf(s, from)) };
       return { state: "approved", says: `Yes. ${(await said.packs()).find((x) => x.pack.acts?.some((a) => a.id === s.act))?.pack.name ?? "Its pack"} can go ahead.` };
     });
 
@@ -325,7 +372,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     if (p.kind === "waiting") {
       const w = await waitingItem(c, p.id, port);
       if (!w) throw new No("already_answered", "It isn't waiting any more.");
-      if (!w.settle || !w.thing.waits) throw new No("not_allowed", "This one can't be answered here yet. Finish it in the app.");
+      if (!w.settle || !w.thing.waits) throw new No("not_allowed", "This one has no yes or no. Look at it for what finishes it.");
       if (w.thing.waits.digest !== s.digest) return stale(w.thing);
       if (!s.yes && !w.settle.no) throw new No("not_allowed", "There's no no to this one: change what it says, or leave it waiting.");
       const { seq } = await said.keep(from, s, today());
@@ -349,7 +396,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     if (!(await said.settle(k.seq, { yes: s.yes, by: from.who.name, digest: s.digest, state: s.yes ? "started" : "no" }))) throw new No("already_answered", "Someone already answered this.");
     const { seq } = await said.keep(from, s, today());
     if (!s.yes) return { id: s.id, was: "done", at: saidAt(s.space, seq), says: "Said no. Nothing was done." };
-    const says = await carryOut(k.seq, want, k.by, want.input ?? {});
+    // It's done as whoever asked: the yes gives it no key and no more sight of people.
+    const says = await carryOut(k.seq, want, { key: k.key, who: k.by, publicKey: "", people: [], reads: [] }, want.input ?? {});
     return { id: s.id, was: "done", at: saidAt(s.space, seq), says };
   };
 
@@ -381,13 +429,21 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       let input: Record<string, unknown> = {};
       switch (s.is) {
         case "saw":
-          if (!s.numbers === !s.words) throw new No("invalid", "Say numbers or words, one of the two.");
+          if ([s.numbers, s.words, s.event].filter(Boolean).length !== 1) throw new No("invalid", "Say numbers, words or something that happened: one of the three.");
           for (const n of s.numbers ?? []) {
             pageIn(s.space, n.about);
             if (n.about !== undefined && pathOfPage(n.about) === null) throw new No("invalid", `A number is about a page: ${addressOf(s.space, "page", "/prices")}. Leave \`about\` out for the whole site.`);
             if (n.day > today()) throw new No("invalid", `${n.day} hasn't happened yet.`);
           }
           pageIn(s.space, s.words?.about);
+          if (s.event) {
+            const e = s.event;
+            // Money, numbers and finds come with their own proof, so an event can't claim to be one.
+            if (isTracts(e.sort)) throw new No("invalid", `"${e.sort}" has its own way in. ${isResult(e.sort) ? 'File it as a result: ask for "result".' : e.sort === "found" ? "Add the person as a find, with their words and where they said them." : "Say the `numbers`, and what broke is worked out from them."}`);
+            pageIn(s.space, e.about);
+            if (e.day !== undefined && e.day > today()) throw new No("invalid", `${e.day} hasn't happened yet.`);
+            if ([e.says, e.who, e.key, ...Object.values(e.facts ?? {})].some((v) => typeof v === "string" && EMAIL.test(v))) throw new No("invalid", "Leave email addresses out. Use the source's own id for them.");
+          }
           break;
         case "did": {
           if (s.day > today()) throw new No("invalid", `${s.day} hasn't happened yet. Say it once it's done.`);
@@ -435,7 +491,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
             const on = versioned((await find(from, s.on)).thing);
             if (s.read !== undefined && s.read !== on.version) return { id: s.id, was: "stale", now: on, says: "It has changed since you read it. This is how it stands." };
           }
-          await actOf(s.act)?.check?.(input, doingOf(s, from.who));
+          await actOf(s.act)?.check?.(input, doingOf(s, from));
           break;
         }
         case "unsay": {
@@ -477,7 +533,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
             return (await said.settle(seq, { yes: true, by: a?.by ?? from.who.name, digest: a?.mark ?? "", state: "started" })) ? a : undefined;
           });
           if (ahead === undefined) return null;
-          const says = await carryOut(seq, s, from.who, input);
+          const says = await carryOut(seq, s, from, input);
           return { id: s.id, was: "done", at, says: ahead ? `${says} ${ahead.by === "You" ? "You" : ahead.by} allowed it ahead.` : says };
         });
         if (now) return now;

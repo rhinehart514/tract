@@ -147,7 +147,7 @@ describe("money an agent says came in", () => {
     const values = (await env.look({ at: "two" }, codex)).thing?.values ?? [];
     expect(values.map((v) => [v.label, v.value])).toEqual([["Spent on agents", 0.37], ["Earned", 49]]);
     // Money isn't a reading: the product still says it isn't being read.
-    expect((await env.look({}, codex)).thing?.says).toMatch(/Nothing is being read/);
+    expect((await env.look({ kind: "product" }, codex)).thing?.says).toMatch(/No numbers yet/);
   });
 });
 
@@ -235,7 +235,11 @@ describe("Tract's own work on Codex", () => {
     const off = a.flatMap((x, i) => (a[i - 1] === "--disable" ? [x] : []));
     expect(off).toEqual(expect.arrayContaining(["shell_tool", "unified_exec", "apps", "plugins", "hooks", "browser_use", "computer_use"]));
     expect(a[a.indexOf("--sandbox") + 1]).toBe("read-only");
-    expect(a.find((x) => x.includes("enabled_tools"))).not.toMatch(/record_outcome|approve|say"/);
+    expect(a.find((x) => x.includes("enabled_tools"))).not.toMatch(/record_outcome|approve/);
+  });
+  it("holds a board run's say to asking for a code change", async () => {
+    const r = await run(fake(`say({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ answer: process.argv.find((a) => a.startsWith("mcp_servers.tract.env=")), changed: [] }) } });`));
+    expect(r.response).toContain('TRACT_SAYS="code,build-ask"');
   });
   it("is picked by name, or when it's the only one here", () => {
     const place = { requests: gtm.requests, connectors: gtm.connectors, store: { dir: root, sqlite: "" } };

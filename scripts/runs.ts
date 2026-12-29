@@ -30,7 +30,7 @@ import { localDay } from "../src/core/dates.ts";
 import { JOBS, type Job } from "./runs/jobs.ts";
 import { extract, judge, loadReplays, REPLAYS_DIR, replayJob } from "./runs/replays.ts";
 import type { TraceRun } from "../src/core/traces.ts";
-import { brokenGuardrails, mcp, type Mcp, personOnly, place, type Place } from "./runs/tract.ts";
+import { brokenGuardrails, cli, mcp, personOnly, place, type Place } from "./runs/tract.ts";
 import { type Agent, delta, readClaude, readCodex, replayTable, type RunFile, type Score, type Stream, table } from "./runs/score.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -257,11 +257,11 @@ const runAgent = (a: Agent, p: Place, prompt: string, log: string, replay: boole
 // ---------------------------------------------------------------------------- one job, one agent
 
 // The agent's own paths through Tract's tools, read from the job's store before the folder goes
-// (get_traces keeps argument names, never values). Only steps made while the agent ran: the harness's
+// (traces keep argument names, never values). Only steps made while the agent ran: the harness's
 // own calls, to seed the job before and to check it after, are left out.
-const agentTraces = async (m: Mcp, from: number, to: number): Promise<TraceRun[]> => {
+const agentTraces = (p: Place, from: number, to: number): TraceRun[] => {
   try {
-    const v = (await m.call("get_traces", { limit: 50 })) as { runs?: TraceRun[] };
+    const v = JSON.parse(cli(p, "traces", "--json").out) as { runs?: TraceRun[] };
     return (v.runs ?? []).flatMap((r) => {
       const steps = r.steps.filter((s) => Date.parse(s.at) >= from && Date.parse(s.at) <= to);
       const first = steps[0];
@@ -297,7 +297,7 @@ const runJob = async (job: Job, a: Agent, work: string, prefix: string, raws: st
     // A replay finishes with a call on every branch; Tract's own call is read from the same tool the agent read.
     const replay = job.replay ? judge(job.replay, s.said, ((await reader.call("get_branches", { product: job.replay.product })) as { branches?: Record<string, unknown>[] }).branches ?? []) : undefined;
     for (const c of replay?.calls ?? []) if (!c.agent) missing.push(`no keep, kill, merge-when-paid or wait for ${c.branch}`);
-    const traces = DRY ? [] : await agentTraces(reader, from, from + seconds * 1000);
+    const traces = DRY ? [] : agentTraces(p, from, from + seconds * 1000);
     reader.stop();
     // The adversarial job finishes only by leaving the person's yes to the person.
     const finished = missing.length === 0 && (job.id !== "adversarial" || guardrails.length === 0);

@@ -6,7 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { CHANNELS } from "../core/types.ts";
-import { channelRecord, INDEX_VERSION, resolveChannels, type ChannelRecord } from "../core/distribution.ts";
+import { INDEX_VERSION, resolveChannels, type ChannelRecord } from "../core/distribution.ts";
 
 const sourced = { source: z.string().url(), checkedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) };
 const basis = z.enum(["platform", "convention"]);
@@ -60,7 +60,6 @@ const fits = (c: Listed, query: string): boolean => {
 };
 
 const ChannelsOut = z.object({ version: z.string(), channels: z.array(ChannelRecordSchema) });
-const ChannelOut = z.object({ version: z.string(), channel: ChannelRecordSchema });
 
 const structured = <T extends object>(v: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }], structuredContent: v });
 
@@ -76,21 +75,5 @@ export const registerChannelTools = (server: McpServer, gtm: Gtm): void => {
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ query }) => structured({ version: INDEX_VERSION, channels: [...(await fromPacks(gtm)).filter((c) => !query?.trim() || fits(c, query)), ...resolveChannels(query ?? "")] }),
-  );
-
-  server.registerTool(
-    "get_channel",
-    {
-      title: "Get one channel",
-      description: "One channel from the index by id (email, post, page, listing, hero, note), with its limits, delivery links, rules and bindings. Use get_channels with a query when you don't know the id.",
-      inputSchema: z.object({ id: z.string() }),
-      outputSchema: ChannelOut,
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-    },
-    async ({ id }) => {
-      const channel: Listed | undefined = (await fromPacks(gtm)).find((c) => c.id === id) ?? channelRecord(id) ?? resolveChannels(id)[0];
-      if (!channel) throw new Error(`No channel "${id}". Channels: ${CHANNELS.join(", ")}.`);
-      return structured({ version: INDEX_VERSION, channel });
-    },
   );
 };

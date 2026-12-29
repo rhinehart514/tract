@@ -1,0 +1,160 @@
+// Flows ready to draw: ways a small product grows that need nothing but the signals Tract already
+// holds, so they fit any project, with code or without. Each is only text, so it's changed like any
+// other. Whatever would reach a person asks first.
+
+export interface Starter {
+  // What it's drawn as, unless a name is given.
+  id: string;
+  name: string;
+  // Why it's worth turning on, in a sentence.
+  says: string;
+  text: string;
+}
+
+const flow = (...lines: string[]): string => ["flowchart LR", ...lines.map((l) => `  ${l}`)].join("\n");
+
+export const STARTERS: Starter[] = [
+  {
+    id: "has-the-problem",
+    name: "Someone has the problem",
+    says: "Answer people who say they have it, while it's still on their mind.",
+    text: flow(
+      'start(["signal: Someone says they have the problem / found"])',
+      'writer[["agent: Writer / Reply to their own words with one question and no pitch / as they come / asks first"]]',
+      'wait["wait: Give them time, 3"]',
+      'back{"if: What came back?"}',
+      'talk["yes: Talk with them yourself"]',
+      'leave["note: Leave them alone"]',
+      'goal["goal: Conversations, 10"]',
+      "start --> writer",
+      "writer --> wait",
+      "wait --> back",
+      'back -->|"replied"| talk',
+      'back -->|"otherwise"| leave',
+      "talk --> goal",
+    ),
+  },
+  {
+    id: "someone-replies",
+    name: "Someone replies",
+    says: "A reply goes cold in days. Have the answer ready the same day.",
+    text: flow(
+      'start(["signal: Someone replies / reply"])',
+      'what{"if: What did they say?"}',
+      'price[["agent: Writer / Answer what it costs, plainly / as they come / asks first"]]',
+      'answer[["agent: Writer / Answer what they asked and offer one next step / as they come / asks first"]]',
+      'leave["note: Thank them and leave it there"]',
+      'wait["wait: Give them time, 3"]',
+      'did{"if: Did they buy?"}',
+      'goal["goal: Customers, 10"]',
+      'you["yes: Decide whether to try once more"]',
+      "start --> what",
+      'what -->|"not interested"| leave',
+      'what -->|"asks what it costs"| price',
+      'what -->|"otherwise"| answer',
+      "price --> wait",
+      "answer --> wait",
+      "wait --> did",
+      'did -->|"paid"| goal',
+      'did -->|"otherwise"| you',
+    ),
+  },
+  {
+    id: "someone-pays",
+    name: "Someone pays",
+    says: "Thank them, and learn the words they'd use to tell a friend.",
+    text: flow(
+      'start(["signal: Someone pays / payment"])',
+      'thanks[["agent: Writer / Thank them and ask how they\'d describe it to a friend / as they come / asks first"]]',
+      'wait["wait: Give them time, 5"]',
+      'back{"if: What came back?"}',
+      'use[["agent: Writer / Ask if you may quote them and draft the line / as they come / asks first"]]',
+      'may["yes: They said you may quote them"]',
+      'said(["signal: Someone lets you quote them / quote-given"])',
+      'leave["note: The thank-you was enough"]',
+      'goal["goal: Lines you can quote, 5"]',
+      "start --> thanks",
+      "thanks --> wait",
+      "wait --> back",
+      'back -->|"replied"| use',
+      'back -->|"otherwise"| leave',
+      "use --> may",
+      "may --> said",
+      "said --> goal",
+    ),
+  },
+  {
+    id: "quote-given",
+    name: "Someone lets you quote them",
+    says: "Their words bring people who have the same problem.",
+    text: flow(
+      'start(["signal: Someone lets you quote them / quote-given"])',
+      'post[["agent: Writer / Write one post around their line for people with the same problem / as they come / asks first"]]',
+      'wait["wait: Let people find it, 7"]',
+      'goal["goal: Posts out in their words, 10"]',
+      "start --> post",
+      "post --> wait",
+      "wait --> goal",
+    ),
+  },
+  {
+    id: "a-number-falls",
+    name: "A number falls",
+    says: "Know what changed before you guess at a fix.",
+    text: flow(
+      'start(["signal: A number falls / fell"])',
+      'look[["agent: Finder / Find what changed before it fell and say what to try / as they come / on its own"]]',
+      'pick["yes: Pick what to try"]',
+      'wait["wait: Let it show in the number, 14"]',
+      'goal["goal: Days back where it was, 7"]',
+      "start --> look",
+      "look --> pick",
+      "pick --> wait",
+      "wait --> goal",
+    ),
+  },
+  {
+    id: "someone-cancels",
+    name: "Someone cancels",
+    says: "Find out what was missing, from the person who just left.",
+    text: flow(
+      'start(["signal: Someone cancels / cancel"])',
+      'ask[["agent: Writer / Ask what was missing without trying to keep them / as they come / asks first"]]',
+      'wait["wait: Give them time, 4"]',
+      'back{"if: What came back?"}',
+      'sum[["agent: Finder / Say what was missing and whether it\'s worth changing / as they come / on its own"]]',
+      'pick["yes: Decide what to change"]',
+      'leave["note: Leave them alone"]',
+      'goal["goal: Reasons people leave, 5"]',
+      "start --> ask",
+      "ask --> wait",
+      "wait --> back",
+      'back -->|"replied"| sum',
+      'back -->|"otherwise"| leave',
+      "sum --> pick",
+      "pick --> goal",
+    ),
+  },
+  {
+    id: "signed-up-and-quiet",
+    name: "Someone signs up and goes quiet",
+    says: "Ask what they came to do, before they forget they signed up.",
+    text: flow(
+      'start(["signal: Someone signs up / signup"])',
+      'first["wait: Let them look around, 2"]',
+      'so{"if: Have they paid or written?"}',
+      'nudge[["agent: Chaser / Send one short note asking what they hoped to do / as they come / asks first"]]',
+      'help[["agent: Writer / Help them do the thing they wrote about / as they come / asks first"]]',
+      'wait["wait: Give them time, 4"]',
+      'goal["goal: Sign-ups who pay, 10"]',
+      "start --> first",
+      "first --> so",
+      'so -->|"paid"| goal',
+      'so -->|"replied"| help',
+      'so -->|"otherwise"| nudge',
+      "nudge --> wait",
+      "help --> wait",
+      "wait --> goal",
+    ),
+  },
+];

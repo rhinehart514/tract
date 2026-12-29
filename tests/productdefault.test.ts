@@ -68,7 +68,7 @@ describe("the product an agent means", () => {
   it("marks reads read-only and leaves writes alone", () => {
     const t = tools(gtm);
     expect(t.get_checks?.annotations?.readOnlyHint).toBe(true);
-    expect(t.list_products?.annotations?.readOnlyHint).toBe(true);
+    expect(t.look?.annotations?.readOnlyHint).toBe(true);
     expect(t.suggest_asset?.annotations?.readOnlyHint).toBe(false);
   });
 });

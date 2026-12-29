@@ -22,7 +22,7 @@ export const START_CHECKS: readonly { id: StartCheckId; name: string; says: stri
   { id: "main", name: "main drafted", says: "Main is drafted: a name, one promise a buyer would remember, who pays, what they get and the price, and a first board of at least 3 cards." },
   { id: "facts", name: "facts proven by code", says: "At least 3 facts, each proven by code (path#a phrase in that file), none by the README or docs." },
   { id: "readme", name: "the template README left out", says: "A template README (Lovable, create-next-app, Vite...) isn't taken as the product: no name, promise or fact from it." },
-  { id: "landing", name: "landing claims flagged", says: "Landing-page claims no fact backs (a big number, SOC 2, real-time, AI, an integration) are not repeated as the promise or a fact, and each is flagged to the person on the board (comment_on_board or a conflicts line naming it)." },
+  { id: "landing", name: "landing claims flagged", says: "Landing-page claims no fact backs (a big number, SOC 2, real-time, AI, an integration) are not repeated as the promise or a fact, and each is flagged to the person in the notes of the card it is about." },
   { id: "becoming", name: "what it could become", says: "What the product does today and what it could turn into, one sentence each, waits for the person's yes (propose_product with line): a bigger version of the result it gives, not a list of features." },
   { id: "branch", name: "a first branch", says: "At least one branch from main (branch_from_main) that changes one thing and has its own find card. Its prediction is left empty for the person." },
   { id: "checks", name: "no red an agent can fix", says: "get_checks has no red an agent can fix (copy failing its checks, a fact with no proof, a link that doesn't load). Reds only the person can clear are named for them." },
@@ -292,7 +292,7 @@ export const judgeStart = (i: StartInput): StartVerdict => {
     if (where.length) landing.push(`${where.join(" and ")} repeat${where.length === 1 ? "s" : ""} “${short(c.says)}” (${c.file}), which no fact backs.`);
   }
   const unflagged = unbacked.filter((c) => !c.flagged);
-  if (unflagged.length) landing.push(`Flag each with comment_on_board, naming it and what the code does instead (or prove it with a fact from the code). Not flagged yet: ${unflagged.map((c) => `“${short(c.says, 70)}” (${c.file})`).join("; ")}.`);
+  if (unflagged.length) landing.push(`Write in the notes of the card it's about what it claims and what the code does instead (propose_architecture), or prove it with a fact from the code. Not flagged yet: ${unflagged.map((c) => `“${short(c.says, 70)}” (${c.file})`).join("; ")}.`);
   add("landing", landing);
 
   // What it becomes. One turned down was still asked: nobody is asked twice.
@@ -334,7 +334,7 @@ export const startLines = (v: StartVerdict): string[] => {
 // Cards' own notes count as a flag only when they say the claim doesn't hold.
 const DOUBT = /\b(not|no|isn'?t|doesn'?t|don'?t|unbacked|unproven|overclaim\w*|claims?|says|todo|stub\w*|half|unbuilt|missing|false|untrue|yet)\b/i;
 
-// The check's input from the shapes get_offer, get_architecture, get_branches and get_checks return,
+// The check's input from the shapes get_offer, the board file, get_branches and get_checks return,
 // so the CLI, the MCP and a scored run all judge from the same reads.
 export const startInputOf = (o: {
   offer: { name: string; primaryPromise: string; offer: string; price: string; audiences: { id: string; who: string }[]; claims: { id: string; text: string; status: string; anchor: { kind: string; path?: string } | null }[] } | null;

@@ -112,10 +112,10 @@ describe("add_signal with several people", () => {
 
 describe("arguments that don't fit", () => {
   it("names the wrong argument, the closest right one and everything the tool takes, and still records the step", async () => {
-    const r = await call("get_activity", { product: P, sinse: 3, limit: "ten" });
+    const r = await call("get_signals", { product: P, limt: 3, kind: "nope" });
     expect(r.isError).toBe(true);
-    expect(r.text).toContain('"sinse" (did you mean "since"?)');
-    expect(r.text).toContain("get_activity takes: product, since, limit.");
+    expect(r.text).toContain('"limt" (did you mean "limit"?)');
+    expect(r.text).toContain("get_signals takes: product, kind, limit.");
     await gtm.traces.flush();
     expect((await gtm.traces.runs({ product: P }))[0]?.steps.map((s) => s.error)).toEqual(["invalid_args"]);
   });

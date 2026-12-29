@@ -221,11 +221,10 @@ describe("agents", () => {
     await expect(gtm.truth.applyByAgent("alpha", { ...next, nodes: [...next.nodes, { id: "wrong", kind: "competitor", label: "", status: "idea", subject: "freelancers" }] }, "claude", "x")).rejects.toThrow(/is a competitor card/);
   });
 
-  it("see subject ids in the board, the offer and claims", async () => {
+  it("see subject ids in the subjects, the board, the offer and claims", async () => {
     const t = tools(gtm);
-    const arch = JSON.parse((await t.get_architecture?.handler({ product: "alpha" }))?.content[0]?.text ?? "{}") as { subjects: { id: string }[]; architecture: Architecture };
-    expect(arch.subjects.map((s) => s.id)).toContain("webflow-agencies");
-    expect(arch.architecture.nodes.find((n) => n.id === "webflow-agencies")?.subject).toBe("webflow-agencies");
+    expect((await t.get_subjects?.handler({ product: "alpha" }))?.content[0]?.text).toContain("webflow-agencies");
+    expect((await gtm.truth.architecture("alpha")).nodes.find((n) => n.id === "webflow-agencies")?.subject).toBe("webflow-agencies");
     await t.propose_claim_change?.handler({ product: "alpha", claim: "owners-approve", kind: "decision", text: "Owners approve, agencies pay.", subject: "agency-owners", rationale: "From calls.", agent: "claude" });
     const p = (await gtm.truth.proposals("alpha")).find((x) => x.kind === "claim");
     await gtm.truth.decide(p?.id ?? 0, "accepted");

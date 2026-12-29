@@ -6,7 +6,7 @@
 
 import type { AgentRequest, Presence } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import { json, num, numOrNull, str, type Row, type Sql } from "../shared/sql.ts";
+import { json, num, numOrNull, str, strOrNull, type Row, type Sql } from "../shared/sql.ts";
 
 export interface AgentRequests {
   file(product: string, selection: string[], instruction: string, asked?: string): Promise<AgentRequest>;
@@ -50,6 +50,7 @@ const toRequest = (r: Row): AgentRequest => ({
   agent: str(r.agent),
   response: str(r.response),
   createdAt: str(r.created_at),
+  doneAt: strOrNull(r.done_at),
   costUsd: numOrNull(r.cost_usd),
   durationMs: numOrNull(r.duration_ms),
   model: str(r.model),
@@ -73,7 +74,7 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
   // Each read-then-write is one transaction: two at once (two clicks, the app and an agent) can't
   // both pass the check, as they couldn't when every call ran to the end before the next.
   const close = async (id: number, response: string, agent?: string) => {
-    await db.run("update agent_requests set status = 'done', response = ?, progress = '', agent = coalesce(nullif(?, ''), agent) where id = ?", response, agent ?? "", id);
+    await db.run("update agent_requests set status = 'done', done_at = tract_now(), response = ?, progress = '', agent = coalesce(nullif(?, ''), agent) where id = ?", response, agent ?? "", id);
     return get(id);
   };
   return {
@@ -89,7 +90,7 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
     recover: () =>
       db.tx(async () => {
         // A Gmail draft may already be there, and a code change keeps its own state: done twice they'd be two.
-        await db.run("update agent_requests set status = 'failed', progress = '', working_on = '[]', response = 'Tract stopped while this was being worked on. Ask again.' where status = 'running' and (asked = ? or id in (select request from code_changes where request is not null))", GMAIL_ASKED);
+        await db.run("update agent_requests set status = 'failed', done_at = tract_now(), progress = '', working_on = '[]', response = 'Tract stopped while this was being worked on. Ask again.' where status = 'running' and (asked = ? or id in (select request from code_changes where request is not null))", GMAIL_ASKED);
         return (await db.run("update agent_requests set status = 'open', progress = '', working_on = '[]' where status = 'running'")).changes;
       }),
     async list(product, status) {
@@ -159,7 +160,7 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
     fail: (id, reason) =>
       db.tx(async () => {
         if (!live(await get(id))) return get(id);
-        await db.run("update agent_requests set status = 'failed', response = ?, progress = '' where id = ?", reason.slice(0, 1000), id);
+        await db.run("update agent_requests set status = 'failed', done_at = tract_now(), response = ?, progress = '' where id = ?", reason.slice(0, 1000), id);
         return get(id);
       }),
     exists: async (id) => Boolean(await db.one("select 1 from agent_requests where id = ?", id)),

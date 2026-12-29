@@ -74,7 +74,7 @@ channel:
   and what ranking or review requires. Each entry has a source and the date it was checked. Today's six
   hard-coded channels in `src/core/channels.ts` are the seed. Bluesky's limit there was out of date
   (coded as 280; Bluesky takes 300), which is exactly the problem the index solves. Seeded in
-  `src/core/distribution.ts` and served by `get_channels`, `get_channel` and `tract channels`.
+  `src/core/distribution.ts` and served by `get_channels` and `tract channels`.
 - **Bindings:** which MCP server, CLI or API acts on or measures the channel, with its auth scopes, rate
   limits and unit costs.
 - **What happened:** cost floors, bounce rates and conversion from the studio's own outcomes. Each entry
@@ -148,6 +148,12 @@ Firecrawl, Exa, DataForSEO, Similarweb, SEC EDGAR, Context7. The free layer come
 Work ships as pull requests, Gmail drafts, Stripe drafts and prefilled posts.
 
 ## The experience
+
+Since [adr 0042](./adr/0042-signals-flows-and-wakes.md) the board screen is gone. The app is one screen at every
+depth ([adr 0035](./adr/0035-one-screen-at-every-depth.md)) with the morning list as home, and flows drawn and
+turned on beside it; signals, flows and wakes are protocol kinds (`src/env`). The app reads and acts through
+`look` and `say`; its own `/api` routes cover only the list of products, settings, starting and recovering.
+What follows about the board is the decision as it was in 2026, kept for what its data still means.
 
 Recorded in [explorations/ux](./explorations/ux/README.md), direction 2 with direction 4's portfolio:
 
@@ -253,7 +259,7 @@ file.
    asked, we shipped": when a commit or copy that went out names a theme people at "asked" asked about,
    they become one ranked decision ("3 people asked for csv export. It shipped"), in place of a find each;
    Claude drafts one email filled in for each through `suggest_asset`, and the person approves the
-   template after a sample (0010) and sends each. Read through `get_relationships` (typed, stdio only),
+   template after a sample (0010) and sends each. Read through `look` (kind person),
    `tract people` and a counts-only line on the portfolio row that opens the list. Nothing about a person
    reaches a `.tract` file or a committed path; a test runs the whole flow and scans for it.
 7. **The math module,** and assumptions. Started with a bet's chance of passing (`src/core/chance.ts`).
@@ -283,7 +289,8 @@ file.
    can vouch for asks for your yes again after 90 days (`reconfirmDue` in `src/core/decide.ts`).
    On 2026-12-07 the canvas of real things folded into the board ([adr 0019](./adr/0019-one-board-five-sections.md)):
    one canvas in five sections, the real things' glance on each card and their detail in its panel
-   (`views/things/Live.tsx`); the Things view is gone.
+   (`views/things/Live.tsx`); the Things view is gone,
+   and so is the board (adr 0042).
    Of the thirteen interactions, select (and multi-select), open, ask (the selection is sent with the
    request), check and history work on the canvas; edit, connect, compare, make, watch, fork, decide
    and publish are still to come there.

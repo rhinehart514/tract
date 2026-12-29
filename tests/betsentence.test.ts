@@ -1,5 +1,4 @@
-// The bet as one sentence: written in the founder's own verb and casing, read back the same way,
-// and a half-written one stays a draft the home keeps offering to finish.
+// A half-written bet stays a draft the home keeps offering to finish.
 
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,8 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createGtm } from "../src/app.ts";
-import { betMissing, betSays, betWritten, midSentence, passShown, passStored, readBet } from "../src/core/betsentence.ts";
-import { bindingFromWords } from "../src/core/binding.ts";
+import { betMissing, betWritten } from "../src/core/betsentence.ts";
 import { groupDecisions, rankDecisions } from "../src/core/decide.ts";
 import type { Bet } from "../src/core/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -16,47 +14,7 @@ import { memoryStore } from "../src/shared/store.ts";
 const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
 const bet = (says: string, pass = "", by = ""): Bet => ({ stage: "testing", says, test: pass || by ? { by, pass } : null, primary: "", log: [] });
 
-describe("the bet sentence", () => {
-  it("needs who, the verb and what before it's the bet's words", () => {
-    expect(betSays("Indie devs with a VPS", "pay", "")).toBeNull();
-    expect(betSays("", "pay", "$5 a month")).toBeNull();
-    expect(betSays("agency owners", "pay", "$49/mo for owner approval")).toBe("Agency owners pay $49/mo for owner approval");
-  });
-
-  it("takes the founder's own verb, so a free product never has to say pay", () => {
-    const says = betSays("indie devs with a VPS", "install", "Canalside") as string;
-    expect(says).toBe("Indie devs with a VPS install Canalside");
-    const pass = passStored("50", "install");
-    expect(pass).toBe("50 installs");
-    // Its stop rule reads as a count Tract knows: installs.
-    expect(bindingFromWords({ primary: "", test: { by: "", pass } })?.what).toEqual({ kinds: ["install"] });
-    expect(readBet(bet(says, pass))).toEqual({ who: "indie devs with a VPS", verb: "install", what: "Canalside", pass: "50" });
-    // "50 devs" keeps the person's words and still says what they do.
-    expect(passStored("50 devs", "star")).toBe("50 devs who star");
-    expect(passShown("50 devs who star", "star")).toBe("50 devs");
-    expect(readBet(bet("Self-hosters star the repo", "50 devs who star"))?.verb).toBe("star");
-    // A typed "will" isn't doubled.
-    expect(betSays("Parents", "will sign up", "for the beta")).toBe("Parents sign up for the beta");
-  });
-
-  it("reads a paying bet back as before", () => {
-    expect(readBet(bet("Agencies pay $39/mo to approve changes", "10 paying agencies"))).toEqual({ who: "agencies", verb: "pay", what: "$39/mo to approve changes", pass: "10 agencies" });
-    expect(passStored("10 agencies", "pay")).toBe("10 paying agencies");
-    // A one-line bet that doesn't read as who-verb-what keeps its one blank.
-    expect(readBet(bet("Weekly visitors double by March", "200 weekly visitors"))).toBeNull();
-    // A new bet starts from the verb its count names.
-    expect(readBet({ ...bet("", "30 sign-ups"), says: "" })?.verb).toBe("sign up");
-  });
-
-  it("keeps names as the person wrote them", () => {
-    expect(midSentence("Agencies")).toBe("agencies");
-    expect(midSentence("Buffalo-area parents")).toBe("Buffalo-area parents");
-    expect(midSentence("New York founders")).toBe("New York founders");
-    expect(midSentence("VPS owners")).toBe("VPS owners");
-    expect(betSays("iOS developers", "pay", "$3")).toBe("iOS developers pay $3");
-    expect(readBet(bet("Buffalo-area parents with kids in public school pay $4 a month", "50 paying"))?.who).toBe("Buffalo-area parents with kids in public school");
-  });
-
+describe("a bet", () => {
   it("is written only with words, a stop rule and a date", () => {
     expect(betWritten(bet("Agencies pay $39"))).toBe(false);
     expect(betMissing(bet("Agencies pay $39"))).toBe("the stop rule and its date");

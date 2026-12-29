@@ -4,13 +4,18 @@
 
 import { ExternalLink } from "lucide-react";
 import { Fragment } from "react";
-import type { Address, Can, Link, Thing } from "@protocol/types.ts";
+import type { Address, Can, Link, Thing, Value } from "@protocol/types.ts";
 import { valueWords } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
 import { nameOf, placeQuery, prefetch, useOnce } from "@/lib/protocol";
+import { LINK } from "./link";
 import { hashOf } from "./where";
 
-export const LINK = "underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:rounded-item focus-visible:ring-2 focus-visible:ring-ring/60";
+export { LINK };
+
+// Values a kind keeps for programs (ids, sorts, link names), and ones nobody knows: neither is read.
+const OURS: Record<string, string[]> = { signal: ["sort", "cost"], step: ["box", "flow", "ref"], wake: ["box", "flow", "ref", "until"] };
+export const readable = (kind: string, values: Value[]): Value[] => values.filter((v) => v.value !== null && !OURS[kind]?.includes(v.id));
 
 export const Go = ({ to, children, className = LINK }: { to: Address; children: string; className?: string }) => (
   <a href={hashOf(to)} className={className} onPointerEnter={() => prefetch(to)} onPointerDown={() => prefetch(to)} onFocus={() => prefetch(to)}>
@@ -46,12 +51,12 @@ export const Acts = ({ can, onAct }: { can: Can[]; onAct: (c: Can) => void }) =>
     </Button>
   ));
 
-export function Detail({ thing: given, onAct, onAsk, onBoard }: { thing: Thing; onAct: (c: Can) => void; onAsk: () => void; onBoard: (() => void) | null }) {
+export function Detail({ thing: given, onAct, onAsk }: { thing: Thing; onAct: (c: Can) => void; onAsk: () => void }) {
   // In a list of several kinds a thing comes without everything it has to say: that's read when it opens.
   const { seen, error } = useOnce(given.more || given.can ? null : placeQuery(given.at));
   const whole = seen?.thing;
   const thing: Thing = { ...given, ...(whole?.more ? { more: whole.more } : {}), ...(whole?.can ? { can: whole.can } : {}) };
-  const numbers = thing.values ?? [];
+  const numbers = readable(thing.kind, thing.values ?? []);
   return (
     <div className="space-y-3">
       {(thing.more ?? []).map((m) => <p key={m} className="max-w-[70ch] text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">{m}</p>)}
@@ -64,11 +69,6 @@ export function Detail({ thing: given, onAct, onAsk, onBoard }: { thing: Thing; 
       <Links links={thing.links ?? []} />
       {thing.by && !thing.says.includes(thing.by.name) && <p className="text-xs text-muted-foreground">By {thing.by.name}</p>}
       <div className="-ml-3.5 flex flex-wrap items-center gap-1">
-        {onBoard && (
-          <Button size="sm" variant="secondary" className="ml-3.5 pointer-coarse:min-h-11" onClick={onBoard}>
-            Finish it on the board
-          </Button>
-        )}
         <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={onAsk}>
           Ask about this
         </Button>

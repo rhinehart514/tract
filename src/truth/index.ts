@@ -93,9 +93,6 @@ export const SubjectMerge = z.object({ from: z.string().trim().min(1).max(40), i
 
 const RuleChange = z.object({ scope: z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/), kind: z.enum(RULE_KINDS), value: z.string().trim().min(1).max(1000) });
 
-// The belief a brief on a card is kept as ("" is the whole product). Card ids are slugs, so it's a valid claim id.
-export const briefClaimId = (nodeId: string): string => (nodeId ? `brief.${nodeId}` : "brief");
-
 // The words a person locked a decision on.
 const wordsPrint = (text: string): string => createHash("sha256").update(text.trim()).digest("hex").slice(0, 16);
 
@@ -111,7 +108,7 @@ const leavingOut = (now: Architecture, sent: Architecture, remove: string[]): Ar
   const missing = [...lostCards, ...lostFrames];
   const adds = !now.nodes.some((n) => cards.has(n.id));
   if (missing.length && !adds)
-    throw new GtmError(`The board has ${missing.map((x) => `${x.id} (${x.label})`).join(", ")}, which you left out. Someone may have added ${missing.length === 1 ? "it" : "them"} since you read the board. The board is as it was. Call get_architecture and send ${missing.length === 1 ? "it" : "them"} back too, or name what you mean to take away in remove.`, 409, "left_out");
+    throw new GtmError(`The board has ${missing.map((x) => `${x.id} (${x.label})`).join(", ")}, which you left out. Someone may have added ${missing.length === 1 ? "it" : "them"} since you read the board. The board is as it was. Read it again (look with kind "card") and send ${missing.length === 1 ? "it" : "them"} back too, or name what you mean to take away in remove.`, 409, "left_out");
   const frames = [...held, ...lostFrames].filter((f) => !gone.has(f.id));
   return { ...sent, nodes: [...sent.nodes, ...lostCards].filter((n) => !gone.has(n.id)), edges: sent.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)), ...(sent.frames || now.frames ? { frames } : {}) };
 };

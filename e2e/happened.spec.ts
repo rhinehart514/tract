@@ -4,14 +4,17 @@ import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
-import { ownHostOf } from "../src/core/sections.ts";
+import { ownHostOf } from "../src/core/hosts.ts";
 import { connectStore } from "../src/shared/storehost.ts";
 
 test("a site that broke heads the home, and opens to the day it broke", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   await page.goto("/");
   const says = page.getByRole("heading", { level: 1 });
-  await expect(says).toContainText("Nothing is being read");
+  // What the fixture asks for on its own leads; with nothing read, no calm is claimed.
+  await expect(says).toContainText("need your yes.");
+  await expect(says).not.toContainText("Nothing broke");
+  await page.getByText("Read numbers your agents already found").click();
   await expect(page.getByText("tract overhear --past")).toBeVisible();
   // With nothing read, your products are still here to go into.
   await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();

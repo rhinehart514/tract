@@ -48,7 +48,7 @@ function List() {
   ));
 }
 
-// The viewport: bottom centre, above the board's floating bar and its hint line, so it never covers
+// The viewport: bottom centre, above a canvas's floating bar and its hint line, so it never covers
 // the top bar's controls (the layout switcher, the pill) right after the click that made it. It lets
 // clicks through and only a showing toast takes them.
 export function Toaster() {

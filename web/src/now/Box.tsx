@@ -120,6 +120,8 @@ export function Box({ at, name, version, offered, chosen, span, products, comman
       sent.current = null;
       if (r.was === "changed") setMoved({ space: a.space, can: r.can });
       if (r.was === "done") setNote({ says: r.says, space: a.space, undo: r.undo });
+      // What it was offered on goes once it's used, so what was just drawn is what opens.
+      if (r.was === "done" && a.can.act === "use-here") onGo(`${a.space}/flow/${String(a.input?.id)}`);
       else if (r.was === "waiting") setAsked({ at: r.at, kind: "want", name: a.can.label, says: a.can.then, version: r.waits.digest, waits: r.waits });
       else if (r.was === "changed") setNote({ says: "This has changed since you read it, so nothing was sent. Read what it does now.", then: `${r.can.then} ${undoWords(r.can.undo)}`, bad: true });
       else setNote({ says: r.was === "stale" ? `${r.says} ${r.now.says}` : r.says, bad: true });

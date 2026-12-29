@@ -30,7 +30,7 @@ export interface TerminalPorts {
   ask?: (question: string) => Promise<string>;
   signal?: AbortSignal;
 }
-type Verb = "look" | "say" | "answer" | "key";
+type Verb = "look" | "say" | "answer" | "key" | "signal";
 
 // Wrong the way a person can put right: what's wrong, and one that works.
 class Wrong extends Error {
@@ -45,6 +45,7 @@ const EXAMPLES: Record<string, string> = {
   saw: 'tract say saw "Too dear for a kit" --url https://forum.example/t/12 --from "The forum"',
   want: 'tract say want work "Find why search fell"',
   unsay: "tract say unsay acme/said/12",
+  signal: 'tract signal "Cancelled the Pro plan" --sort cancelled --from Stripe',
   json: `tract say '{"id":"post-1","space":"acme","is":"did","says":"Posted on the forum","day":"2026-12-20"}'`,
   answer: "tract answer acme/said/12",
 };
@@ -53,7 +54,8 @@ const SAY_HOW = `Say what you did, think, saw or want:\n${["did", "think", "saw"
 // Flags by command: true when something follows one.
 const FLAGS: Record<Verb, Record<string, boolean>> = {
   look: { all: false, watch: false, brief: false, json: false, addresses: false, kind: true, text: true, where: true, order: true, limit: true, after: true },
-  say: { json: false, day: true, about: true, product: true, url: true, from: true, for: true, on: true, why: true, input: true, id: true },
+  say: { json: false, day: true, about: true, product: true, url: true, from: true, for: true, on: true, why: true, input: true, id: true, sort: true, who: true, ref: true, key: true, fact: true },
+  signal: { json: false, sort: true, from: true, day: true, about: true, product: true, url: true, who: true, ref: true, key: true, fact: true, id: true },
   answer: { json: false },
   key: { source: false, spaces: true },
 };
@@ -277,7 +279,14 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
     return 0;
   };
 
-  // A statement from words on the command line, for the ones people make by hand.
+  // plan=pro, rooms=14, trial=true
+const factGiven = (s: string): [string, string | number | boolean] => {
+  const [, name = "", value = ""] = /^([^=]+)=(.*)$/s.exec(s) ?? [];
+  if (!name.trim()) throw new Wrong(`--fact is a name, =, and what it is. It got "${s}".`, `${EXAMPLES.signal ?? ""} --fact plan=pro`);
+  return [name.trim(), value === "true" || value === "false" ? value === "true" : value.trim() && Number.isFinite(Number(value)) ? Number(value) : value];
+};
+
+// A statement from words on the command line, for the ones people make by hand.
   const spoken = async (g: Given): Promise<Record<string, unknown>> => {
     const [is = "", ...rest] = g.words;
     const space = g.one("product") ?? o.here;
@@ -298,6 +307,13 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
       case "think":
         return { ...base, says: need("Say what you think, in quotes."), about: about[0] ?? addressOf(product) };
       case "saw": {
+        const sort = g.one("sort");
+        if (sort !== undefined) {
+          const facts = g.every("fact").map(factGiven);
+          const [url, who, ref, key, day] = ["url", "who", "ref", "key", "day"].map(g.one);
+          const event = { sort, says: need("Say what happened, in quotes."), ...(url ? { url } : {}), ...(who ? { who } : {}), ...(ref ? { ref } : {}), ...(key ? { key } : {}), ...(day ? { day: dayGiven(day) } : {}), ...(about[0] ? { about: about[0] } : {}), ...(facts.length ? { facts: Object.fromEntries(facts) } : {}) };
+          return { ...base, from: g.one("from") ?? from.who.name, event };
+        }
         const text = need("Give the words you saw, as they were written, in quotes. Numbers go in as JSON.");
         const url = g.one("url");
         if (!url) throw new Wrong("Say where the words are, with --url, so anyone can check them.", EXAMPLES.saw);
@@ -362,6 +378,12 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
     return rs.some((r) => r.was === "refused" || r.was === "stale") ? 1 : 0;
   };
 
+  // Something that happened, filed without naming the statement: it's `say saw` with an event.
+  const signal = async (g: Given): Promise<number> => {
+    if (!g.one("sort")) throw new Wrong("Say what sort of thing happened, with --sort.", EXAMPLES.signal);
+    return say({ ...g, words: ["saw", ...g.words] });
+  };
+
   // Person-only (src/core/guardrails.ts): the key is made for this one answer and ended with it.
   const answer = async (g: Given): Promise<number> => {
     const [given, word] = g.words;
@@ -418,7 +440,7 @@ export const terminal = async (gtm: Gtm, cmd: Verb, args: string[], o: TerminalP
   };
 
   try {
-    return await { look, say, answer, key }[cmd](parse(cmd, args));
+    return await { look, say, answer, key, signal }[cmd](parse(cmd, args));
   } catch (e) {
     if (!(e instanceof Wrong || e instanceof GtmError)) throw e;
     if (o.err) o.err(e.message);

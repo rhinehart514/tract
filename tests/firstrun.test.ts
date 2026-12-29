@@ -93,9 +93,9 @@ describe("what a start says", () => {
   it("shows what it found, what it changed and one next step for the person's situation", () => {
     const offer = { name: "Pagewatch", primaryPromise: "Nightly checks for every client page", offer: "Pro is $29 a month per agency.", price: "$29 a month", audiences: [], claims: [] };
     const found = foundLines({ offer, link: "http://127.0.0.1:4317/#/p/pagewatch", inRepo: [], onMachine: [], notes: [] });
-    expect(found).toEqual(["Pagewatch is set up.", "  Promise  Nightly checks for every client page", "  Buyer    not written yet", "  Offer    Pro is $29 a month per agency.", "  Facts    none yet", "  Board    http://127.0.0.1:4317/#/p/pagewatch"]);
+    expect(found).toEqual(["Pagewatch is set up.", "  Promise  Nightly checks for every client page", "  Buyer    not written yet", "  Offer    Pro is $29 a month per agency.", "  Facts    none yet", "  App      http://127.0.0.1:4317/#/p/pagewatch"]);
     expect(changedLines({ offer, link: "", inRepo: [], onMachine: ["morning digest left off"], notes: [] })).toEqual(["Nothing changed in this repo.", "Changed on this machine: morning digest left off."]);
-    expect(nextStep({ drafted: true, facts: { all: 3, waiting: 2 }, claude: true, codex: null, repoMcp: true })[0]).toMatch(/open the board/);
+    expect(nextStep({ drafted: true, facts: { all: 3, waiting: 2 }, claude: true, codex: null, repoMcp: true })[0]).toMatch(/open the app/);
     // Every fact confirmed already: a second run never asks for them again.
     expect(nextStep({ drafted: true, facts: { all: 5, waiting: 0 }, claude: true, codex: null, repoMcp: true })[0]).not.toMatch(/confirm/);
     expect(nextStep({ drafted: false, facts: { all: 0, waiting: 0 }, claude: false, codex: true, repoMcp: true }).join("\n")).toMatch(/into Codex.*get_checks with started: true/s);

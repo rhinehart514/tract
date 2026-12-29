@@ -22,6 +22,9 @@ describe themselves is half there.
 | 9 | Technology | **Half** | Postgres, append-only statements, modular monolith, typed schemas, scoped keys, signed yeses | Durable jobs that outlive the app, events in, versioned page releases, secrets kept from agents on a server |
 | 10 | The six-step test | **4 of 6** | Need, offer, revenue, what's next | Deploying a page. Customers are won by hand |
 
+Since this was read: signals, flows and wakes (adr 0042) add a way for something that happened to wake an agent,
+while Tract is open. No verdict above has been re-scored for it.
+
 ## His five examples
 
 | Example | How far it gets today | What stops it |
@@ -38,8 +41,8 @@ describe themselves is half there.
 2. **Stripe is read once a day, through an agent.** The number everything is judged by should arrive by itself.
 3. **What a pack says it did is believed.** Only money is checked against its source.
 4. **Agents over MCP are told apart by the name they give.** Fine on one laptop, not on a server.
-5. **Two older ways in still exist**: 55 MCP tools from before the two verbs, and the app's own routes for the
-   board, copy templates, email and settings (adr 0036). Every new thing risks being built three times.
+5. **An older way in still exists**: the MCP tools beside the two verbs (37, down from 58), and a few app routes for
+   settings, starting and recovering (adr 0036, 0042). The board's screens and routes are gone.
 6. **Unmerged work overlaps this**: the control-plane branch (limits, 1,140 lines), #86 (an hourly market loop) and #110
    (search research). The limits here replace the first. The other two fit as things a goal may do.
 

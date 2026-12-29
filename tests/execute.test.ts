@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { shipAsk } from "../src/core/asks.ts";
+import { catchUpAsk, shipAsk } from "../src/core/asks.ts";
 import { checkCopy } from "../src/core/checks.ts";
 import { unbackedFigures } from "../src/core/claimtext.ts";
 import { findDecisions, type OpenFind } from "../src/core/decide.ts";
@@ -218,5 +218,12 @@ describe("Finds, grouped by what they ask about", () => {
     expect(finds).toHaveLength(1);
     expect(finds[0]).toMatchObject({ title: "4 people asked about client approval: 1 of 4 replies drafted", ref: { asset: `reply-${ids[0]}` } });
     expect(waiting.some((t) => t.kind === "copy" && t.ref?.asset === `reply-${ids[0]}`)).toBe(false);
+  });
+});
+
+describe("catching up", () => {
+  it("catches up within the request's 2,000 characters, without sending", () => {
+    expect(catchUpAsk().length).toBeLessThanOrEqual(2000);
+    expect(catchUpAsk()).toContain("contact no one");
   });
 });

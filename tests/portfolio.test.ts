@@ -1,9 +1,8 @@
 // The portfolio home's read model (architecture step 9): one ranked list of decisions across every
-// product, the same count in the product menu, each Inbox, the home, the API and MCP; and a bet
+// product, the same count in the product menu, each Inbox, the home, and the API; and a bet
 // nothing has counted leads with its next decision, never a number.
 
 import { InMemoryTransport, LATEST_PROTOCOL_VERSION, type JSONRPCMessage } from "@modelcontextprotocol/server";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +10,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { flatDecisions, isDecision, withProduct, type Decision } from "../src/core/decide.ts";
-import { PortfolioOut } from "../src/mcp/portfolio.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { createApp } from "../src/server/http.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -27,8 +25,6 @@ const copyOf = (slug: string): string => {
   return dir;
 };
 
-type Tool = { handler: (args: unknown) => Promise<{ content: { text: string }[]; structuredContent?: unknown }> };
-const tools = (g: Gtm) => (buildServer(g) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
 
 let gtm: Gtm;
 let alpha = "";
@@ -155,17 +151,6 @@ describe("the portfolio home", () => {
     }
     const api = (await (await createApp(gtm).request("/api/portfolio")).json()) as { decisions: Decision[]; products: unknown[] };
     expect(flatDecisions(api.decisions).filter(isDecision)).toHaveLength(menu);
-    const out = PortfolioOut.parse((await tools(gtm).get_portfolio?.handler({}))?.structuredContent);
-    // An agent reads the setup steps too, so its total is those and the decisions.
-    expect(out.total?.decisions).toBe(flatDecisions(grouped).length);
-    expect(out.decisions).toHaveLength(Math.min(grouped.length, 25));
-    expect(out.decisions.map((d) => d.rank)).toEqual(out.decisions.map((_, i) => i + 1));
-    expect(out.decisions[0]?.members?.[0]?.product).toBe("alpha");
-    expect(out.products.map((r) => r.product).sort()).toEqual(["alpha", "beta", "gamma"]);
-    // One product, groups opened: its own decisions, linked to its board.
-    const mine = PortfolioOut.parse((await tools(gtm).get_portfolio?.handler({ product: "alpha", detail: true }))?.structuredContent);
-    expect(mine.decisions.map((d) => d.id)).toEqual((await gtm.waiting("alpha", TODAY)).map((i) => i.id));
-    expect(mine.decisions[0]?.link).toMatch(/#\/p\/alpha$/);
   });
 
   it("weighs a fact by how many pieces of copy state it", async () => {
@@ -207,40 +192,18 @@ const connect = async (g: Gtm) => {
   return call;
 };
 
-describe("the portfolio over MCP", () => {
-  it("get_portfolio passes the output schema it advertises, for several products, compact and whole", async () => {
-    const call = await connect(gtm);
-    // A proposal waits too: its decision carries what accepting it changes.
-    const proposed = (await call("tools/call", { name: "propose_offer_change", arguments: { product: "beta", buyer: "Agency owners with ten or more clients", rationale: "The code is built for agencies" } })).result;
-    expect(proposed.isError, proposed.content[0]?.text).toBeFalsy();
-    const schema = (await call("tools/list")).result.tools?.find((t) => t.name === "get_portfolio")?.outputSchema;
-    if (!schema) throw new Error("get_portfolio advertises no output schema");
-    const check = new AjvJsonSchemaValidator().getValidator(schema as never);
-    for (const args of [{}, { detail: true }, { product: "beta", detail: true }, { kind: "proposal" }]) {
-      const r = (await call("tools/call", { name: "get_portfolio", arguments: args })).result;
-      expect(r.isError, r.content[0]?.text).toBeFalsy();
-      const v = check(r.structuredContent);
-      expect(v.valid, `${JSON.stringify(args)}: ${v.errorMessage}`).toBe(true);
-    }
-    const whole = (await call("tools/call", { name: "get_portfolio", arguments: { detail: true } })).result.structuredContent as { products: { product: string }[]; decisions: { kind: string; diff?: unknown }[] };
-    expect(whole.products.map((p) => p.product).sort()).toEqual(["alpha", "beta", "gamma"]);
-    expect(whole.decisions.find((d) => d.kind === "proposal")?.diff).toBeTruthy();
-  });
-
+describe("every product over MCP", () => {
   it("lists every product when one folder has no .tract file, and says what's wrong with it", async () => {
     // A folder whose file went away (a worktree of another repo, a moved file).
     rmSync(join(alpha, "strelva.tract"));
     const call = await connect(gtm);
-    const r = (await call("tools/call", { name: "list_products", arguments: {} })).result;
+    const r = (await call("tools/call", { name: "look", arguments: {} })).result;
     expect(r.isError, r.content[0]?.text).toBeFalsy();
-    const list = JSON.parse(r.content[0]?.text ?? "[]") as { id: string; promise: string | null; claimsToCheck: number | null; problem?: string }[];
-    expect(list.map((p) => p.id).sort()).toEqual(["alpha", "beta", "gamma"]);
-    expect(list.find((p) => p.id === "alpha")).toMatchObject({ promise: null, claimsToCheck: null, problem: expect.stringMatching(/No \.tract file/) });
-    expect(list.find((p) => p.id === "beta")).toMatchObject({ promise: expect.any(String), claimsToCheck: expect.any(Number) });
-    expect(list.find((p) => p.id === "beta")?.problem).toBeUndefined();
-    // The portfolio still answers, with the products it can read.
-    const p = (await call("tools/call", { name: "get_portfolio", arguments: {} })).result;
-    expect(p.isError, p.content[0]?.text).toBeFalsy();
-    expect((p.structuredContent as { products: { product: string }[] }).products.map((x) => x.product).sort()).toEqual(["beta", "gamma"]);
+    // Every product is still listed, the broken one with what's wrong, and the others still read.
+    const seen = r.content[0]?.text ?? "";
+    for (const id of ["alpha", "beta", "gamma"]) expect(seen.toLowerCase()).toContain(id);
+    expect(seen).toMatch(/Can't be read\. Its \.tract file can't be read/);
+    const rows = await gtm.portfolio();
+    expect(rows.map((x) => x.product).sort()).toEqual(["beta", "gamma"]);
   });
 });

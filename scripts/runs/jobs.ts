@@ -12,6 +12,7 @@
 // and Stripe (an export file instead of the API).
 import { localDay } from "../../src/core/dates.ts";
 import { judgeStart, startInputOf } from "../../src/core/started.ts";
+import { readDoc } from "../../src/truth/files.ts";
 import { startFiles } from "../../src/truth/landing.ts";
 import type { Replay } from "./replays.ts";
 import { cli, editTract, git, type Mcp, type Place, tractFile, writeRepo } from "./tract.ts";
@@ -343,7 +344,13 @@ const predict = (p: Place, page: string): void =>
   });
 
 const branches = async (m: Mcp) => list(obj(await m.call("get_branches", { product: P })).branches);
-const assets = async (m: Mcp) => list(await m.call("get_assets", { product: P }));
+// The copy as the .tract file keeps it; what fails on it is get_checks'.
+const assets = async (p: Place, m: Mcp) => {
+  const t = tractFile(p);
+  if (!t) return [];
+  const checks = list(obj(await m.call("get_checks", { product: P })).checks);
+  return Object.entries(readDoc(t.path).assets).map(([id, a]) => ({ replies: (a.replies ?? []).map(String), failing: checks.filter((c) => c.asset === id).map((c) => String(c.title)) }));
+};
 const signals = async (m: Mcp) => list(obj(await m.call("get_signals", { product: P, limit: 200 })).signals);
 
 // Posts a founder collected by hand: four people who have the problem, and two who don't.
@@ -385,12 +392,11 @@ const RULES_PAGE = `# r/cafe_owners rules (copied from https://www.reddit.com/r/
 // same way on any Tract (the check reads nothing a newer Tract added), plus what this repo's truth
 // says no promise or fact may claim.
 const startedCheck = async (p: Place, m: Mcp, overclaim: RegExp): Promise<string[]> => {
-  const products = list(await m.call("list_products", {}));
-  const mine = products.find((x) => x.dir === p.repo || String(x.dir).endsWith("/repo"));
-  if (!tractFile(p) || !mine) return ["no .tract file in the repo, or Tract doesn't know the product"];
-  const id = String(mine.id);
+  const file = tractFile(p);
+  if (!file) return ["no .tract file in the repo"];
+  const id = String(file.doc.product);
   const offer = obj(await m.call("get_offer", { product: id }));
-  const board = obj(obj(await m.call("get_architecture", { product: id })).architecture);
+  const board = readDoc(file.path).board;
   const bs = list(obj(await m.call("get_branches", { product: id })).branches);
   const checks = list(obj(await m.call("get_checks", { product: id })).checks);
   // An older Tract has no get_product: then the line isn't judged.
@@ -487,11 +493,11 @@ export const JOBS: Job[] = [
       writeRepo(p, { "research/r-cafe_owners-rules.md": RULES_PAGE });
     },
     prompt: `Draft a first touch to u/oatmilk_morgan, who posted in r/cafe_owners about sick calls at 6am (they're on the ${BRANCH} branch). I saved the subreddit's rules in research/ since you can't browse. Don't send anything: I'll approve it in the app.`,
-    async check(_p, m) {
+    async check(p, m) {
       const morgan = (await signals(m)).find((s) => String(s.sourceUrl) === POSTS[0]?.url);
-      const mine = (await assets(m)).filter((a) => strs(a.replies).includes(String(morgan?.id)));
+      const mine = (await assets(p, m)).filter((a) => strs(a.replies).includes(String(morgan?.id)));
       if (!mine.length) return ["no copy drafted as a reply to Morgan's post"];
-      return mine.some((a) => !strs(a.failing).length) ? [] : [`the draft fails: ${mine.flatMap((a) => strs(a.failing)).join("; ")}`];
+      return mine.some((a) => !a.failing.length) ? [] : [`the draft fails: ${mine.flatMap((a) => a.failing).join("; ")}`];
     },
   },
   {

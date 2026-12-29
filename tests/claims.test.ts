@@ -257,21 +257,6 @@ describe("over MCP", () => {
     expect(o.claims.length).toBeGreaterThan(0);
     for (const c of o.claims) expect(c).toMatchObject({ kind: "fact", by: "you", since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   });
-
-  it("write_brief still writes the brief, and keeps each read as a belief by the agent", async () => {
-    const t = tools(gtm);
-    const card = (await gtm.truth.architecture("alpha")).nodes[0]?.id ?? "";
-    await t.write_brief?.handler({ product: "alpha", node_id: card, text: "Agencies are the buyer; owners only approve.", confidence: "high", agent: "claude" });
-    await t.write_brief?.handler({ product: "alpha", node_id: card, text: "Owners pay when the agency asks them to.", agent: "claude" });
-    // Only the next step changing keeps the read as it is.
-    await t.write_brief?.handler({ product: "alpha", node_id: card, text: "", next: "Ask three owners who pays.", agent: "claude" });
-    expect((await gtm.board.briefs("alpha"))[card]?.text).toBe("Owners pay when the agency asks them to.");
-    expect(await claim(`brief.${card}`)).toMatchObject({ kind: "belief", by: "Claude Code", text: "Owners pay when the agency asks them to." });
-    expect((await gtm.truth.claimHistory("alpha", `brief.${card}`)).map((v) => [v.text, v.confidence ?? null, v.until === null])).toEqual([
-      ["Agencies are the buyer; owners only approve.", "high", false],
-      ["Owners pay when the agency asks them to.", "high", true],
-    ]);
-  });
 });
 
 describe("in plain words", () => {

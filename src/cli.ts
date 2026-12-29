@@ -46,6 +46,7 @@ import { pageExcerpt, readPageNow } from "./signal/previews.ts";
 import { channelRecord, COMMUNITY_RULES, INDEX_VERSION, resolveChannels, type ChannelRecord } from "./core/distribution.ts";
 import { FIRST_TOUCH_CAP, PAUSE_WORDS } from "./core/firsttouch.ts";
 import { OUTCOME_KINDS, kindWords, moneyWords, totalsLine, type OutcomeKind } from "./core/outcomes.ts";
+import { startFlows } from "./env/engine.ts";
 import { pullNow, runJobsOnce, startCodeSchedule, startListSchedule, startResultsSchedule } from "./canvas/schedule.ts";
 import { proveLine } from "./canvas/proving.ts";
 import { likelySame } from "./core/subjects.ts";
@@ -257,10 +258,10 @@ const initHere = async (g: Gtm, o: { slug?: string; name?: string } = {}, say: (
   const { slug, name, file, hook, says } = await attempt(() => startRepo(cwd, o));
   await attempt(() => g.truth.register(cwd));
   say(`✓ Wrote ${file} for ${name}${says?.from.name && !o.name ? ` (the name as ${says.from.name} writes it)` : ""}.`);
-  if (says?.promise) say(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change on the board.`);
+  if (says?.promise) say(`  Draft promise, from ${says.from.promise}: “${says.promise}” Yours to change in the app.`);
   if (says?.offer) say(`  Draft offer, from ${says.from.offer}: “${says.offer}”${says.price && !says.offer.includes(says.price) ? ` (${says.price})` : ""}`);
   else if (says?.price) say(`  Price, from ${says.from.offer}: ${says.price}`);
-  say(`  On the board: write the bet${says?.promise ? "" : ", the promise"} and who pays.`);
+  say(`  In the app: write the bet${says?.promise ? "" : ", the promise"} and who pays.`);
   say(`  ${NO_FACTS}${hook ? "\n  From then on, a commit that makes a fact untrue is stopped." : ""}`);
   return slug;
 };
@@ -388,7 +389,7 @@ switch (cmd) {
   }
   case "init": {
     const slug = await initHere(await gtm(), { ...(args[0] ? { slug: args[0] } : {}), ...(args[1] ? { name: args[1] } : {}) });
-    out(`Open the board: tract open (or ${boardLink(slug)} while Tract runs). For Claude's draft of the board: tract start.`);
+    out(`Open the app: tract open (or ${boardLink(slug)} while Tract runs). For Claude's draft from the code: tract start.`);
     break;
   }
   case "start": {
@@ -445,14 +446,14 @@ switch (cmd) {
         (e: unknown) => (e instanceof Error ? e.message : String(e)),
       );
       const rules = "added" in guard ? guard.added.length : 0;
-      const onMachine = [...(!wasUp && !why ? [`started the board in the background on port ${new URL(appUrl()).port}, which stops on its own when nothing uses it`] : []), ...(storeWasThere ? [] : [`created Tract's data folder ${defaultStorePath()} (people data stays there, never in the repo)`]), ...(digest.change ? [digest.change] : [])];
+      const onMachine = [...(!wasUp && !why ? [`started the app in the background on port ${new URL(appUrl()).port}, which stops on its own when nothing uses it`] : []), ...(storeWasThere ? [] : [`created Tract's data folder ${defaultStorePath()} (people data stays there, never in the repo)`]), ...(digest.change ? [digest.change] : [])];
       const offer = await g.truth.offer(product);
       out("");
       for (const l of foundLines({ offer, link, inRepo: [], onMachine: [], notes: [] })) out(l);
       for (const l of changedLines({ offer, link, inRepo: repoChanges(cwd, before, { denyRules: rules }), onMachine, notes: pre.notes })) out(l);
       if (why) {
         out(`\n! ${why}`);
-        out(`Start it with tract open; then the board is at ${link}`);
+        out(`Start it with tract open; then the app is at ${link}`);
         process.exitCode = 1;
         return;
       }
@@ -468,7 +469,7 @@ switch (cmd) {
       // A repo that became one after its first start (git init) gets the commit check now.
       await attempt(() => installHook(cwd));
       if ((await g.truth.architecture(o.product)).nodes.length) {
-        say(`${o.name} already has a board. Ask Claude about it there.`);
+        say(`${o.name} already has its go-to-market. Ask Claude about it.`);
         await show(o.product, true);
         break;
       }
@@ -476,12 +477,12 @@ switch (cmd) {
       const r = asked ?? (await g.requests.file(o.product, [], DRAFT_BOARD, DRAFT_ASKED));
       const runner = budgetedRunner(g);
       if (!runner || r.status === "running") {
-        say(r.status === "running" ? `Claude is already drafting ${o.name}'s board.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s board. No agent is connected yet.`);
+        say(r.status === "running" ? `Claude is already drafting ${o.name}'s go-to-market.` : `${asked ? "Already asked" : "Asked"} for Claude's draft of ${o.name}'s go-to-market. No agent is connected yet.`);
         say(startLine(await g.started(o.product)));
         await show(o.product, false, r.status === "running");
         break;
       }
-      out(`… Claude is reading ${cwd} to draft ${o.name}'s board. This takes a few minutes.`);
+      out(`… Claude is reading ${cwd} to draft ${o.name}'s go-to-market. This takes a few minutes.`);
       await attempt(() => runner.run(r, cwd));
       let said = "";
       let drafted: boolean;
@@ -489,7 +490,7 @@ switch (cmd) {
         const now = await g.requests.get(r.id);
         if (now.status !== "open" && now.status !== "running") {
           drafted = now.status === "done";
-          out(now.status === "done" ? "✓ Claude's draft is on the board: keep what fits, undo the rest." : `! Claude didn't finish the draft${now.response ? `: ${now.response}` : "."}`);
+          out(now.status === "done" ? "✓ Claude's draft is in the app: keep what fits, undo the rest." : `! Claude didn't finish the draft${now.response ? `: ${now.response}` : "."}`);
           if (now.status !== "done") process.exitCode = 1;
           break;
         }
@@ -614,7 +615,7 @@ switch (cmd) {
     // Which agent answers is src/canvas/runners.ts's to say (TRACT_AGENT, TRACT_CLAUDE, TRACT_CODEX).
     const runner = dev ? null : pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, env: process.env });
     const url = await startServer(g, port, runner).catch((e: unknown) =>
-      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The board couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
+      fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The app couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );
     out(`Tract is running at ${url}  (data: ${g.store.where})`);
     announce("app");
@@ -625,7 +626,7 @@ switch (cmd) {
     setInterval(warm, 15 * 60_000).unref();
     const host = await hostInfo();
     if (host?.imported && host.imported.at >= host.started) out(`Moved your data from ${host.imported.from} into Postgres. That file is untouched: it's your backup.`);
-    out(runner?.name === "codex" ? "Codex answers requests from the board. Changing code, Gmail drafts, pulling results and proving facts still need Claude Code." : runner ? "Claude Code answers requests from the board." : dev ? "Dev build: it writes a dev copy of each .tract file (`tract promote` puts it in the real one), and requests from the board wait for the Tract you use." : "No Claude Code or Codex found: requests wait for an agent connected with `tract mcp`.");
+    out(runner?.name === "codex" ? "Codex answers requests from the app. Changing code, Gmail drafts, pulling results and proving facts still need Claude Code." : runner ? "Claude Code answers requests from the app." : dev ? "Dev build: it writes a dev copy of each .tract file (`tract promote` puts it in the real one), and requests from the app wait for the Tract you use." : "No Claude Code or Codex found: requests wait for an agent connected with `tract mcp`.");
     // While it runs, results come back once a day for products with a granted tool (TRACT_PULLS=off stops it).
     if (runner && doing(runner, "results") && process.env.TRACT_PULLS !== "off")
       startResultsSchedule(g, runner, {
@@ -655,6 +656,14 @@ switch (cmd) {
       startRounds(g, createEnv(g, { runner: () => runner }), runner, (ticks) => {
         for (const t of ticks) if (t.did !== "waits") out(`✓ ${t.product}: working on a goal you handed over.`);
       });
+    // While it runs: flows that are on move. With no agent of Tract's (or TRACT_ROUNDS=off) they still do,
+    // and agents elsewhere take the work. A dev build leaves that to the Tract you use.
+    if (!dev) {
+      const flowRunner = process.env.TRACT_ROUNDS === "off" ? null : runner;
+      startFlows(g, createEnv(g, { runner: () => flowRunner }), flowRunner, (ticks) => {
+        for (const t of ticks) if (t.did === "agent") out(`✓ ${t.product}: working on ${t.says}.`);
+      });
+    }
     if (!args.includes("--no-open")) openWindow(url);
     break;
   }
@@ -988,6 +997,7 @@ switch (cmd) {
   // The protocol from a terminal: the same two verbs as every other client (src/protocol).
   case "look":
   case "say":
+  case "signal":
   case "answer":
   case "key": {
     const g = await gtm();
@@ -1488,7 +1498,7 @@ switch (cmd) {
     if (at >= 0 && !run) fail("Say which run: tract traces --run <id>. tract traces lists them.");
     const named = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--run");
     const product = named ?? known.find((p) => p.dir === cwd)?.id;
-    const v = await tracesView(g, mcpToolNames(g), { product: run ? undefined : product, run, limit: 10 });
+    const v = await tracesView(g, mcpToolNames(g), { product: run ? undefined : product, run, limit: args.includes("--json") ? 50 : 10 });
     if (args.includes("--json")) {
       out(JSON.stringify(v, null, 2));
       break;
@@ -1608,7 +1618,7 @@ switch (cmd) {
       break;
     }
     if (!list.length) {
-      out(`${P} has no subjects yet. Audience, competitor and partner cards on the board become subjects.`);
+      out(`${P} has no subjects yet. Audience, competitor and partner cards become subjects.`);
       break;
     }
     for (const k of SUBJECT_KINDS) {

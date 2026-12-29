@@ -57,7 +57,7 @@ describe("the local API's door", () => {
     expect((await post({ "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await post({ "sec-fetch-site": "same-site" })).status).toBe(403);
     expect((await app().request(`${BASE}/api/state`, { headers: { "x-tract-key": KEY, "sec-fetch-site": "cross-site" } })).status).toBe(403);
-    expect((await app().request(`${BASE}/api/shots/1`, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await app().request(`${BASE}/api/events`, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
     expect(await avoided("csrf")).toBe(false);
   });
 
@@ -76,8 +76,10 @@ describe("the local API's door", () => {
     const curl = await app().request(`${BASE}/api/products/strelva/rules`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "avoid", value: "curl" }) });
     expect(curl.status).toBe(403);
     expect(await avoided("curl")).toBe(false);
-    // The live stream and pictures can't carry a header, and are same-origin reads.
-    expect((await app().request(`${BASE}/api/shots/1`, { headers: { "sec-fetch-site": "same-origin" } })).status).toBe(404);
+    // The live stream can't carry a header, and is a same-origin read.
+    const stream = await app().request(`${BASE}/api/events`, { headers: { "sec-fetch-site": "same-origin" } });
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
   });
 
   it("writes the key into the page the server serves, and only there", () => {

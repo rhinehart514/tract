@@ -74,8 +74,9 @@ const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) =
 import { ClaimChange } from "./truth/index.ts";
 import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createTraces, type Traces } from "./canvas/traces.ts";
-import { ownHostOf } from "./core/sections.ts";
+import { ownHostOf } from "./core/hosts.ts";
 import { createRecord, type RecordStore } from "./record/index.ts";
+import { createFlowStore, type FlowStore } from "./env/flowstore.ts";
 import { createSaid, type Said } from "./env/said.ts";
 import { vouch } from "./env/receipts.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
@@ -130,7 +131,7 @@ export interface Gtm {
   // drafted when it merged (core/ship.ts, docs/done.md step 10). People data: for this machine only.
   asks(product: string): Promise<AskChain[]>;
   // A person's yes to build what people asked for: a change whose instruction carries the theme and the
-  // askers' words, started at once. Agents propose (propose_code_change with a theme); they never start.
+  // askers' words, started at once. Agents ask (build-ask with a theme); they never start.
   buildAsk(product: string, theme: string, runner: AgentRunner | null): Promise<CodeChange>;
   // The "it shipped" replies for a merged change that built an ask, drafted once, for exactly its askers.
   draftShipped(product: string, change: number): Promise<string[]>;
@@ -152,6 +153,8 @@ export interface Gtm {
   record: RecordStore;
   // What was said through the protocol, and the keys it was said with (src/env).
   statements: Said;
+  // Where each signal is in a flow, and whose turn it is (src/env/flowstore.ts).
+  flows: FlowStore;
   // Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts).
   quotes: Quotes;
 
@@ -169,7 +172,7 @@ export interface Gtm {
   // README and the landing page's unbacked claims not taken as the product, a branch, no red an agent
   // can fix. What's missing comes back in plain lines.
   started(product: string): Promise<StartVerdict>;
-  // What Claude judges openings, conflicts and drift from (get_openings, tract context): facts nothing
+  // What Claude judges openings, conflicts and drift from (tract context): facts nothing
   // public says yet, what people asked in the last 30 days, the person's notes nothing has answered,
   // and the last 14 days of commits. `problem`: git couldn't be read.
   openings(product: string): Promise<Openings & { problem: string | null }>;
@@ -1674,6 +1677,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     traces,
     record,
     statements: said,
+    flows: createFlowStore(db),
     quotes: createQuotes(db, pages.quotes),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),

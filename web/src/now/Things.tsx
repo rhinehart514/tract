@@ -17,6 +17,7 @@ import { leadOf, trust } from "./Chart";
 import { comparable, Compare } from "./Compare";
 import { Detail, Go, LINK } from "./Detail";
 import { Line, type Time } from "./Line";
+import { theirsIn } from "./Morning";
 import { StateSays } from "./Tone";
 import { hashOf, spaceOf } from "./where";
 
@@ -37,7 +38,6 @@ export interface Doing {
   onChoose: (t: Thing | null) => void;
   onAct: (on: Thing, c: Can) => void;
   onAsk: () => void;
-  onBoard: (space: string, waiting?: string) => void;
   onLeave: (from: Address) => void;
 }
 
@@ -100,10 +100,12 @@ export function Things({ at, kind, label, group, first, tick, time, doing, onEnd
     each[Math.max(0, Math.min(each.length - 1, each.indexOf(e.target as HTMLElement) + by))]?.focus();
   };
   const next = rows.find((t): t is Thing => "waits" in t && t.waits !== undefined);
+  // Of what waits, only a yes or no is counted: the same number everywhere.
+  const yes = kind === "waiting" && !more && things.length ? theirsIn(things).length : null;
   const heading = (
     <>
-      {label}
-      {total !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{span && dated ? `${inDays.length} on these days` : (group?.total ?? total)}</span>}
+      {yes === 0 ? "To finish when you like" : label}
+      {total !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{span && dated ? `${inDays.length} on these days` : yes || (group?.total ?? total)}</span>}
     </>
   );
   return (
@@ -211,8 +213,6 @@ function Row({ t, here, time, line, soon, tall, doing, onSettled }: { t: Thing; 
   const space = spaceOf(t.at);
   // Among everything, a thing says whose it is.
   const whose = !here && partsOfAddress(t.at).kind && space !== "~" ? nameOf(space) : "";
-  // Tract had it waiting and it can't be answered through the protocol yet: the board is where it ends.
-  const board = t.kind === "waiting" && !t.waits ? () => doing.onBoard(space, partsOfAddress(t.at).id) : null;
   const toggle = () => doing.onChoose(open ? null : t);
   const near = () => prefetch(t.at);
   return (
@@ -245,7 +245,7 @@ function Row({ t, here, time, line, soon, tall, doing, onSettled }: { t: Thing; 
       </div>
       {open && (
         <div id={id} className="pt-1 pb-5">
-          {t.waits ? <Answer key={t.at} thing={t} onSettled={onSettled} /> : <Detail thing={t} onAct={(c) => doing.onAct(t, c)} onAsk={doing.onAsk} onBoard={board} />}
+          {t.waits ? <Answer key={t.at} thing={t} onSettled={onSettled} /> : <Detail thing={t} onAct={(c) => doing.onAct(t, c)} onAsk={doing.onAsk} />}
         </div>
       )}
     </li>

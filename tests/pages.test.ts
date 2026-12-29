@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { rebase } from "../src/core/architecture.ts";
-import { areaOf, frameOf, shapeOf } from "../src/core/shapes.ts";
 import type { Architecture } from "../src/core/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import { readDoc, updateDoc } from "../src/truth/files.ts";
@@ -110,15 +109,6 @@ describe("Frames", () => {
     expect(rebase(framed, framed, { ...framed, frames: [] }).frames).toBeUndefined();
   });
 
-  it("hold the cards whose corner sits inside them, the smallest frame winning", async () => {
-    const frames = [
-      { id: "big", label: "Big", at: [0, 0] as [number, number], size: [1000, 1000] as [number, number] },
-      { id: "small", label: "Small", at: [100, 100] as [number, number], size: [200, 200] as [number, number] },
-    ];
-    expect(frameOf([150, 150], frames)?.id).toBe("small");
-    expect(frameOf([500, 500], frames)?.id).toBe("big");
-    expect(frameOf([2000, 0], frames)).toBeNull();
-  });
 
   it("are left alone by Claude unless it sends its own", async () => {
     const a = await gtm.truth.architecture("strelva");
@@ -129,21 +119,6 @@ describe("Frames", () => {
 });
 
 describe("Shapes", () => {
-  const card = (over: Partial<Parameters<typeof shapeOf>[0]> & { kind: Parameters<typeof shapeOf>[0]["kind"] }) => ({ label: "x", ...over });
-  it("follows the words first: a link is a page, quotes are a quote, a leading number is a number", async () => {
-    expect(shapeOf(card({ kind: "surface", label: "Home", url: "https://x.example" }))).toBe("page");
-    expect(shapeOf(card({ kind: "intent", label: "“Where are they getting in?”" }))).toBe("quote");
-    expect(shapeOf(card({ kind: "conversion", label: "$295 kit" }))).toBe("metric");
-    expect(shapeOf(card({ kind: "value", label: "4.2% visit to checkout" }))).toBe("metric");
-  });
-  it("then the kind, and a shape the person picked beats both", async () => {
-    expect(shapeOf(card({ kind: "audience", label: "Landlords" }))).toBe("entity");
-    expect(shapeOf(card({ kind: "loop", label: "Refurbished kits" }))).toBe("stage");
-    expect(shapeOf(card({ kind: "audience", label: "$295", shape: "bet" }))).toBe("bet");
-    expect(areaOf({ kind: "conversion" })).toBe("revenue");
-    expect(areaOf({ kind: "conversion", area: "experiments" })).toBe("experiments");
-    expect(areaOf({ kind: "note" })).toBeNull();
-  });
   it("keeps an unknown shape out of the file", async () => {
     const a = await gtm.truth.architecture("strelva");
     await expect(gtm.truth.saveProduction("strelva", { ...a, nodes: [{ ...a.nodes[0], shape: "blob" } as never, ...a.nodes.slice(1)] })).rejects.toThrow();

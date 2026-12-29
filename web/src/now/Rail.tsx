@@ -3,15 +3,15 @@
 // of its own open.
 
 import { Plus } from "lucide-react";
-import { partsOfAddress } from "@protocol/client.ts";
 import type { Address, Thing } from "@protocol/types.ts";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { placeQuery, prefetch, useOnce } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
+import { theirsIn } from "./Morning";
 import { Shape } from "./Tone";
-import { hashOf, spaceOf } from "./where";
+import { hashOf, MAP, spaceOf } from "./where";
 
 const MOST = 4;
 const ROW = "flex min-h-8 min-w-0 items-center gap-2 rounded-item px-2 py-1 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60";
@@ -20,9 +20,9 @@ export function Rail({ at, followed, tick, onStart }: { at: Address; followed: b
   // At Everything the place itself is this list, and is kept up to date already.
   const root = useOnce(placeQuery(""), followed ? 0 : tick).seen;
   const goals = useOnce({ kind: "goal", limit: 200 }, tick).seen?.groups.flatMap((g) => g.things).filter((g) => g.state?.id !== "away") ?? [];
-  const all = root?.groups.flatMap((g) => g.things) ?? [];
-  const businesses = all.filter((t) => t.at && !partsOfAddress(t.at).kind);
-  const waits = Map.groupBy(all.filter((t) => t.kind === "waiting"), (t) => spaceOf(t.at));
+  const of = (kind: string) => root?.groups.find((g) => g.kind === kind)?.things ?? [];
+  const businesses = of("product");
+  const waits = Map.groupBy(theirsIn(of("waiting")), (t) => spaceOf(t.at));
   const row = (t: Thing, under: boolean) => (
     <a href={hashOf(t.at)} aria-current={t.at === at ? "page" : undefined} onPointerEnter={() => prefetch(t.at)} onFocus={() => prefetch(t.at)} className={cn(ROW, t.at === at ? "bg-muted text-foreground" : under ? "text-muted-foreground" : "text-foreground", !under && "font-medium")}>
       {under && <Shape tone={t.state?.tone ?? "quiet"} />}
@@ -37,6 +37,9 @@ export function Rail({ at, followed, tick, onStart }: { at: Address; followed: b
   );
   return (
     <aside aria-label="Businesses" className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex">
+      <a href={MAP} className={cn(ROW, "mx-3 mt-2 font-medium text-foreground")}>
+        Map
+      </a>
       <div className="flex h-12 shrink-0 items-center pr-2 pl-5">
         <h2 className="flex-1 text-sm text-muted-foreground">Businesses</h2>
         <Tooltip label="Start a business">

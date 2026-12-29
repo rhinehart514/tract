@@ -571,13 +571,11 @@ if (cmd === "measure") {
     };
     const p0 = products[0]?.id ?? "";
     const calls: [number, string, Record<string, unknown>][] = [
-      [3, "get_portfolio", {}],
-      [4, "get_architecture", { product: p0 }],
+      [3, "look", {}],
+      [4, "look", { at: p0 }],
       [5, "get_offer", { product: p0 }],
       [6, "get_signals", { product: p0 }],
-      [7, "get_assets", { product: p0 }],
-      [8, "list_products", {}],
-      [9, "get_outcomes", { product: p0 }],
+      [7, "get_outcomes", { product: p0 }],
     ];
     c.stdout.on("data", (b: Buffer) => {
       buf += b.toString();
@@ -605,7 +603,7 @@ if (cmd === "measure") {
           else {
             c.kill();
             const out: Record<string, unknown> = { startMs: Math.round((got[1]?.at ?? 0) - t0), toolsListBytes: got[2]?.size };
-            for (const [id, name] of [[3, "get_portfolio"], [4, "get_architecture"], [5, "get_offer"], [6, "get_signals"], [7, "get_assets"], [8, "list_products"], [9, "get_outcomes"]] as const) {
+            for (const [id, name] of [[3, "look"], [4, "look product"], [5, "get_offer"], [6, "get_signals"], [7, "get_outcomes"]] as const) {
               // What the agent reads: the text block (the response also repeats it as structured content).
               let textBytes: number;
               try {

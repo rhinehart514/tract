@@ -43,7 +43,6 @@ export interface ListRow {
 
 // How far a step of the workflow has come: drawn, done by hand, or filled by Claude on a schedule.
 export type Stage = "sketch" | "by hand" | "running";
-export const STAGE_WORDS: Record<Stage, string> = { sketch: "Sketch", "by hand": "By hand", running: "Claude runs it" };
 
 export const jobKey = (card: string) => `job:${card}`;
 const DAY_MS = 86_400_000;

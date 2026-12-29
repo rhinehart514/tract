@@ -169,8 +169,7 @@ describe("the start check over MCP", () => {
     expect(await open()).toEqual(["main", "landing", "becoming", "branch"]);
 
     const a = await gtm.truth.architecture(product);
-    await call("propose_architecture", { product, description: "First board", architecture: { ...a, nodes: [...a.nodes, ...["Restaurant GMs", "Shift swaps", "Sign up"].map((label, n) => ({ id: `c${n}`, kind: n === 0 ? "audience" : "value", label, status: "idea" }))] }, agent: "claude" });
-    await call("comment_on_board", { product, text: GOOD.flags[0], agent: "claude" });
+    await call("propose_architecture", { product, description: "First board", architecture: { ...a, nodes: [...a.nodes, ...["Restaurant GMs", "Shift swaps", "Sign up"].map((label, n) => ({ id: `c${n}`, kind: n === 0 ? "audience" : "value", label, status: "idea", ...(n === 2 ? { notes: GOOD.flags[0] } : {}) }))] }, agent: "claude" });
     expect(await open()).toEqual(["becoming", "branch"]);
     await call("propose_product", { product, line: { today: "Staff swap shifts and the manager approves each one.", becomes: "A café that never opens short, because the gap is filled before the manager wakes up." }, agent: "claude" });
     expect(await open()).toEqual(["branch"]);

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
 import type { Budget } from "./budget.ts";
-import { ANSWER_SCHEMA, BUDGETS_USD, CLI, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, verbsEnv, verbsFor, type AgentRunner } from "./runner.ts";
+import { ANSWER_SCHEMA, BOARD_SAYS, BUDGETS_USD, CLI, closed, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, verbsEnv, verbsFor, type AgentRunner } from "./runner.ts";
 import type { AgentRequest } from "../core/types.ts";
 import type { AgentRequests } from "./requests.ts";
 
@@ -20,7 +20,7 @@ const LIMIT_MS = 10 * 60 * 1000;
 const OFF = ["shell_tool", "unified_exec", "view_image", "image_generation", "browser_use", "in_app_browser", "computer_use", "multi_agent", "plugins", "remote_plugin", "apps", "hooks", "memories", "goals", "chronicle"];
 const toml = (s: string): string => JSON.stringify(s);
 
-export const codexArgs = (o: { cwd: string; schema: string; model?: string | undefined; env: Record<string, string>; tools?: string[] }): string[] => [
+export const codexArgs = (o: { cwd: string; schema: string; model?: string | undefined; env: Record<string, string>; tools?: string[]; bare?: boolean }): string[] => [
   "exec",
   "--json",
   "--ephemeral",
@@ -32,7 +32,7 @@ export const codexArgs = (o: { cwd: string; schema: string; model?: string | und
   "--sandbox",
   "read-only",
   "--web-search",
-  "live",
+  o.bare ? "disabled" : "live",
   "--output-schema",
   o.schema,
   ...(o.model ? ["--model", o.model] : []),
@@ -56,6 +56,7 @@ export const codexArgs = (o: { cwd: string; schema: string; model?: string | und
 ];
 
 const NOTE = "You have Tract's tools and web search here, and nothing else: you can't open the product's code, and the find_people, read_post and Reddit tools named above aren't here. Find people with web search instead, and say in your answer that the code wasn't read when that matters.";
+const BARE = "You have Tract's two tools here and nothing else: no web, no files, no connected tools.";
 const NEEDS = (what: string) => new GtmError(`${what} needs Claude Code on this computer. Codex can't do it from Tract yet.`, 409, "no_runner");
 
 export interface CodexOptions {
@@ -80,7 +81,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
       const schema = join(dir, "answer.json");
       writeFileSync(schema, JSON.stringify(ANSWER_SCHEMA));
       const verbs = verbsFor(instruction);
-      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv(verbs ?? {}) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv(verbs ? { ...verbs, request: id } : { says: BOARD_SAYS }) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}), bare: closed(verbs) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
       running.set(id, child);
       let buffer = "";
       let err = "";
@@ -159,7 +160,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
         try {
           if (stopped.has(request.id)) return;
           const earlier = (await requests.list(request.product)).filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed")).slice(0, 6).reverse();
-          const prompt = `${promptFor(request, earlier, []).replaceAll('agent "claude"', 'agent "codex"')}\n\n${NOTE}`;
+          const prompt = `${promptFor(request, earlier, []).replaceAll('agent "claude"', 'agent "codex"')}\n\n${closed(verbsFor(request.instruction)) ? BARE : NOTE}`;
           const o = await drive(request, prompt, (s) => {
             steps = steps.then(() => requests.progress(request.id, s)).catch(() => undefined);
           });

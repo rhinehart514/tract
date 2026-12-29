@@ -405,6 +405,43 @@ create table signal_quotes (
 create trigger signal_quotes_changed after insert or update on signal_quotes for each statement execute function tract_changed();
 `;
 
+// Where each signal is in a flow that's on, every step it took and why, and whose turn it is
+// (docs/adr/0042). `said` is a signal's own words: people data, so it stays here and out of the .tract file.
+const FLOWS = `
+create table flow_items (
+  id bigserial primary key, space text not null, flow text not null, signal text not null, sort text not null, name text not null,
+  turn bigint not null, state text not null, why text not null default '',
+  walker text not null, due_at timestamptz, step integer not null default 0,
+  started_at text not null default tract_now(), moved_at text not null default tract_now(),
+  unique (space, flow, signal)
+);
+create index flow_items_live on flow_items (space, state);
+create table flow_moves (
+  id bigserial primary key, item bigint not null, step integer not null, from_box text not null, to_box text not null, why text not null, by_name text not null,
+  at text not null default tract_now(), unique (item, step)
+);
+create table flow_wakes (
+  id bigserial primary key, item bigint not null, step integer not null, space text not null, flow text not null, turn bigint not null, box text not null,
+  ask text not null, state text not null, key text not null default '', by_name text not null default '', until timestamptz,
+  request bigint, held double precision not null default 0, cost double precision, back text not null default '', want bigint,
+  made_at text not null default tract_now(), taken_at text, back_at text, unique (item, step)
+);
+create index flow_wakes_open on flow_wakes (space, state);
+create index flow_wakes_turn on flow_wakes (space, turn);
+-- Who is running a product's pass. No change trigger: a pass with nothing to do must wake no screen.
+create table flow_leases (space text primary key, owner text not null, ends text not null);
+-- Flows and their asks are picked out of everything ever said by what was wanted.
+create index env_statements_wants on env_statements (space, (body::json->>'act')) where is_a = 'want';
+do $$ declare t text; begin
+  foreach t in array array['flow_items', 'flow_wakes'] loop
+    execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', t || '_changed', t);
+  end loop;
+end $$;
+`;
+
+// When a piece of work ended, so what got done since somebody last looked can be told.
+const WORK_DONE = `alter table agent_requests add column done_at text;`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -425,4 +462,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 17, name: "said", sql: SAID },
   { version: 18, name: "standing yeses and run costs", sql: STANDING },
   { version: 19, name: "quotes", sql: QUOTES },
+  { version: 20, name: "flows", sql: FLOWS },
+  { version: 21, name: "when work ended", sql: WORK_DONE },
 ];

@@ -1,17 +1,29 @@
 // The kinds of thing in a product, each worked out from Tract's own contexts. One entry here makes a
 // kind readable, findable, watchable and speakable in every client at once: that's all there is to it.
 
+import { LIVE } from "./flowstore.ts";
 import type { Gtm } from "../app.ts";
 import { addDays, shortDay } from "../core/dates.ts";
 import { agentWork } from "../core/decide.ts";
 import { askOn, changeWords, firstDays, plainChange, type Answer, type Happened, type OnDay, type ShiftSeen, type Told } from "../core/record.ts";
 import { money } from "../core/ideas.ts";
+import { sortOf } from "../core/signals.ts";
 import type { GateItem } from "../core/types.ts";
 import { addressOf } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
+import { oneLine, plainText } from "../protocol/words.ts";
+import { webLink } from "../core/ref.ts";
 import type { Address, Can, Link, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
 import { actOf, canDo } from "./acts.ts";
+import { answersCopy, approvalsFor, finish, type Approval } from "./approvals.ts";
+import { prefill } from "./coveracts.ts";
+import { CARDS } from "./cards.ts";
+import { CHECKS, PEOPLE as PERSONS } from "./peoplekinds.ts";
 import { EVIDENCE, exploring, GOALS, IDEAS } from "./ideakinds.ts";
+import { SIGNALS } from "./signals.ts";
+import { FLOWS, STEPS } from "./flows.ts";
+import { NEXT, WORKED } from "./growth.ts";
+import { seesSaid, toPost, WAKES } from "./wakes.ts";
 import { lessonsFor } from "./lessons.ts";
 import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
@@ -23,6 +35,8 @@ export interface Ctx {
   product: string;
   // Read once per look, however many kinds ask.
   happened(pages?: string): Promise<Happened>;
+  // Shared by every product read in one look, then gone, so never stale.
+  memo: Map<string, Promise<unknown>>;
 }
 export interface Kind {
   id: string;
@@ -31,6 +45,8 @@ export interface Kind {
   one: string;
   says: string;
   list(c: Ctx): Promise<Draft[]>;
+  // Listed only when it's asked for by its kind, not beside everything else.
+  asked?: true;
   // Only when one can be read that isn't in the list.
   get?(c: Ctx, id: string): Promise<Draft | null>;
   // Kinds shown in one of these, when it's looked at on its own.
@@ -204,7 +220,7 @@ const moneyValues = async (c: Ctx, today: string): Promise<Value[]> => {
   ];
 };
 export const productThing = async (c: Ctx, at: Address, page?: string): Promise<Draft> => {
-  const [h, known, said, granted, idea] = await Promise.all([c.happened(page), c.gtm.truth.list(), c.said.list(c.product, { is: ["saw"] }), c.said.packs(), page ? null : exploring(c)]);
+  const [h, known, said, granted, idea] = await Promise.all([c.happened(page), c.gtm.truth.list(), c.said.list(c.product, { is: ["saw"], numbers: true }), c.said.packs(), page ? null : exploring(c)]);
   const name = page ? partName(page) : (known.find((p) => p.id === c.product)?.name ?? c.product);
   const s = recent(h);
   const main = h.lines.find((l) => l.source === "Google search" && l.metric === "views") ?? h.lines[0];
@@ -213,7 +229,8 @@ export const productThing = async (c: Ctx, at: Address, page?: string): Promise<
   const rate = main && now ? `${many(now.mean)} ${main.metric} a day in the week to ${shortDay(now.to)}.` : "";
   // Nothing to read yet, and something being worked out: that's how it's doing.
   const early = !s && !now ? idea : null;
-  const says = early ? early.says : s ? breakSays(s) : rate ? `Steady: ${rate}` : (h.blind[0] ?? "Nothing has been read about it yet.");
+  // What's missing is said under it, not as how it's doing.
+  const says = early ? early.says : s ? breakSays(s) : rate ? `Steady: ${rate}` : "No numbers yet.";
   return {
     at,
     kind: page ? "page" : "product",
@@ -225,14 +242,14 @@ export const productThing = async (c: Ctx, at: Address, page?: string): Promise<
       ...(s ? (breakThing(c, h, s).more ?? []) : []),
       ...(top ? [`What worked most lately: ${clip(plainChange(top.says), 100)} (${shortDay(top.day)})${top.effects.find((e) => e.got)?.got ? `, ${top.effects.find((e) => e.got)?.got ?? ""}` : ""}.`] : []),
       h.history.length ? `${plural(h.history.length, "change")} in 60 days. ${h.judged ? `${h.judged} could be judged, and ${h.unclear} of those made no clear difference.` : "None of them could be judged."}` : "Nothing was done to it in 60 days.",
-      ...(says === h.blind[0] ? h.blind.slice(1) : h.blind),
+      ...h.blind,
     ],
     values: [...h.lines.flatMap((l): Value[] => {
       const v = lately(l.days);
       return v ? [{ id: l.source === main?.source ? l.metric : `${l.source} ${l.metric}`, label: lineName(l.source, l.metric), value: Math.round(v.mean * 10) / 10, unit: "a day", over: { from: v.from, to: v.to, how: "mean" } }] : [];
     }), ...(page ? [] : await moneyValues(c, h.today))],
     series: [...h.lines.filter((l) => l.days.length).map((l) => seriesOf(namedBy(granted), l.source, l.metric, l.days, h.shifts)), ...(page ? [] : unjudged(said, granted, addDays(h.today, -60), h.lines))],
-    can: [canDo("work"), canDo("code"), ...(page ? [] : [canDo("goal"), canDo("branch"), canDo("result")]), ...packActs(granted)],
+    can: [canDo("work"), canDo("code"), ...(page ? [] : [canDo("goal"), canDo("draw"), canDo("describe"), canDo("branch"), canDo("result"), canDo("rule")]), ...packActs(granted)],
   };
 };
 export const packActs = (granted: GrantedPack[]): Can[] => granted.flatMap((g) => (g.pack.acts ?? []).map((a): Can => ({ act: a.id, label: a.label, ...(a.input ? { input: a.input } : {}), needs: "yes", then: `${a.then} ${g.pack.name} does it.`, undo: a.undo })));
@@ -251,7 +268,7 @@ export interface Settle {
 const settleOf = async (c: Ctx, t: GateItem, run: RunPort): Promise<Settle | null> => {
   const { gtm, product } = c;
   const work = agentWork(t);
-  if (work && "run" in work) return { act: "keep", undo: "The board's history can put it back.", yes: async () => (await gtm.keepRun(product, work.run), "Kept."), no: async () => (await gtm.undoRun(product, work.run), "Undone.") };
+  if (work && "run" in work) return { act: "keep", undo: "History can put it back.", yes: async () => (await gtm.keepRun(product, work.run), "Kept."), no: async () => (await gtm.undoRun(product, work.run), "Undone.") };
   const ids = t.ref?.proposals ?? (t.ref?.proposal ? [t.ref.proposal] : []);
   if (ids.length) {
     const all = (yes: boolean) => async () => {
@@ -296,11 +313,13 @@ export interface RunPort {
 // Items that name a person or quote one, and copy, which says who it goes to, stay with their own business (src/mcp/scope.ts).
 const PEOPLE = new Set<GateItem["kind"]>(["find", "asked", "person", "copy"]);
 const TONES: Partial<Record<GateItem["kind"], Tone>> = { alert: "bad" };
-const waitingThing = async (c: Ctx, t: GateItem, run: RunPort): Promise<{ thing: Draft; settle: Settle | null }> => {
-  const settle = await settleOf(c, t, run);
+const waitingThing = async (c: Ctx, t: GateItem, run: RunPort, approvals: Approval[]): Promise<{ thing: Draft; settle: Settle | null }> => {
+  // Whatever had no yes or no of its own gets one, or what finishes it (./approvals.ts).
+  const own = approvals.find((a) => a.item === t);
+  const { settle, can } = own ? { settle: own.settle, can: [] } : await finish(c, t, run, await settleOf(c, t, run), approvals, (x) => settleOf(c, x, run));
   const at = addressOf(c.product, "waiting", t.id);
   const lines = [...(t.diff ?? []).map((d) => `${d.label}: ${d.was ? `“${d.was}” becomes ` : ""}“${d.now}”`), ...(t.code ?? []).map((x) => `${x.path}, line ${x.from}:\n${x.lines.join("\n")}`)];
-  const shows = [t.title, t.sub, ...lines, settle?.shows].filter(Boolean).join("\n\n");
+  const shows = plainText([t.title, t.sub, ...lines, settle?.shows].filter(Boolean).join("\n\n"));
   const plan: Plan | null = settle ? { want: at, by: { name: "Tract", is: "source" }, act: settle.act, on: at, input: {}, shows, undo: settle.undo } : null;
   return {
     settle,
@@ -309,16 +328,30 @@ const waitingThing = async (c: Ctx, t: GateItem, run: RunPort): Promise<{ thing:
       kind: "waiting",
       name: t.title,
       says: t.sub || t.title,
-      state: { id: settle ? "yes-or-no" : "elsewhere", label: settle ? (settle.no ? "Yes or no" : "Yes, if it's true") : "Finish it on the board", tone: TONES[t.kind] ?? "wait" },
+      state: { id: settle ? "yes-or-no" : "open", label: settle ? (settle.no ? "Yes or no" : settle.act === "confirm" ? "Yes, if it's true" : "Yes, when you're ready") : "Yours to finish", tone: TONES[t.kind] ?? "wait" },
       ...(lines.length || settle?.shows ? { more: [...lines, ...(settle?.shows ? [settle.shows] : [])] } : {}),
       ...(plan ? { waits: { plan, digest: await digestOf(plan) } } : {}),
+      ...(can.length ? { can } : {}),
       ...(t.ref?.url ? { open: { label: "Open the pull request", url: t.ref.url } } : {}),
     },
   };
 };
+// What waits, and the approvals the old list never held: a template, a first message, a batch of replies.
+const waitingHere = async (c: Ctx): Promise<{ items: GateItem[]; approvals: Approval[] }> => {
+  const own = allows(c.from.people, c.product);
+  const [items, approvals, flowing] = await Promise.all([c.gtm.waiting(c.product), own ? approvalsFor(c) : [], c.gtm.flows.items(c.product)]);
+  // Somebody a flow has already taken isn't asked about twice: the flow drafts for them, and once posted there's nothing to draft.
+  const taken = new Set(flowing.map((i) => i.signal));
+  // Likewise whoever wrote back to a flow that's still on them: its own next box asks.
+  const held = new Set(flowing.flatMap((i) => (LIVE.includes(i.state) && typeof i.walker.facts.who === "string" ? [`${i.walker.facts.who} is waiting on you`] : [])));
+  // One an item already points at is answered there.
+  const pointed = new Set(items.flatMap((t) => (answersCopy(t) && t.ref?.asset ? [t.ref.asset] : [])));
+  return { items: [...items.filter((t) => (own || !PEOPLE.has(t.kind)) && !(t.kind === "find" && taken.has(t.id)) && !(t.kind === "person" && held.has(t.title))), ...approvals.filter((a) => !a.covers.some((id) => pointed.has(id))).map((a) => a.item)], approvals };
+};
 export const waitingItem = async (c: Ctx, id: string, run: RunPort) => {
-  const t = (await c.gtm.waiting(c.product)).find((x) => x.id === id && (allows(c.from.people, c.product) || !PEOPLE.has(x.kind)));
-  return t ? waitingThing(c, t, run) : null;
+  const { items, approvals } = await waitingHere(c);
+  const t = items.find((x) => x.id === id);
+  return t ? waitingThing(c, t, run, approvals) : null;
 };
 
 // ---- what was said
@@ -330,8 +363,8 @@ export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | n
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
   const { for: goal, spends } = k.s;
   const does = own ? own.shows(input, k.by, granted) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
-  const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${why}`] : [])].join("\n\n");
-  return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows, undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
+  const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${oneLine(why)}`] : [])].join("\n\n");
+  return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: plainText(shows), undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
 };
 const WANT: Record<Settled["state"] | "waiting", State> = {
   waiting: { id: "waiting", label: "Waiting for a yes", tone: "wait" },
@@ -353,6 +386,7 @@ const saidWords = (k: Kept, granted: GrantedPack[]): string => {
   const s = k.s;
   switch (s.is) {
     case "saw":
+      if (s.event) return s.event.says;
       return s.words ? `“${s.words.text}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}`;
     case "did":
     case "think":
@@ -366,12 +400,15 @@ const saidWords = (k: Kept, granted: GrantedPack[]): string => {
   }
 };
 const SAID_AS: Record<Kept["s"]["is"], string> = { saw: "Read by", did: "Done by", think: "Thought by", want: "Asked for by", answer: "Answered by", unsay: "Taken back by" };
-export const saidThing = async (c: Pick<Ctx, "said">, k: Kept, granted: GrantedPack[], settled: Map<number, Settled>): Promise<Draft> => {
+export const saidThing = async (c: Pick<Ctx, "said" | "from">, k: Kept, granted: GrantedPack[], settled: Map<number, Settled>): Promise<Draft> => {
   const s = k.s;
   const became = settled.get(k.seq);
   const plan = s.is === "want" && !became ? planOf(s.space, k, granted) : null;
   const ref = s.is === "answer" ? s.to : s.is === "think" ? s.about : s.is === "did" ? s.for : s.is === "want" ? s.on : s.is === "unsay" ? s.of : undefined;
-  const says = saidWords(k, granted);
+  const event = s.is === "saw" ? s.event : undefined;
+  // Something that happened to a person is told only to whoever may see people in that product.
+  const hidden = Boolean(event && (event.who || event.facts?.said)) && !allows(c.from.people, s.space);
+  const says = hidden ? "Something that happened to someone" : plainText(saidWords(k, granted));
   const can = stopping(k, became);
   return {
     ...(can.length ? { can } : {}),
@@ -383,13 +420,16 @@ export const saidThing = async (c: Pick<Ctx, "said">, k: Kept, granted: GrantedP
     by: k.by,
     ...(s.is === "want" ? { state: became?.state === "approved" && !granted.some((g) => g.pack.acts?.some((a) => a.id === s.act)) ? GONE : WANT[became?.state ?? "waiting"], asks: { act: s.act, on: s.on ?? null, input: s.input ?? {} } } : {}),
     ...(plan ? { more: [plan.shows], waits: { plan, digest: await digestOf(plan) } } : s.is === "want" ? { more: [planOf(s.space, k, granted)?.shows ?? ""] } : says.length > 140 ? { more: [says] } : {}),
-    ...(s.is === "saw" && s.words ? { open: { label: "Where it was said", url: s.words.url } } : {}),
+    ...((url) => (url ? { open: { label: "Where it was said", url } } : {}))(s.is === "saw" && s.words ? webLink(s.words.url) : null),
+    ...((url) => (url ? { open: { label: "Where it happened", url } } : {}))(event && !hidden && event.url ? webLink(event.url) : null),
+    ...(event && !hidden ? { more: [...(says.length > 140 ? [says] : []), `${sortOf(event.sort).says}, from ${s.is === "saw" ? s.from : ""}.`] } : {}),
     ...(ref ? { links: [{ as: s.is === "answer" ? "answers" : s.is === "did" ? (s.failed ? "couldn't do" : "carries out") : s.is === "unsay" ? "takes back" : "about", to: ref, name: ref }] } : {}),
   };
 };
 
-const said = async (c: Ctx, is?: Kept["s"]["is"][]): Promise<Draft[]> => {
-  const ks = await c.said.list(c.product, { ...(is ? { is } : {}), limit: 2000 });
+// `open`: only what nobody has answered, so an old ask never falls off the end of a busy month.
+const said = async (c: Ctx, is?: Kept["s"]["is"][], open = false): Promise<Draft[]> => {
+  const ks = (await c.said.list(c.product, { ...(is ? { is } : {}), limit: 2000, open })).filter((k) => seesSaid(c.from.people, c.product, k));
   const [granted, settled] = await Promise.all([c.said.packs(), c.said.settledBy(ks.flatMap((k) => (k.s.is === "want" ? [k.seq] : [])))]);
   return Promise.all(ks.map((k) => saidThing(c, k, granted, settled)));
 };
@@ -400,14 +440,19 @@ export const createKinds = (run: RunPort): Kind[] => [
   {
     id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.",
     async list(c) {
-      const own = allows(c.from.people, c.product);
-      const [items, wants] = await Promise.all([c.gtm.waiting(c.product), said(c, ["want"])]);
-      return [...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.filter((t) => own || !PEOPLE.has(t.kind)).map(async (t) => (await waitingThing(c, t, run)).thing)))];
+      const [{ items, approvals }, wants] = await Promise.all([waitingHere(c), said(c, ["want"], true)]);
+      return [...(await toPost(c)), ...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
     },
   },
   GOALS,
   IDEAS,
   EVIDENCE,
+  SIGNALS,
+  FLOWS,
+  WAKES,
+  STEPS,
+  WORKED,
+  NEXT,
   { id: "break", one: "Break", many: "Where it broke", says: "A day a number left what it had been doing, and stayed there.", list: async (c) => { const h = await c.happened(); return h.shifts.map((s) => breakThing(c, h, s)); } },
   {
     id: "change", one: "Change", many: "What was done", says: "Something done to the product, and what came of it. The answer is worked out from the numbers each time; nobody can write one.",
@@ -438,20 +483,23 @@ export const createKinds = (run: RunPort): Kind[] => [
       ...(b.prediction ? { more: [`Predicts: ${b.prediction.says}. Passes at ${b.prediction.pass || "a number nobody has set"}${b.prediction.by ? ` by ${shortDay(b.prediction.by)}` : ""}.`] } : {}),
       values: [{ id: "people", label: "People on it", value: b.people }, { id: "count", label: "Counted so far", value: b.n }],
       ...(b.since ? { day: b.since } : {}),
-      can: [canDo("work"), canDo("predict"), canDo("draft"), canDo("rename"), ...(b.main ? [] : [canDo("drop-version")])],
+      can: [canDo("work"), canDo("predict"), canDo("draft"), canDo("rename"), ...(b.prediction ? [canDo("count"), canDo("call")] : []), ...(b.mergeable ? [prefill("merge", { name: b.name })] : []), ...(b.main ? [] : [canDo("drop-version")])],
     })),
   },
   {
     id: "fact", one: "Fact", many: "Facts", says: "Something true of the product, and whether anything still proves it.",
-    list: async (c) => { const o = await c.gtm.truth.offer(c.product); return [...o.claims, ...o.held].map((f): Draft => ({ at: addressOf(c.product, "fact", f.id), kind: "fact", name: f.text, says: f.status === "verified" ? "Proven." : f.status === "stale" ? "What proved it has changed." : f.status === "removed" ? "What proved it is gone." : "Nothing proves it yet.", state: { id: f.status, label: f.status === "verified" ? "Proven" : "Not proven", tone: f.status === "verified" ? "good" : f.status === "removed" || f.status === "stale" ? "bad" : "wait" }, ...(f.confirmedOn ? { day: f.confirmedOn.slice(0, 10) } : {}) })); },
+    list: async (c) => { const o = await c.gtm.truth.offer(c.product); return [...o.claims, ...o.held].map((f): Draft => ({ at: addressOf(c.product, "fact", f.id), kind: "fact", name: f.text, says: f.status === "verified" ? "Proven." : f.status === "stale" ? "What proved it has changed." : f.status === "removed" ? "What proved it is gone." : "Nothing proves it yet.", state: { id: f.status, label: f.status === "verified" ? "Proven" : "Not proven", tone: f.status === "verified" ? "good" : f.status === "removed" || f.status === "stale" ? "bad" : "wait" }, ...(f.confirmedOn ? { day: f.confirmedOn.slice(0, 10) } : {}), can: [...(f.status === "verified" ? [] : [prefill("confirm-fact", { says: f.text })]), prefill("drop-fact", { says: f.text })] })); },
   },
   {
     id: "copy", one: "Piece of copy", many: "Words that go out", says: "Copy that speaks for the product. Tract never sends it.",
-    list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.assets.list(c.product)).map((a): Draft => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: a.shown.title || a.id, says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), ...(a.approved ? [canDo("publish")] : []), canDo("drop-copy")] })) : [],
+    list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.assets.list(c.product)).map((a): Draft => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: a.shown.title || a.id, says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), prefill("draft", { id: a.id, kind: a.kind }, { title: a.shown.title, body: a.body }), ...(a.approved ? [canDo("publish")] : []), ...(a.items.some((i) => i.state === "approved") ? [prefill("mark-sent", {}, {}, { item: a.items.filter((i) => i.state === "approved").map((i) => i.key) })] : []), canDo("rule"), canDo("drop-copy")] })) : [],
   },
   {
     id: "lesson", one: "Lesson", many: "Learned elsewhere", says: "What was concluded about the other products here, the ones closest to this one first. A view, never a fact, and it may not hold here.",
     list: async (c) => (await lessonsFor(c.gtm, c.product, "", c.from.reads)).map((l): Draft => ({ at: l.at, kind: "lesson", name: clip(l.says, 140), says: `Thought by ${l.by} about ${l.space}, ${shortDay(l.day)}.`, day: l.day, by: l.who, ...(l.says.length > 140 ? { more: [l.says] } : {}), links: [{ as: "about", to: l.about, name: l.about }] })),
   },
+  PERSONS,
+  CHECKS,
+  CARDS,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
 ];

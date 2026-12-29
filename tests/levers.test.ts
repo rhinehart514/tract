@@ -208,23 +208,18 @@ describe("Changing the product", () => {
     expect(await gtm.changes.get(c.id)).toMatchObject({ status: "failed", error: "Claude didn't change any code. It already does this." });
   });
 
-  it("an agent can propose one; only the person starts it", async () => {
-    const t = Object.fromEntries(Object.entries((buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools));
-    expect(Object.keys(t)).toContain("propose_code_change");
+  it("an agent can ask for one; only the person starts it", async () => {
+    const t = (buildServer(gtm) as unknown as { _registeredTools: Record<string, { inputSchema: { parse: (a: unknown) => unknown }; handler: (a: unknown) => Promise<{ content: { text: string }[] }> }> })._registeredTools;
     // Nothing an agent holds starts, merges or opens a change.
-    expect(Object.keys(t).filter((n) => /code|pull|merge|start/.test(n) && n !== "propose_code_change" && n !== "start_product")).toEqual([]);
-    await expect(t.propose_code_change?.handler({ product: P, title: "Weekly email outside the map", change: "Offer the saved-search email on every job page.", why: "Visitors don't come back.", card: "nope", agent: "claude" })).rejects.toThrow(/No card "nope"/);
-    await t.propose_code_change?.handler({ product: P, title: REF_CHANGE.title, change: REF_CHANGE.change, why: REF_CHANGE.why, agent: "claude" });
-    const [c] = await gtm.changes.list(P);
-    expect(c).toMatchObject({ status: "proposed", proposedBy: "Claude Code" });
-    const item = (await gtm.waiting(P)).find((x) => x.kind === "change");
-    expect(item).toMatchObject({ title: `Change the product: ${REF_CHANGE.title}`, ref: { change: c?.id } });
-    expect(item?.sub).toContain("merging it is your yes");
-    // The same change again is the same proposal; letting it go takes it off the list.
-    await t.propose_code_change?.handler({ product: P, title: REF_CHANGE.title, change: REF_CHANGE.change, why: REF_CHANGE.why, agent: "claude" });
-    expect(await gtm.changes.list(P)).toHaveLength(1);
-    await gtm.changes.dismiss(c?.id ?? 0);
-    expect((await gtm.waiting(P)).some((x) => x.kind === "change")).toBe(false);
+    expect(Object.keys(t).filter((n) => /code|pull|merge|start/.test(n) && n !== "start_product")).toEqual([]);
+    const say = async () => (await t.say?.handler(t.say.inputSchema.parse({ say: [{ id: "code-1", space: P, is: "want", act: "code", on: P, input: { title: REF_CHANGE.title, change: REF_CHANGE.change, why: REF_CHANGE.why } }] })))?.content[0]?.text ?? "";
+    expect(await say()).toMatch(/yes/i);
+    expect(await gtm.changes.list(P)).toEqual([]);
+    const waits = async () => (await t.look?.handler(t.look.inputSchema.parse({ at: P, kind: "waiting" })))?.content[0]?.text ?? "";
+    expect(await waits()).toContain(REF_CHANGE.title);
+    // The same ask again is the same one.
+    await say();
+    expect((await waits()).split(REF_CHANGE.title).length).toBeLessThanOrEqual(3);
   });
 });
 

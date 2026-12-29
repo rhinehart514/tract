@@ -365,9 +365,17 @@ export interface JobsReport {
   results: Tick[];
   code: CodeTick[];
   lists: ListTick[];
+  // Flows moved along. No agent is started for them from here.
+  flows?: { product: string; did: string }[];
 }
 export const runJobsOnce = async (gtm: Gtm, runner: AgentRunner | null, now = Date.now(), o: { pollMs?: number } = {}): Promise<JobsReport> => ({
   results: doing(runner, "results") && runner ? await tickOnce(gtm, runner, now) : [],
   code: await codeTickOnce(gtm, runner, now),
   lists: runner ? await listTickOnce(gtm, runner, now, { wait: true, ...o }) : [],
+  flows: await flowsJob(gtm, now),
 });
+// Asked for here, not at the top: the engine comes after this file.
+const flowsJob = async (gtm: Gtm, now: number) => {
+  const [{ flowsOnce }, { createEnv }] = await Promise.all([import("../env/engine.ts"), import("../env/index.ts")]);
+  return flowsOnce(gtm, createEnv(gtm), null, now);
+};

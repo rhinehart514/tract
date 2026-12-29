@@ -1,7 +1,6 @@
-import type * as React from "react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
-// Where Tab can land inside a box (a sheet, the palette), and the opener focus goes back to.
+// Where Tab can land inside a box (a sheet), and the opener focus goes back to.
 // Pure apart from the DOM it's handed; the predicate takes a narrow shape so it's testable in node.
 
 export const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
@@ -48,7 +47,7 @@ export const nextStop = (count: number, at: number, back: boolean): number => (a
 export const stillThere = (el: Element | null): HTMLElement | null => (el instanceof HTMLElement && el.isConnected && el !== document.body ? el : null);
 
 // What had focus when something opened, read before Base UI moves focus in, for its finalFocus.
-// A sheet or the palette opened by a key or a link has no trigger, and focus fell to the page.
+// A sheet opened by a key or a link has no trigger, and focus fell to the page.
 export function useOpener(open: boolean) {
   const opener = useRef<Element | null>(null);
   useLayoutEffect(() => {
@@ -57,34 +56,7 @@ export function useOpener(open: boolean) {
   return opener;
 }
 
-// Whether the last thing the person did was a key, not a pointer: what they open with the
-// keyboard takes focus, what they open with a click leaves it where they were working.
-let keyed = false;
-if (typeof window !== "undefined") {
-  window.addEventListener("keydown", () => (keyed = true), true);
-  window.addEventListener("pointerdown", () => (keyed = false), true);
-}
-
-// A panel that always stays on screen but shows different things (the right panel): when what it
-// shows changes because of a key (Enter on a card, an item picked from the pill), focus moves into
-// it; when it goes back to nothing, focus returns to what opened it.
-export function usePanelFocus(showing: string | null, panel: React.RefObject<HTMLElement | null>) {
-  const opener = useRef<Element | null>(null);
-  const was = useRef(showing);
-  useEffect(() => {
-    if (was.current === showing) return;
-    was.current = showing;
-    const box = panel.current;
-    const active = document.activeElement;
-    if (!box) return;
-    if (showing) {
-      const typingElsewhere = active instanceof HTMLElement && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
-      if (!keyed || box.contains(active) || typingElsewhere) return;
-      opener.current = active;
-      box.focus({ preventScroll: true });
-    } else if (!active || active === document.body || box.contains(active)) {
-      stillThere(opener.current)?.focus({ preventScroll: true });
-      opener.current = null;
-    }
-  }, [showing, panel]);
-}
+// A modal dialog (a sheet, a confirm) is open: the screen's keys stand down. One already closing
+// (still fading out) doesn't count, so a key pressed right after it closes reaches the screen. A
+// toast (aria-modal="false") never counts.
+export const modalOpen = () => Boolean(document.querySelector('[role="dialog"]:not([data-ending-style]):not([aria-modal="false"]), [role="alertdialog"]:not([data-ending-style])'));

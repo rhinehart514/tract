@@ -470,6 +470,16 @@ export const conform = async (o: ConformOptions): Promise<Checked[]> => {
     refused(await one(token, { is: "saw", from: "Conformance check" }), "Reading nothing");
   });
 
+  await check("saw-event", "`saw`: or something that happened, never one that has its own way in.", "Said something that happened, then money, a find, a broken number, a bad sort, an email address and two forms at once.", async () => {
+    const w = `Stopped the plan ${run}`;
+    const event = { sort: "cancelled", says: w, key: `conform-${run}` };
+    const t = await thing(await kept(token, { is: "saw", from: "Conformance check", event }));
+    must(words(t).some((x) => x.includes(w)), `What happened isn't in ${cut(words(t))}`);
+    for (const [what, bad] of [["Money", { sort: "payment" }], ["A find", { sort: "found" }], ["A broken number", { sort: "fell" }], ["A sentence as a sort", { sort: "They Left" }], ["An email address", { who: "dee@example.com" }], ["A day that hasn't come", { day: daysAgo(-3) }]] as const)
+      refused(await one(token, { is: "saw", from: "Conformance check", event: { ...event, key: `${event.key}-${what}`, ...bad } }), what);
+    refused(await one(token, { is: "saw", from: "Conformance check", event, words: { text: w, url: "https://conform.example/thread" } }), "Two forms at once");
+  });
+
   let wanted: Waiting | null = null;
   const packWant = (): Waiting => {
     if (!wanted) throw new Cant("The pack was never asked for.");

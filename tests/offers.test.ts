@@ -190,8 +190,8 @@ describe("named values", () => {
     // The empty words it holds would fail on their own (no subject, no length).
     expect((await failing("note")).some((c) => c.hard)).toBe(true);
     expect((await gtm.checks(P)).checks.find((c) => c.asset === "note")?.detail ?? "").not.toMatch(/: 0/);
-    const listed = JSON.parse((await t.get_assets?.handler({ product: P }))?.content[0]?.text ?? "[]") as { id: string; failing: string[] }[];
-    expect(listed.find((a) => a.id === "note")?.failing.filter((f) => !f.startsWith("Suggested words, "))).toEqual([]);
+    const own = (await gtm.checks(P)).checks.filter((c) => c.asset === "note").map((c) => `${c.title} ${c.detail ?? ""}`);
+    expect(own.filter((f) => !f.includes("Suggested words"))).toEqual([]);
   });
 
   it("refuses a template whose item leaves one of its names empty, naming the item", async () => {

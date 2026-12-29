@@ -24,9 +24,7 @@ import { ArchitectureSchema } from "../truth/architecture.ts";
 import { BindingSchema, devCopyOf, findTract } from "../truth/files.ts";
 import { GtmOfferEdit } from "../truth/index.ts";
 import { restoreLost } from "../truth/lost.ts";
-import { CanvasSchema, readScratch, writeScratch } from "../truth/scratch.ts";
-import { calibrationOf, cardPages } from "../core/branches.ts";
-import { localDay } from "../core/dates.ts";
+import { CanvasSchema, writeScratch } from "../truth/scratch.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
@@ -308,11 +306,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     })
     .post("/api/proposals/:id", valid("json", z.object({ decision: z.enum(["accepted", "rejected"]) })), async (c) => c.json(await gtm.truth.decide(id(c.req.param("id")), c.req.valid("json").decision)))
 
-    // The canvas of real things: pages with proof under each sentence, rivals, and where you put them.
-    .get("/api/products/:product/things", async (c) => c.json(await gtm.things(c.req.param("product"))))
-    // A card's list: its rows for the table, its job's switch, and a run now. Tract only finds and
-    // saves; the person drops rows, and nothing is ever sent.
-    .get("/api/products/:product/lists/:card", async (c) => c.json(await gtm.listRows(c.req.param("product"), c.req.param("card"))))
     .post("/api/products/:product/lists/:card/job", valid("json", z.object({ on: z.boolean(), every: z.enum(EVERY) }).nullable()), async (c) => {
       await gtm.setJob(c.req.param("product"), c.req.param("card"), c.req.valid("json"));
       return c.json(await gtm.lists(c.req.param("product")));
@@ -326,22 +319,7 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .put("/api/products/:product/things/layout", valid("json", z.object({ moves: z.record(z.string().max(120), z.tuple([z.number().finite(), z.number().finite()])) })), async (c) =>
       c.json({ layout: await gtm.setThingsLayout(c.req.param("product"), c.req.valid("json").moves) }),
     )
-    // A page's picture. Never changes once taken, so it's cached for good.
-    .get("/api/shots/:id", async (c) => {
-      const img = await gtm.shots.image(id(c.req.param("id")));
-      if (!img) throw new GtmError("No such picture.", 404, "unknown_shot");
-      return c.body(new Uint8Array(img.data), 200, { "content-type": img.mime, "cache-control": "private, max-age=31536000, immutable" });
-    })
 
-    // The board. People edit it here; Claude edits it over MCP, and its edits can be undone here.
-    .get("/api/products/:product/workspace", async (c) => c.json(await ws(c.req.param("product"))))
-    // Where each person or company stands with the product, derived each time (core/relationships.ts).
-    // People data, served only to the app on this machine.
-    .get("/api/products/:product/people", async (c) => {
-      const product = c.req.param("product");
-      await gtm.truth.repoOf(product);
-      return c.json({ product, relationships: await gtm.relationships(product), asks: await gtm.asks(product) });
-    })
     // A result in one sentence, typed by the person ("Dee replied", "Sam paid $49"). A question back
     // with its choices when the sentence is unclear; the app sends it again with the choice.
     .post("/api/products/:product/results/said", valid("json", z.object({ sentence: z.string().trim().min(1).max(500), who: z.number().int().optional(), kind: z.enum(SAID_KINDS).optional(), ref: z.string().max(200).optional() })), async (c) => {
@@ -429,9 +407,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.activity.record(c.req.param("product"), { page: await pageOf(c.req.param("product")), who: "you", kind: "keep", said: "Kept an agent's change" });
       return c.json(await ws(c.req.param("product")));
     })
-    // Watching the GTM: its checks (links checked now, up to a few seconds), a run kept or undone
-    // as one, the trust switch, checkpoints, and the day's boards to replay.
-    .get("/api/products/:product/checks", async (c) => c.json(await gtm.checksNow(c.req.param("product"))))
     .post("/api/products/:product/runs/:run/keep", async (c) => {
       await gtm.keepRun(c.req.param("product"), c.req.param("run"));
       return c.json(await ws(c.req.param("product")));
@@ -453,12 +428,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/checkpoints/:id/restore", async (c) => {
       await gtm.restoreCheckpoint(c.req.param("product"), id(c.req.param("id")), "you");
       return c.json(await ws(c.req.param("product")));
-    })
-    // From `since` (the start of the person's own day, which only their browser knows), else the last `hours`.
-    .get("/api/products/:product/replay", valid("query", z.object({ hours: z.coerce.number().min(1).max(24 * 14).default(24), since: z.iso.datetime({ offset: true }).optional() })), async (c) => {
-      const P = c.req.param("product");
-      const q = c.req.valid("query");
-      return c.json(await gtm.activity.snapshots(P, await pageOf(P), q.since ? new Date(q.since).toISOString() : new Date(Date.now() - q.hours * 3600_000).toISOString()));
     })
     .post("/api/previews", valid("json", z.object({ url: z.url() })), async (c) => c.json(await gtm.previews.refresh(c.req.valid("json").url)))
     .post(
@@ -490,16 +459,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const b = c.req.valid("json");
       return c.json(await gtm.connectors.grant(P, await gtm.truth.repoOf(P), b.name, b.on));
     })
-    // The record: what each change did, and what broke.
-    .get("/api/products/:product/happened", valid("query", z.object({ pages: z.string().max(2000).optional() })), async (c) => {
-      const pages = c.req.valid("query").pages?.split(",").filter((p) => p.startsWith("/"));
-      return c.json(await gtm.record.happened({ product: c.req.param("product"), ...(pages?.length ? { pages } : {}) }));
-    })
     // The portfolio: you across every product, and where each one stands.
     // `runner`: the agent Tract can start here, or null when only an agent on tract mcp answers asks.
     .get("/api/portfolio", async (c) => c.json({ you: readYou(), ...(await gtm.home()), budget: await gtm.budget.today(), runner: runner?.name ?? null }))
-    // One product's row, its decisions and its menu line: what the home reads again when only it changed.
-    .get("/api/portfolio/:product", async (c) => c.json(await gtm.portfolioRow(c.req.param("product"))))
     // Setup for many products in one step, for the products the person chose.
     .post("/api/portfolio/commit-check", valid("json", z.object({ products: z.array(z.string().min(1).max(120)).min(1).max(1000) })), async (c) => {
       const done: string[] = [];
@@ -537,12 +499,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         return c.json(writeYou({ ...b, channels: clean(b.channels), communities: clean(b.communities), voice: clean(b.voice) }));
       },
     )
-    .get("/api/products/:product/assets", async (c) => {
-      const P = c.req.param("product");
-      const out = [];
-      for (const a of await gtm.assets.list(P)) out.push({ ...a, verdict: await gtm.assets.verdict(P, a) });
-      return c.json(out);
-    })
     .put(
       "/api/products/:product/assets/:asset",
       valid(
@@ -583,8 +539,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/products/:product/assets/:asset/items/:item/approve", valid("json", z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/) })), async (c) =>
       c.json(await gtm.assets.approveItem(c.req.param("product"), AssetId.parse(c.req.param("asset")), c.req.param("item").slice(0, 60), c.req.valid("json").hash)),
     )
-    // The replies waiting for a yes: the batch of people already in a conversation, and the first touches.
-    .get("/api/products/:product/replies", async (c) => c.json(await gtm.assets.replies(c.req.param("product"))))
     // The batch approved once, after the person read its sample and what the yes touches (docs/adr/0010).
     // Person-only: no MCP tool reaches this. Every reply is still checked; a failing one comes back on its own.
     .post(
@@ -642,15 +596,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       await gtm.board.adopt(c.req.param("product"), c.req.valid("query").node);
       return c.json({ ok: true as const });
     })
-    // What the product is and could become (adr 0032).
-    .get("/api/products/:product/becoming", async (c) => c.json(await gtm.becoming.read(c.req.param("product"))))
-    // Main and its branches: each GTM page with its people, its prediction against what came back,
-    // and what Tract would do (adr 0023).
-    .get("/api/products/:product/branches", async (c) => {
-      const P = c.req.param("product");
-      const [branches, { pages }, boards] = await Promise.all([gtm.branches(P), gtm.truth.pages(P), gtm.truth.boards(P)]);
-      return c.json({ branches, calibration: calibrationOf(branches, localDay()), cards: Object.fromEntries(cardPages({ pages, boards })) });
-    })
     // A person starts a branch from main, the same draft an agent's branch_from_main makes: main's
     // board, one thing changed (buyer, promise or price) and a card of its own saying who to look for.
     .post(
@@ -666,9 +611,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
         return c.json({ page: b.page, branches: await gtm.branches(P) });
       },
     )
-    // The scratch layer over the branches view: your notes in a JSON Canvas file beside the .tract
-    // file. A write names the version it read; a newer file refuses it (409) instead of losing a note.
-    .get("/api/products/:product/scratch", async (c) => c.json(readScratch(await gtm.truth.fileOf(c.req.param("product")))))
     .put("/api/products/:product/scratch", valid("json", z.object({ canvas: CanvasSchema, base: z.string().max(16) })), async (c) => {
       const { canvas, base } = c.req.valid("json");
       return c.json(writeScratch(await gtm.truth.fileOf(c.req.param("product")), canvas, base));

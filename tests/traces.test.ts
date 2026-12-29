@@ -9,7 +9,8 @@ import { InMemoryTransport, LATEST_PROTOCOL_VERSION, type JSONRPCMessage } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { compressPath, summarize, type TraceRun, type TraceStep } from "../src/core/traces.ts";
-import { buildServer } from "../src/mcp/server.ts";
+import { buildServer, mcpToolNames } from "../src/mcp/server.ts";
+import { tracesView } from "../src/mcp/traces.ts";
 import { memoryStore } from "../src/shared/store.ts";
 
 const EXAMPLE = fileURLToPath(new URL("./fixtures/strelva", import.meta.url));
@@ -39,10 +40,10 @@ describe("recording", () => {
     const main = (await gtm.branches(P))[0];
     if (!main) throw new Error("no branch");
     const { run } = (await mcp("begin_run", { product: P, prompt: "tidy the market section", agent: "Claude Code", branch: main.id })) as { run: string };
-    await mcp("get_activity", { product: P, since: 0, limit: 5 });
-    await mcp("get_activity", { product: P, since: 0, limit: 5 });
+    await mcp("get_runs", { product: P });
+    await mcp("get_runs", { product: P });
     await mcp("save_checkpoint", { product: P, name: "Before Pat Quinn's reply", agent: "Claude Code" });
-    await expect(mcp("open_board", { product: P, block: "no-such-card" })).rejects.toThrow();
+    await expect(mcp("restore_checkpoint", { product: P, name: "no-such-card", agent: "Claude Code" })).rejects.toThrow();
     await mcp("end_run", { product: P });
     await gtm.traces.flush();
 
@@ -50,19 +51,19 @@ describe("recording", () => {
     expect(r).toMatchObject({ run, product: P, job: "tidy the market section", harness: "Claude Code", thread: "t3:aaaaaaaa-1111", branch: main.id });
     expect(r?.steps.map((s) => [s.tool, s.error])).toEqual([
       ["begin_run", null],
-      ["get_activity", null],
-      ["get_activity", null],
+      ["get_runs", null],
+      ["get_runs", null],
       ["save_checkpoint", null],
-      ["open_board", "not_found"],
+      ["restore_checkpoint", "not_found"],
       ["end_run", null],
     ]);
     expect(r?.steps[3]?.args).toEqual(["agent", "name", "product"]);
-    expect(compressPath(r?.steps ?? [])).toBe("begin_run → get_activity ×2 → save_checkpoint → open_board ✗ not_found → end_run");
+    expect(compressPath(r?.steps ?? [])).toBe("begin_run → get_runs ×2 → save_checkpoint → restore_checkpoint ✗ not_found → end_run");
 
     // The call before the run is outside any run, on its own.
     const all = await gtm.traces.runs({ product: P });
     expect(all.map((x) => [x.run === run, x.steps.map((s) => s.tool)])).toEqual([
-      [true, ["begin_run", "get_activity", "get_activity", "save_checkpoint", "open_board", "end_run"]],
+      [true, ["begin_run", "get_runs", "get_runs", "save_checkpoint", "restore_checkpoint", "end_run"]],
       [false, ["get_in_flight"]],
     ]);
 
@@ -76,8 +77,8 @@ describe("recording", () => {
     const mcp = as("");
     const one = gtm.store.one.bind(gtm.store);
     const spy = vi.spyOn(gtm.store, "one").mockImplementation((sql, ...p) => (sql.includes("trace_steps") ? Promise.reject(new Error("disk full")) : one(sql, ...p)));
-    const lines = (await mcp("get_activity", { product: P })) as { lines: unknown[] };
-    expect(Array.isArray(lines.lines)).toBe(true);
+    // The call still answers.
+    expect(await mcp("get_runs", { product: P })).toBeTruthy();
     await gtm.traces.flush();
     expect(gtm.traces.unsaved()).toBe(1);
     spy.mockRestore();
@@ -102,22 +103,16 @@ describe("recording", () => {
       });
     await call("initialize", { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "codex-cli", version: "0" } });
     await client.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    const bad = (await call("tools/call", { name: "get_activity", arguments: { product: P, limit: "Pat's ten" } })).result as { isError?: boolean };
+    const bad = (await call("tools/call", { name: "get_runs", arguments: { product: 5, note: "Pat's ten" } })).result as { isError?: boolean };
     expect(bad.isError).toBe(true);
     // A good call keeps the names the agent passed, not the defaults the tool filled in.
-    await call("tools/call", { name: "get_activity", arguments: { product: P } });
-    const r = (await call("tools/call", { name: "get_traces", arguments: { product: P } })).result as { structuredContent: { runs: { harness: string; path: string; steps: { args: string[] }[] }[] }; content: { text: string }[] };
-    expect(r.structuredContent.runs[0]).toMatchObject({ harness: "Codex", path: "get_activity ✗ invalid_args → get_activity" });
-    expect(r.structuredContent.runs[0]?.steps.map((s) => s.args)).toEqual([["limit", "product"], ["product"]]);
-    expect(JSON.parse(r.content[0]?.text ?? "")).toEqual(r.structuredContent);
+    await call("tools/call", { name: "get_runs", arguments: { product: P } });
     await gtm.traces.flush();
+    const view = await tracesView(gtm, mcpToolNames(gtm), { product: P });
+    expect(view.runs[0]).toMatchObject({ harness: "Codex", path: "get_runs ✗ invalid_args → get_runs" });
+    expect(view.runs[0]?.steps.map((s) => s.args)).toEqual([["note", "product"], ["product"]]);
     expect(JSON.stringify(await gtm.store.all("select * from trace_steps"))).not.toContain("Pat");
     await server.close();
-  });
-
-  it("get_traces is read-only and in the tool list", async () => {
-    const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
-    expect(names).toContain("get_traces");
   });
 });
 

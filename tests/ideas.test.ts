@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { IDEAS_TOOLS, promptFor, TOOLS, type AgentRunner } from "../src/canvas/runner.ts";
+import { BOARD_SAYS, IDEAS_TOOLS, promptFor, TOOLS, type AgentRunner } from "../src/canvas/runner.ts";
 import { enoughWords, IDEAS_SAYS, sumWords, wordsIn, workOut } from "../src/core/ideas.ts";
 import type { AgentRequest } from "../src/core/types.ts";
 import { checkEvidence } from "../src/env/ideas.ts";
@@ -116,7 +116,11 @@ describe("ideas are brought by anyone, and count for what's behind them", () => 
     const told = promptFor(ran[0] as AgentRequest, [], []);
     expect(told).not.toContain("propose_architecture");
     expect(IDEAS_TOOLS).toEqual(["look", "say"]);
-    expect(TOOLS).not.toContain("say");
+    // A run about the board has say too, held to asking for a code change: nothing that reaches a person.
+    expect(TOOLS).toContain("say");
+    expect(BOARD_SAYS).toEqual(["code", "build-ask"]);
+    const board = BOARD_SAYS.join(",");
+    for (const s of [{ is: "want", act: "idea" }, { is: "want", act: "publish" }, { is: "want", act: "mark-sent" }, { is: "want", act: "confirm" }, { is: "want", act: "turn-on" }, { is: "did" }, { is: "saw" }, { is: "answer" }]) expect(heldTo(board, s)).toBe(false);
     const held = IDEAS_SAYS.join(",");
     expect(IDEAS_SAYS.every((act) => heldTo(held, { is: "want", act }))).toBe(true);
     for (const s of [{ is: "want", act: "result" }, { is: "want", act: "put-away" }, { is: "saw" }, { is: "did" }, { is: "think" }, { is: "unsay" }]) expect(heldTo(held, s)).toBe(false);

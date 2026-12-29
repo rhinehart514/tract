@@ -10,7 +10,8 @@ import { createGtm } from "../src/app.ts";
 import { desirePaths, LEAN, pathsLine, type PathRun } from "../src/core/paths.ts";
 import type { TraceStep } from "../src/core/traces.ts";
 import { digestSummary, weeklyPaths } from "../src/digest.ts";
-import { buildServer } from "../src/mcp/server.ts";
+import { buildServer, mcpToolShapes } from "../src/mcp/server.ts";
+import { pathsView } from "../src/mcp/traces.ts";
 import { memoryStore } from "../src/shared/store.ts";
 
 let clock = Date.parse("2026-12-14T09:00:00.000Z");
@@ -160,22 +161,20 @@ describe("the digest", () => {
   });
 });
 
-describe("get_desire_paths", () => {
-  it("is read-only, takes the argument names from each tool's schema, and reads the traces", async () => {
+describe("desire paths over real calls", () => {
+  it("takes the argument names from each tool's schema, and reads the traces", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tract-paths-"));
     cpSync(fileURLToPath(new URL("./fixtures/strelva", import.meta.url)), dir, { recursive: true });
     const gtm = await createGtm(await memoryStore());
     try {
       await gtm.truth.register(dir);
-      type Tool = { handler: (a: unknown) => Promise<{ structuredContent: { runs: number; candidates: { kind: string; doing: string }[] } }>; annotations?: { readOnlyHint?: boolean } };
+      type Tool = { handler: (a: unknown) => Promise<unknown> };
       const tools = (buildServer(gtm, { thread: "claude:x" }) as unknown as { _registeredTools: Record<string, Tool> })._registeredTools;
-      const t = tools.get_desire_paths;
-      expect(t?.annotations?.readOnlyHint).toBe(true);
-      for (let i = 0; i < 2; i++) await tools.open_board?.handler({ product: "strelva", block: "no-such-card" }).catch(() => undefined);
+      for (let i = 0; i < 2; i++) await tools.restore_checkpoint?.handler({ product: "strelva", name: "no-such-card", agent: "claude" }).catch(() => undefined);
       await gtm.traces.flush();
-      const v = (await t?.handler({ product: "strelva", days: 7 }))?.structuredContent;
-      expect(v?.runs).toBe(1);
-      expect(v?.candidates[0]).toMatchObject({ kind: "misfit", doing: "Agents called open_board for something that isn't there 2 times in 1 run." });
+      const v = await pathsView(gtm, mcpToolShapes(gtm), { product: "strelva", days: 7 });
+      expect(v.runs).toBe(1);
+      expect(v.candidates[0]).toMatchObject({ kind: "misfit", doing: "Agents called restore_checkpoint for something that isn't there 2 times in 1 run, passing `name`." });
     } finally {
       await gtm.close();
     }

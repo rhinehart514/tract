@@ -32,6 +32,8 @@ class No extends Error {
 }
 const need: (ok: unknown, says: string) => asserts ok = (ok, says) => { if (!ok) throw new No("invalid", says); };
 
+// The sorts of event with their own way in.
+const OWN_WAY = new Set("found fell rose visit signup payment reply install cancel booking call donation listing subscriber other removed flagged bot_question".split(" "));
 const MOST = 2_000_000;
 const DAY = 86_400_000;
 const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -124,7 +126,7 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
   };
   const wordsOf = (s: Statement): string => {
     switch (s.is) {
-      case "saw": return s.words ? s.words.text : `${s.numbers?.length ?? 0} numbers from ${s.from}`;
+      case "saw": return s.event?.says ?? s.words?.text ?? `${s.numbers?.length ?? 0} numbers from ${s.from}`;
       case "did": case "think": return s.says;
       case "want": return `Asked for ${s.act}`;
       case "answer": return s.yes ? "Yes" : "No";
@@ -330,6 +332,25 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
       }),
     };
   };
+  // Something that happened. Money, finds and numbers have their own ways in, so it can't claim one.
+  const happening = (e: unknown, space: string): NonNullable<Saw["event"]> => {
+    need(isBag(e), "`event` has to be an object.");
+    const sort = text(e.sort, "sort", 110);
+    need(/^(?:[a-z][a-z0-9-]{0,39}|[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[a-z0-9-]{1,60})$/.test(sort), "`sort` is one lowercase word, or a pack's id and a slash.");
+    need(!OWN_WAY.has(sort), `"${sort}" has its own way in.`);
+    need(e.facts === undefined || (isBag(e.facts) && Object.values(e.facts).every((v) => ["string", "number", "boolean"].includes(typeof v))), "`facts` are words, numbers and yes or no.");
+    need(e.url === undefined || (typeof e.url === "string" && /^https?:\/\/\S+$/.test(e.url)), "`url` has to be a web address.");
+    const out = {
+      sort, says: text(e.says, "says"),
+      ...(e.key === undefined ? {} : { key: text(e.key, "key", 200) }), ...(e.url === undefined ? {} : { url: e.url as string }),
+      ...(e.who === undefined ? {} : { who: text(e.who, "who", 200) }), ...(e.ref === undefined ? {} : { ref: text(e.ref, "ref", 100) }),
+      ...(e.day === undefined ? {} : { day: day(e.day) }), ...(e.about === undefined ? {} : { about: inside(e.about, space, "about") }),
+      ...(e.facts === undefined ? {} : { facts: e.facts as Record<string, string | number | boolean> }),
+    };
+    need(out.day === undefined || out.day <= today(), "That day hasn't happened yet.");
+    need(![out.says, out.who, out.key, ...Object.values(out.facts ?? {})].some((v) => typeof v === "string" && /[^\s@]+@[^\s@]+\.[^\s@]+/.test(v)), "Leave email addresses out.");
+    return out;
+  };
   const read = (raw: Bag): Statement => {
     const base = { id: text(raw.id, "id", 200), space: text(raw.space, "space", 100) };
     const { space } = base;
@@ -337,8 +358,9 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
     need(!/\p{C}/u.test(base.id), "`id` can't have control characters in it.");
     switch (raw.is) {
       case "saw": {
-        need((raw.numbers === undefined) !== (raw.words === undefined), "Say `numbers` or `words`, one of the two.");
+        need([raw.numbers, raw.words, raw.event].filter((v) => v !== undefined).length === 1, "Say `numbers`, `words` or an `event`, one of the three.");
         const from = text(raw.from, "from", 100);
+        if (raw.event !== undefined) return { ...base, is: "saw", from, event: happening(raw.event, space) };
         if (raw.words !== undefined) {
           need(isBag(raw.words) && typeof raw.words.url === "string" && /^https?:\/\/\S+$/.test(raw.words.url), "`words` come with the `url` they were read at.");
           return { ...base, is: "saw", from, words: { text: text(raw.words.text, "text"), url: raw.words.url, ...(raw.words.about === undefined ? {} : { about: inside(raw.words.about, space, "about") }) } };

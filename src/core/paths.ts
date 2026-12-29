@@ -52,15 +52,15 @@ export interface PathsRead {
 // A run as the read takes it: a trace, and when it came from `pnpm runs`, the job and whether its check passed.
 export type PathRun = TraceRun & { scoredJob?: string; finished?: boolean };
 
-// The steps Tract's own instructions ask for in every run (begin, end, look at what's in flight) and
-// the reads of the traces themselves: the paved road, not a desire path.
-const ROAD = new Set(["begin_run", "end_run", "get_in_flight", "show_working", "get_traces", "get_desire_paths"]);
+// The steps Tract's own instructions ask for in every run (begin, end, look at what's in
+// flight): the paved road, not a desire path.
+const ROAD = new Set(["begin_run", "end_run", "get_in_flight"]);
 // How many times one tool in one run counts as leaning on it.
 export const LEAN = 4;
 // Below this many runs, a tool nobody used says nothing.
 const UNUSED_AFTER = 5;
 
-const isRead = (t: string) => /^(get|list)_/.test(t);
+const isRead = (t: string) => t === "look" || /^(get|list)_/.test(t);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const seq = (tools: string[]) => tools.join(" → ");
 const andList = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);

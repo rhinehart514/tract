@@ -16,19 +16,18 @@ export const RUN_DIR = new URL(`./e2e/.run/${SLOT}`, import.meta.url).pathname;
 
 export default defineConfig({
   testDir: "./e2e",
+  // Other slots' stores live under e2e/.run and change while this one looks for its file.
+  respectGitIgnore: true,
   outputDir: `./test-results/${SLOT}`,
   workers: 1,
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}{ext}",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" } },
-  // The fixture's board has no sections: mark it laid out already, so opening it doesn't tidy it under
-  // every test. board.spec.ts clears this to check that a never-sorted board lays itself out once.
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     ...devices["Desktop Chrome"],
     viewport: { width: 1440, height: 900 },
     // The specs' own API calls carry the key; the app reads its own from the page.
     extraHTTPHeaders: { "x-tract-key": KEY },
-    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${PORT}`, localStorage: [{ name: "tract:laid-out:strelva", value: "1" }, { name: "tract:layout", value: "map" }] }] },
   },
   webServer: { command: "node e2e/serve.ts", url: `http://127.0.0.1:${PORT}/`, reuseExistingServer: false, timeout: 30_000 },
 });

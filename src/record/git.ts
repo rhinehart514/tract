@@ -29,7 +29,8 @@ export const shippedAt = async (repo: string): Promise<string> => (await git(rep
 export const changesIn = async (repo: string, since: string): Promise<Change[] | null> => {
   const ref = await shippingRef(repo);
   const out = await git(repo, ["log", ref, "--no-merges", `--since=${since}T00:00:00`, "--date=short-local", "--format=%x1e%h%x1f%cd%x1f%s", "--name-only"]);
-  if (out === null) return null;
+  // A repo with no commits yet has no history to miss: that's nothing done, not unreadable.
+  if (out === null) return (await git(repo, ["rev-parse", "--git-dir"])) && !(await git(repo, ["rev-parse", "--verify", "--quiet", "HEAD"])) ? [] : null;
   return out.split("\x1e").flatMap((rec): Change[] => {
     const [head = "", ...files] = rec.split("\n");
     const [sha = "", day = "", says = ""] = head.split("\x1f");

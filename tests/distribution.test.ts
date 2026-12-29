@@ -144,14 +144,12 @@ const connect = async () => {
 };
 
 describe("channel tools over MCP", () => {
-  it("lists get_channels and get_channel with typed output", async () => {
+  it("lists get_channels with typed output", async () => {
     const call = await connect();
     const list = (await call("tools/list")).result as { tools: { name: string; outputSchema?: { type: string; properties: Record<string, unknown> }; annotations?: { readOnlyHint?: boolean } }[] };
-    for (const name of ["get_channels", "get_channel"]) {
-      const t = list.tools.find((x) => x.name === name);
-      expect(t?.outputSchema?.type).toBe("object");
-      expect(t?.annotations?.readOnlyHint).toBe(true);
-    }
+    const t = list.tools.find((x) => x.name === "get_channels");
+    expect(t?.outputSchema?.type).toBe("object");
+    expect(t?.annotations?.readOnlyHint).toBe(true);
     expect(Object.keys(list.tools.find((x) => x.name === "get_channels")?.outputSchema?.properties ?? {})).toEqual(["version", "channels"]);
   });
 
@@ -161,10 +159,5 @@ describe("channel tools over MCP", () => {
     expect(r.isError).toBeFalsy();
     expect(r.structuredContent.channels[0]?.id).toBe("post");
     expect(JSON.parse(r.content[0]?.text ?? "")).toEqual(r.structuredContent);
-    const one = (await call("tools/call", { name: "get_channel", arguments: { id: "email" } })).result as { structuredContent: { channel: { id: string; limits: unknown[] } } };
-    expect(one.structuredContent.channel.id).toBe("email");
-    expect(one.structuredContent.channel.limits.length).toBe(2);
-    const none = (await call("tools/call", { name: "get_channel", arguments: { id: "zebra" } })).result as { isError?: boolean };
-    expect(none.isError).toBe(true);
   });
 });

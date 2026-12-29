@@ -239,8 +239,6 @@ describe("relationships, end to end", () => {
     const home = await gtm.home();
     expect(home.decisions.some((d) => d.product === P && d.kind === "asked")).toBe(true);
     expect(home.products.find((r) => r.product === P)?.people).toBe("3 asked");
-    const rel = (await tool("get_relationships").handler({ product: P, stage: "asked" })).structuredContent as { line: string };
-    expect(rel.line).toBe("3 asked");
 
     // The person says so: a merged change for the theme answering exactly those asks, and "it shipped"
     // drafted to each of them, the way a merged pull request drafts it. It sends nothing.
@@ -283,9 +281,7 @@ describe("relationships, end to end", () => {
     await gtm.recordOutcome({ product: P, ref: id, kind: "signup", observedAt: daysAgo(0), source: "PostHog", sourceRef: "ph_ben", createdBy: "claude" }, { name: "", email: "ben@agency.test" });
     await gtm.recordOutcome({ product: P, ref: id, kind: "cancel", observedAt: daysAgo(0), source: "Stripe", sourceRef: "sub_ben", createdBy: "claude" }, { name: "", email: "ben@agency.test" });
 
-    const got = (await tool("get_relationships").handler({ product: P })).structuredContent as { line: string; relationships: { entity: { name: string }; stage: string; steps: { stage: string }[] }[] };
-    expect(tool("get_relationships").outputSchema).toBeDefined();
-    expect(got.line).toBe("1 told · 2 paid · 1 left");
+    const got = { relationships: await gtm.relationships(P) };
     const by = Object.fromEntries(got.relationships.map((r) => [r.entity.name, r]));
     expect(by["Ana Ruiz"]?.steps.map((s) => s.stage)).toEqual(["asked", "told", "paid"]);
     expect(by["Dee Park"]?.stage).toBe("paid");

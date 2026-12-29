@@ -19,27 +19,11 @@ Everything that waits on a person for one product, most pressing first: a call o
 _Avoid_: to-do list, inbox, today
 
 **Board**:
-A product's one view: the bet across the top, four lanes of cards (who, where, proof, pay), the gate beside them. Claude edits it directly; each of its changes can be undone, and it never changes a card a person wrote.
+The cards and links of a product's go-to-market in its `.tract` file. It has no screen: agents still read and change it, each change can be undone, and a card a person wrote is never changed by an agent. Its cards and notes read through `look` as `card`.
 
-**Block**:
-Anything on the board. Most are parts of the map (who, need, place, promise, sign-up, loop, partner, rival); the rest are tools, notes, live views and areas.
-_Avoid_: card, node (in words people see), surface (a surface is one kind of block)
+**Card** (or block):
+One thing on the board: who, need, place, promise, sign-up, loop, partner, rival or a note.
+_Avoid_: node (in words people see)
 
 **Brief**:
-Claude's plain-words read on why a block, or the whole product, matters right now and what's weakest. A new brief replaces the old one. It explains the strategy; it isn't part of it.
-
-**Note**:
-A short text on the board from a person or an agent, free or pinned to a block.
-_Avoid_: comment
-
-**Live view**:
-A larger block that shows one block as it really is: its page, its numbers over time, the finds behind it.
-
-**Area**:
-A labeled region of the board around blocks someone is working on together.
-_Avoid_: move, campaign, group
-
-
-**Trace**:
-The path an agent walked through Tract's tools in one run: each call in order, how long it took, its error's code when it failed, and the names of the arguments it passed, never their values. Kept on this machine for 90 days. A **step** is one call.
-_Avoid_: log, telemetry
+Claude's plain-words read on why a card, or the whole product, matters right now and what's weakest. A new brief replaces the old one. It explains the strategy; it isn't part of it.

@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, GMAIL_ASKED, type Gtm } from "../src/app.ts";
 import { checkCopy } from "../src/core/checks.ts";
 import { claimsUsed, excerpt, renderCitations, unbackedFigures } from "../src/core/claimtext.ts";
-import { removedPhrases, swappedPhrases } from "../src/core/edits.ts";
 import { tagLinks } from "../src/core/ref.ts";
 import { audienceOf } from "../src/core/rulecheck.ts";
 import { buildServer } from "../src/mcp/server.ts";
@@ -353,10 +352,6 @@ describe("Live Signal", () => {
 });
 
 describe("Memory", () => {
-  it("finds whole phrases a person cut", async () => {
-    expect(removedPhrases("Hi Dana, just checking in on the repo thing. Would it help?", "Hi Dana, would owner approval help?")).toContain("just checking in on the repo thing");
-  });
-
   it("checks copy the same way on both sides", async () => {
     const o = await gtm.truth.offer("alpha");
     const v = checkCopy(
@@ -370,8 +365,8 @@ describe("Memory", () => {
 describe("Agent interface", () => {
   it("exposes the read and safe-write tools, and nothing that approves, overrides, commits or sends", async () => {
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools ?? {});
-    expect(names).toEqual(expect.arrayContaining(["get_offer", "get_signals", "get_coherence_alerts", "get_assets", "suggest_asset", "propose_offer_change"]));
-    expect(names).toEqual(expect.arrayContaining(["get_architecture", "propose_architecture", "link_evidence", "resolve_agent_request", "get_channels", "get_channel"]));
+    expect(names).toEqual(expect.arrayContaining(["look", "say", "get_offer", "get_signals", "suggest_asset", "propose_offer_change"]));
+    expect(names).toEqual(expect.arrayContaining(["propose_architecture", "resolve_agent_request", "get_channels"]));
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|gmail/.test(x))).toBe(false);
     for (const gone of ["stage_action_batch", "get_account", "record_result", "record_buyer_signal", "find", "draft_frame", "list_frames", "get_canvas_frame", "add_note", "get_agent_requests", "capture_market_snapshot"]) expect(names).not.toContain(gone);
   });
@@ -380,7 +375,7 @@ describe("Agent interface", () => {
     type Listed = { title?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean }; _meta?: Record<string, unknown> };
     const tools = (buildServer(gtm) as unknown as { _registeredTools: Record<string, Listed> })._registeredTools;
     const names = Object.keys(tools);
-    expect(names.length).toBeGreaterThan(40);
+    expect(names.length).toBeGreaterThan(30);
     expect(Object.keys(TOOL_PRIMITIVES).sort()).toEqual([...names].sort());
     for (const [name, t] of Object.entries(tools)) {
       const p = t._meta?.["tract/primitive"] as Primitive;
@@ -462,8 +457,7 @@ describe("Distribution architecture", () => {
     expect(out.content[0]?.text).toContain("Your client says yes first.");
     expect((await gtm.assets.list("alpha")).find((a) => a.id === "hero")?.body).toBe("");
     expect((await gtm.requests.get(req.id)).status).toBe("done");
-    const read = await tool("get_assets").handler({ product: "alpha" });
-    expect(read.content[0]?.text).toContain("suggested");
+    expect((await gtm.assets.list("alpha")).find((a) => a.id === "hero")?.suggested?.body).toBe("Your client says yes first.");
     await expect(tool("suggest_asset").handler({ product: "alpha", asset_id: "new-one", title: "", body: "Hi", why: "", agent: "claude" })).rejects.toThrow(/give its kind/);
   });
 
@@ -731,43 +725,10 @@ describe("Connectors and readings", () => {
     expect(calls).toHaveLength(1); // discovered once, then cached
   });
 
-  it("an agent puts numbers on production nodes, and the map shows the latest beside the one before", async () => {
-    const server = buildServer(gtm);
-    const tools = (server as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools;
-    const node = (await gtm.workspace("alpha")).architecture.nodes[0]?.id ?? "";
-    const rec = (value: number) => tools.record_reading?.handler({ product: "alpha", node_id: node, label: "Visits", value, period: "last 7 days", source: "Vercel", agent: "claude" });
-    await rec(120);
-    await rec(180);
-    const r = (await gtm.workspace("alpha")).readings[node];
-    expect(r).toEqual([expect.objectContaining({ label: "Visits", value: 180, before: 120, source: "Vercel", period: "last 7 days" })]);
-    await tools.record_reading?.handler({ product: "alpha", node_id: node, label: "Visits", value: 900, period: "last 30 days", source: "Vercel", agent: "claude" });
-    expect((await gtm.workspace("alpha")).readings[node]?.[0]).toMatchObject({ value: 900, before: null }); // a different period isn't a trend
-    await expect(tools.record_reading?.handler({ product: "alpha", node_id: "not-a-node", label: "Visits", value: 1, source: "Vercel" })).rejects.toThrow(/No node/);
-    expect((await gtm.workspace("beta")).readings).toEqual({});
-    expect((await gtm.workspace("alpha")).readings[node]?.[0]?.history).toEqual([900]); // history stays within one period
-  });
-
   it("keeps a number's recent history, oldest first, for its sparkline", async () => {
     const node = (await gtm.workspace("alpha")).architecture.nodes[0]?.id ?? "";
     for (const v of [3, 5, 8]) (await gtm.readings.record({ product: "alpha", nodeId: node, label: "Sign-ups", value: v, period: "last 7 days", source: "Stripe" }));
     expect((await gtm.workspace("alpha")).readings[node]?.[0]).toMatchObject({ value: 8, before: 5, history: [3, 5, 8] });
-  });
-});
-
-describe("The board around the map", () => {
-  const handlers = () => (buildServer(gtm) as unknown as { _registeredTools: Record<string, { handler: (a: unknown) => Promise<unknown> }> })._registeredTools;
-  const first = async () => (await gtm.workspace("alpha")).architecture.nodes[0]?.id ?? "";
-
-  it("Claude's brief on a block replaces the last one, and only lands on real blocks", async () => {
-    const tools = handlers();
-    await tools.write_brief?.handler({ product: "alpha", node_id: (await first()), text: "Your main buyers.", agent: "claude" });
-    await tools.write_brief?.handler({ product: "alpha", node_id: (await first()), text: "Your main buyers, and they reply.", agent: "claude" });
-    await tools.write_brief?.handler({ product: "alpha", node_id: "", text: "Agencies find you through the free check.", agent: "claude" });
-    const b = (await gtm.workspace("alpha")).briefs;
-    expect(b[(await first())]).toMatchObject({ text: "Your main buyers, and they reply.", agent: "claude" });
-    expect(b[""]?.text).toBe("Agencies find you through the free check.");
-    await expect(tools.write_brief?.handler({ product: "alpha", node_id: "nope", text: "x", agent: "claude" })).rejects.toThrow(/No node/);
-    expect((await gtm.workspace("beta")).briefs).toEqual({});
   });
 });
 
@@ -800,8 +761,6 @@ describe("Starting a product", () => {
     expect((await gtm.truth.offer("tidy")).primaryPromise).toBe(draft.promise);
     expect(readDoc(join(dir, "tidy.tract")).facts.find((f) => f.id === "price")).toMatchObject({ says: "$49 a month per agency", proof: "pricing.ts#PRO = 49", confirmed: { excerpt: expect.stringContaining("PRO = 49") } });
     expect(readFileSync(join(dir, ".ignore"), "utf8")).toContain("*.tract"); // coding agents skip it
-    const list = JSON.parse((await handlers().list_products?.handler({}))?.content[0]?.text ?? "[]") as { id: string; claimsToCheck: number; board: string }[];
-    expect(list.find((p) => p.id === "tidy")).toMatchObject({ claimsToCheck: 1, board: "http://127.0.0.1:4317/#/p/tidy" });
   });
 
   it("refuses facts that don't point at real code, and never overwrites an existing .tract file", async () => {
@@ -813,11 +772,6 @@ describe("Starting a product", () => {
     await expect(handlers().start_product?.handler({ dir: dirA, ...draft })).rejects.toThrow(/already has a .tract file/);
     await expect(handlers().start_product?.handler({ dir: "relative/path", ...draft })).rejects.toThrow(/full path/);
     await expect(handlers().start_product?.handler({ dir: bareRepo(), ...draft, name: "Alpha" })).rejects.toThrow(/already lives at/); // never takes over another repo's product
-  });
-
-  it("a board link names a real block, or nothing at all", async () => {
-    await expect(handlers().open_board?.handler({ product: "alpha", block: "not-a-block" })).rejects.toThrow(/No card "not-a-block"/);
-    await expect(handlers().open_board?.handler({ product: "nope" })).rejects.toThrow(/Unknown product/);
   });
 });
 
@@ -1056,11 +1010,6 @@ describe("Public copy in the .tract file", () => {
     await expect(gtm.assets.save("alpha", "page", { file: "linked/x.md" })).rejects.toThrow(/outside the repo/);
   });
 
-  it("spots a swap you made by hand", async () => {
-    expect(swappedPhrases("We leverage agents to ship.", "We use agents to ship.")).toEqual([{ from: "leverage", to: "use" }]);
-    expect(swappedPhrases("A whole paragraph about one thing entirely.", "Something completely different now here instead.")).toEqual([]);
-  });
-
   it("turns a swap you made by hand into a rule drafts must follow", async () => {
     const v = checkCopy({ to: "", subject: "", title: "", body: "We leverage agents." }, { channel: "post", audience: "default", claims: [], rules: [{ id: "r9", scope: "global", kind: "replace", value: "leverage -> use", source: "human", version: 1 }], evidence: [], firstTouch: false });
     expect(v.blocking.map((c) => c.label)).toContain('Say "use", not "leverage"');
@@ -1109,7 +1058,7 @@ describe("Customer words and the live product, over HTTP", () => {
     expect((await call(app, "PUT", "/api/products/alpha/assets/Bad_Name", { kind: "post", body: "x" })).status).toBe(400);
     expect((await call(app, "PUT", "/api/products/alpha/assets/launch", { kind: "page", title: "Receipts", body: "We shipped receipts.", file: "../x.md" })).status).toBe(400);
     expect((await call(app, "PUT", "/api/products/alpha/assets/launch", { kind: "page", title: "Receipts", body: "We shipped receipts.", file: "posts/launch.md" })).status).toBe(200);
-    const listed = (await (await call(app, "GET", "/api/products/alpha/assets")).json()) as { id: string; hash: string; verdict: { checks: unknown[] } }[];
+    const listed = await Promise.all((await gtm.assets.list("alpha")).map(async (a) => ({ ...a, verdict: await gtm.assets.verdict("alpha", a) })));
     const launch = listed.find((a) => a.id === "launch");
     expect(launch?.verdict.checks.length).toBeGreaterThan(0);
     expect((await call(app, "POST", "/api/products/alpha/assets/launch/publish")).status).toBe(409);

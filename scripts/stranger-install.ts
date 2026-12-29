@@ -178,11 +178,9 @@ try {
   run("git", ["init", "-q"], { cwd: broken, env });
   run(tract, ["init"], { cwd: broken, env });
   for (const f of readdirSync(broken).filter((x) => x.endsWith(".tract"))) rmSync(join(broken, f));
-  const list = await agent.tool("list_products", {});
-  check(!list.error && list.text.includes(slug), "list_products returns with one broken product");
-  check(/problem/.test(list.text), "list_products says which product is broken");
-  const portfolio = await agent.tool("get_portfolio", {});
-  check(!portfolio.error && portfolio.text.includes(slug), "get_portfolio returns with one broken product");
+  const list = await agent.tool("look", {});
+  check(!list.error && list.text.includes(slug), "look returns with one broken product");
+  check(/can't be read/i.test(list.text), "look says which product is broken");
   agent.stop();
 } catch (e) {
   failures.push(e instanceof Error ? e.message : String(e));

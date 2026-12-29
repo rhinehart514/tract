@@ -30,3 +30,11 @@ And a model reading a picture stands in for a person's first look; it isn't one.
 
 Not done: the board, its views and the waiting list are as they were, reached from here. Whether they fold into
 this screen or go is the next question. Only products with a website and Search Console numbers have a line.
+
+## Replaced: the home is the morning list (2026-12)
+
+Decision 1 no longer holds. Opening Tract to clear what's waiting took a click per product, so `look` at "" now
+answers, in order: what needs a yes (answered in its row, the whole plan shown first), what was done without you,
+what happened that no flow is on, then the products and how each is doing. The one box, the path, the keyboard and
+the rest of this record still hold. `#/waiting` stays for what is finished some other way than a yes.
+

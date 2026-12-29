@@ -10,12 +10,13 @@ export interface Cmd {
 
 // The handful a person needs, in the order they need them.
 export const FIRST: readonly Cmd[] = [
-  { use: "tract start", does: "In a product's repo: write its .tract file, draft the board, open it. Run this first." },
-  { use: "tract open", does: "Open the board for your products (plain tract does too)." },
+  { use: "tract start", does: "In a product's repo: write its .tract file, draft its cards, open the app. Run this first." },
+  { use: "tract open", does: "Open the app for your products (plain tract does too)." },
   { use: "tract status", does: "What to decide first across your products, and each one's bet and number." },
   { use: "tract look [address | /page] [--all] [--kind change] [--where state=worked] [--text words] [--order -day] [--limit 20]", does: "Read anything Tract holds, by its address: everything, a product, a page, a change." },
   { use: "tract look [address] --watch | --brief | --json | --addresses", does: "Follow a place and print what changes, a line each; or say it shorter, as data, or with addresses." },
   { use: 'tract say did|think|saw|want|unsay "<words>" [--day 2026-12-20] [--about /prices] [--product acme]', does: 'Add what you did, think, saw or want: tract say did "Posted on the forum" --day yesterday. Plain tract say shows one of each.' },
+  { use: 'tract signal "what happened" --sort cancelled [--from Stripe] [--url --who --ref --key --fact plan=pro]', does: "File something that happened, so it can be acted on." },
   { use: "tract say '<json>'", does: "The same as JSON, one statement or several, here or on stdin." },
   { use: "tract answer <address> [yes | no]", does: "Hear the whole of something that's waiting, then type yes or no. Yours alone: an agent can't." },
   { use: "tract key [add <name> --spaces acme | end <number>]", does: "Keys for programs that use Tract. Yours alone to make and end." },

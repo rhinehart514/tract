@@ -4,15 +4,12 @@
 
 /* The only place colors are defined. After pen.dev: a cool light-gray canvas, white panels and
    white cards with a soft shadow, small quiet type, and the ink near-black. Colour is rare: a
-   pastel tag per area of the go-to-market (like pen.dev's cursor labels), the blue of a
-   selection, and three statuses. */
+   pastel dot per kind of box in a flow, the blue of a selection, and three statuses. */
 :root {
   color-scheme: light;
   --background: #ffffff;
   --canvas: #eceef1;
   --canvas-dot: #d5d8dd;
-  --note: #fff4c7;
-  --note-ink: #3b3426;
   --frame-line: #b9bec6;
   --surface: #f7f8fa;
   --foreground: #111214;
@@ -23,9 +20,9 @@
   --primary: #111214;
   --primary-foreground: #ffffff;
   --selection: #3d7bf7;
-  /* Claude's cursor on the canvas, so you always know which hand is moving. */
+  /* Claude's colour on a flow's tags, so you always know which agent it is. */
   --claude: #b4532e;
-  /* Every other agent's cursor and glow: Codex first, then the rest, each keeping its own. */
+  /* Every other agent's: Codex first, then the rest, each keeping its own. */
   --agent-1: #2f7d6d;
   --agent-2: #5b5bd6;
   --agent-3: #a15c9a;
@@ -37,7 +34,7 @@
   --lift-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -10px rgb(0 0 0 / 0.14);
   /* Menus, sheets and panels that float over the canvas. */
   --lift-float: 0 1px 2px rgb(0 0 0 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.18);
-  /* One pastel per area. Only tags and dots wear them, with ink text on top. */
+  /* Pastels for dots and tags, with ink text on top. */
   --area-portfolio: #d4d7dd;
   --area-intelligence: #a7d3f2;
   --area-strategy: #cdbdf2;
@@ -53,7 +50,6 @@
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-background: var(--background);
-  --color-canvas: var(--canvas);
   --color-selection: var(--selection);
   --color-claude: var(--claude);
   --shadow-card: var(--lift-card);
@@ -69,30 +65,22 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --shadow-float: var(--lift-float);
-  /* Radius scale, one rule: what you can pick up or that floats (a card on the board, the bar,
-     the editor, a panel above the bar, a sheet section) is `panel`; what sits inside one
-     (a copy chip, an input, a tool button, a menu or tooltip popup, a framed list) is `tile`;
-     a row inside a tile (a menu item, a list row, a sticky note's corner) is `item`; a
-     framed group of fields on a page is `frame`. Buttons and status chips are pills (`full`). */
+  /* Radius scale, one rule: what you can pick up or that floats (a box in a flow, a panel, a sheet
+     section) is `panel`; what sits inside one (an input, a tool button, a menu or tooltip popup, a
+     framed list) is `tile`; a row inside a tile (a menu item, a list row) is `item`. Buttons and
+     status chips are pills (`full`). */
   --radius-item: 0.5rem;
   --radius-tile: 0.875rem;
   --radius-panel: 1.125rem;
-  --radius-frame: 1.5rem;
   /* Stacking, bottom to top. Nothing uses a raw z number: in-component layering is `raised`. */
   --z-index-raised: 1;
-  --z-index-canvas: 0;
   --z-index-card-selected: 5;
   --z-index-card-drag: 6;
-  --z-index-editor: 10;
   --z-index-bar: 20;
   --z-index-overlay: 40;
   --z-index-sheet: 45;
   --z-index-popover: 50;
   --z-index-toast: 60;
-  /* Type scale, five steps, four per screen at most: xs meta, sm body and rows, lede the bet
-     sentence over the canvas, base panel titles, 2xl the one page title. */
-  --text-lede: 0.9375rem;
-  --text-lede--line-height: 1.625;
 }
 
 /* Base styles sit in a layer so utilities (border-primary etc.) can override them. */
@@ -106,12 +94,5 @@
   ::selection { background: color-mix(in oklch, var(--primary) 35%, transparent); }
 }
 
-/* An empty blank in a fill-in sentence says what goes there. */
-.blank:empty::before { content: attr(data-placeholder); color: var(--muted-foreground); opacity: 0.6; font-style: italic; }
-.blank:empty { text-decoration-style: dashed; }
-
-/* The canvas fills the middle pane; a faint dot grid says it can be moved around. */
+/* A canvas: a faint dot grid says it can be moved around. */
 .canvas-fill { height: 100%; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 16px 16px; }
-
-/* Motion lives in the components (the motion package): cards glide into lanes, the editor
-   grows from its card, the queue slides. Reduced motion turns transforms off there too. */

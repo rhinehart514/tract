@@ -484,6 +484,8 @@ export interface AgentRequest {
   agent: string;
   response: string;
   createdAt: string;
+  // When it was answered or gave up (UTC); null while it's open, and on ones from before this was kept.
+  doneAt?: string | null;
   // A run Tract started: what it cost in US dollars, how long it took, and the model. Null
   // for a request answered by an agent connected over MCP.
   costUsd: number | null;

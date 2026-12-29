@@ -194,8 +194,9 @@ describe("several processes on one store", () => {
     // A host started by older code never notices its socket going; stand in for it with a host that doesn't watch.
     process.env.TRACT_STORE_WATCH_MS = "600000";
     const store = await connectStore(STORE, { sqlite: env.TRACT_DB });
-    delete process.env.TRACT_STORE_WATCH_MS;
+    // The host starts on the first question, so the setting has to last until then.
     await store.all("select 1");
+    delete process.env.TRACT_STORE_WATCH_MS;
     const stuck = Number(readFileSync(`${STORE}.lock`, "utf8"));
     rmSync(socketOf(STORE));
     // Before, this waited for the stuck host forever; now the new host stops it and serves.

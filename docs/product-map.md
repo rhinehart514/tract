@@ -120,19 +120,19 @@ Present reality, so explorations start from what exists.
 
 | Section | What exists |
 |---|---|
-| Overview | The home (`web/src/now/`, `src/core/record.ts`), the ranked decisions at `#/waiting` (`src/core/decide.ts`), the gate, catch-up, `tract status` |
+| Overview | The home (`web/src/now/`, `src/core/record.ts`), the ranked decisions at `#/waiting` (`src/core/decide.ts`), the gate, the morning list, `tract status` |
 | Research | Signals, people and companies, page snapshots kept as evidence with what changed between them, rivals' changes (`src/signal`) |
 | Strategy | One promise, audiences, offer, bet with test and stop rule, rules (`src/truth`, `src/core/bet.ts`) |
-| Distribution | The board's Distribution section and surfaces, the distribution index (`src/core/distribution.ts`, `src/core/channels.ts`) |
+| Distribution | Surfaces and channels in the `.tract` file, the distribution index (`src/core/distribution.ts`, `src/core/channels.ts`) |
 | Creative | Copy with checks, suggestions, publishing to the repo |
 | Revenue | Gmail drafts, results by ref (ADR 0005). No pipeline |
 | Customers | Relationships derived on read: asked, told, tried, paid, left, quiet (`src/core/relationships.ts`, `tract people`) |
-| Experiments | The bet, forks and Compare (ADR 0008). No per-piece tests |
-| Performance | Readings, bet pace and its chance of passing (`src/core/chance.ts`), numbers strip, replay |
+| Experiments | The bet, forks and `tract branches` (ADR 0008). No per-piece tests |
+| Performance | Readings, bet pace and its chance of passing (`src/core/chance.ts`) |
 | Portfolio | `tract status`, the shared you file (`src/truth/portfolio.ts`) |
 
 Horizontal capabilities that exist: agents over MCP, runs with keep or undo, history and checkpoints,
-facts checked against code, read-only connectors, the activity feed.
+facts checked against code, read-only connectors, the activity feed, and signals, flows and wakes (ADR 0042).
 
 ## Exploration order
 

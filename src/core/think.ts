@@ -2,7 +2,7 @@
 // the raw material it judges openings, conflicts and drift from. Pure: the caller reads the file,
 // the store and git, and hands the pieces in.
 
-import { clip, slugify } from "./text.ts";
+import { clip } from "./text.ts";
 import type { Area, ArchNode, Architecture, BoardFrame } from "./types.ts";
 
 // A card's footprint on the board, as the app draws it (FreeCanvas: 260 wide). Notes run shorter,
@@ -34,15 +34,6 @@ export const openSpace = (a: Architecture): [number, number] => {
   const ys = [...a.nodes.flatMap((n) => (n.at ? [n.at[1]] : [])), ...(a.frames ?? []).map((f) => f.at[1])];
   if (!xs.length) return [0, 0];
   return clearFrom(Math.max(...xs) + GAP * 4, Math.min(...ys), a.nodes);
-};
-
-// Below the notes it groups, centred under them.
-export const belowNotes = (a: Architecture, ids: string[]): [number, number] => {
-  const at = a.nodes.filter((n) => ids.includes(n.id) && n.at).map((n) => n.at as [number, number]);
-  if (!at.length) return openSpace(a);
-  const x = at.reduce((s, p) => s + p[0], 0) / at.length;
-  const y = Math.max(...at.map((p) => p[1])) + CARD_H + GAP * 2;
-  return clearFrom(x, y, a.nodes);
 };
 
 // The board's five sections, in Tidy's order (lane-0 … lane-4), each with the colour (area) that makes
@@ -87,14 +78,6 @@ export const intoFrame = (frame: BoardFrame | { at: [number, number]; size: [num
   for (let y = fy + pad + GAP + head; y + CARD_H <= fy + fh; y += CARD_H + GAP)
     for (let x = fx + pad; x + CARD_W <= fx + fw; x += CARD_W + GAP) if (!overlaps(x, y, others)) return [Math.round(x), Math.round(y)];
   return clearFrom(fx + pad, fy + fh + GAP, others);
-};
-
-// A card id from words: lowercase-with-dashes, not taken yet.
-export const freeId = (a: Architecture, base: string): string => {
-  const slug = slugify(base).replace(/-$/, "") || "note";
-  const taken = new Set(a.nodes.map((n) => n.id));
-  if (!taken.has(slug)) return slug;
-  for (let i = 2; ; i++) if (!taken.has(`${slug}-${i}`)) return `${slug}-${i}`;
 };
 
 // ------------------------------------------------------------------ openings
@@ -190,7 +173,7 @@ export interface BriefInput {
 }
 
 // What `tract context` prints at the start of a coding session: what the product is going for, the
-// board's notes, and the top of get_openings. Plain text, at most `max` lines.
+// board's notes, and the openings Tract works out. Plain text, at most `max` lines.
 export const sessionBrief = (b: BriefInput, max = 40): string => {
   const lines: string[] = [`Tract: ${b.name}.${b.promise.trim() ? ` ${clip(b.promise, 160)}` : ""}`];
   if (b.product) lines.push(...b.product.split("\n"));
@@ -217,5 +200,5 @@ export const sessionBrief = (b: BriefInput, max = 40): string => {
     lines.push("", `Last 14 days: ${o.work.length} commit${o.work.length === 1 ? "" : "s"}. Latest:`);
     for (const w of o.work.slice(0, 4)) lines.push(`- ${w.on} ${clip(w.subject, 100)}`);
   }
-  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: look, get_openings, comment_on_board, draw_line, group_notes, show_working."].join("\n");
+  return [...lines.slice(0, max - 2), "", "The tract MCP has the rest: look first."].join("\n");
 };

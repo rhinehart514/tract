@@ -1,6 +1,5 @@
 // A screen that threw while drawing: a plain line, Reload, and the error folded away, instead of
-// a white page. One wraps the whole app; one wraps a product's view, so a broken board leaves the
-// shell (the product menu, the home) working. `resetKey` clears it when you move somewhere else.
+// a white page. One wraps the whole app; `resetKey` clears it when you move somewhere else.
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ErrorState } from "./ErrorState";

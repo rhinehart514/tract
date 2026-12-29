@@ -91,7 +91,7 @@ export function StartView({ first, onStarted: opened, onWords }: { first: boolea
         });
     void go
       .catch((e: Error & { code?: string }) => {
-        // No Claude Code here: offer the blank board instead of a dead end.
+        // No Claude Code here: offer a blank start instead of a dead end.
         if (e.code === "no_runner") setBlankFor(r.dir);
         setError(e.message);
       })
@@ -163,7 +163,7 @@ export function StartView({ first, onStarted: opened, onWords }: { first: boolea
       {run?.hook && <p className="text-sm text-muted-foreground">Commits are now checked against your facts.</p>}
       {blankFor && error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-tile bg-surface p-3.5 text-sm ring-1 ring-border">
-          <span className="min-w-0 flex-1 text-foreground">Claude Code isn't on this computer, so Claude can't draft it. Start with a blank board and fill it in yourself.</span>
+          <span className="min-w-0 flex-1 text-foreground">Claude Code isn't on this computer, so Claude can't draft it. Start blank and fill it in yourself.</span>
           <Button size="sm" disabled={busyDir !== null} onClick={() => startBlank(blankFor)}>
             Start blank
           </Button>

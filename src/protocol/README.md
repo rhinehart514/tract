@@ -44,7 +44,7 @@ Every statement has an `id` you make up (any text up to 200 characters), unique 
 
 | | |
 | --- | --- |
-| `saw` | You read something: `numbers` by day, or `words` with their `url`. Never what they mean. |
+| `saw` | You read something: `numbers` by day, `words` with their `url`, or an `event`, something that happened. One of the three, never what it means. |
 | `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out; with `"failed": true` it couldn't be, and `says` is why. `spent` is what it really cost, in dollars, when the want had `spends`. |
 | `think` | Your view `about` one address. Shown as yours, never as fact. |
 | `want` | An act, from some thing's `can`, with its `input`. `for` is the goal it's done for; `spends` is the most it may cost, in dollars. |
@@ -56,6 +56,8 @@ Who spoke comes from the key, never from the statement. Nobody can write whether
 What a receipt's `was` means: `kept`; `had` (already here); `waiting` (for a person, with the `plan` and its `digest`); `done`; `stale` (what you read has changed, and `now` is how it stands: read it, then decide again); `refused`, with a `code` and what to do instead.
 
 **Numbers.** 5,000 a statement at most. A `day` is a day where Tract runs, and it can't be one that hasn't happened there. `about` is a page (`acme/page/%2Fprices`), or left out for the whole site. Leave out a day you couldn't read: a 0 says you looked and there were none. Filing a day again replaces it. Numbers for a page that only have a latest value (`adds: "latest"`) are kept, and not shown on the page yet.
+
+**Something that happened** is `event`: a `sort` (one lowercase word like `cancelled`, or a pack's id and a slash), what it `says`, and if you have them its `url`, `who` it's from, the `ref` on the link it came through, the `day`, the page it's `about`, and `facts` (`{"plan": "pro"}`; their exact words go in `facts.said`). The same `from` and `key` again is the same event, read as the latest. Refused: a `sort` with its own way in (`found`, `fell`, `rose`, and every kind of result: `payment`, `signup`, `reply`, `cancel`, `visit` and the rest), a day that hasn't happened, and an email address anywhere in it. `who` and their words are told only to whoever may see people.
 
 **A `did` about no page** is listed and can't be judged. One that only carries out a want isn't a change to the product, so it's listed with what was said and not with what was done; give it `about` if it changed pages.
 

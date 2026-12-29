@@ -166,13 +166,34 @@ interface Said {
   space: string;
 }
 
-// Read somewhere: numbers, or words someone else wrote. Never what they mean.
+// Something that happened: "cancelled", "asked", "citewatch.example/cited". Money, results, finds and
+// numbers have their own ways in, so an event can't claim one of those.
+export interface Happening {
+  // One lowercase word, or a pack's id and a slash. What a flow waits for.
+  sort: string;
+  // What happened, in a sentence, or their exact words.
+  says: string;
+  // The source's own id for it: the same one again is the same event.
+  key?: string;
+  url?: string;
+  about?: Address;
+  // Who it's from, as the source calls them. Shown only to whoever may see people. Never an email address.
+  who?: string;
+  // The name on the link it came through, when it came through one.
+  ref?: string;
+  day?: Day;
+  // What a rule in a flow can go by: { plan: "pro", rooms: 14 }.
+  facts?: Record<string, string | number | boolean>;
+}
+// Read somewhere: numbers, words someone else wrote, or something that happened. One of the three, and
+// never what it means.
 export interface Saw extends Said {
   is: "saw";
   // Where it was read, for a person who'd check: "Search Console", "asked 40 questions".
   from: string;
   numbers?: { metric: string; about?: Address; day: Day; value: number }[];
   words?: { text: string; url: string; about?: Address };
+  event?: Happening;
 }
 
 // Done already, and not visible in the product's code.

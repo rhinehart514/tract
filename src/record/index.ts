@@ -3,7 +3,7 @@
 
 import { addDays, daysFrom, localDay } from "../core/dates.ts";
 import { overheard, siteOf, type Heard } from "../core/overhear.ts";
-import { effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, toldLate, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type OnDay, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
+import { firstDays, effectOf, pagesOf, best, changesTo, daysOf, partsOf, sameDaysAt, saysOf, shiftsIn, together, toldLate, touches, weeksOf, whereIn, type Answer, type Change, type Coverage, type Effect, type Happened, type Judged, type OnDay, type Pages, type Reading, type ShiftSeen } from "../core/record.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
 import { changesIn, shippedAt } from "./git.ts";
@@ -27,6 +27,8 @@ export interface RecordStore {
   // Something done that git doesn't know: a price, a post, an email.
   did(product: string, c: NewChange): Promise<void>;
   happened(o: { product: string; days?: number; pages?: string[] }): Promise<Happened>;
+  // When the numbers that showed a break first arrived (UTC); null when they weren't read here.
+  learned(product: string, of: { source: string; metric: string; day: string; days: number }): Promise<string | null>;
 }
 
 export interface RecordPorts {
@@ -246,7 +248,7 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
     const coverage: Coverage[] = readSites.map((r) => ({ site: str(r.site), source: str(r.source), metric: str(r.metric), from: str(r.first), through: str(r.last), read: str(r.seen).slice(0, 10), pages: num(r.pages) }));
     coverage.push(...coverOf(said.readings, said.read));
     const blind: string[] = [];
-    if (commits === null) blind.push("Its git history can't be read, so changes are missing.");
+    if (commits === null) blind.push("Changes aren't listed: there's no git history to read.");
     if (!sites.length) blind.push("Tract doesn't know its website yet, so it has no numbers for it.");
     else if (!coverage.length) blind.push(`Nobody has read any numbers for ${sites.join(" or ")}. Reading Search Console by date and page is enough to start.`);
     if (coverage.length && !pages.length) blind.push(`${sites.join(" and ")} was only read as a whole, never page by page, so no single change can be judged. One Search Console read by date and page fixes that.`);
@@ -268,5 +270,10 @@ export const createRecord = (db: Sql, ports: RecordPorts): RecordStore => {
       await db.run("insert into record_changes (product, day, says, about, source) values (?, ?, ?, ?, ?) on conflict (product, day, says) do nothing", product, c.day, c.says.trim(), JSON.stringify(c.about ?? []), c.source);
     },
     happened,
+    learned: async (product, of) => {
+      const sites = await ports.sitesOf(product);
+      const r = await db.one("select min(seen_at) as at from record_readings where site in (select json_array_elements_text(?::json)) and source = ? and metric = ? and day >= ?", JSON.stringify(sites), of.source, of.metric, addDays(of.day, firstDays(of) - 1));
+      return r?.at ? str(r.at) : null;
+    },
   };
 };

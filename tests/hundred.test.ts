@@ -161,19 +161,18 @@ describe("an agent on one business never reads another's people", () => {
     const t = toolsOf(gtm, { product: "bakery" });
     expect((await call(t, "get_signals", { product: "bakery", limit: 50 })).content[0]?.text).toContain("gluten-free");
     await expect(call(t, "get_signals", { product: "clinic", limit: 50 })).rejects.toThrow(/works on "bakery".*people of "clinic"/s);
-    await expect(call(t, "get_relationships", { product: "clinic" })).rejects.toThrow(/people of "clinic"/);
-    // What isn't people stays readable: the board, with no one's words in it.
-    const board = JSON.parse((await call(t, "get_architecture", { product: "clinic" })).content[0]?.text ?? "{}") as { said: object; architecture: unknown };
-    expect(board.architecture).toBeTruthy();
-    expect(board.said).toEqual({});
-    expect(JSON.stringify(board)).not.toContain("intake form on my phone");
+    await expect(call(t, "get_asks", { product: "clinic" })).rejects.toThrow(/people of "clinic"/);
+    // What isn't people stays readable, with no one's words in it.
+    const seen = async (kind: string) => (await call(t, "look", { at: "clinic", kind })).content[0]?.text ?? "";
+    expect(await seen("fact")).toContain("Proven");
+    for (const kind of ["person", "signal", "card", "waiting", "said"]) expect(await seen(kind)).not.toContain("intake form on my phone");
   });
 
   it("binds an outside harness to the repo it runs in, or to the first product whose people it reads", async () => {
     const inRepo = toolsOf(gtm, { cwd: join(dirs.clinic ?? "", "src") });
-    await expect(call(inRepo, "get_relationships", { product: "bakery" })).rejects.toThrow(/works on "clinic"/);
+    await expect(call(inRepo, "get_asks", { product: "bakery" })).rejects.toThrow(/works on "clinic"/);
     const loose = toolsOf(gtm, { cwd: tmpdir() });
-    await call(loose, "get_relationships", { product: "clinic" });
+    await call(loose, "get_asks", { product: "clinic" });
     await expect(call(loose, "get_signals", { product: "bakery", limit: 50 })).rejects.toThrow(/works on "clinic"/);
   });
 
@@ -181,37 +180,14 @@ describe("an agent on one business never reads another's people", () => {
     await setPeopleGroup(gtm, ["bakery", "clinic"]);
     const t = toolsOf(gtm, { product: "bakery" });
     expect((await call(t, "get_signals", { product: "clinic", limit: 50 })).content[0]?.text).toContain("intake form");
-    await expect(call(t, "get_relationships", { product: "devtool" })).rejects.toThrow(/people of "devtool"/);
+    await expect(call(t, "get_asks", { product: "devtool" })).rejects.toThrow(/people of "devtool"/);
   });
 
-  it("keeps people's words out of the portfolio for products the agent doesn't work on", async () => {
-    const text = (await call(toolsOf(gtm, { product: "bakery" }), "get_portfolio", { detail: true })).content[0]?.text ?? "";
-    expect(text).toContain("gluten-free");
-    expect(text).not.toContain("intake form on my phone");
-  });
-});
-
-describe("agent reads stay small however big the portfolio", () => {
-  it("returns get_architecture's results, requests and history as their latest few unless asked", async () => {
-    for (let i = 0; i < 40; i++) await gtm.recordOutcome({ product: "bakery", ref: "launch-post", kind: "visit", value: 1, observedAt: "2026-12-05", source: "you", sourceRef: `v${i}`, createdBy: "you" });
+  it("keeps people's words out of every product at once, for products the agent doesn't work on", async () => {
     const t = toolsOf(gtm, { product: "bakery" });
-    const short = JSON.parse((await call(t, "get_architecture", { product: "bakery" })).content[0]?.text ?? "{}") as { recentResults?: unknown[]; counts: { results: number } };
-    expect(short.recentResults).toBeUndefined();
-    expect(short.counts.results).toBe(40);
-    const full = JSON.parse((await call(t, "get_architecture", { product: "bakery", detail: ["results"] })).content[0]?.text ?? "{}") as { recentResults: unknown[] };
-    expect(full.recentResults).toHaveLength(40);
-  });
-
-  it("pages get_portfolio and narrows it to products and kinds", async () => {
-    const t = toolsOf(gtm);
-    const first = (await call(t, "get_portfolio", { limit: 1 })).structuredContent as { decisions: { rank: number }[]; more?: string; products: { product: string; stage: string }[] };
-    expect(first.decisions.map((d) => d.rank)).toEqual([1]);
-    expect(first.more).toMatch(/offset 1/);
-    expect(first.products[0]).toHaveProperty("stage");
-    const next = (await call(t, "get_portfolio", { limit: 1, offset: 1 })).structuredContent as { decisions: { rank: number }[] };
-    expect(next.decisions[0]?.rank).toBe(2);
-    const facts = (await call(t, "get_portfolio", { kind: "setup" })).structuredContent as { decisions: { kind: string; size?: number; batch?: string }[] };
-    expect(facts.decisions).toEqual([expect.objectContaining({ kind: "setup", size: 4, batch: "commit-check" })]);
+    const read = async (args: object) => (await call(t, "look", args)).content[0]?.text ?? "";
+    expect(await read({ at: "bakery", kind: "signal" })).toContain("gluten-free");
+    for (const args of [{}, { kind: "person" }, { kind: "signal" }, { kind: "waiting" }]) expect(await read(args)).not.toContain("intake form on my phone");
   });
 });
 

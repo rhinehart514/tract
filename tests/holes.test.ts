@@ -63,7 +63,7 @@ describe("leaving a card out of the board", () => {
     const [one, two] = [agentIn(), agentIn()];
     const early = await gtm.truth.architecture("acme");
     await send(two, { ...early, nodes: [...early.nodes, note("theirs")] });
-    await expect(send(one, { ...early, nodes: [...early.nodes, note("mine")] })).rejects.toThrow(/theirs \(Note theirs\).*get_architecture.*remove/s);
+    await expect(send(one, { ...early, nodes: [...early.nodes, note("mine")] })).rejects.toThrow(/theirs \(Note theirs\).*kind "card".*remove/s);
     expect(await ids()).toContain("theirs");
     expect(await ids()).not.toContain("mine");
   });
@@ -99,34 +99,30 @@ describe("leaving a card out of the board", () => {
 });
 
 describe("one product's agent and another product", () => {
-  it("can't answer another product's request, or pin its people to a card", async () => {
+  it("can't answer another product's request", async () => {
     const r = await gtm.requests.file("birch", [], "Say what's next");
-    const { signal } = await gtm.signal.addSignal(person("birch", "Ana", "Can I export it?"));
     const call = agentIn({ product: "acme" });
     await expect(call("resolve_agent_request", { request_id: r.id, response: "Done" })).rejects.toThrow(/can't change "birch"/);
     expect((await gtm.requests.get(r.id)).status).toBe("open");
-    const card = (await ids())[0] ?? "";
-    await expect(call("link_evidence", { product: "acme", node_id: card, signal_id: signal.id })).rejects.toThrow(/belongs to another product/);
-    expect((await gtm.truth.evidence("acme")).get(card) ?? []).not.toContain(signal.id);
     // A request answered on the way through another tool is held to the same line.
     await expect(call("propose_rule", { product: "acme", scope: "global", kind: "note", value: "x", rationale: "y" })).resolves.toBeTruthy();
-    await expect(call("comment_on_board", { product: "acme", text: "Look here", request_id: r.id })).rejects.toThrow(/belongs to another product/);
+    await expect(call("arrange_board", { product: "acme", why: "Look here", request_id: r.id })).rejects.toThrow(/belongs to another product/);
     expect((await gtm.requests.get(r.id)).status).toBe("open");
   });
   it("can't write to it, by run or by repo, but reads it", async () => {
     for (const call of [agentIn({ product: "acme" }), agentIn({ cwd: acme })]) {
-      await expect(call("write_brief", { product: "birch", node_id: "", text: "Sell to vets." })).rejects.toThrow(/works on "acme", so it can't change "birch".*tract share acme birch/s);
+      await expect(call("save_checkpoint", { product: "birch", name: "Vets" })).rejects.toThrow(/works on "acme", so it can't change "birch".*tract share acme birch/s);
       await expect(call("add_signal", { product: "birch", kind: "person", title: "x" })).rejects.toThrow(/can't change "birch"/);
       expect(await call("get_offer", { product: "birch" })).toHaveProperty("claims");
-      await call("write_brief", { product: "acme", node_id: "", text: "Sell to vets." });
+      await call("save_checkpoint", { product: "acme", name: "Vets" });
     }
-    expect((await gtm.board.briefs("birch"))[""]).toBeUndefined();
+    expect(await gtm.activity.checkpoints("birch")).toEqual([]);
   });
   it("may when the person grouped them, or when it works in no product's repo", async () => {
-    await agentIn({ cwd: tmpdir() })("write_brief", { product: "birch", node_id: "", text: "Sell to vets." });
+    await agentIn({ cwd: tmpdir() })("save_checkpoint", { product: "birch", name: "Vets" });
     await setPeopleGroup(gtm, ["acme", "birch"]);
-    await agentIn({ product: "acme" })("write_brief", { product: "birch", node_id: "", text: "Sell to dentists." });
-    expect((await gtm.board.briefs("birch"))[""]?.text).toBe("Sell to dentists.");
+    await agentIn({ product: "acme" })("save_checkpoint", { product: "birch", name: "Dentists" });
+    expect((await gtm.activity.checkpoints("birch")).map((c) => c.name)).toContain("Dentists");
   });
   it("isn't told a name by the portfolio's next line", async () => {
     await gtm.signal.addSignal(person("birch", "Ana", "Can I export it to a spreadsheet?"));
@@ -141,23 +137,6 @@ describe("one product's agent and another product", () => {
 });
 
 describe("reading a page at a time", () => {
-  it("get_activity gives every line once, however many came since", async () => {
-    await gtm.activity.record("acme", { who: "you", kind: "page", said: "start" });
-    const since = (await gtm.activity.list("acme"))[0]?.id ?? 0;
-    for (let i = 0; i < 7; i++) await gtm.activity.record("acme", { who: "you", kind: "page", said: `line ${i}` });
-    const call = agentIn();
-    const seen: string[] = [];
-    let at = since;
-    for (let page = 0; page < 5; page++) {
-      const r = (await call("get_activity", { product: "acme", since: at, limit: 3 })) as { last: number; more?: boolean; lines: { said: string }[] };
-      seen.push(...r.lines.map((l) => l.said).reverse());
-      at = r.last;
-      if (!r.more) break;
-    }
-    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6].map((i) => `line ${i}`));
-    // With no since, the newest, as before.
-    expect(((await call("get_activity", { product: "acme", limit: 2 })) as { lines: { said: string }[] }).lines.map((l) => l.said)).toEqual(["line 6", "line 5"]);
-  });
   it("a busy product's requests don't push another's off the list", async () => {
     const quiet = await gtm.requests.file("birch", [], "The quiet one");
     for (let i = 0; i < 205; i++) await gtm.requests.file("acme", [], `Ask ${i}`);
@@ -315,7 +294,7 @@ describe("the CLI inside an agent harness", () => {
       expect(personOnly(args[0] ?? "", args.slice(1))).not.toBeNull();
       const r = cli(shop, inClaude, ...args);
       expect(r.code).toBe(1);
-      expect(r.all).toMatch(/paid run.*is the person's call.*propose_code_change/s);
+      expect(r.all).toMatch(/paid run.*is the person's call.*want the act (code|build-ask)/s);
     }
     for (const args of [["build"], ["changes"], ["changes", "--card", "home"]]) expect(personOnly(args[0] ?? "", args.slice(1))).toBeNull();
   });

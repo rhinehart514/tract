@@ -112,7 +112,7 @@ const P = "kitshop";
 const base = { uuid: "00000000-0000-0000-0000-000000000000", session_id: "s", parent_tool_use_id: null };
 const result = (over: Record<string, unknown>) =>
   ({ ...base, type: "result", subtype: "success", is_error: false, duration_ms: 4200, duration_api_ms: 4000, num_turns: 3, result: "", total_cost_usd: 0.31, usage: {}, modelUsage: {}, permission_denials: [], stop_reason: null, ...over }) as unknown as SDKMessage;
-type Tool = { handler: (args: unknown) => Promise<{ structuredContent: unknown }> };
+type Tool = { inputSchema: { parse: (a: unknown) => unknown }; handler: (args: unknown) => Promise<{ structuredContent: unknown }> };
 
 let gtm: Gtm;
 let dir: string;
@@ -320,10 +320,12 @@ describe("an ask to a pull request to 'it shipped', end to end", () => {
 
   it("lets an agent propose the build with its theme, but never start, merge or send it", async () => {
     await gtm.signal.addSignal({ product: P, kind: "person", title: "CSV", evidence: "CSV please", sourceName: "Reddit", themes: ["csv export"], observedAt: localDay(), entity: { kind: "person", name: "Ana", email: "ana@agency.test" } });
-    const out = (await tool("propose_code_change").handler({ product: P, title: "Export logs to CSV", change: "Add a CSV export of the sensor logs.", why: "People asked.", theme: "CSV export", agent: "claude" })).structuredContent as { proposed: { id: number; status: string } } | undefined;
-    const id = out?.proposed.id ?? (await gtm.changes.list(P))[0]?.id ?? 0;
-    expect(await gtm.changes.get(id)).toMatchObject({ status: "proposed", theme: "csv export", answers: [expect.any(Number)] });
-    await expect(tool("propose_code_change").handler({ product: P, title: "Something", change: "Something else entirely.", why: "x", theme: "nobody asked", agent: "claude" })).rejects.toThrow(/Nobody asked/);
+    const want = async (theme: string) =>
+      ((await tool("say").handler(tool("say").inputSchema.parse({ say: [{ id: theme, space: P, is: "want", act: "build-ask", on: P, input: { theme } }] }))) as unknown as { content: { text: string }[] }).content[0]?.text ?? "";
+    expect(await want("CSV export")).toMatch(/yes/i);
+    // Saying it starts nothing: the change is made only once a person says yes.
+    expect(await gtm.changes.list(P)).toEqual([]);
+    expect(await want("nobody asked")).toMatch(/Nobody asked/);
     const names = Object.keys((buildServer(gtm) as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
     expect(names).toContain("get_asks");
     expect(names.some((x) => /approve|override|commit|confirm|send|execute|deliver|merge|mail|^build/.test(x))).toBe(false);
