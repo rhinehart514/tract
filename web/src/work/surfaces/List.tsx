@@ -108,8 +108,11 @@ export function List(p: SurfaceProps) {
   const { from, to } = inSight(top, room, tall, lines);
   const shown = things.slice(from * across, to * across);
   const value = p.width >= 900 ? "minmax(0,9rem)" : "minmax(0,6rem)";
-  const grid = { gridTemplateColumns: `minmax(0,1fr) ${wide ? "minmax(0,9rem) " : narrow ? "" : "minmax(0,7rem) "}${narrow ? "auto" : columns.map(() => value).join(" ")}${wide ? " 4rem" : ""}` };
-  const sortables = [{ id: "name", label: "Name" }, { id: "state", label: "State" }, ...columnsOf(p.things, order, 6), { id: "day", label: "Day" }];
+  // A column nothing fills would only take room from the names.
+  const states = p.things.some((t) => state(t));
+  const days = wide && p.things.some((t) => t.day);
+  const grid = { gridTemplateColumns: `minmax(0,1fr) ${!states || narrow ? "" : p.width >= 720 ? "minmax(0,9rem) " : "minmax(0,7rem) "}${narrow ? "auto" : columns.map(() => value).join(" ")}${days ? " 5rem" : ""}` };
+  const sortables = [{ id: "name", label: "Name" }, ...(states ? [{ id: "state", label: "State" }] : []), ...columnsOf(p.things, order, 6), ...(p.things.some((t) => t.day) ? [{ id: "day", label: "Day" }] : [])];
   const head = (c: { id: string; label: string }, end = false) => (
     <button key={c.id} type="button" onClick={() => sortBy(c.id)} aria-label={`Sort by ${c.label}${order?.by === c.id ? (order.up ? ", now lowest first" : ", now highest first") : ""}`} className={cn("flex h-7 min-w-0 items-center gap-1 rounded-item outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection", end && "justify-end", order?.by === c.id && "text-foreground")}>
       <span className="truncate">{c.label}</span>
@@ -173,9 +176,9 @@ export function List(p: SurfaceProps) {
       {as === "rows" && wide && (
         <div className="grid h-7 shrink-0 gap-3 border-b border-border px-4 text-xs text-muted-foreground" style={grid}>
           {head({ id: "name", label: "Name" })}
-          {head({ id: "state", label: "State" })}
+          {states && head({ id: "state", label: "State" })}
           {columns.map((c) => head(c, true))}
-          {head({ id: "day", label: "Day" }, true)}
+          {days && head({ id: "day", label: "Day" }, true)}
         </div>
       )}
       {!things.length && <p className="px-4 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>}
@@ -243,14 +246,14 @@ export function List(p: SurfaceProps) {
                 return (
                   <div key={t.at} {...common} className={cn("grid items-center gap-3 border-b border-border px-4", look)} style={{ ...grid, height: row }}>
                     <span className="truncate text-sm text-foreground">{t.name}</span>
-                    {marked ?? <span />}
+                    {states && (marked ?? <span />)}
                     {columns.map((c) => (
                       <span key={c.id} className="truncate text-right text-xs text-foreground tabular-nums">
                         {!wide && <span className="sr-only">{c.label} </span>}
                         {said(t, c)}
                       </span>
                     ))}
-                    {wide && <span className="truncate text-right text-xs text-muted-foreground tabular-nums">{t.day ? dayWords(t.day) : ""}</span>}
+                    {days && <span className="truncate text-right text-xs text-muted-foreground tabular-nums">{t.day ? dayWords(t.day) : ""}</span>}
                   </div>
                 );
               })}

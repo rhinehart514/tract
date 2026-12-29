@@ -1,8 +1,9 @@
 // One surface on the canvas: a white card with a quiet head and whatever its kind draws. It's placed
 // by hand, not by React's style, so a card following the pointer costs nothing but its own transform.
 
-import { Ellipsis, GripVertical, Maximize2, Minimize2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Ellipsis, GripVertical, Maximize2, Minimize2 } from "lucide-react";
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Press } from "react";
+import type { Brief } from "@core/brief.ts";
 import type { Surface } from "@core/workspace.ts";
 import type { Address, Thing } from "@protocol/types.ts";
 import { ErrorBoundary } from "@/components/patterns/ErrorBoundary";
@@ -10,6 +11,8 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { useOnce } from "@/lib/protocol";
+import { Shape } from "@/now/Tone";
+import { FOLD_MUST } from "./grid";
 import { VERBS, type VerbId } from "./intent";
 import { VIEWS } from "./surfaces";
 import type { Picked, SurfaceProps } from "./types";
@@ -29,6 +32,7 @@ export interface CardHandlers {
   resize: (id: string, dw: number, dh: number) => void;
   take: (id: string) => void;
   fill: (id: string | null) => void;
+  fold: (id: string, to: boolean) => void;
   active: (id: string) => void;
 }
 
@@ -41,6 +45,9 @@ interface Props {
   box: { x: number; y: number; w: number; h: number };
   things: Thing[];
   total: number;
+  // What it comes to, and whether that's all of it that's shown.
+  brief: Brief;
+  folded: boolean;
   picked: ReadonlySet<string>;
   selected: boolean;
   // The agent that has just been here, and whether it's still on it.
@@ -57,7 +64,7 @@ interface Props {
   h: CardHandlers;
 }
 
-export const Card = memo(function Card({ surface, space, at, n, box, things, total, picked, selected, tag, full, active, dragging, glide, narrow, verbs, renaming, setRenaming, h }: Props) {
+export const Card = memo(function Card({ surface, space, at, n, box, things, total, brief, folded, picked, selected, tag, full, active, dragging, glide, narrow, verbs, renaming, setRenaming, h }: Props) {
   const el = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (!dragging && el.current) el.current.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
@@ -135,7 +142,12 @@ export const Card = memo(function Card({ surface, space, at, n, box, things, tot
           <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground select-none">{surface.name}</h2>
         )}
         <div className="flex shrink-0 opacity-0 transition-opacity duration-150 group-focus-within/card:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100">
-          <button type="button" aria-label={full ? `Leave full screen` : `Fill the screen with ${surface.name}`} onClick={() => h.fill(full ? null : surface.id)} className={cn(tool, "pointer-coarse:hidden")}>
+          {!full && !folded && (
+            <button type="button" aria-label={`Fold ${surface.name}`} aria-expanded onClick={() => h.fold(surface.id, true)} className={tool}>
+              <ChevronUp className="size-4" aria-hidden="true" />
+            </button>
+          )}
+          <button type="button" aria-label={full ? `Leave full screen` : `Fill the screen with ${surface.name}`} onClick={() => h.fill(full ? null : surface.id)} className={cn(tool, "pointer-coarse:hidden", folded && "hidden")}>
             {full ? <Minimize2 className="size-3.5" aria-hidden="true" /> : <Maximize2 className="size-3.5" aria-hidden="true" />}
           </button>
           <Menu>
@@ -162,13 +174,22 @@ export const Card = memo(function Card({ surface, space, at, n, box, things, tot
             </MenuContent>
           </Menu>
         </div>
+        {folded && (
+          <button type="button" aria-label={`Open ${surface.name}`} aria-expanded={false} onClick={() => h.fold(surface.id, false)} className={tool}>
+            <ChevronDown className="size-4" aria-hidden="true" />
+          </button>
+        )}
       </header>
+      {folded ? (
+        <Folded brief={brief} narrow={narrow} onOpen={() => h.fold(surface.id, false)} onMust={(at, name) => h.open({ at, name })} />
+      ) : (
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-b-panel">
         {near && (
           <Body surface={surface} space={space} at={at} n={n} things={things} total={total} picked={picked} full={full} active={active} width={box.w} height={box.h - HEAD} h={h} />
         )}
       </div>
-      {!full && !narrow && (
+      )}
+      {!full && !narrow && !folded && (
         <>
           <span aria-hidden="true" onPointerDown={(e) => h.size(surface.id, e, "x")} className="absolute top-11 right-0 bottom-4 w-2 cursor-ew-resize touch-none pointer-coarse:w-4" data-edge="x" />
           <span aria-hidden="true" onPointerDown={(e) => h.size(surface.id, e, "y")} className="absolute right-4 bottom-0 left-4 h-2 cursor-ns-resize touch-none pointer-coarse:h-4" data-edge="y" />
@@ -178,6 +199,33 @@ export const Card = memo(function Card({ surface, space, at, n, box, things, tot
     </section>
   );
 });
+
+// Down to its line: what it comes to, and under it whatever may never be put out of sight.
+const TONES = { yes: "wait", failed: "bad", due: "wait", unsure: "quiet" } as const;
+function Folded({ brief, narrow, onOpen, onMust }: { brief: Brief; narrow: boolean; onOpen: () => void; onMust: (at: Address, name: string) => void }) {
+  const most = brief.must.length > FOLD_MUST ? FOLD_MUST - 1 : FOLD_MUST;
+  const row = "flex h-7 w-full items-center gap-2 rounded-item px-4 text-left text-xs text-foreground";
+  return (
+    <div className="min-h-0 flex-1">
+      <button type="button" tabIndex={-1} onClick={onOpen} className={cn("block w-full truncate px-4 text-left text-sm text-muted-foreground tabular-nums outline-none", narrow && "text-sm")}>{brief.says}</button>
+      {brief.must.length > 0 && (
+        <ul aria-label="Not to miss" className="pt-1.5">
+          {brief.must.slice(0, most).map((m) => {
+            const { at } = m;
+            const line = (
+              <>
+                <Shape tone={TONES[m.why]} className="size-2.5" />
+                <span className="min-w-0 truncate">{m.says}</span>
+              </>
+            );
+            return <li key={`${m.why} ${m.at ?? m.says}`}>{at ? <button type="button" onClick={() => onMust(at, m.says)} className={cn(row, "outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-inset")}>{line}</button> : <span className={row}>{line}</span>}</li>;
+          })}
+          {brief.must.length > most && <li><button type="button" onClick={onOpen} className={cn(row, "text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-inset")}>And {brief.must.length - most} more</button></li>}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 interface BodyProps extends Omit<SurfaceProps, "onPick" | "onOpen" | "change" | "arrange" | "ask"> {
   n: number;

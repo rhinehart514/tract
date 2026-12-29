@@ -6,19 +6,19 @@
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import type { Decision } from "./core/decide.ts";
 import { pathsLine, type PathsRead } from "./core/paths.ts";
 import type { MorningCheck, Seen } from "./core/morning.ts";
 import type { JobsReport } from "./canvas/schedule.ts";
 import { appUrl, boardLink, nodeLauncher, stateDir, trimLog } from "./server/launch.ts";
+import { loadAgent, passedOn, plistPath, plistXml, unloadAgent } from "./server/launchd.ts";
 
 export const DIGEST_LABEL = "com.tract.digest";
 export const DIGEST_AT = { hour: 8, minute: 30 };
 
 export const digestLog = (): string => join(stateDir(), "digest.log");
-export const digestPlist = (): string => join(homedir(), "Library", "LaunchAgents", `${DIGEST_LABEL}.plist`);
+export const digestPlist = (): string => plistPath(DIGEST_LABEL);
 
 export interface DigestSummary {
   title: string;
@@ -113,70 +113,31 @@ export const notify = (s: DigestSummary): string => {
 
 // ---- The LaunchAgent ----
 
-const xml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-// What a launchd run needs to reach the same Tract the person set up: the store and state folders,
-// when they were moved (tests, a second install).
-const PASSED = ["TRACT_STORE", "TRACT_DB", "TRACT_YOU", "TRACT_CLAUDE", "TRACT_PORT", "XDG_DATA_HOME", "XDG_STATE_HOME"];
-
-// The LaunchAgent: `tract digest` each day at 08:30 local, through a login shell that finds node
-// when it runs (nodeLauncher), so a Node upgrade doesn't silently stop it.
+// `tract digest` each day at 08:30 local.
 export const digestPlistXml = (o: { bin: string; node: string; env?: Record<string, string | undefined>; at?: { hour: number; minute: number } }): string => {
   const at = o.at ?? DIGEST_AT;
-  const env = Object.entries(o.env ?? {}).filter((e): e is [string, string] => PASSED.includes(e[0]) && Boolean(e[1]));
-  const out = join(stateDir(), "launchd.log");
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${DIGEST_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/zsh</string>
-    <string>-l</string>
-    <string>-c</string>
-    <string>${xml(nodeLauncher(o.bin, ["digest"], o.node))}</string>
-  </array>
-  <key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>${at.hour}</integer><key>Minute</key><integer>${at.minute}</integer></dict>
-  <key>RunAtLoad</key><false/>
-  <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>${xml(out)}</string>
-  <key>StandardErrorPath</key><string>${xml(out)}</string>
-${env.length ? `  <key>EnvironmentVariables</key>\n  <dict>\n${env.map(([k, v]) => `    <key>${xml(k)}</key><string>${xml(v)}</string>`).join("\n")}\n  </dict>\n` : ""}</dict>
-</plist>
-`;
+  return plistXml({
+    label: DIGEST_LABEL,
+    script: nodeLauncher(o.bin, ["digest"], o.node),
+    when: `  <key>StartCalendarInterval</key>\n  <dict><key>Hour</key><integer>${at.hour}</integer><key>Minute</key><integer>${at.minute}</integer></dict>\n  <key>RunAtLoad</key><false/>`,
+    log: join(stateDir(), "launchd.log"),
+    env: passedOn(o.env ?? {}),
+  });
 };
-
-// launchd is only told about the plist for the person's real home: a HOME pointed elsewhere (a test,
-// a sandbox) writes the file and loads nothing. TRACT_LAUNCHCTL=off skips loading too.
-const loadable = (): boolean => process.platform === "darwin" && process.env.TRACT_LAUNCHCTL !== "off" && homedir() === userInfo().homedir;
-const domain = () => `gui/${userInfo().uid}`;
 
 // Left behind by `tract digest --off`, so `tract start` in the next repo doesn't turn it back on.
 const offMark = (): string => join(stateDir(), "digest.off");
 export const digestTurnedOff = (): boolean => existsSync(offMark());
 
-// `loaded`: launchd has it; false when loading failed; null when it wasn't asked (see loadable).
 export const installDigest = (o: { bin: string; node: string }): { path: string; loaded: boolean | null } => {
-  const path = digestPlist();
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, digestPlistXml({ ...o, env: process.env }));
   if (existsSync(offMark())) unlinkSync(offMark());
-  if (!loadable()) return { path, loaded: null };
-  spawnSync("launchctl", ["bootout", domain(), path], { stdio: "ignore" });
-  const r = spawnSync("launchctl", ["bootstrap", domain(), path], { stdio: "ignore" });
-  return { path, loaded: r.status === 0 };
+  return loadAgent(digestPlist(), digestPlistXml({ ...o, env: process.env }));
 };
 
 export const uninstallDigest = (): boolean => {
-  const path = digestPlist();
   mkdirSync(stateDir(), { recursive: true });
   writeFileSync(offMark(), `${new Date().toISOString()} turned off with tract digest --off\n`);
-  if (!existsSync(path)) return false;
-  if (loadable()) spawnSync("launchctl", ["bootout", domain(), path], { stdio: "ignore" });
-  unlinkSync(path);
-  return true;
+  return unloadAgent(digestPlist());
 };
 
 export const digestInstalled = (): boolean => existsSync(digestPlist());

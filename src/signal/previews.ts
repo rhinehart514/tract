@@ -21,9 +21,48 @@ export const fetchPage: FetchHtml = async (url, timeoutMs = 15000) => {
   return res.text();
 };
 
+// What's between each `<name …>` and the `</name>` after it, and the words without them. Read once from the
+// start, so a page made of openings that never close costs no more than any other.
+const spans = (html: string, name: string): { from: number; in: number; out: number; to: number }[] => {
+  const found: { from: number; in: number; out: number; to: number }[] = [];
+  const open = new RegExp(`<${name}(?=[\\s/>])[^<>]*>`, "gi");
+  const close = new RegExp(`</${name}\\s{0,20}>`, "gi");
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(html);
+    if (!end) break;
+    found.push({ from: m.index, in: open.lastIndex, out: end.index, to: close.lastIndex });
+    open.lastIndex = close.lastIndex;
+  }
+  return found;
+};
+export const between = (html: string, name: string): string[] => spans(html, name).map((s) => html.slice(s.in, s.out));
+export const swapped = (html: string, name: string, to: (inner: string) => string): string => {
+  let out = "";
+  let at = 0;
+  for (const s of spans(html, name)) {
+    out += html.slice(at, s.from) + to(html.slice(s.in, s.out));
+    at = s.to;
+  }
+  return out + html.slice(at);
+};
+export const without = (html: string, names: string[]): string => names.reduce((h, n) => swapped(h, n, () => " "), html);
+const uncommented = (html: string): string => {
+  let out = "";
+  let at = 0;
+  for (let i = html.indexOf("<!--"); i >= 0; i = html.indexOf("<!--", at)) {
+    const end = html.indexOf("-->", i + 4);
+    if (end < 0) break;
+    out += `${html.slice(at, i)} `;
+    at = end + 3;
+  }
+  return out + html.slice(at);
+};
+export const TAG = /<[^<>]+>/g;
+
 const meta = (html: string, key: string): string | null => {
-  const a = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']*)["']`, "i").exec(html)?.[1];
-  const b = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${key}["']`, "i").exec(html)?.[1];
+  const a = new RegExp(`<meta[^<>]{1,2000}?(?:property|name)=["']${key}["'][^<>]{1,2000}?content=["']([^"']*)["']`, "i").exec(html)?.[1];
+  const b = new RegExp(`<meta[^<>]{1,2000}?content=["']([^"']*)["'][^<>]{1,2000}?(?:property|name)=["']${key}["']`, "i").exec(html)?.[1];
   return a ?? b ?? null;
 };
 
@@ -39,7 +78,7 @@ const decode = (s: string): string =>
 const unescape = (s: string): string => decode(s).replace(/\s+/g, " ").trim();
 
 export const readPreview = (url: string, html: string): Omit<SurfacePreview, "fetchedAt"> => {
-  const title = meta(html, "og:title") ?? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "";
+  const title = meta(html, "og:title") ?? between(html, "title")[0] ?? "";
   const description = meta(html, "og:description") ?? meta(html, "description") ?? "";
   const img = meta(html, "og:image") ?? meta(html, "twitter:image");
   let image: string | null;
@@ -52,14 +91,12 @@ export const readPreview = (url: string, html: string): Omit<SurfacePreview, "fe
 };
 
 // The words a reader sees, one block per line: no scripts, styles or markup.
-const BLOCK = /<\/?(?:p|div|section|article|main|header|footer|nav|aside|li|ul|ol|h[1-6]|br|tr|td|th|table|blockquote|pre|dd|dt|dl|figure|figcaption|form|label|button|summary|details|hr)\b[^>]*>/gi;
+const BLOCK = /<\/?(?:p|div|section|article|main|header|footer|nav|aside|li|ul|ol|h[1-6]|br|tr|td|th|table|blockquote|pre|dd|dt|dl|figure|figcaption|form|label|button|summary|details|hr)\b[^<>]*>/gi;
 export const pageText = (html: string): string =>
   decode(
-    html
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<(script|style|noscript|template|svg|iframe|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    without(uncommented(html), ["script", "style", "noscript", "template", "svg", "iframe", "head"])
       .replace(BLOCK, "\n")
-      .replace(/<[^>]+>/g, " "),
+      .replace(TAG, " "),
   )
     .split("\n")
     .map((l) => l.replace(/\s+/g, " ").trim())

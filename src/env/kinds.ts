@@ -13,7 +13,7 @@ import { addressOf } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
 import { oneLine, plainText } from "../protocol/words.ts";
 import { webLink } from "../core/ref.ts";
-import type { Address, Can, Link, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
+import type { Address, Can, Link, Look, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
 import { actOf, canDo } from "./acts.ts";
 import { answersCopy, approvalsFor, finish, type Approval } from "./approvals.ts";
 import { prefill } from "./coveracts.ts";
@@ -22,6 +22,8 @@ import { CARDS } from "./cards.ts";
 import { CHECKS, PEOPLE as PERSONS } from "./peoplekinds.ts";
 import { EVIDENCE, exploring, GOALS, IDEAS } from "./ideakinds.ts";
 import { SIGNALS } from "./signals.ts";
+import { ITEMS, SOURCES } from "./brought.ts";
+import { LIVES } from "./live.ts";
 import { FLOWS, STEPS } from "./flows.ts";
 import { NEXT, WORKED } from "./growth.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
@@ -47,7 +49,15 @@ export interface Kind {
   many: string;
   one: string;
   says: string;
-  list(c: Ctx): Promise<Draft[]>;
+  // `q`: what the reader asked for, for a kind that only fetches what it needs (`narrows`).
+  list(c: Ctx, q?: Pick<Look, "where">): Promise<Draft[]>;
+  narrows?: true;
+  // What a look can go by that isn't in the thing itself.
+  field?: (d: Draft, f: string) => string | number | null;
+  // What these come to together, in a line, when a count says too little.
+  tells?(c: Ctx, of: Draft[]): Promise<string>;
+  // What's left off when many are sent at once; one looked at alone has it all.
+  light?: (d: Draft) => Draft;
   // Listed only when it's asked for by its kind, not beside everything else.
   asked?: true;
   // Only when one can be read that isn't in the list.
@@ -494,6 +504,9 @@ export const createKinds = (run: RunPort): Kind[] => [
   CARDS,
   WORKSPACES,
   SURFACES,
+  LIVES,
+  SOURCES,
+  ITEMS,
   CAPABILITIES,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
 ];

@@ -222,6 +222,15 @@ const readListing = async (f: Fetch, sub: string, cut: string, pace: Pace & { pa
   const posts: RedditPost[] = [];
   let answered = false;
   let done = false;
+  // Signed in as the person's app, Reddit itself answers, up to the minute.
+  if (pace.app) {
+    const live = postsOf(await oauthJson(f, pace.app, `/r/${sub}/new?limit=100&raw_json=1`));
+    if (live) {
+      answered = true;
+      posts.push(...live);
+      done = live.length < 100;
+    }
+  }
   for (let page = 0; page < pages && !done; page++) {
     if (pace.until !== undefined && Date.now() > pace.until) break;
     // The next page is everything before the oldest post so far.
@@ -308,17 +317,19 @@ const commentsOf = (list: unknown[], depth = 0, out: RedditComment[] = []): Redd
 };
 
 // One thread: the post and its comments. A thread older than the cut comes back marked as old.
-export const readThread = async (f: Fetch, ask: { url: string; days?: number; now?: number }, pace: Pace = {}): Promise<Found<{ post: RedditPost; comments: RedditComment[]; old: boolean } | null>> => {
+export const readThread = async (f: Fetch, ask: { url: string; days?: number; now?: number; most?: number }, pace: Pace = {}): Promise<Found<{ post: RedditPost; comments: RedditComment[]; old: boolean } | null>> => {
   const id = threadId(ask.url);
   if (!id) return { source: "", items: null, older: 0, note: "Pass a Reddit thread link (…/comments/<id>/…) or its id." };
   const days = Math.min(Math.max(ask.days ?? RECENT_DAYS, 1), 365);
+  const most = ask.most ?? 30;
+  const asked = Math.max(60, most);
   const cut = new Date((ask.now ?? Date.now()) - days * DAY).toISOString().slice(0, 10);
   const done = (source: string, post: RedditPost, comments: RedditComment[]) => {
     const old = post.day < cut;
-    return { source, items: { post, comments: comments.slice(0, 30), old }, older: old ? 1 : 0, note: old ? `This thread is from ${post.day}, older than the last ${days} days: don't answer it.` : "" };
+    return { source, items: { post, comments: comments.slice(0, most), old }, older: old ? 1 : 0, note: old ? `This thread is from ${post.day}, older than the last ${days} days: don't answer it.` : "" };
   };
-  const signed = pace.app ? await oauthJson(f, pace.app, `/comments/${id}?limit=60&sort=top&raw_json=1`) : null;
-  const direct = Array.isArray(signed) ? signed : await getJson(f, `${REDDIT}/comments/${id}.json?limit=60&sort=top&raw_json=1`);
+  const signed = pace.app ? await oauthJson(f, pace.app, `/comments/${id}?limit=${asked}&sort=top&raw_json=1`) : null;
+  const direct = Array.isArray(signed) ? signed : await getJson(f, `${REDDIT}/comments/${id}.json?limit=${asked}&sort=top&raw_json=1`);
   if (Array.isArray(direct) && direct.length >= 2) {
     const post = postsOf(direct[0])?.[0];
     const listing = (direct[1] as { data?: { children?: unknown[] } }).data?.children ?? [];
@@ -326,9 +337,9 @@ export const readThread = async (f: Fetch, ask: { url: string; days?: number; no
   }
   const listOf = (j: unknown): unknown[] => (j && typeof j === "object" && Array.isArray((j as { data?: unknown }).data) ? (j as { data: unknown[] }).data : []);
   const post = postsOf(await getJson(f, `${ARCHIVE}/posts/ids?ids=${id}`, 3, pace))?.[0];
-  if (post) return done(ARCHIVE_SAYS, post, commentsOf(listOf(await getJson(f, `${ARCHIVE}/comments/tree?link_id=${id}&limit=60`, 3, pace))));
+  if (post) return done(ARCHIVE_SAYS, post, commentsOf(listOf(await getJson(f, `${ARCHIVE}/comments/tree?link_id=${id}&limit=${asked}`, 3, pace))));
   const older = postsOf(await getJson(f, `${PULLPUSH}/search/submission/?ids=${id}`, 2, pace))?.[0];
-  if (older) return done(PULLPUSH_SAYS, older, commentsOf(listOf(await getJson(f, `${PULLPUSH}/search/comment/?link_id=${id}&size=60`, 2, pace))));
+  if (older) return done(PULLPUSH_SAYS, older, commentsOf(listOf(await getJson(f, `${PULLPUSH}/search/comment/?link_id=${id}&size=${Math.min(100, asked)}`, 2, pace))));
   return { source: "", items: null, older: 0, note: "That thread couldn't be read just now (Reddit refused and neither archive had it). Try again in a minute."};
 };
 

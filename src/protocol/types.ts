@@ -143,6 +143,10 @@ export interface Group {
   kind: string;
   label: string;
   total: number;
+  // What they come to together, when the count alone says too little.
+  says?: string;
+  // On a workspace: what all of it comes to, and what in it needs somebody, past what's in `things` too.
+  brief?: { says: string; must: { why: "yes" | "failed" | "due" | "unsure"; says: string; at?: string }[]; quiet: boolean; working: string[] };
   things: Thing[];
   // Look again with `after` for the rest; null at the end.
   more: string | null;

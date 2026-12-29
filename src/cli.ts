@@ -23,7 +23,9 @@ import { pathsView, tracesView } from "./mcp/traces.ts";
 import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
-import { appUrl, askForPeople, boardLink, ensureApp, nodeLauncher, serverLog, tractAt } from "./server/launch.ts";
+import { appUrl, askForPeople, boardLink, ensureApp, nodeLauncher, portFree, serverLog, tractAt, trimLog } from "./server/launch.ts";
+import { alwaysOn, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
+import { watchLive } from "./env/live.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
 import { defaultSqlitePath, defaultStorePath, memoryStore, stage0Dir } from "./shared/store.ts";
@@ -593,9 +595,28 @@ switch (cmd) {
     logDigest([s ? s.text : "Nothing waits.", jobs && `· ${jobs}`, how && how !== "terminal-notifier" && how !== "osascript" ? `· not notified: ${how}` : ""].filter(Boolean).join(" "));
     break;
   }
+  case "on": {
+    // Tract stays on with its window closed (src/always.ts).
+    const d = turnOn({ bin: BIN, node: NODE });
+    if (d.loaded === false) fail(`Wrote ${d.path}, but the computer wouldn't start it. See why in ${serverLog()}, or keep a terminal open with: tract open`);
+    out(`✓ Tract stays on when you close it${d.loaded === null ? ` (written to ${d.path}, not started: this HOME isn't your own)` : `, at ${appUrl()}`}.`);
+    for (const l of d.lines) out(`  ${l}`);
+    out("  tract off stops that.");
+    break;
+  }
+  case "off": {
+    out(turnOff() ? "✓ Tract no longer stays on. Open it with `tract` when you want it." : "Tract wasn't set to stay on.");
+    break;
+  }
   case "open":
   case "app": {
     const port = Number(process.env.TRACT_PORT ?? process.env.GTM_PORT ?? 4317);
+    // Started by the computer to stay on: while another Tract is up, it waits to take over.
+    const stay = args.includes("--stay");
+    if (stay) {
+      trimLog(serverLog());
+      await waitTurn(port);
+    }
     const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
     if (hasTract(cwd)) await attempt(() => g.truth.register(cwd));
     // Tract already runs on that port: use it, and leave its agents alone.
@@ -604,6 +625,8 @@ switch (cmd) {
       if (!args.includes("--no-open")) openWindow(appUrl(port));
       process.exit(0);
     }
+    // Before anything is touched: whoever has the port may be a Tract too busy to answer, with agents at work.
+    if (!(await portFree(port))) fail(`Port ${port} is taken${stay ? "" : ` by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open`}.`);
     // A dev build (`pnpm dev`) restarts on every save, beside the Tract you use on the same store: it
     // runs no agents and leaves that one's alone.
     const dev = process.env.TRACT_DEV === "1";
@@ -664,6 +687,9 @@ switch (cmd) {
         for (const t of ticks) if (t.did === "agent") out(`✓ ${t.product}: working on ${t.says}.`);
       });
     }
+    // While it runs: pages put live are opened again, so one that breaks is known here first.
+    if (!dev) watchLive(g, (l, says) => out(`${l.state === "up" ? "✓" : "!"} ${l.title} (${l.url}): ${says}`)).pass().catch(() => undefined);
+    if (stay && process.platform === "darwin") keepAwake(async () => (await g.requests.list(undefined, "running")).some((r) => !r.holder)).look().catch(() => undefined);
     if (!args.includes("--no-open")) openWindow(url);
     break;
   }
@@ -1694,6 +1720,7 @@ switch (cmd) {
     const last = lastDigest();
     const ran = last ? `last ran ${new Date(last.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${last.said}` : "hasn't run yet";
     out(digestInstalled() ? `Morning digest: on, 8:30 each day; ${ran} (${digestLog()})` : `Morning digest: off (tract digest --on)${last ? `; ${ran}` : ""}`);
+    out(alwaysOn() ? "Stays on when closed: yes (tract off stops that)" : "Stays on when closed: no, so loops and agents stop with it (tract on)");
     out(`Server log: ${serverLog()}`);
     break;
   }

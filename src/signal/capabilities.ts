@@ -21,6 +21,7 @@ import { clipped, scrub } from "../core/capabilities.ts";
 import { stateDir } from "../server/launch.ts";
 import { GtmError } from "../shared/errors.ts";
 import { json, num, str, type Sql } from "../shared/sql.ts";
+import { TAG, without } from "./previews.ts";
 import { isPublic } from "./quotes.ts";
 
 export const TIME = 30_000;
@@ -119,7 +120,7 @@ const textOf = async (res: IncomingMessage): Promise<string> => {
   for await (const p of capped(res)) parts.push(p);
   return Buffer.concat(parts).toString("utf8");
 };
-const plain = (html: string): string => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+const plain = (html: string): string => without(html, ["script", "style", "svg"]).replace(TAG, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
 
 export const callApi = async (o: { url: URL; named: string | null; method: string; headers: Record<string, string>; body?: string | undefined }): Promise<{ status: number; text: string }> => {
   const res = await ask(o.url, { method: o.method, headers: { "user-agent": "tract (+local)", "accept-encoding": "identity", ...o.headers, ...(o.body === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(o.body)) }) }, body: o.body, signal: AbortSignal.timeout(TIME) }, o.named);
@@ -129,6 +130,27 @@ export const callApi = async (o: { url: URL; named: string | null; method: strin
     throw no(`It answered ${status}, sending Tract somewhere else, and Tract doesn't follow that.`);
   }
   return { status, text: await textOf(res) };
+};
+
+// Any public page, as it is: what it answered and its own code. Each stop is checked like the first.
+export const visit = async (start: URL): Promise<{ status: number; text: string }> => {
+  let at = start;
+  const signal = AbortSignal.timeout(TIME);
+  for (let hop = 0; hop < 6; hop++) {
+    const res = await ask(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; tract)", accept: "text/html,*/*;q=0.8", "accept-encoding": "identity" }, signal }, null);
+    const status = res.statusCode ?? 502;
+    if (REDIRECT.has(status) && res.headers.location) {
+      res.destroy();
+      at = new URL(res.headers.location, at);
+      continue;
+    }
+    if (!/^text\//i.test(res.headers["content-type"] ?? "text/html")) {
+      res.destroy();
+      return { status, text: "" };
+    }
+    return { status, text: await textOf(res) };
+  }
+  throw no("It keeps sending visitors somewhere else.");
 };
 
 // A page of a connected site. Redirects are followed only after each stop is checked like the first.

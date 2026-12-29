@@ -2,6 +2,7 @@
 // anything: it says what would be done. Pure, so how it reads a sentence is held by tests.
 
 import type { Shows } from "../../../src/core/workspace.ts";
+import { splitterOf } from "../../../src/core/brought.ts";
 import { doIn, type Do, type Here } from "./here.ts";
 
 export const VERB_IDS = ["explore", "compare", "fork", "simulate", "execute", "watch", "verify", "reuse", "transform"] as const;
@@ -84,7 +85,10 @@ export type Choice =
   // ---- what was pasted
   | { is: "preview"; url: string }
   | { is: "bring"; url: string }
-  | { is: "note"; text: string };
+  | { is: "note"; text: string }
+  // Taken apart into rows, replies or sections to work with.
+  | { is: "open"; url: string }
+  | { is: "open"; text: string };
 
 export interface Command {
   id: string;
@@ -133,13 +137,19 @@ export const read = (text: string, c: Context): Choice[] => {
     return q ? all.filter((x) => has(labelOf(x), q)) : all;
   }
   const agent: Choice = { is: "agent", words: said };
-  if (REPO.test(said)) return [{ is: "bring", url: said }, { is: "note", text: said }, agent];
+  const opens = c.acts.some((a) => a.id === "import");
+  if (REPO.test(said)) return [...(opens && said.startsWith("http") ? [{ is: "open" as const, url: said }] : []), { is: "bring", url: said }, agent];
   if (URL_ONLY.test(said)) {
     const url = /^www\./i.test(said) ? `https://${said}` : said;
-    return [{ is: "preview", url }, { is: "bring", url }, agent];
+    return [...(opens ? [{ is: "open" as const, url }] : []), { is: "preview", url }, { is: "bring", url }, agent];
   }
   // Pasted words: several lines, or far more than anybody types as a command.
-  if (said.includes("\n") || said.length > 400) return [{ is: "note", text: said }, agent];
+  if (said.includes("\n") || said.length > 400) {
+    const note: Choice = { is: "note", text: said };
+    if (!opens) return [note, agent];
+    const rows: Choice = { is: "open", text: said };
+    return splitterOf(said) || /^[[{|]/.test(said) ? [rows, note, agent] : [note, rows, agent];
+  }
   const out: Choice[] = [];
   const space = workspaceIn(said);
   if (space) out.push({ is: "workspace", ...space });
@@ -163,7 +173,8 @@ export const labelOf = (c: Choice): string =>
   : c.is === "add" ? `Add ${KINDS.find((k) => k.shows === c.shows)?.label.toLowerCase() ?? c.shows}`
   : c.is === "workspace" ? `New workspace: ${c.name}`
   : c.is === "go" ? "Go to"
+  : c.is === "open" ? ("url" in c ? "Open it here" : "Open it as rows")
   : c.is === "preview" ? "Add as a preview"
-  : c.is === "bring" ? "Bring it in"
+  : c.is === "bring" ? "Bring it in as a business"
   : c.is === "note" ? "Add as a note"
   : c.label;

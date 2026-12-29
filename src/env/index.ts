@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
+import { briefOf, glanceOf } from "../core/brief.ts";
 import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
@@ -96,21 +97,22 @@ const unfit = (v: unknown, depth = 0): string | null => {
   return null;
 };
 const brief = (t: Thing): Thing => Object.fromEntries(Object.entries(t).filter(([k]) => !["series", "can", "more", "waits"].includes(k))) as unknown as Thing;
+const WHY = { yes: "Needs a yes", failed: "Failed", due: "Coming up", unsure: "Not sure" } as const;
 const issues = (e: z.ZodError): string => e.issues.map((i) => `${i.path.join(".") || "it"}: ${i.message}`).join("; ");
 
-const fieldOf = (t: Draft, f: string): string | number | null => (f === "name" ? t.name : f === "day" ? (t.day ?? null) : f === "state" ? (t.state?.id ?? null) : f === "act" && t.asks ? t.asks.act : (t.values?.find((v) => v.id === f)?.value ?? null));
-const matches = (t: Draft, q: Look): boolean => {
+const fieldOf = (t: Draft, f: string, k?: Kind): string | number | null => k?.field?.(t, f) ?? (f === "name" ? t.name : f === "day" ? (t.day ?? null) : f === "state" ? (t.state?.id ?? null) : f === "act" && t.asks ? t.asks.act : (t.values?.find((v) => v.id === f)?.value ?? null));
+const matches = (t: Draft, q: Look, k?: Kind): boolean => {
   if (q.text) {
     const all = [t.name, t.says, ...(t.more ?? []), t.by?.name ?? ""].join("\n").toLowerCase();
     if (!q.text.toLowerCase().split(/\s+/).every((w) => all.includes(w))) return false;
   }
   return (q.where ?? []).every((w) => {
-    const v = fieldOf(t, w.field);
+    const v = fieldOf(t, w.field, k);
     return (w.is === undefined || v === w.is || (v !== null && String(v).toLowerCase() === String(w.is).toLowerCase())) && (w.over === undefined || (typeof v === "number" && v > w.over)) && (w.under === undefined || (typeof v === "number" && v < w.under));
   });
 };
-const narrow = (ds: Draft[], q: Pick<Look, "text" | "where" | "order">): Draft[] => {
-  const kept = q.text || q.where ? ds.filter((d) => matches(d, q)) : [...ds];
+const narrow = (ds: Draft[], q: Pick<Look, "text" | "where" | "order">, k?: Kind): Draft[] => {
+  const kept = q.text || q.where ? ds.filter((d) => matches(d, q, k)) : [...ds];
   const by = q.order?.by;
   if (!by) return kept;
   const way = q.order?.up ? 1 : -1;
@@ -240,13 +242,16 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   // What each surface of a workspace shows, read live, as one group per surface: so one look follows the
   // whole workspace, and an agent reads exactly what the person sees. A thing they may not see, or that
   // has gone, is left out, and the surface says how many it names.
-  const surfaced = async (from: Speaker, space: string, surfaces: Surface[]): Promise<[{ id: string; many: string }, Draft[]][]> => {
+  // A surface's things, how many there are past what it draws, and what they come to when a count says too little.
+  // What it draws, how many there are, what they come to, and all of them.
+  type Shown = [{ id: string; many: string }, Draft[], number, string, Draft[]];
+  const surfaced = async (from: Speaker, space: string, surfaces: Surface[]): Promise<Shown[]> => {
     const ctx = new Map<string, Promise<Ctx | null>>();
     const memo: Ctx["memo"] = new Map();
     const ps = await products(from);
     const cOf = (id: string) => { let c = ctx.get(id); if (!c) ctx.set(id, (c = Promise.resolve(ps.some((p) => p.id === id) ? context(from, id, memo) : null))); return c; };
     const lists = new Map<string, Promise<Draft[]>>();
-    const listed = (id: string, k: Kind) => { const key = `${id}\0${k.id}`; let l = lists.get(key); if (!l) lists.set(key, (l = cOf(id).then((c) => (c ? k.list(c) : [])).catch(lost<Draft[]>(() => [])))); return l; };
+    const listed = (id: string, k: Kind, q?: Pick<Look, "where">) => { const key = `${id}\0${k.id}${k.narrows ? JSON.stringify(q?.where ?? []) : ""}`; let l = lists.get(key); if (!l) lists.set(key, (l = cOf(id).then((c) => (c ? k.list(c, q) : [])).catch(lost<Draft[]>(() => [])))); return l; };
     const one = async (at: string): Promise<Draft[]> => {
       const p = partsOfAddress(at);
       const c = await cOf(p.space);
@@ -262,15 +267,20 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         return lost<Draft[]>(() => [])(e);
       }
     };
-    return Promise.all(surfaces.map(async (s): Promise<[{ id: string; many: string }, Draft[]]> => {
+    return Promise.all(surfaces.map(async (s): Promise<Shown> => {
       const named = await Promise.all([...(s.at ?? []), ...(s.shows === "document" ? mentioned(s.text ?? "") : [])].map(one));
       const q = s.look;
       const k = q ? kindOf(q.kind) : undefined;
       // "*" is every business the reader may see.
       const spaces = q?.space === "*" ? ps.map((p) => p.id) : [q?.space ?? space];
-      const found = q?.kind === "product" ? (await Promise.all((q.space && q.space !== "*" ? [q.space] : ps.map((p) => p.id)).map((id) => one(addressOf(id))))).flat() : q && k ? (await Promise.all(spaces.map((id) => listed(id, k)))).flat() : [];
-      const things = [...named.flat(), ...(q ? narrow(found, q).slice(0, q.limit ?? 50) : [])];
-      return [{ id: s.id, many: s.name }, things.filter((d, i) => things.findIndex((x) => x.at === d.at) === i)];
+      const found = q?.kind === "product" ? (await Promise.all((q.space && q.space !== "*" ? [q.space] : ps.map((p) => p.id)).map((id) => one(addressOf(id))))).flat() : q && k ? (await Promise.all(spaces.map((id) => listed(id, k, q)))).flat() : [];
+      const kept = q ? narrow(found, q, k) : [];
+      const most = q?.limit ?? 50;
+      const things = [...named.flat(), ...kept.slice(0, most).map((d) => k?.light?.(d) ?? d)].filter((d, i, all) => all.findIndex((x) => x.at === d.at) === i);
+      // What it finds past the most it draws is counted, so nobody takes a part for the whole.
+      const all = [...new Map([...named.flat(), ...kept].map((d) => [d.at, d])).values()];
+      const c = k?.tells && kept.length ? await cOf(partsOfAddress(kept[0]?.at ?? "").space) : null;
+      return [{ id: s.id, many: s.name }, things, things.length + Math.max(0, kept.length - most), c && k?.tells && !named.flat().length ? await k.tells(c, kept) : "", all];
     }));
   };
 
@@ -337,11 +347,10 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (!f.kind) {
         const shown = kinds.filter((k) => wanted(k.id) && (q.kind === k.id || !k.asked));
         if (!shown.length) throw new GtmError(`There's no kind called ${q.kind ?? ""}. There's ${kindsHere(kinds)}.`, 404, "not_found");
-        groups = await Promise.all(shown.map(async (k): Promise<[Kind, Draft[]]> => [k, await k.list(f.c)]));
+        groups = await Promise.all(shown.map(async (k): Promise<[Kind, Draft[]]> => [k, await k.list(f.c, q)]));
       } else if (f.kind.id === "workspace" || f.kind.id === "surface") {
         const d = f.thing.data as unknown as { surfaces?: Surface[] } & Surface;
-        groups = await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? []));
-        return laid(f.thing, path, groups, q);
+        return laid(f.thing, path, await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? [])), q);
       } else if (f.kind.inside) groups = (await f.kind.inside(f.c, f.id)).filter((g) => wanted(g.kind)).map((g) => [kindOf(g.kind) ?? { id: g.kind, many: g.kind }, g.things]);
       if (f.kind && f.kind.id !== "said") {
         const about = (await said.about(at)).filter((k) => seesSaid(from.people, space, k));
@@ -355,9 +364,12 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const limit = q.limit ?? (q.kind ? 50 : 8);
     if (q.after && !q.kind) throw new GtmError("Say which kind the next page is of.", 400, "invalid");
     const out = groups.flatMap(([k, ds]): Group[] => {
-      const kept = narrow(ds, q);
+      const kind = kinds.find((x) => x === k);
+      const kept = narrow(ds, q, kind);
       if (!kept.length && !filtering) return [];
-      const { things, more } = pageOf(kept, q.after, limit);
+      const page = pageOf(kept, q.after, limit);
+      const { more } = page;
+      const things = kind?.light ? page.things.map(kind.light) : page.things;
       return [{ kind: k.id, label: k.many, total: kept.length, things: things.map(versioned).map((t) => (q.brief || !q.kind ? { ...brief(t), ...((k.id === "happened" || k.id === "sent" || k.id === "unpaid" || t.state?.id === "post") && !q.brief && t.can ? { can: t.can } : {}), ...(t.waits && !q.brief ? { waits: t.waits, ...(t.more ? { more: t.more } : {}) } : {}), ...(t.kind === "product" && !q.brief && t.series ? { series: t.series } : {}) } : t)), more }];
     });
     const t = versioned(thing);
@@ -366,13 +378,27 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
 
   // A workspace's answer keeps what its surfaces draw (numbers, days, steps, what waits), and leaves out
   // what can be done to each thing until one is looked at.
-  const laid = (thing: Draft, path: Seen["path"], groups: [{ id: string; many: string }, Draft[]][], q: Look): Seen => {
-    const t = versioned(thing);
-    const out = groups.map(([k, ds]): Group => {
+  const laid = (thing: Draft, path: Seen["path"], groups: Shown[], q: Look): Seen => {
+    // What each comes to, and what may not be missed, so nobody has to read all of it to know.
+    const surfaces = thing.kind === "workspace" ? ((thing.data?.surfaces ?? []) as Surface[]) : [];
+    const told = surfaces.flatMap((s) => ((g) => (g ? [{ surface: s, brief: briefOf(s, g[4], g[2], today(), g[3]) }] : []))(groups.find(([k]) => k.id === s.id)));
+    const glance = glanceOf(told);
+    const t = versioned(
+      surfaces.length
+        ? {
+            ...thing,
+            more: told.map(({ surface: s, brief: b }) => `${s.name}: ${b.says}${b.must.length ? ` ${b.must.slice(0, 5).map((m) => `${WHY[m.why]}: ${m.says}.`).join(" ")}` : ""} [${addressOf(partsOfAddress(thing.at).space, "surface", `${partsOfAddress(thing.at).id}.${s.id}`)}]`),
+            values: [...(thing.values ?? []), { id: "working", label: "Agents working", value: glance.working }, { id: "waiting", label: "Waiting on you", value: glance.yes }, { id: "failed", label: "Failed", value: glance.failed }],
+          }
+        : thing,
+    );
+    const briefs = new Map(told.map((x) => [x.surface.id, x.brief]));
+    const out = groups.map(([k, ds, total, says]): Group => {
+      const sum = briefs.get(k.id);
       const { things, more } = pageOf(ds, undefined, 200);
-      return { kind: k.id, label: k.many, total: ds.length, things: things.map(versioned).map((x) => (q.brief ? brief(x) : (({ can, ...rest }) => (x.waits || x.kind === "work" ? { ...rest, ...(can ? { can } : {}) } : rest))(x))), more };
+      return { kind: k.id, label: k.many, total, ...(says ? { says } : {}), ...(sum ? { brief: sum } : {}), things: things.map(versioned).map((x) => (q.brief ? brief(x) : (({ can, ...rest }) => (x.waits || x.kind === "work" ? { ...rest, ...(can ? { can } : {}) } : rest))(x))), more };
     });
-    return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
+    return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.brief, g.things.map((x) => [x.at, x.version])])]) };
   };
 
   const look = async (q: Look, from: Speaker, signal?: AbortSignal): Promise<Seen> => {

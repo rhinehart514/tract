@@ -22,7 +22,7 @@ export const isVerb = (s: string): s is Verb => Object.hasOwn(VERBS, s);
 
 // All a run like this may say. None of it approves, sends, spends or turns anything on: the ones that
 // need a yes wait for one, exactly as if any other agent had asked.
-export const WORK_SAYS = ["workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse"];
+export const WORK_SAYS = ["workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse", "import", "read-again", "go-live", "check-live"];
 export const workOf = (instruction: string): { says: string[]; into: string } | null => {
   const m = /^\[tract:work\] into (\S+)/.exec(instruction);
   return m?.[1] ? { says: WORK_SAYS, into: m[1] } : null;
@@ -34,7 +34,7 @@ const HOW: Record<Verb, string> = {
   compare: "Work out the few things that would really decide between them (four to eight rows), and fill in every cell with what you found and where. Leave a cell out rather than guess. Say which you'd pick in `pick` and in the surface's `says`, with why.",
   fork: "Try a completely different approach to the same end, beside this one. Leave the original as it is. Say in a line what you changed and what would show it's better.",
   simulate: "Build a model: three to eight inputs somebody could really move, each with the lowest and highest it could really be, where it came from in `from` when a page or Tract's own numbers say so, and outputs worked out by formula. Give it the goal they named. Then try it with the act \"simulate\", and say what matters most and what would have to be true.",
-  execute: "Get it ready to be real: the words, the page, the change to the code, the loop that keeps it going. Use what Tract can do (look at ~ with kind \"act\") and what's connected (kind \"capability\"). Nothing here sends: what reaches anyone waits for the person's yes, so make each ask complete enough to say yes to. Show what's ready in a preview.",
+  execute: "Get it ready to be real: the words, the page, the change to the code, the loop that keeps it going. Use what Tract can do (look at ~ with kind \"act\") and what's connected (kind \"capability\"). Nothing here sends: what reaches anyone waits for the person's yes, so make each ask complete enough to say yes to. Show what's ready in a preview, and when it's a page for people to open, ask to put it live.",
   verify: "Check it independently. Don't start from what the last agent concluded: start from the claim, and find out for yourself, from the page, the numbers or the code it rests on. Look hardest for what would show it's wrong. File what you find as evidence, for or against, and say plainly what holds, what doesn't, and what nobody can know yet.",
   watch: "Draw the loop that watches it, with the act \"draw\": what to look at, how often, and what counts as a change worth telling them. It stays off until they turn it on.",
   transform: "Turn it into what they asked for, keeping what it says true. Put the new one beside the old one. A thing to play with is a model when it's numbers, or a made surface when it's more than that.",
@@ -78,7 +78,7 @@ export const takenBrief = (o: { at: string; instruction: string; steps: string[]
 
 export const surfaceHelp = `A workspace is surfaces, changed with the act "arrange" on its address: { ops: [...] }.
 Ops: { put: surface, after?: id } adds one or replaces the one with that id. { set: { id, ...only what changes } }: lists of things with ids are matched by id ({ id, gone: true } takes one out), null takes a field away. { move: id, after }. { drop: id }. { call: { name, goal } }.
-Every surface: id, shows, name, and maybe says (why it's here, one line), w (of 12 across: leave w and h out and it fits itself in, or make each row add up to 12 and share one h), h (rows), at (addresses it shows) and look ({ kind, space?, text?, where?, order?, limit? }: read live).
+Every surface: id, shows, name, and maybe says (why it's here, one line), fold (true puts it down to one line: use it on what's finished, so what matters now has the room), w (of 12 across: leave w and h out and it fits itself in, or make each row add up to 12 and share one h), h (rows), at (addresses it shows) and look ({ kind, space?, text?, where?, order?, limit? }: read live).
 shows is one of: ${Object.entries(SHOWS).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(", ")}.
 - canvas: at or look, notes [{ id, says }], lines [{ id, a, b, says? }] between addresses or notes, place { "address or note id": [x, y] } in pixels (a card is about 240 by 110; leave it out and it's laid out).
 - document: text, in Markdown. An address in [[double brackets]] shows as that thing. To change text somebody may be writing in, send the words you read beside it: { set: { id, text }, over: "the text as you read it" }, and both changes are kept.
@@ -88,6 +88,8 @@ shows is one of: ${Object.entries(SHOWS).map(([k, v]) => `${k} (${v.toLowerCase(
 - run: look { kind: "work" }. proof: at one thing. loop: at one flow.
 - list: look, and as: rows, cards or chart.
 - made: html you wrote for this, when nothing above does. It runs alone, with no network. List what it may read in \`reads\`. In the page: \`await tract.ready()\`, then \`await tract.look({ kind })\` gives the things (only what \`reads\` covers), \`tract.keep({ ... })\` saves its own state for everyone and \`tract.kept\` is what was saved, \`tract.ask(act, on, input)\` asks for any act (the person sees it and says yes), and \`tract.on("kept", f)\` runs f when that changes. It's also an ordinary MCP App, so one written for another client runs.
+What people brought in from outside (a sheet, a thread, a page, a repo's requests) is a source, and each row or reply in it an item: look with kind "source", then kind "item" where [{ field: "from", is: "the source's id" }], a page at a time. Bring one in yourself with the act "import" ({ url } or { text, name }) when it's worth keeping to work with. An idea that comes from one goes \`on\` it, and its words with its link are evidence.
+A page that's ready for people goes live with the act "go-live" \`on\` its preview ({ name, host: "github" | "cloudflare" | "vercel", page: the \`page\` in that surface's data }): the person says yes, then Tract puts it up, opens it from outside to check it and its links, and counts what comes back by its name. It has to stand on its own: one page, its real words, its real buy or sign-up link.
 Never copy into a surface what an address can show. Few words: a name, a number, a line.`;
 
 export const workAsk = (o: { verb: Verb; into: string; space: string; words: string; on: string[] }): string =>

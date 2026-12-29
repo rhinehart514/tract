@@ -112,12 +112,13 @@ export function Bar({ ref, space, chips, armed, onDisarm, acts, commands, busine
     if (c.is === "verb") return c.words ? a(c.verb === "compare" || c.verb === "fork" || c.verb === "simulate" || c.verb === "transform" ? "direct" : c.verb) : VERBS[c.verb].then;
     if (c.is === "act") return a(c.id);
     if (c.is === "bring") return a("bring-in");
+    if (c.is === "open") return a("import");
     return undefined;
   };
   const rowOf = (c: Choice, i: number): Row => ({
     key: `${c.is}${i}`,
     says: labelOf(c),
-    meta: c.is === "agent" ? (words.length > 40 ? undefined : `“${words}”`) : c.is === "verb" && c.words ? `“${c.words}”` : c.is === "add" ? undefined : c.is === "preview" || c.is === "bring" ? c.url : undefined,
+    meta: c.is === "agent" ? (words.length > 40 ? undefined : `“${words}”`) : c.is === "verb" && c.words ? `“${c.words}”` : c.is === "add" ? undefined : c.is === "preview" || c.is === "bring" || (c.is === "open" && "url" in c) ? c.url : undefined,
     then: thenOf(c),
     go: () => done(c as Done),
   });

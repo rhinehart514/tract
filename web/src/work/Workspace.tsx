@@ -2,10 +2,12 @@
 // by key, what's picked across them, who else is working on it, and the one input. Everything done here
 // is a change or an act like any agent's; nothing is kept that only this screen knows.
 
-import { PanelRight, Plus } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as Press, type ReactNode } from "react";
+import { PanelRight, Plus, Rows2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as Press, type ReactNode } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import type { Address, Can, Thing } from "@protocol/types.ts";
+import { briefOf, foldsOf, glanceOf, type Brief } from "@core/brief.ts";
+import { localDay } from "@core/dates.ts";
 import type { Shows, Surface } from "@core/workspace.ts";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Say } from "@/components/patterns/Say";
@@ -26,8 +28,9 @@ import { ActForm, needsWords } from "./ActForm";
 import { ask, madeAt, press, why } from "./ask";
 import { Bar, type Armed, type BarHandle, type Chip, type Done } from "./Bar";
 import { Card, HEAD, type CardHandlers } from "./Card";
-import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap, type Box, needOf } from "./grid";
+import { acrossFor, afterOf, beside, boxes, dropAt, folding, moved, snap, type Box, needOf } from "./grid";
 import { plainly, type Do, type Here } from "./here";
+import { ACCEPT, wordsOf, type Words } from "./files";
 import { Inspector, type Working } from "./Inspector";
 import { KINDS, VERB_IDS, VERBS, type Command, type VerbId } from "./intent";
 import { keepWorkspace } from "./last";
@@ -74,6 +77,7 @@ interface Shell {
   menu: ReactNode;
   rail: () => void;
   onTick: (tick: number) => void;
+  onFocus: (on: boolean) => void;
   onStart: () => void;
   onSettings: () => void;
 }
@@ -148,7 +152,7 @@ function NewWorkspace({ space, ...shell }: { space: string } & Shell) {
       </header>
       <main id="main" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4">
         <ul aria-label="Start with" className="w-full max-w-sm">
-          {STARTING.map((s) => (
+          {STARTING.filter((s) => !s.file).map((s) => (
             <li key={s.label}>
               <button type="button" disabled={busy} onClick={() => (s.shows ? void make(s.label, "", s.shows) : bar.current?.focus())} className="flex min-h-11 w-full items-center rounded-item px-3 text-left text-sm text-foreground outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60">
                 {s.label}
@@ -212,7 +216,15 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   const [pinned, setPinned] = useState<boolean | null>(kept);
   const [dismissed, setDismissed] = useState(false);
   const [picks, setPicks] = useState<ReadonlyMap<string, Picked>>(new Map());
-  const inspecting = (pinned ?? wide) || (picks.size > 0 && !dismissed && pinned === null);
+  // There when something is picked, or when somebody opened it to stay.
+  // Opening it moves the cards, so it waits out a double-click: the second one lands where the first did.
+  const picking = picks.size > 0;
+  const [settledOn, setSettledOn] = useState(picking);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettledOn(picking), picking ? 260 : 0);
+    return () => window.clearTimeout(t);
+  }, [picking]);
+  const inspecting = pinned === true || (picking && settledOn && !dismissed && pinned === null);
   const showInspector = useCallback((open: boolean) => {
     setPinned(open);
     setDismissed(!open);
@@ -224,11 +236,47 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
 
   // ---- what's drawn, and in what order
 
-  const [order, setOrder] = useState<{ id: string; after: string | null } | null>(null);
+  const [order, setOrder] = useState<{ id: string; after: string | null; opens: boolean } | null>(null);
   const [sizing, setSizing] = useState<{ id: string; w: number; h: number } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [full, setFull] = useState<string | null>(null);
   const [scroll, setScroll] = useState(0);
+  const byId = useMemo(() => new Map(groups.map((g) => [g.kind, g])), [groups]);
+  // What each comes to: of all it finds, which only the server has; what's being written or dragged here is
+  // summed up here. One that has nothing for anyone folds itself, but only between visits: never
+  // while somebody is reading it.
+  const briefs = useMemo(() => new Map((view?.surfaces ?? []).map((s) => ((g): [string, Brief] => [s.id, s.look && g?.brief ? g.brief : briefOf(s, g?.things ?? NONE, g?.total ?? 0, localDay(), g?.says)])(byId.get(s.id)))), [view, byId]);
+  const [glancing, setGlancing] = useState(false);
+  const [quiet, setQuiet] = useState<ReadonlySet<string> | null>(null);
+  if (quiet === null && view && groups.length >= view.surfaces.length) setQuiet(new Set(view.surfaces.filter((s) => briefs.get(s.id)?.quiet).map((s) => s.id)));
+  // One that somebody needed for a while stays open for the rest of the visit, even once it's quiet again.
+  if (quiet && [...quiet].some((x) => briefs.get(x)?.quiet === false)) setQuiet(new Set([...quiet].filter((x) => briefs.get(x)?.quiet !== false)));
+  // The card somebody is typing in. Nobody else's folding takes it out from under their hands.
+  const [inHand, setInHand] = useState<string | null>(null);
+  useEffect(() => {
+    const look = () => {
+      const on = document.activeElement;
+      setInHand(on?.matches("input,textarea,[contenteditable=true]") ? (on.closest("[data-surface]")?.getAttribute("data-surface") ?? null) : null);
+    };
+    // Once the focus has landed: between two boxes of one card it's briefly nowhere.
+    const later = () => requestAnimationFrame(look);
+    document.addEventListener("focusin", later);
+    document.addEventListener("focusout", later);
+    return () => {
+      document.removeEventListener("focusin", later);
+      document.removeEventListener("focusout", later);
+    };
+  }, []);
+  const folded = useMemo(
+    () => new Map((view?.surfaces ?? []).flatMap((s) => ((b) => (b && full !== s.id && inHand !== s.id && !(order?.id === s.id && order.opens) && (glancing || (s.fold ?? (quiet?.has(s.id) === true && foldsOf(s, b)))) ? [[s.id, b.must.length] as const] : []))(briefs.get(s.id)))),
+    [view, briefs, glancing, quiet, full, inHand, order],
+  );
+  const glance = useMemo(() => glanceOf((view?.surfaces ?? []).map((surface) => ({ surface, brief: briefs.get(surface.id) as Brief }))), [view, briefs]);
+  const { onFocus } = shell;
+  useEffect(() => {
+    onFocus(full !== null);
+    return () => onFocus(false);
+  }, [onFocus, full]);
   const holds = useMemo(() => new Map(groups.map((g) => [g.kind, g.total || g.things.length])), [groups]);
   const needs = useMemo(() => new Map((view?.surfaces ?? []).flatMap((s) => ((n) => (n === null ? [] : [[s.id, n] as const]))(needOf(s, holds.get(s.id) ?? 0, across)))), [view, holds, across]);
   const surfaces = useMemo(() => {
@@ -239,8 +287,8 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     if (across === 1) s = s.map((x) => (x.shows === "model" ? withoutHeight(x) : x));
     if (order) s = moved(s, order.id, order.after);
     if (sizing) s = s.map((x) => (x.id === sizing.id ? { ...x, w: sizing.w, h: sizing.h } : x));
-    return s;
-  }, [view, order, sizing, holds, across]);
+    return folding(s, folded, across);
+  }, [view, order, sizing, holds, across, folded]);
   const laid = useMemo(() => boxes(surfaces, size.w || 1, across, needs), [surfaces, size.w, across, needs]);
   const [glide, setGlide] = useState(false);
   const placed = size.w > 0 && surfaces.length > 0;
@@ -250,7 +298,6 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     return () => cancelAnimationFrame(f);
   }, [placed]);
 
-  const byId = useMemo(() => new Map(groups.map((g) => [g.kind, g])), [groups]);
   const things = useMemo(() => new Map(groups.flatMap((g) => g.things.map((t) => [t.at, t] as const))), [groups]);
   const surfaceAt = useCallback((s: string) => addressOf(space, "surface", `${id}.${s}`), [space, id]);
   const picked = useMemo(() => new Set(picks.keys()), [picks]);
@@ -517,6 +564,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
       });
     }
     if (d.is === "add") return add(d.shows);
+    if (d.is === "open") return "url" in d ? bringLink(d.url) : bringWords([{ name: "Pasted", text: d.text }]);
     if (d.is === "preview") return add("preview", { url: d.url, name: new URL(d.url).hostname.replace(/^www\./, "") });
     if (d.is === "note") return add("document", { text: d.text.slice(0, 100_000), name: (d.text.split("\n")[0] ?? "").replace(/^#+\s*/, "").slice(0, 60) || "Notes" });
     // A business of its own, asked for where businesses are made: its plan is read before the yes.
@@ -547,6 +595,76 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     void run(act.label, () => ask({ space, act: act.id, on: target }));
   };
 
+  // ---- anything from outside
+
+  // Each stands on its own: one that can't be read is said, and the rest still come in.
+  const bringAll = (read: () => Promise<{ words: Words[]; wrong: string[] }>): void =>
+    void run("Opening it", async () => {
+      const { words, wrong } = await read();
+      await ws.flush();
+      let last: Outcome | null = null;
+      for (const w of words) {
+        const got = await ask({ space, act: "import", on: wsAt, input: { name: w.name, text: w.text, ...(w.part ? { part: true } : {}) } });
+        if (got.was === "done") last = got;
+        else wrong.push(`${w.name}: ${"says" in got ? got.says : "it couldn't be brought in just now."}`);
+        if (w.left) wrong.push(w.left);
+      }
+      if (!last) return { was: "refused", says: wrong.join(" ") || "There was nothing in it to work with." };
+      return wrong.length ? { ...last, says: `${last.says} ${wrong.join(" ")}` } : last;
+    });
+  const bringWords = (words: Words[]): void => bringAll(() => Promise.resolve({ words, wrong: [] }));
+  const bringLink = (url: string): void => void run("Reading it", async () => (await ws.flush(), ask({ space, act: "import", on: wsAt, input: { url } })));
+  const bringFiles = (files: File[]): void => {
+    if (!files.length) return;
+    setNote({ says: files.length === 1 ? `Opening ${files[0]?.name ?? "it"}…` : `Opening ${files.length} files…` });
+    bringAll(async () => {
+      const all = await Promise.allSettled(files.map(wordsOf));
+      return { words: all.flatMap((r) => (r.status === "fulfilled" ? r.value : [])), wrong: all.flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : [])) };
+    });
+  };
+  const file = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  // A link or picture dragged from Tract's own page isn't something from outside.
+  const own = useRef(false);
+  const carries = (e: DragEvent) => !own.current && (e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes("text/uri-list"));
+  useEffect(() => {
+    const from = () => { own.current = true; };
+    const done = () => { own.current = false; };
+    // Let go beside the workspace, a file would otherwise take the whole window to itself.
+    const stay = (e: globalThis.DragEvent) => {
+      if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "none";
+      }
+    };
+    window.addEventListener("dragstart", from);
+    window.addEventListener("dragend", done);
+    window.addEventListener("dragover", stay);
+    window.addEventListener("drop", stay);
+    return () => {
+      window.removeEventListener("dragstart", from);
+      window.removeEventListener("dragend", done);
+      window.removeEventListener("dragover", stay);
+      window.removeEventListener("drop", stay);
+    };
+  }, []);
+  // A file on the clipboard, pasted anywhere here.
+  const bringPasted = useRef(bringFiles);
+  useLayoutEffect(() => {
+    bringPasted.current = bringFiles;
+  });
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      // Cells copied from a spreadsheet carry a picture of themselves too: the words are what's wanted.
+      if (!files.length || e.clipboardData?.getData("text/plain")) return;
+      e.preventDefault();
+      bringPasted.current(files);
+    };
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, []);
+
   const inspectorAct = useCallback(
     (on: Address, can: Can) => {
       const known = of(can.act);
@@ -572,14 +690,14 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   );
   const shift = useCallback(
     (s: string, by: -1 | 1) => {
-      const list = view?.surfaces ?? [];
-      const i = list.findIndex((x) => x.id === s);
-      const j = i + by;
-      if (i < 0 || j < 0 || j >= list.length) return;
-      ws.arrange([{ move: s, after: by < 0 ? (list[j - 1]?.id ?? null) : (list[j]?.id ?? null) }], `move:${s}`);
+      // Past what's beside it on screen, where the folded ones sit under the rest.
+      const i = surfaces.findIndex((x) => x.id === s);
+      const next = surfaces[i + by];
+      if (i < 0 || !next) return;
+      ws.arrange([{ move: s, after: by < 0 ? (surfaces[i - 2]?.id ?? null) : next.id }, ...(folded.has(s) && !folded.has(next.id) ? [{ set: { id: s, fold: false } }] : [])], `move:${s}`);
       requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "nearest" }));
     },
-    [view, ws],
+    [surfaces, folded, ws],
   );
   const resize = useCallback(
     (s: string, dw: number, dh: number) => {
@@ -593,9 +711,9 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
 
   // ---- hands on a card
 
-  const live = useRef({ laid, view, size, across, take, shift, resize, pick, verb, ws, full, run, space, settle });
+  const live = useRef({ laid, view, size, across, take, shift, resize, pick, verb, ws, full, run, space, settle, glancing, folded });
   useLayoutEffect(() => {
-    live.current = { laid, view, size, across, take, shift, resize, pick, verb, ws, full, run, space, settle };
+    live.current = { laid, view, size, across, take, shift, resize, pick, verb, ws, full, run, space, settle, glancing, folded };
   });
   const cancel = useRef<(() => void) | null>(null);
   useEffect(() => () => cancel.current?.(), []);
@@ -642,6 +760,9 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
         let going = false;
         let over = "";
         let to: string | null | undefined;
+        // One that had folded itself, put among the open ones, is wanted: it opens where it's put.
+        const { folded: was, glancing: all } = live.current;
+        let opens = false;
         follow(
           (m) => {
             if (!going) {
@@ -663,7 +784,8 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
             if (!hit || hit.over === over) return;
             over = hit.over;
             to = hit.after;
-            setOrder({ id: s, after: hit.after });
+            opens = was.has(s) && !all && hit.over !== "end" && !was.has(hit.over.slice(0, -2));
+            setOrder({ id: s, after: hit.after, opens });
           },
           (keptIt) => {
             setDragging(null);
@@ -674,7 +796,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
             const eat = (ev: Event) => ev.stopPropagation();
             window.addEventListener("click", eat, { capture: true, once: true });
             window.setTimeout(() => window.removeEventListener("click", eat, true), 0);
-            if (keptIt && to !== undefined && to !== afterOf(list, s)) live.current.ws.arrange([{ move: s, after: to }]);
+            if (keptIt && to !== undefined && (opens || to !== afterOf(list, s))) live.current.ws.arrange([{ move: s, after: to }, ...(opens ? [{ set: { id: s, fold: false } }] : [])]);
           },
         );
       },
@@ -723,6 +845,15 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
         if (s) requestAnimationFrame(() => cardOf(s)?.focus());
       },
       active: (s) => setActive(s),
+      fold: (s, to) => {
+        // Opening one from a glance is going back to work, on that one.
+        if (!to && live.current.glancing) setGlancing(false);
+        const kept = live.current.view?.surfaces.find((x) => x.id === s)?.fold;
+        if (to || kept !== undefined || !live.current.glancing) live.current.ws.arrange([{ set: { id: s, fold: to } }], `fold:${s}`);
+        setQuiet((q) => new Set([...(q ?? [])].filter((x) => x !== s)));
+        if (!to) setComing(s);
+        requestAnimationFrame(() => cardOf(s)?.focus({ preventScroll: true }));
+      },
     };
   });
 
@@ -785,6 +916,8 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     } else if (e.key === "Enter" && onCard) card?.querySelector<HTMLElement>("header + div :is(a,button,input,textarea,select,[tabindex='0'])")?.focus();
     else if (e.key === " " && onCard && s) pick({ at: surfaceAt(s), name: view?.surfaces.find((x) => x.id === s)?.name ?? s }, e.shiftKey);
     else if (k === "f" && s) handlers.fill(full ? null : s);
+    else if (k === "g") setGlancing((g) => !g);
+    else if (k === "z" && onCard && s) handlers.fold(s, !folded.has(s));
     else if ((e.key === "Backspace" || e.key === "Delete") && onCard && s) take(s);
     else {
       const v = verbsHere.find((x) => VERBS[x].key === k);
@@ -823,7 +956,32 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   );
   const bottom = 96;
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1"
+      onDragOver={(e) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        setOver(false);
+        if (!carries(e)) return;
+        e.preventDefault();
+        const files = [...e.dataTransfer.files];
+        const url = e.dataTransfer.getData("text/uri-list").split("\n").find((l) => /^https?:/i.test(l))?.trim();
+        if (files.length) bringFiles(files);
+        else if (url) bringLink(url);
+      }}
+    >
+      {over && (
+        <div className="pointer-events-none absolute inset-3 z-overlay grid place-items-center rounded-panel bg-background/85 ring-2 ring-selection">
+          <p className="text-base font-medium text-foreground">Drop it here to work with it</p>
+        </div>
+      )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-(--canvas)">
         <header className="flex h-12 shrink-0 items-center gap-1 px-3 sm:px-4 pointer-coarse:h-14">
           {shell.menu}
@@ -851,11 +1009,20 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
               {ws.unsent ? "Not saved yet" : "Not up to date"}
             </button>
           )}
+          {view && surfaces.length > 1 && (
+            <Tooltip label={glancing ? "Open it up" : "At a glance"} keys="G">
+              <button type="button" aria-pressed={glancing} aria-label={glance.says ? `At a glance: ${glance.says}` : "At a glance"} onClick={() => setGlancing(!glancing)} className={cn("flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs text-foreground/70 outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11", glancing && "bg-background text-foreground", glance.failed > 0 && "text-destructive")}>
+                <Rows2 className="size-4 shrink-0" aria-hidden="true" />
+                {glance.says && <span className="truncate tabular-nums max-sm:sr-only">{glance.says}</span>}
+              </button>
+            </Tooltip>
+          )}
           <Menu>
             <MenuTrigger aria-label="Add to the workspace" className="grid size-8 shrink-0 place-items-center rounded-full text-foreground/70 outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
               <Plus className="size-4" aria-hidden="true" />
             </MenuTrigger>
             <MenuContent align="end">
+              <MenuItem className="pointer-coarse:min-h-11" onClick={() => file.current?.click()}>A file…</MenuItem>
               {ADDABLE.map((s) => (
                 <MenuItem key={s} className="pointer-coarse:min-h-11" onClick={() => add(s)}>{KINDS.find((k) => k.shows === s)?.label}</MenuItem>
               ))}
@@ -866,6 +1033,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
           </Tooltip>
         </header>
 
+        <input ref={file} type="file" multiple accept={ACCEPT} aria-label="Files to open here" className="hidden" onChange={(e) => { bringFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
         <div
           ref={scroller}
           id="main"
@@ -897,6 +1065,8 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
                     box={isFull ? { id: s.id, x: 0, y: Math.max(0, scroll - 12), w: size.w, h: Math.max(HEAD * 4, size.h - bottom - 16) } : b}
                     things={g?.things ?? NONE}
                     total={g?.total ?? 0}
+                    brief={briefs.get(s.id) as Brief}
+                    folded={folded.has(s.id)}
                     picked={picked}
                     selected={picked.has(surfaceAt(s.id))}
                     tag={tag}
@@ -919,7 +1089,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
             <ul aria-label="Start with" className={cn("absolute inset-x-0 mx-auto w-full max-w-sm px-4", !surfaces.length && "top-1/3")} style={surfaces.length ? { top: laid.height + 84 } : undefined}>
               {STARTING.map((s) => (
                 <li key={s.label}>
-                  <button type="button" onClick={() => (s.shows ? add(s.shows) : bar.current?.write(view.goal))} className="flex min-h-11 w-full items-center rounded-item px-3 text-left text-sm text-foreground outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60">{s.label}</button>
+                  <button type="button" onClick={() => (s.file ? file.current?.click() : s.shows ? add(s.shows) : bar.current?.write(view.goal))} className="flex min-h-11 w-full items-center rounded-item px-3 text-left text-sm text-foreground outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60">{s.label}</button>
                 </li>
               ))}
             </ul>
@@ -964,7 +1134,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
 
       <Sheet open={help} onOpenChange={setHelp} title="Keys" className="max-w-sm">
         <dl className="space-y-1 p-5 text-sm">
-          {[...verbsHere.map((v) => [VERBS[v].key.toUpperCase(), VERBS[v].label]), ["⌘K or /", "The input"], ["⌘ Enter", "Hand it to an agent"], ["Arrows", "Between surfaces"], ["Enter", "Go into one"], ["Space", "Pick it"], ["⌥ Arrows", "Move it"], ["⌥⇧ Arrows", "Resize it"], ["F", "Full screen"], ["Backspace", "Take it away"], ["⌘Z", "Undo"], ["[  ]", "Rail, inspector"], ["M", "Map"], ["Esc", "Back one level"]].map(([k, v]) => (
+          {[...verbsHere.map((v) => [VERBS[v].key.toUpperCase(), VERBS[v].label]), ["⌘K or /", "The input"], ["⌘ Enter", "Hand it to an agent"], ["Arrows", "Between surfaces"], ["Enter", "Go into one"], ["Space", "Pick it"], ["⌥ Arrows", "Move it"], ["⌥⇧ Arrows", "Resize it"], ["F", "Full screen"], ["Z", "Fold it to a line"], ["G", "Everything at a glance"], ["Backspace", "Take it away"], ["⌘Z", "Undo"], ["[  ]", "Rail, inspector"], ["M", "Map"], ["Esc", "Back one level"]].map(([k, v]) => (
             <div key={v} className="flex justify-between gap-4 py-1">
               <dt className="text-foreground">{v}</dt>
               <dd><kbd className="text-muted-foreground">{k}</kbd></dd>

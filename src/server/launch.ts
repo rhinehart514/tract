@@ -4,6 +4,7 @@
 
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +42,13 @@ export const openLog = (path: string): number => {
 };
 
 // Whether Tract answers at `url`: its own state, not just any server on the port.
+// Whether anything at all is listening there. Asked by trying to: a Tract that's too busy to answer still has it.
+export const portFree = (port: number): Promise<boolean> =>
+  new Promise((done) => {
+    const s = createServer();
+    s.once("error", () => done(false));
+    s.listen(port, "127.0.0.1", () => s.close(() => done(true)));
+  });
 export const tractAt = async (url = appUrl()): Promise<boolean> => {
   try {
     const r = await fetch(`${url}/api/state?lean=1`, { signal: AbortSignal.timeout(800) });

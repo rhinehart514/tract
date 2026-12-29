@@ -45,6 +45,9 @@ const Try = z.strictObject({ find: z.string().trim().min(10).max(300).describe("
 const PutAway = z.strictObject({ why: Line(300) });
 const Nothing = z.strictObject({});
 
+// What somebody brought in can start one too.
+const BROUGHT = new Set(["item", "source"]);
+
 // ---- what was said, read back
 
 export interface Base {
@@ -106,7 +109,7 @@ export const readThinking = async (gtm: Gtm, product: string): Promise<Thinking>
       const i = Idea.safeParse(input);
       const from = ideas.get(seqAt(on, "idea"));
       const goal = goals.get(seqAt(on, "goal"));
-      if (i.success) ideas.set(k.seq, { ...base(k, "idea"), ...i.data, goal: goal?.at ?? from?.goal ?? null, from: from?.at ?? null, evidence: [], sums: null, tried: null, work: [] });
+      if (i.success) ideas.set(k.seq, { ...base(k, "idea"), ...i.data, goal: goal?.at ?? from?.goal ?? null, from: from?.at ?? (on && BROUGHT.has(partsOfAddress(on).kind) ? on : null), evidence: [], sums: null, tried: null, work: [] });
     } else if (act === "evidence") {
       const i = Evidence.safeParse(input);
       const idea = ideas.get(seqAt(on, "idea"));
@@ -211,7 +214,7 @@ export const IDEA_ACTS: Record<string, Act> = {
   idea: {
     label: "Add an idea",
     input: Idea,
-    where: "a goal, another idea it grew from, or a product",
+    where: "a goal, another idea it grew from, something brought in (an item or its source), or a product",
     needs: "nothing",
     then: "It's put beside the others, as a guess until something backs it.",
     undo: "Put it away.",
@@ -219,7 +222,7 @@ export const IDEA_ACTS: Record<string, Act> = {
     async check(i, d) {
       const t = await readThinking(d.gtm, d.space);
       const kind = partsOfAddress(d.on ?? "").kind;
-      if (kind && ![...t.goals, ...t.ideas].some((x) => x.at === d.on)) throw new GtmError("An idea goes on a goal, or on the idea it grew from.", 404, "not_found");
+      if (kind && !BROUGHT.has(kind) && ![...t.goals, ...t.ideas].some((x) => x.at === d.on)) throw new GtmError("An idea goes on a goal, or on what it grew from: another idea, or something brought in.", 404, "not_found");
       const had = t.ideas.find((x) => same(x.name, String(i.name)));
       if (had) throw new GtmError(`There's already an idea called “${had.name}”${had.away ? `, put away: ${had.away.why}` : ""}: ${had.at}. Add evidence to it, or give a different idea a different name.`, 409, "invalid");
     },

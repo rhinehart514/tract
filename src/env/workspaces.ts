@@ -50,6 +50,7 @@ export const SurfaceIn = z.strictObject({
   says: Line.optional(),
   w: z.number().int().min(2).max(12).optional(),
   h: z.number().int().min(2).max(24).optional(),
+  fold: z.boolean().optional().describe("Down to its one line (true) or open (false). Left out, it folds itself once nothing in it needs anyone"),
   at: z.array(At).max(100).optional(),
   look: QueryIn.optional(),
   text: z.string().max(100_000).optional(),
@@ -163,11 +164,14 @@ const surfaceThing = async (c: Ctx, w: Workspace, s: Surface): Promise<Draft> =>
     } catch (e) {
       more.push((e as Error).message);
     }
+  const goes = await import("./live.ts");
+  const page = goes.mayGoLive(s) ? goes.pageMark(s.html ?? "") : null;
+  const live = { prefill: (await import("./coveracts.ts")).prefill, name: page ? await goes.nameFor(c.gtm, c.product, surfaceAt(c.product, w.id, s.id), s.name) : "", hosts: goes.hostsHere(c.gtm) };
   return {
     at: surfaceAt(c.product, w.id, s.id), kind: "surface", name: s.name, says: s.says ?? SHOWS[s.shows], more,
     links: [{ as: "in", to: addressOf(c.product, "workspace", w.id), name: w.name }, ...(s.at ?? []).slice(0, 20).map((a) => ({ as: "shows", to: a, name: partsOfAddress(a).id || a }))],
-    data: { ...s },
-    can: await canOn(["direct", ...(s.shows === "model" ? ["simulate"] : []), "fork", "transform", "verify", "compare"]),
+    data: { ...s, ...(page ? { page } : {}) },
+    can: [...(page ? [live.prefill("go-live", { page }, { name: live.name, ...(live.hosts[0] ? { host: live.hosts[0] } : {}) }, live.hosts.length ? { host: live.hosts } : {})] : []), ...await canOn(["direct", ...(s.shows === "model" ? ["simulate"] : []), "fork", "transform", "verify", "compare"])],
   };
 };
 export const WORKSPACES: Kind = {
@@ -194,7 +198,7 @@ export const SURFACES: Kind = {
     return at && surfaceThing(c, at.w, at.s);
   },
 };
-const surfaceOf = async (gtm: Gtm, space: string, id: string): Promise<{ w: Workspace; s: Surface } | null> => {
+export const surfaceOf = async (gtm: Gtm, space: string, id: string): Promise<{ w: Workspace; s: Surface } | null> => {
   const cut = id.indexOf(".");
   const w = cut < 0 ? null : await readWorkspace(gtm, space, id.slice(0, cut));
   const s = w?.surfaces.find((x) => x.id === id.slice(cut + 1));
@@ -218,7 +222,7 @@ export const intoOf = (d: Doing, into: unknown): string => {
   return p.kind === "workspace" ? p.id : p.kind === "surface" ? p.id.slice(0, p.id.indexOf(".")) : MAIN;
 };
 const change = async (d: Doing, id: string, ops: Op[], copied?: Surface) => d.gtm.workspaces.change(d.space, id, ops, who(d), { first: id === MAIN ? await first(d.gtm, d.space) : null, ok: fits(d, copied) });
-const add = async (d: Doing, into: unknown, s: Omit<Surface, "id">, beside?: string, copied?: Surface): Promise<string> => {
+export const addSurface = async (d: Doing, into: unknown, s: Omit<Surface, "id">, beside?: string, copied?: Surface): Promise<string> => {
   const ws = intoOf(d, into);
   const w = await readWorkspace(d.gtm, d.space, ws);
   if (!w) throw new GtmError(`There's no workspace ${ws} here.`, 404, "not_found");
@@ -330,7 +334,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       const at = [...new Set([...(d.on ? [d.on] : []), ...x.with].map(plainAddress))];
       if (x.how) return handOff(d, { verb: "compare", words: x.how, on: at, into: intoOf(d, x.into) });
       if (at.length < 2) throw new GtmError("Comparing takes two. Add the others in `with`.", 400, "invalid");
-      return `Side by side: ${await add(d, x.into, { shows: "compare", name: x.name ?? "Side by side", at })}.`;
+      return `Side by side: ${await addSurface(d, x.into, { shows: "compare", name: x.name ?? "Side by side", at })}.`;
     },
   },
   fork: {
@@ -355,7 +359,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       }
       if (x.how) return handOff(d, { verb: "fork", words: x.how, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
       const here = await surfaceOn(d);
-      if (here) return `Forked: ${await add(d, x.into, { ...here.s, name: x.name ?? `${here.s.name}, another way`.slice(0, 80) }, here.s.id, here.s)}.`;
+      if (here) return `Forked: ${await addSurface(d, x.into, { ...here.s, name: x.name ?? `${here.s.name}, another way`.slice(0, 80) }, here.s.id, here.s)}.`;
       throw new GtmError("Say what should be different, in `how`, and an agent tries it.", 400, "invalid");
     },
   },
@@ -378,7 +382,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       if (x.how) return handOff(d, { verb: "simulate", words: x.how, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
       const m = await modelOfIdea(d);
       if (!m) throw new GtmError("There are no numbers behind this yet. Say what to find out, in `how`, and an agent builds them.", 400, "invalid");
-      return `Ready to play with: ${await add(d, x.into, { shows: "model", name: m.name, says: "Drag a number and see what follows.", at: d.on ? [d.on] : [], model: m.model })}.`;
+      return `Ready to play with: ${await addSurface(d, x.into, { shows: "model", name: m.name, says: "Drag a number and see what follows.", at: d.on ? [d.on] : [], model: m.model })}.`;
     },
   },
   transform: {
@@ -396,10 +400,10 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       if (!here && partsOfAddress(d.on ?? "").kind === "workspace") throw new GtmError("Say which thing in it, in `on`.", 400, "invalid");
       const things = here ? { ...(here.s.at ? { at: here.s.at } : {}), ...(here.s.look ? { look: here.s.look } : {}) } : d.on ? { at: [d.on] } : {};
       const name = here?.s.name ?? "From this";
-      if (here && x.to === "document" && here.s.shows === "compare") return `Here: ${await add(d, x.into, { shows: "document", name, text: tableText(here.s) }, here.s.id)}.`;
+      if (here && x.to === "document" && here.s.shows === "compare") return `Here: ${await addSurface(d, x.into, { shows: "document", name, text: tableText(here.s) }, here.s.id)}.`;
       if (!("at" in things) && !("look" in things)) throw new GtmError("Say what it should do, in `how`, and an agent builds it.", 400, "invalid");
-      if (x.to === "document") return `Here: ${await add(d, x.into, { shows: "document", name, text: (things.at ?? []).map((a) => `[[${a}]]`).join("\n\n") || `# ${name}`, ...things }, here?.s.id)}.`;
-      if (x.to === "canvas" || x.to === "list" || x.to === "compare" || (x.to === "proof" && things.at?.length)) return `Here: ${await add(d, x.into, { shows: x.to, name, ...things, ...(x.to === "proof" ? { at: things.at?.slice(0, 1) ?? [] } : {}) }, here?.s.id)}.`;
+      if (x.to === "document") return `Here: ${await addSurface(d, x.into, { shows: "document", name, text: (things.at ?? []).map((a) => `[[${a}]]`).join("\n\n") || `# ${name}`, ...things }, here?.s.id)}.`;
+      if (x.to === "canvas" || x.to === "list" || x.to === "compare" || (x.to === "proof" && things.at?.length)) return `Here: ${await addSurface(d, x.into, { shows: x.to, name, ...things, ...(x.to === "proof" ? { at: things.at?.slice(0, 1) ?? [] } : {}) }, here?.s.id)}.`;
       throw new GtmError("That one has to be built. Say what it should do, in `how`, and an agent does it.", 400, "invalid");
     },
   },
@@ -430,7 +434,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
         const at = await surfaceOf(d.gtm, p.space, p.id);
         if (!at) throw new GtmError("That surface isn't there.", 404, "not_found");
         const s = carried(at.s, p.space, d.space);
-        return `Ready here: ${await add(d, x.into, { ...s, name: x.name ?? s.name })}.`;
+        return `Ready here: ${await addSurface(d, x.into, { ...s, name: x.name ?? s.name })}.`;
       }
       if (p.kind === "flow") {
         const f = (await readFlows(d.gtm, p.space)).find((y) => y.id === p.id);
