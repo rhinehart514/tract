@@ -137,7 +137,14 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   const placed = async (s: z.infer<typeof Sayable>): Promise<z.infer<typeof Sayable>> => {
     if ((s.space as string | undefined) !== undefined) return s;
     const about = s.is === "think" ? s.about : s.is === "want" ? s.on : s.is === "unsay" ? s.of : s.is === "did" ? s.for : undefined;
-    return { ...s, space: (about ? partsOfAddress(about).space : "") || space?.[0] || ((await scope.bound()) ?? "") };
+    // What isn't an address is refused with the rest of what's wrong with it, alone.
+    let named = "";
+    try {
+      if (typeof about === "string") named = partsOfAddress(about).space;
+    } catch {
+      named = "";
+    }
+    return { ...s, space: named || space?.[0] || ((await scope.bound()) ?? "") };
   };
   server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(z.union([Sayable, Unread])).min(1).max(100) }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say: given }) => {
     const say = await Promise.all(given.map(placed));
@@ -156,7 +163,7 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
         else delete sent.for;
       }
       const got = await env.say([sent], who);
-      await noted(gtm, me, request, s, got);
+      if (got.some((r) => r.was !== "refused")) await noted(gtm, me, request, s, got);
       // The new flow this run just drew in its product is its own to fix. Read from the start of Tract's
       // line only: what follows quotes the drawing, which could name any flow.
       for (const r of got) {

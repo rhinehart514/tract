@@ -36,7 +36,8 @@ const someoneThing = (c: Ctx, p: Someone): Draft => {
 };
 const personThing = (c: Ctx, r: Relationship, themes: Set<string>, p: Someone | undefined): Draft => {
   // Their words come from what was kept, whole; the thread has what went to them and came back.
-  const told = [...(p?.sayings ?? []).map((s) => ({ on: s.day, row: saidRow(s) })), ...r.thread.filter((t) => !(p && t.side === "said")).map((t) => ({ on: t.on.slice(0, 10), row: `${shortDay(t.on.slice(0, 10))} · ${SIDE[t.side]}: ${t.what}${t.link ? ` (${t.link})` : ""}` }))].sort((a, b) => a.on.localeCompare(b.on));
+  const kept = new Set(p?.all.map((s) => s.at));
+  const told = [...(p?.sayings ?? []).map((s) => ({ on: s.day, row: saidRow(s) })), ...r.thread.filter((t) => !(t.side === "said" && kept.has(addressOf(c.product, "signal", `find-${t.ref.signal ?? ""}`)))).map((t) => ({ on: t.on.slice(0, 10), row: `${shortDay(t.on.slice(0, 10))} · ${SIDE[t.side]}: ${t.what}${t.link ? ` (${t.link})` : ""}` }))].sort((a, b) => a.on.localeCompare(b.on));
   const last = r.thread.at(-1);
   const waits = r.waiting?.on === "you";
   const theirs = r.asks.flatMap((a) => a.themes).find((t) => themes.has(t.toLowerCase()));

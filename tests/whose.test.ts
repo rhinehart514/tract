@@ -76,6 +76,13 @@ describe("a person kept any way", () => {
     expect(await say({ is: "saw", from: "HN", words: { text: long, url: HN(10), who: "pearl" } })).toMatchObject({ says: expect.stringContaining("still count once") as string });
   });
 
+  it("keeps what they asked in ways that aren't a find", async () => {
+    await gtm.signal.addSignal({ product: P, kind: "calendar", title: "Call", evidence: "Asked about price on a call", sourceName: "Calendar", sourceUrl: "https://news.ycombinator.com/item?id=15", entity: { name: "pearl" } });
+    const told = (await people()).find((t) => t.name === "pearl")?.more?.join("\n") ?? "";
+    expect(told.split("Asked about price on a call").length).toBe(2);
+    expect(told.split("Words 12").length).toBe(2);
+  });
+
   it("is told in full where things stand, once", async () => {
     const all = await tool("look", { at: P, kind: "stands" });
     expect(all.split("Runs their own servers").length).toBe(2);
@@ -107,14 +114,19 @@ describe("a person kept any way", () => {
       { is: "saw", id: "a1", from: "HN", words: { text: "One", url: HN(30), who: "ann" } },
       { is: "saw", id: "a2", from: "HN", words: { text: "Two", url: HN(31) }, about: "a buyer" },
       { is: "saw", id: "a3", from: "HN", words: { text: "Three", url: HN(32), about: "by bob, 2026" } },
+      { is: "think", id: "a5", says: "x", about: 42 },
+      { is: "want", id: "a6", act: ["work"], on: { a: 1 }, space: { b: 2 } },
+      { is: "think", id: "a7", says: "x", about: "%E0%A4%A" },
+      { is: "did", id: "a8", says: "Kept beside them", day: "2026-12-01" },
       { is: "answer", id: "a4", to: `${P}/said/1`, yes: true, digest: "x", signed: "x" },
     ] });
     const lines = said.split("\n");
-    expect(lines.length).toBe(4);
+    expect(lines.length).toBe(8);
     expect(lines[0]).toMatch(/^Kept/);
     expect(lines[1]).toMatch(/^Refused \(invalid\)/);
     expect(lines[2]).toMatch(/isn't an address.*`who`/);
-    expect(lines[3]).toMatch(/^Refused/);
+    for (const i of [3, 4, 5, 7]) expect(lines[i], lines[i]).toMatch(/^Refused/);
+    expect(lines[6]).toMatch(/^Kept/);
   });
 
   it("says where it is when an id is used again for other words", async () => {
