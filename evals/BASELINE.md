@@ -59,6 +59,23 @@ judged whether each person really had the problem.
 Why, from the agents' own logs: Cofork had several ways to save a person and each put them somewhere else; the way
 used most had no place for who said it; and one mistake in a batch lost everything sent with it.
 
+## The three environments, after the first fix: Cofork still lost
+
+The same day, everybody whose words were kept became one record, and Cofork alone was run again on the same ten
+businesses. Notes and shared files stand as they were. A comment already judged kept its verdict.
+
+| | Plain notes | Shared files | Cofork before | Cofork after |
+|---|---|---|---|---|
+| Verified buyers, of 300 | 218 | 223 | 140 | 182 |
+| Results kept right, of 50 | 50 | 50 | 41 | 37 |
+| Things left waiting on the founder | 17 | 13 | 63 | 75 |
+| Cost | $1.29 | $1.50 | $2.25 | $1.90 |
+| Verified work per dollar, against plain notes | 1.00x | 0.88x | 0.39x | 0.56x |
+
+Four of the ten businesses did worse than before. Payments were handed over as totals, with no ids, in most of them.
+After payments could be kept as they were read, two of the businesses were run once more: both handed over every
+payment and the refund.
+
 ## Limits
 
 - The three environments: one cheap model, one run a business. "Buyers" are people who described the problem in
@@ -66,6 +83,8 @@ used most had no place for who said it; and one mistake in a batch lost everythi
   didn't test months of history.
 - Two agents saving to the shared files in the same moment could overwrite each other in these runs, so shared
   files may have done a little better than shown. Fixed for the next run.
+- After the fix, only Cofork was run again, once a business, so part of any change is chance. The fix was made after
+  reading these same ten businesses' logs, so it may help less on others.
 - The side by side: one model, one made-up business, three runs a side and one after the change. Too few to tell small differences from chance.
 - The business was small enough to fit in one file, which suits notes.
 - The side by side measured remembering. It did not measure finding buyers, coordinating, recovering or earning.
