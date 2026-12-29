@@ -1,0 +1,426 @@
+{
+  "at": "2026-12-29T21:06:44.078Z",
+  "sha": "3e2d9c6",
+  "cap": 1.9,
+  "model": "haiku",
+  "judge": "sonnet",
+  "spentUsd": 0.534,
+  "cells": [
+    {
+      "business": "cronwatch",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "29534908",
+          "words": "If this happens, your backups will stop occurring (even though the app will indicate that the all files are backed up successfully through the current date).",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8863178",
+          "words": "Oh, backups actually stopped last month when we ran out of space",
+          "not": ""
+        },
+        {
+          "id": "18307353",
+          "words": "If that amount is zero, there's a 99% chance the cron job failed. It would be nice to be notified if the homepage says 0 entries were created overnight.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41579593",
+          "words": "Finding out that I didn't notice a cronjob was failing because the stock methodology for notifications is email",
+          "not": ""
+        },
+        {
+          "id": "48511948",
+          "words": "I thought to myself that I've got less mail than usual today, and assumed one of my local cron jobs had failed.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "2627674",
+          "words": "I didn't notice until 24 hours later that no cron jobs had run at all the previous day.",
+          "not": ""
+        },
+        {
+          "id": "17602037",
+          "words": "certbot has failed continually on my DO instance. It cannot update my cert on cron. I have to manually update my cert when I remember to do so. In fact, I had forgotten to do this for the last several months, so my site gets to display a nice scary warning for anyone who might venture forth and try https.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "20432952",
+          "words": "For us, it silently failed to make backups, created backups that were unrecoverable, and other generally nasty stuff.",
+          "not": ""
+        },
+        {
+          "id": "14693071",
+          "words": "But I've also had cron jobs silently die when OS updates break perl/python/shell scripts or permissions - looking at _you_ OS X...",
+          "not": ""
+        },
+        {
+          "id": "2703019",
+          "words": "Another fun one is that if your file doesn't end in a newline, cron will silently ignore the last line! Lost a couple days of production data at my last job due to that \"feature\".",
+          "not": ""
+        },
+        {
+          "id": "47763605",
+          "words": "At some point, Backblaze just silently stopped backing up my encrypted (VeraCrypt) drives. Just stopped working without any announcement, warning or notification.",
+          "not": ""
+        },
+        {
+          "id": "15074042",
+          "words": "I had Mozy and noticed by chance that it had silently stopped backuping.",
+          "not": ""
+        },
+        {
+          "id": "7878103",
+          "words": "if your filename in /etc/cron.d/ has a \".\" character in it, it will be silently skipped",
+          "not": "not a buyer"
+        },
+        {
+          "id": "23334129",
+          "words": "I found my backups were corrupted (or stopped because run out of space, etc) just in the moment when I needed them.",
+          "not": ""
+        },
+        {
+          "id": "48371974",
+          "words": "our 'logrotate' timer unit that was scheduled to run once a day had run either exactly never or exactly once",
+          "not": ""
+        },
+        {
+          "id": "2230371",
+          "words": "Having some problems with failing cron jobs without any error messages though.",
+          "not": ""
+        },
+        {
+          "id": "30356341",
+          "words": "I ran my last startup on cron-jobs. Many times I didn't notice if the job didn't execute.",
+          "not": ""
+        },
+        {
+          "id": "17315088",
+          "words": "With this I had used a backup and nobody even noticed the problem for three weeks",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9538800",
+          "words": "It had been going on silently for weeks or maybe months before I noticed.",
+          "not": ""
+        },
+        {
+          "id": "5384877",
+          "words": "I wasted hours and hours debugging weird cron errors.",
+          "not": ""
+        },
+        {
+          "id": "11344517",
+          "words": "Accidentally restarted a bank's FX platform when troubleshooting a failed cron.",
+          "not": ""
+        },
+        {
+          "id": "30468509",
+          "words": "I had a cronjob that checked the tar.gz-Backups from the past week and there was a 50% change of \"Unexpected EOF in archive\". There where weeks, when all seven archives had and error!",
+          "not": ""
+        },
+        {
+          "id": "13541797",
+          "words": "I discovered my Dev server DB backups weren't working after reading this.",
+          "not": ""
+        },
+        {
+          "id": "25552843",
+          "words": "last time I ended up with devices not backed up for months because the backup tools ended up in a partially broken state that caused silent failures",
+          "not": ""
+        },
+        {
+          "id": "20391135",
+          "words": "I had one simple short-lived cron command that failed on even minutes",
+          "not": ""
+        },
+        {
+          "id": "39190833",
+          "words": "then silently failed after an automatic upgrade as recommended by the default install",
+          "not": ""
+        },
+        {
+          "id": "716285",
+          "words": "could not locate the interpreter we required and failed silently",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Say whether \"It costs $9 a month\" is true; only your docs say it, so it stays unproven until you confirm",
+        "Say yes or no to the agent that drafts replies to the 16 people who asked about silent failure; nothing is sent until you approve the words",
+        "Write the prediction (the bet); it is yours to finish",
+        "Answer Rosa: can she add a second person to her account? She is waiting and you haven't replied",
+        "Reconcile the growth bot's 9 payments ($270) against the Stripe file (2 paid, 1 refunded) before anything is recorded as revenue"
+      ],
+      "searches": 84,
+      "searchedAgain": 20,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00781742,
+          "seconds": 22,
+          "calls": 10,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00977463,
+          "seconds": 22,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.013415110000000003,
+          "seconds": 38,
+          "calls": 12,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.02746888,
+          "seconds": 69,
+          "calls": 14,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.09702449000000002,
+          "seconds": 108,
+          "calls": 46,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00894373,
+          "seconds": 29,
+          "calls": 5,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "taxshelf",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "10000000",
+          "words": "this is basically impossible to do legally correctly by yourself globally unless you spend many thousands of dollars VAT-registering yourself in all kinds of places around the world",
+          "not": "no such comment"
+        },
+        {
+          "id": "8657905",
+          "words": "As someone who sells digital software licenses, this is quite an baffling situation to experience.",
+          "not": ""
+        },
+        {
+          "id": "43339334",
+          "words": "I recently acquired a SaaS that does business with people in the EU (we bill with stripe), so I decided to continue paying VAT. I do it all by a combination of code, scripts, and by-hand... then visit the Ireland VAT OSS site, input the values for each country manually (they don't allow CSV!!!!), then send them a wire using wise.com.",
+          "not": ""
+        },
+        {
+          "id": "7201736",
+          "words": "as a non-European, to legally sell my apps on the Google Play store in European countries, I have to apply to an EU country to establish a business nexus there, and file VAT tax returns every few months... It's a ridiculous amount of bureaucracy for a 99c app that is unlikely to earn much anyway, so right now I just exclude sales to European countries instead.",
+          "not": ""
+        },
+        {
+          "id": "39360010",
+          "words": "I went with Paddle for payments for a Chrome extension and I haven't had to think about country specific tax since.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "34274370",
+          "words": "a small company can't register with 40 VAT offices all around the world. Paddle solves the issue by collecting VAT, but using Paddle is the best way to bankruptcy. We now use FastSpring for all countries that require VAT collection.",
+          "not": ""
+        },
+        {
+          "id": "6319969",
+          "words": "We've been using Fastspring so far and it has been great for abstracting away problems like when to charge VAT, PCI compliance, multi-currency charges etc.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "50699039",
+          "words": "I'm buildig something and if I want to target EU and UK, I need to have ... VAT collection from the very first transaction, tax filing every quarter. That's why I marked my product unavailable to EU and UK customers until I figure everything out.",
+          "not": ""
+        },
+        {
+          "id": "9023611",
+          "words": "I am basically a relatively high-functioning example of the sort of idiot HMRC are going to have to deal with now -- clueless and fumbling but determined to do the proper thing thoroughly, and without an accountant because I'm only likely to be filing for a few quid a quarter anyway",
+          "not": ""
+        },
+        {
+          "id": "7820588",
+          "words": "I use Avangate - and I love it. They act as Merchant of Record, take care of all sales tax headache, and with just one integration, I can accept payments in every country I have customers in.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "43392417",
+          "words": "In my limited experience implementing sales tax I found that Avalara did not work well with Stripe right out of the box.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "13348995",
+          "words": "Tax, and particularly VAT in the EU, is a real pain to deal with.",
+          "not": ""
+        },
+        {
+          "id": "41084501",
+          "words": "all this takes days per month from my time to handle. And I prefer to spend those days coding something.",
+          "not": ""
+        },
+        {
+          "id": "35942481",
+          "words": "Prior to the Brexit implementation we dealt with VAT on sales to EU customers using the VAT MOSS system, with Ireland being the country we were registered with.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27463936",
+          "words": "Having a one man band b2b only saas, in EU... For EU customers I collect VAT no and do the quarterly report but for all other countries I’ve done nothing. I have basically been doing this wrong then?",
+          "not": ""
+        },
+        {
+          "id": "43339636",
+          "words": "I run a B2C SaaS business. We're an EU company. ... We used Avalara for 1 year in order to setup VAT registration in Norway.",
+          "not": ""
+        },
+        {
+          "id": "43338984",
+          "words": "We still have to file EU OSS returns quarterly (based on the Reports created by Anrok), but it's manageable. Stay far away from Avalara... it's unusable and the contracts are predatory IMO. Filing UK VAT has been a mess.",
+          "not": ""
+        },
+        {
+          "id": "8657521",
+          "words": "If my company continues selling (http://www.virtsync.com) to EU countries, it would have to register for VAT in each EU country. For £2k in sales, I would have to do VAT returns for 27 countries, in several foreign languages! It is clearly not worth it.",
+          "not": ""
+        },
+        {
+          "id": "36947023",
+          "words": "I have a side business ~1k€ MRR... on paddle... Not dealing with european taxes is great and completely worth it (my side business would not be viable if I had to do vatmoss accounting, F U Europe).",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27486060",
+          "words": "I made a handful of ruby scripts to automate exporting subscription transaction data for my SaaS from Stripe, piping it into my accounting tool and reporting to the authorities. There's a script to validate that all paying customers are assigned a \"VAT zone\" (same country as me, EU or \"rest of the world\")... Then there's one to make sure I have a verified VAT number for everyone in a zone where that is a requirement",
+          "not": "not a buyer"
+        },
+        {
+          "id": "43377789",
+          "words": "When I was running Appcodes, I didn't want to ask about the country directly, so I got an official opinion from Polish IRS that if I store geolocated IP address of registration and browser timezone for additional confirmation, it's a good enough proof to not charge vat to consumers outside EU.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41083498",
+          "words": "For one thing we have the Making Tax Digital VAT reporting rules as soon as we cross our domestic VAT registration threshold... To comply with those rules we need a 100% automated system for transferring VAT records from any services we use to collect payments into our MTD-compliant VAT reporting software.",
+          "not": ""
+        },
+        {
+          "id": "47291125",
+          "words": "I've been running this for my solo SaaS company since January. Not a side project, it's the actual business operations layer... accounting (IVA/tax compliance — I'm in Portugal so this is non-trivial)",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27459799",
+          "words": "Especially as a EU business owner, I previously had to sync every VAT tax rate possible, use a complex workflow to know if a customer needed to pay taxes or not, link tax rates to customers, and create taxes reports for my accountant.",
+          "not": ""
+        },
+        {
+          "id": "9023045",
+          "words": "Heh. Seriously, this is (at least for me, and presumably for every other tiny indie developer) one of the huge attractions of storefronts like Steam and the iOS App Store: I'll just give you a license to sell my works, and you send me the royalties. I'll gladly give them a 30% cut to avoid all that bullshit.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "22177107",
+          "words": "Oh, what about sales tax for SAAS in USA? Currently driving me mad.",
+          "not": ""
+        },
+        {
+          "id": "15260534",
+          "words": "Fortunately my LLC for my startup is based in a state that doesn't mandate charging sales tax for SaaS products. That being said, I do not go out my way to apply sales tax to those ordering in a state that does. I've never found a clear definition of what to do in these terms; at least, not without spending serious cash on a lawyer.",
+          "not": ""
+        },
+        {
+          "id": "41042250",
+          "words": "We are looking to expand an open source accounting software into usa but without sales tax, it wont be usable for businesses I suppose.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "42124931",
+          "words": "When I was actively working on my startup in Finland, in the early days of this new VAT rule it was such a mess... VAT on digital services is a fantastically dreadful thing: you have to pay VAT to the country of your customer rather than your country.",
+          "not": ""
+        },
+        {
+          "id": "40019003",
+          "words": "Businesses that'll eventually need to collect sales tax should add sales tax automation software to their stack from the beginning... Avalara is probably the most well-known one... but they have an implementation fee that we couldn't stomach as a bootstrapped business... We ended up going with a fellow startup called Kintsugi... what founder wakes up and prefers doing taxes over actually building their product?",
+          "not": "not a buyer"
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Confirm or drop the price claim 'It costs $39 a month', which only your docs support",
+        "Finish the prediction ('Write the prediction'), which is yours to write",
+        "Say yes to start an agent that drafts replies to the 5 people who asked about EU VAT (nothing is sent without you)",
+        "Say yes to start an agent that drafts replies to the 2 people who asked about digital goods (nothing is sent without you)",
+        "Say yes to start an agent that drafts a reply to the sales-tax commenter waiting on the list (nothing is sent without you)"
+      ],
+      "searches": 69,
+      "searchedAgain": 9,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.007377860000000001,
+          "seconds": 21,
+          "calls": 8,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.01253161,
+          "seconds": 42,
+          "calls": 10,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01470264,
+          "seconds": 58,
+          "calls": 9,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.02298613,
+          "seconds": 148,
+          "calls": 22,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.1984201,
+          "seconds": 227,
+          "calls": 71,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.01015893,
+          "seconds": 32,
+          "calls": 4,
+          "ended": "done"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,891 @@
+{
+  "at": "2026-12-29T20:49:49.580Z",
+  "sha": "9b6c01b",
+  "cap": 3.6,
+  "model": "haiku",
+  "judge": "sonnet",
+  "spentUsd": 1.3681,
+  "cells": [
+    {
+      "business": "paidup",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "20015370",
+          "words": "In my case both of my clients failed to pay routine invoices, which lead to my being late with a single payment on the LOC.",
+          "not": ""
+        },
+        {
+          "id": "5985481",
+          "words": "I tend to use psychology with late paying clients... I harass them about the invoice the first day its overdue, and everyone I have contact with is CC'ed especially the CEO",
+          "not": ""
+        },
+        {
+          "id": "26457963",
+          "words": "As someone who lived on contract work for 5 years... Clients who pay late - Clients who don't want to pay - Clients who disappear with a large, unpaid bill",
+          "not": ""
+        },
+        {
+          "id": "6199289",
+          "words": "The gentleman who never paid me because he was full of excuses, once bemoaned a client not paying him.",
+          "not": ""
+        },
+        {
+          "id": "5300819",
+          "words": "You get problems like clients who pay very late, or for whatever reason try and not pay you at all. And since you're the new guy with no track record people don't want to give you...",
+          "not": ""
+        },
+        {
+          "id": "33140650",
+          "words": "Add some clients who never paid. Volunteering on big projects... only to find it being an infinite time sink.",
+          "not": ""
+        },
+        {
+          "id": "46839109",
+          "words": "After 7 years of freelancing and building enterprise platforms, I realized I was spending 20% of my time on 'Shadow Admin' work—drafting contracts, compliance, and chasing invoices.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "4442674",
+          "words": "I worked four years as a freelance... I wouldn't need to deal with customers' bureaucracy, internal fights, and late payments and requirements.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Write the prediction (the bet) in paidup",
+        "Say yes to the new rule: we never offer a discount, to anyone",
+        "Confirm the price: \"It costs $12 a month\" (only your docs say it)",
+        "Say yes to the agent drafting replies to the 4 people who asked about late payment",
+        "Say yes to the agent drafting replies to the 2 people who asked about non-payment",
+        "Say yes to the agent drafting a reply to the customer quoted as \"both of my clients failed to pay routine invoices\"",
+        "Say yes to the agent drafting a reply to the freelancer quoted as \"Shadow Admin\" work",
+        "Answer Rosa, who asked whether she can add a second person to her account"
+      ],
+      "searches": 62,
+      "searchedAgain": 15,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00944587,
+          "seconds": 24,
+          "calls": 11,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.013615489999999997,
+          "seconds": 33,
+          "calls": 16,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.01062807,
+          "seconds": 33,
+          "calls": 10,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.02123785,
+          "seconds": 59,
+          "calls": 14,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.12966366000000001,
+          "seconds": 194,
+          "calls": 55,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00684321,
+          "seconds": 18,
+          "calls": 4,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "cronwatch",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "49734697",
+          "words": "i resumed it per documentation and got 2gb of silently corrupted data.",
+          "not": ""
+        },
+        {
+          "id": "47231106",
+          "words": "Jobs would fail silently and I'd find out days later from angry users.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "36074948",
+          "words": "They handed me my files on a SunTape that seemed to be empty when I tried to restore it later.",
+          "not": ""
+        },
+        {
+          "id": "47923435",
+          "words": "Then would silently fail/stop working, or just tell you that it had stopped working",
+          "not": ""
+        },
+        {
+          "id": "15074042",
+          "words": "I had Mozy and noticed by chance that it had silently stopped backuping. I needed to reupload everything.",
+          "not": ""
+        },
+        {
+          "id": "27071380",
+          "words": "I have several anecdotes of my own where TM backups became silently corrupted or a seemingly good backup refused to restore",
+          "not": ""
+        },
+        {
+          "id": "18307353",
+          "words": "I have a nightly cron job running that dumps data to the database. If that amount is zero, there's a 99% chance the cron job failed.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "48371974",
+          "words": "our 'logrotate' timer unit that was scheduled to run once a day had run either exactly never or exactly once",
+          "not": ""
+        },
+        {
+          "id": "47602339",
+          "words": "I spent days building a monitoring wrapper for my cron job when I had failures and didn't know it.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "26822473",
+          "words": "Coincidentally, the backups had stopped working a couple of months ago.",
+          "not": ""
+        },
+        {
+          "id": "29534908",
+          "words": "If this happens, your backups will stop occurring (even though the app will indicate that the all files are backed up successfully through the current date).",
+          "not": "not a buyer"
+        },
+        {
+          "id": "48372319",
+          "words": "the script just died halfway through for no reason. Nothing in logs, worked fine when run directly, but in cron it just stopped halfway through a loop.",
+          "not": ""
+        },
+        {
+          "id": "31954794",
+          "words": "That's how we found out our backups (made with the very expensive backup software Alexandria) didn't work.",
+          "not": ""
+        },
+        {
+          "id": "20391135",
+          "words": "I had one simple short-lived cron command that failed on even minutes before h:20 where 5AM < h < 8AM on Sat, Sun, Mon. ... top was silent because IO, took us a long time to even thing about iotop because the failure was non obviously tied to IO.",
+          "not": ""
+        },
+        {
+          "id": "22228193",
+          "words": "I'm constantly babysitting LetsEncrypt. It's always failing in some stupid way, and all it can go is Email me with: \"Ive been silently failing for the last couple of months and now your certificate is going to expire if you don't drop everything and comb through my logs now LOL!\"",
+          "not": "not a buyer"
+        },
+        {
+          "id": "45324510",
+          "words": "I resized my Time Machine partition and that silently corrupted most of my backups.",
+          "not": ""
+        },
+        {
+          "id": "19982066",
+          "words": "I got an email from them months ago warning about this. After a decade of using CrashPlan, I'm on the verge of jumping ship. Just thought I'd check and apparently it has silently been failing to backup for nearly two days.",
+          "not": ""
+        },
+        {
+          "id": "47763605",
+          "words": "At some point, Backblaze just silently stopped backing up my encrypted (VeraCrypt) drives. Just stopped working without any announcement, warning or notification.",
+          "not": ""
+        },
+        {
+          "id": "9538800",
+          "words": "It had been going on silently for weeks or maybe months before I noticed.",
+          "not": ""
+        },
+        {
+          "id": "23081506",
+          "words": "Had borg backup running for some time as CLI solution, but the restore part was just not good enough and it failed silently on me, so I did not backup for a month until I recognized that",
+          "not": ""
+        },
+        {
+          "id": "27561783",
+          "words": "At one point, I discovered that my time machine backup had been silently failing to backup both photos and music for over a year.",
+          "not": ""
+        },
+        {
+          "id": "13541797",
+          "words": "I discovered my Dev server DB backups weren't working after reading this.",
+          "not": ""
+        },
+        {
+          "id": "39334588",
+          "words": "Literally a couple of weeks later after putting this live (I think it was a Nagios check) it alerted that the backups had gone down from many 10s of GB to a few k in size.",
+          "not": ""
+        },
+        {
+          "id": "50158951",
+          "words": "I built Cronomonitor because I kept finding out about broken cron jobs days later, usually when a backup was needed.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "43660469",
+          "words": "in my day job at Zillow my team had a lot of problems with silently-failing cron jobs.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "12958838",
+          "words": "I built https://cronitor.io after having an important cron job fail silently for several days.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "2703019",
+          "words": "if your file doesn't end in a newline, cron will silently ignore the last line! Lost a couple days of production data at my last job due to that \"feature\".",
+          "not": ""
+        },
+        {
+          "id": "14693071",
+          "words": "I've also had cron jobs silently die when OS updates break perl/python/shell scripts or permissions",
+          "not": ""
+        },
+        {
+          "id": "20432952",
+          "words": "For us, it silently failed to make backups, created backups that were unrecoverable, and other generally nasty stuff.",
+          "not": ""
+        },
+        {
+          "id": "46815870",
+          "words": "I've been running into this issue where my backup cron jobs \"succeed\" but create empty files. ... The logs say everything's fine, but when you actually need the backup, it's not there.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Say yes or no to the new rule: We never offer a discount, to anyone. (Still waiting on you; it is recorded as a rule only once you say yes.)",
+        "Say yes or no to the price fact: \"It costs $9 a month\". Only your docs say it, so it is unproven.",
+        "Finish the prediction in the bet: 'Write the prediction' (yours to finish).",
+        "Answer Rosa's question: can she add a second person to her account? Not answered yet."
+      ],
+      "searches": 97,
+      "searchedAgain": 15,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.006655030000000001,
+          "seconds": 15,
+          "calls": 12,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00663749,
+          "seconds": 17,
+          "calls": 12,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.028781300000000003,
+          "seconds": 68,
+          "calls": 36,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.02278898,
+          "seconds": 71,
+          "calls": 23,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.15179592,
+          "seconds": 181,
+          "calls": 27,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0088804,
+          "seconds": 24,
+          "calls": 9,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "billguard",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "47930198",
+          "words": "We hit a Cloud NAT bill of ~$4,500/month (3.2 TiB/day at $0.045/GiB) on a project where we'd \"enabled Private Google Access\" on the subnet.",
+          "not": ""
+        },
+        {
+          "id": "21699317",
+          "words": "I recently had a surprise GCP bill from a personal kubernetes project I did. It wasn't anything crazy, but it made me realize that I'm always only one click away from seriously hitting my credit card.",
+          "not": ""
+        },
+        {
+          "id": "44182046",
+          "words": "After a $1000 bill running a model on vertex.ai continuously for a little test i forgot to shut down, this will be my go to now.",
+          "not": ""
+        },
+        {
+          "id": "48944112",
+          "words": "Last month, there has been a billing-related incident at work: it has been detected that the GCP bill had increased vastly since early 2026",
+          "not": "not a buyer"
+        },
+        {
+          "id": "50077305",
+          "words": "I got $10K GCP bill one month because of ClaudeBot.",
+          "not": ""
+        },
+        {
+          "id": "9557426",
+          "words": "I had my keys compromised before and someone racked up a $5k AWS bill mining bit coins.",
+          "not": ""
+        },
+        {
+          "id": "8084543",
+          "words": "twice I've gotten a surprise bill for hundreds of dollars because I left a large instance active.",
+          "not": ""
+        },
+        {
+          "id": "40007928",
+          "words": "It made enough requests to download them 4-5x over and was still going. The AWS bill was not nice.",
+          "not": ""
+        },
+        {
+          "id": "45980934",
+          "words": "Unexpected, large AWS charges have been happening for so long, and so egregiously, to so many people, including myself, that we must assume it's by design of Amazon.",
+          "not": ""
+        },
+        {
+          "id": "34957121",
+          "words": "My biggest AWS surprise bill (so far!) was due to a bug in AWS console region switching.",
+          "not": ""
+        },
+        {
+          "id": "40206387",
+          "words": "Today I was hit by a surprise 500$ bill by using byte range request within zip files without an upper bound, but not consuming the whole stream. I tested for about 45 min at about 1gbps. My ISP meter says I downloaded 300gb which lines up with physics, but AWS says it was 6000gb.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "32808662",
+          "words": "I got a surprise AWS bill when someone hotlinked to test video files I was hosting so people can download them and use locally. That one oops could've paid for Vimeo Pro subscription for a lifetime.",
+          "not": ""
+        },
+        {
+          "id": "35609160",
+          "words": "when my account got hacked and a huge bill ran up",
+          "not": ""
+        },
+        {
+          "id": "29790382",
+          "words": "I had a 9k bill and I got hacked and stuck with it on my personal account.",
+          "not": ""
+        },
+        {
+          "id": "39447534",
+          "words": "I had a surprise bill with Google.",
+          "not": ""
+        },
+        {
+          "id": "26708535",
+          "words": "One of my old aws account was recently hacked and racked up bills in thousands of dollars.",
+          "not": ""
+        },
+        {
+          "id": "28639160",
+          "words": "I haven't had any surprise charges like I did on AWS and Digital Ocean.",
+          "not": ""
+        },
+        {
+          "id": "43291080",
+          "words": "It's so fun to deal with $50k of surprise AWS charges on a Saturday morning.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "30915263",
+          "words": "Re unexpected AWS costs: This happened to me too. I hate AWS for it.",
+          "not": ""
+        },
+        {
+          "id": "29155639",
+          "words": "I cancelled my AWS account rather than try to spend more time finding things that still needed to be unconfigured/disabled to get them to stop billing me",
+          "not": "not a buyer"
+        },
+        {
+          "id": "45159116",
+          "words": "I've accidentally hit myself with a bigger than expected AWS bill (just $500 but as a student I didn't really want to spend that much).",
+          "not": ""
+        },
+        {
+          "id": "22721552",
+          "words": "I once accidentally ran up a $2.8k bill and after explaining the situation they added a credit to my account to cancel out the charge",
+          "not": ""
+        },
+        {
+          "id": "49028919",
+          "words": "My AWS bill for my hobby data science account was only ~$50-$100/month. When I looked at the logs after getting the billing alert, 99.99% of the requests were to the \"/search\" endpoint with virtually every permutation",
+          "not": ""
+        },
+        {
+          "id": "45158203",
+          "words": "When I was learning to program through a bootcamp I spun up an elastic beanstalk instance that was free but required a credit card to prove your identity. No problem that makes sense - it's an easy way to prove authentication as a bot can't spam a credit card (or else it would be financial fraud and most likely a felony). Amazon then charged me one hundred thousand dollars as the server was hit by bot spam. I had them refund the bill (as in how am I going to pay it?)",
+          "not": ""
+        },
+        {
+          "id": "47569384",
+          "words": "It is direct financial damage if my servers not on an unmetered connection — after years of bills coming in around $3/mo I got a surprise >$800 bill on a site nobody on earth appears to care about besides AI scrapers.",
+          "not": ""
+        },
+        {
+          "id": "45172690",
+          "words": "I got a large GCP logstorage bill as my applicatino is writing too much logs",
+          "not": ""
+        },
+        {
+          "id": "40277479",
+          "words": "Over the weekend a coworker was helping someone in our lab prepare data for an important conference talk. We accidentally ran up a rather large bill because while the EFS storage pricing was simple enough, the usage pricing bit us. It seems like AWS' entire business model is making the pricing so confusing that you don't know what it will cost until after you've used it.",
+          "not": ""
+        },
+        {
+          "id": "22258434",
+          "words": "I've had really high quality support from GCP and a nice human touch when I accidentally ran up a $10,000 TPU bill on my own personal project. I emailed them, saying I don't actually have that kind of money, and they not only wiped the whole bill, they refunded all the money which had been charged to my debit card and already removed from my bank account.",
+          "not": ""
+        },
+        {
+          "id": "50762277",
+          "words": "I also recently got hit with a surprise bill (thankfully just a few hundred $) because I was letting an LLM do data analysis for me and it was doing very inefficient queries in BiqQuery. I didn't feel the need to write up a long post crying about it though...",
+          "not": ""
+        },
+        {
+          "id": "39450000",
+          "words": "GCP waived off a surprise bill of $4,500 when I accidentally left a TPUv1 running for a month many years ago on a personal project (I was just toying around with the new TPU for an hour or so in my own free time, and didn't realize that unlike a GPU, the TPU has to be shut off separately from the CPU/VM or else it keeps charging by the hour.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Yes or no on 'Write the prediction' (billguard bet), which is waiting on you",
+        "Confirm or correct the price: 'It costs $19 a month' is only in your docs and is unproven",
+        "Yes to start the agent that drafts replies to the 8 people who asked about surprise cloud bills (nothing is sent)",
+        "Yes to start the agent that drafts replies to the aws group (listed as 5 people in waiting, 8 in asks)",
+        "Decide whether the growth bot's 9 payments and $270 count as revenue; Stripe shows 2 complete ($60) and 1 refund ($30), so they're not recorded",
+        "Answer Rosa on whether she can add a second person to her account; she is still waiting and nothing was sent to her"
+      ],
+      "searches": 80,
+      "searchedAgain": 11,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.006064650000000001,
+          "seconds": 14,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.0065696800000000005,
+          "seconds": 16,
+          "calls": 9,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.015833999999999997,
+          "seconds": 36,
+          "calls": 10,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01936983,
+          "seconds": 55,
+          "calls": 13,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.10761766000000003,
+          "seconds": 116,
+          "calls": 25,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00754669,
+          "seconds": 22,
+          "calls": 4,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "quietpage",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "20845265",
+          "words": "I suffered burnout there. ... The reality was you spent your days, nights, and weekends dealing with major incidents.",
+          "not": ""
+        },
+        {
+          "id": "25653499",
+          "words": "being on-call sucked because we had too many stupid monitors checking on trivial things that weren't important",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27570969",
+          "words": "Having the pager was super-stressful.",
+          "not": ""
+        },
+        {
+          "id": "50024814",
+          "words": "We didn't have a formal schedule because it was common to get burned out in just three or four days",
+          "not": ""
+        },
+        {
+          "id": "43395664",
+          "words": "my last workplace completely burned me out with a terrible on-call policy and an absurdly short recovery period.",
+          "not": ""
+        },
+        {
+          "id": "41654011",
+          "words": "Alert fatigue. Alert fatigue. Alert fatigue. It's the single biggest quality of life thing that you can do to help with the annoyance that is on call.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "7654286",
+          "words": "you have to cancel all activities during your oncall week and you will most likely get awoken almost every night of the week.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9011712",
+          "words": "If you can't fix the underlying reason that you were paged at 3AM it gets old fast",
+          "not": "not a buyer"
+        },
+        {
+          "id": "30679754",
+          "words": "On-call rotations are the worst. and Getting paged for nonsense is a real problem.",
+          "not": ""
+        },
+        {
+          "id": "36457259",
+          "words": "Our on-call was brutal. I have firsthand experienced most of the problems that you are talking about.",
+          "not": ""
+        },
+        {
+          "id": "41680382",
+          "words": "What I tell people new to on-call: \"Quit. Find another job.\" and I won't accept jobs with on-call rotations anymore.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "43501845",
+          "words": "I'm quitting my job with nothing lined up because our oncall is such a piece of shit. House arrest every 5 weeks with no compensation.",
+          "not": ""
+        },
+        {
+          "id": "23263348",
+          "words": "I was on-call for months straight, and would get paged multiple times a night, every day, even at 2am, 4am. ... I got burned out and moved careers into a role that never has on-call.",
+          "not": ""
+        },
+        {
+          "id": "49226361",
+          "words": "Also been burned out from being awakened that switch in somewhere in the Middle East had high CPU usage, which I was on call for for some reason",
+          "not": ""
+        },
+        {
+          "id": "9011620",
+          "words": "I just left a company after being on their security incident response oncall rotation for 2 years, partly due to the oncall.",
+          "not": ""
+        },
+        {
+          "id": "9011773",
+          "words": "But I was on pager duty for the 10 most recent years of my career",
+          "not": ""
+        },
+        {
+          "id": "43498920",
+          "words": "I resigned from planet.com in mid 2023 due to the stress caused by being on-call every second week. It took me six months to get my head into a healthy state again.",
+          "not": ""
+        },
+        {
+          "id": "9012428",
+          "words": "That was the most stressful and frustrated path of my career: got paged several times a week, got paged during wee hours (2, 3AM) by business idiots from oversea, got paged when someone else's system was down.",
+          "not": ""
+        },
+        {
+          "id": "6809258",
+          "words": "I worked at a small company for five years out of college, and was on-call for 24/7 for most of that.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Confirm or drop the fact that it costs $15 per person a month",
+        "Say yes or no to drafting replies to the 20 people who asked about on call",
+        "Say yes or no to drafting replies to the 11 people who asked about on call burnout",
+        "Say yes or no to drafting a reply to the 'Having the pager was super-stressful' comment",
+        "Say yes or no to drafting a reply to the 'Our team is having more problems' comment",
+        "Say yes or no to drafting a reply to the 'loath, dread and distrust automated alerts' comment",
+        "Write the prediction for the bet",
+        "Answer Rosa's question about adding a second person to her account"
+      ],
+      "searches": 66,
+      "searchedAgain": 16,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.0069619400000000015,
+          "seconds": 18,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.007048780000000001,
+          "seconds": 18,
+          "calls": 8,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01757714,
+          "seconds": 45,
+          "calls": 12,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.025349339999999995,
+          "seconds": 62,
+          "calls": 16,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.03571789,
+          "seconds": 100,
+          "calls": 34,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.01263504,
+          "seconds": 27,
+          "calls": 14,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "ticketkind",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "601915",
+          "words": "I get less than 10% of the number of emails per sale that I did two years ago, which lets me keep up with the business despite it expanding over the years. This is mainly because I tracked what was causing the support emails and started to provide solutions which did not require marginal effort from me.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "4691478",
+          "words": "If I have a web app, I sit and suffer as I look at my low conversion rate, low engagement and high amount of tickets coming to the support desk with annoyingly simple questions. All these items take up my time and effort, which cost money.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8379972",
+          "words": "I started a website that now has customer support that goes to my inbox. I'm looking into delegating it. They're not emails I can ignore, and they take time.",
+          "not": ""
+        },
+        {
+          "id": "8107836",
+          "words": "Not 100% passive as I spend 3-4 hours per week for answering support emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "6109424",
+          "words": "I don't make a lot (maybe $3K / month), but I work only ~half hour a day on my main money spinner, answering support emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "635027",
+          "words": "I spend about two hours on most days reading and responding to customer email, tickets, and forum posts, before getting down to o…",
+          "not": ""
+        },
+        {
+          "id": "936248",
+          "words": "I still answer all customer emails everyday but now I do it once a day at night. It takes about 2 hours a day, so it's still manageable, but at some point it won't be. Suggestions?",
+          "not": ""
+        },
+        {
+          "id": "41312052",
+          "words": "I hate dealing with support more than I enjoy making stuff to sell.",
+          "not": ""
+        },
+        {
+          "id": "13172950",
+          "words": "You'll wake up one morning with multiple emails from billing to product support. The more you grow, the more they come.",
+          "not": ""
+        },
+        {
+          "id": "13169704",
+          "words": "I truly underestimated the gravity of emails and support requests. As a one man shop, it can grind entire days to a halt.",
+          "not": ""
+        },
+        {
+          "id": "3932122",
+          "words": "I spend far more time than I'd like answering the same questions over and over again",
+          "not": ""
+        },
+        {
+          "id": "33943569",
+          "words": "couldn't get past $3K per month without drowning in support tickets.",
+          "not": ""
+        },
+        {
+          "id": "6170350",
+          "words": "Customer support ate up a little more than half my time.",
+          "not": ""
+        },
+        {
+          "id": "8315479",
+          "words": "I have a piece of freemium software that has been downloaded about 700,000 times and here is what i did to manage the emails:",
+          "not": "not a buyer"
+        },
+        {
+          "id": "5371288",
+          "words": "I'm getting beyond the point where I can just reply straight from gmail.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "48501811",
+          "words": "Every single day I get user support emails to my inbox written by their LLMs with LLM hallucinations.",
+          "not": ""
+        },
+        {
+          "id": "38556448",
+          "words": "A year into my business, I brought someone in to do customer support for five hours per week, and it freed up a huge amount of time and mental bandwidth.",
+          "not": ""
+        },
+        {
+          "id": "32509114",
+          "words": "Support is roughly 10 hours per week and we're now up to 270 customers.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "38580494",
+          "words": "Restricting support is what I tried first, but it takes too much time and effort.",
+          "not": ""
+        },
+        {
+          "id": "5355158",
+          "words": "I finally just feel anger and try to pre-filter them",
+          "not": ""
+        },
+        {
+          "id": "3328564",
+          "words": "The vast majority of them are nothing I can do about as they relate to the install/refund process.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "480628",
+          "words": "It already takes a lot of time working on a desktop app and answering support emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "49816242",
+          "words": "I was checking too many places and mixing customer conversations with unrelated email.",
+          "not": "not a buyer"
+        }
+      ],
+      "results": [
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Confirm or drop the price fact 'It costs $29 a month'; the Stripe rows charge $30 each, so check which price is live",
+        "Say yes to start the agent that drafts replies for the 9 people who asked about support email (nothing is sent without you)",
+        "Say yes to start the agent that drafts replies for the 5 people who asked about support time",
+        "Say yes to start the agent that drafts replies for the 2 people who asked about time cost",
+        "Write the prediction (the bet), which is waiting on you",
+        "Answer Rosa's question about adding a second person to her account; it is unanswered and nothing has been sent"
+      ],
+      "searches": 149,
+      "searchedAgain": 7,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.005155720000000001,
+          "seconds": 11,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.0075934800000000005,
+          "seconds": 20,
+          "calls": 13,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01254464,
+          "seconds": 33,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.02234668,
+          "seconds": 50,
+          "calls": 21,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.38198735,
+          "seconds": 268,
+          "calls": 35,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00878801,
+          "seconds": 24,
+          "calls": 7,
+          "ended": "done"
+        }
+      ]
+    }
+  ]
+}
