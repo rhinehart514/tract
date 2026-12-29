@@ -37,6 +37,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createShots, type Shoot, type Shots } from "./signal/shots.ts";
 import { claimSentences, pageChanges, type ThingRival, type Things, type ThingShot } from "./core/things.ts";
+import { createReach, type Reach, type ReachOptions } from "./signal/capabilities.ts";
 import { createQuotes, type Pages, type Quotes } from "./signal/quotes.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
@@ -159,6 +160,8 @@ export interface Gtm {
   workspaces: WorkStore;
   // Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts).
   quotes: Quotes;
+  // What agents connected, and the calls Tract makes with it (src/signal/capabilities.ts).
+  reach: Reach;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -284,7 +287,7 @@ export { GMAIL_ASKED };
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
 // `pullRequests`: how a pull request's state is read (gh pr view).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; quotes?: Pages } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; quotes?: Pages; reach?: ReachOptions } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -1682,6 +1685,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     flows: createFlowStore(db),
     workspaces: createWorkStore(db),
     quotes: createQuotes(db, pages.quotes),
+    reach: createReach(db, pages.reach),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

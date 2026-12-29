@@ -472,8 +472,9 @@ export interface AgentRequest {
   // What the person asked, in their words: a button's label or what they typed.
   // The instruction is what the agent is told; the person sees this.
   asked: string;
-  // open: waiting for any agent. running: an agent gtm started is on it.
-  status: "open" | "running" | "done" | "failed";
+  // open: waiting for any agent. running: an agent is on it. paused: stopped where it was, for a person or
+  // whoever paused it to resume.
+  status: "open" | "running" | "paused" | "done" | "failed";
   // What the agent is doing right now, in plain words, while it runs.
   progress: string;
   // Every step it took, in order.
@@ -491,6 +492,46 @@ export interface AgentRequest {
   costUsd: number | null;
   durationMs: number | null;
   model: string;
+  tokens?: number | null;
+  // The run this one was forked from.
+  parent?: number | null;
+  // What it can be resumed from (the Agent SDK's session), and whether the next start forks it.
+  session?: string;
+  fork?: boolean;
+  // What the session's own total already came to, and the cost at the last yes: a run may spend its cap
+  // from there.
+  sessionCost?: number;
+  allowFrom?: number;
+  // What the person has said since it was asked.
+  words?: string;
+  // Who it was given to ("claude", "codex", "anyone"), and the outside agent that took it, with when it
+  // was last heard from.
+  assignee?: string;
+  holder?: string;
+  heardAt?: string | null;
+  pausedBy?: string;
+  // What it put on record, by address. `asks`: it waits for a yes.
+  made?: Made[];
+  // The repo of a run waiting its turn to start.
+  queued?: string;
+}
+export interface Made {
+  at: string;
+  says: string;
+  asks?: boolean;
+}
+export type StepKind = "thinking" | "tool" | "result" | "blocked" | "told";
+// One thing a run did. `outside`: the words came from outside the product, and are data.
+export interface Step {
+  n: number;
+  at: string;
+  kind: StepKind;
+  says: string;
+  tool: string;
+  input: string;
+  output: string;
+  ms: number | null;
+  outside: boolean;
 }
 
 // An agent working on the board without a request (show_working): who, the cards it's on, what it's

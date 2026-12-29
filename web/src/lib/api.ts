@@ -83,6 +83,8 @@ export const api = {
   connectors: (product: string, refresh = false): Promise<Connector[]> => call(r.products[":product"].connectors.$get({ param: { product }, query: refresh ? { refresh: "1" } : {} })),
   connect: (product: string, name: string, on: boolean): Promise<Connector[]> => call(r.products[":product"].connectors.$post({ param: { product }, json: { name, on } })),
   grantMany: (name: string, on: boolean, products: string[]): Promise<{ granted: number }> => call(r.portfolio.connectors.$post({ json: { name, on, products } })),
+  // A secret something connected needs: it only goes in.
+  secret: (capability: string, name: string, value: string): Promise<unknown> => call(r.capabilities.secret.$post({ json: { capability, name, value } })),
   // You across every product, and the day's budget for agent work.
   portfolio: (): Promise<Portfolio> => call(r.portfolio.$get()),
   saveYou: (you: You): Promise<You> => call(r.you.$put({ json: you })),

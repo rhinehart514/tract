@@ -35,7 +35,7 @@ export function SettingsView({ product: given, products, onChanged }: { product:
         <section aria-label="Tools" className="border-b border-border">
           {given === null && products.length > 1 ? (
             <h2 className="flex flex-wrap items-center gap-2 px-6 pt-5 text-sm font-medium">
-              <label htmlFor="settings-product">Tools Claude may read for</label>
+              <label htmlFor="settings-product">What agents can use in</label>
               <select id="settings-product" value={product} onChange={(e) => setPicked(e.target.value)} className="h-8 rounded-tile bg-surface px-2 text-sm font-medium text-foreground ring-1 ring-border outline-none focus-visible:ring-selection">
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -45,7 +45,7 @@ export function SettingsView({ product: given, products, onChanged }: { product:
               </select>
             </h2>
           ) : (
-            <h2 className="px-6 pt-5 text-sm font-medium">Tools Claude may read for {productName}</h2>
+            <h2 className="px-6 pt-5 text-sm font-medium">What agents can use</h2>
           )}
           <ConnectorsView key={product} product={product} productName={productName} onChanged={onChanged} />
         </section>

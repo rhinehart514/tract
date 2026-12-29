@@ -1,5 +1,6 @@
-// The Tract shell. One screen all the way down (now/Now.tsx), a flow as a canvas of its own, and two
-// sheets over either: settings and starting a product. A product whose file is gone gets the recovery
+// The Tract shell. A business opens on its workspace (work/), and everything else is one screen all the
+// way down (now/Now.tsx), both beside the rail. A flow and the map are canvases of their own, and two
+// sheets go over any of them: settings and starting a product. A product whose file is gone gets the recovery
 // screen in their place. Everything has an address (lib/route.ts, now/where.ts), so Back works.
 
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +17,10 @@ import { api, detailOf } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { oldLink, SHEET_TITLE, sheetOf, withSheet, type SheetId } from "@/lib/route";
 import { Now } from "@/now/Now";
-import { addressIn, hashOf, MAP, spaceOf } from "@/now/where";
+import { addressIn, hashOf, MAP, spaceOf, workspaceIn } from "@/now/where";
+import { lastWorkspace } from "@/work/last";
+import { Shell } from "@/work/Shell";
+import { WorkspaceScreen } from "@/work/Workspace";
 import { StartView } from "@/views/StartView";
 import { Recovery } from "@/views/Recovery";
 import { BuildNotice } from "@/views/BuildNotice";
@@ -134,7 +138,16 @@ export function App() {
           <Flow at={at} />
         </Suspense>
       ) : (
-        <Now hash={place} boards={boards} onStart={() => openSheet("start")} onSettings={() => openSheet("settings")} />
+        <Shell at={at} hash={place} onStart={() => openSheet("start")} onSettings={() => openSheet("settings")}>
+          {(frame) => {
+            const ws = workspaceIn(place);
+            return ws && product ? (
+              <WorkspaceScreen space={ws.space} id={ws.id ?? lastWorkspace(ws.space)} {...frame} onStart={() => openSheet("start")} onSettings={() => openSheet("settings")} />
+            ) : (
+              <Now hash={place} boards={boards} menu={frame.menu} onTick={frame.onTick} onStart={() => openSheet("start")} onSettings={() => openSheet("settings")} />
+            );
+          }}
+        </Shell>
       )}
 
       {state && (

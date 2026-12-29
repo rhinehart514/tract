@@ -29,7 +29,7 @@ const rail = (page: Page) => page.getByRole("complementary", { name: "Businesses
 const clean = async (page: Page) => expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 const goTo = async (page: Page, at: string) => {
   const [space = "", ...rest] = at.split("/");
-  await page.goto(`/#/in/${space}${rest.length ? `?at=${encodeURIComponent(rest.join("/"))}` : ""}`);
+  await page.goto(`/#/in/${space}?at=${rest.length ? encodeURIComponent(rest.join("/")) : "all"}`);
 };
 
 test("a business is started from words typed at the top, with no code", async ({ page }) => {
@@ -132,6 +132,9 @@ test("the start sheet takes words too", async ({ page }) => {
   await expect(h1(page)).toContainText("Everything");
   await page.screenshot({ path: "test-results/everything.png" });
   await rail(page).getByRole("link", { name: "Bike class" }).click();
+  // It opens on the new business's workspace; how far it has got is in all of it.
+  await expect(h1(page)).toContainText("Bike class");
+  await page.getByRole("link", { name: "All of it" }).click();
   await expect(h1(page)).toContainText("Working it out");
   await expect(page.getByText("tract overhear")).toHaveCount(0);
 });

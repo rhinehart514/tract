@@ -15,6 +15,7 @@ import type { Address, Can, Pack, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
+import { CAPABILITY_ACTS } from "./capabilities.ts";
 import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
 import { itemOfRef } from "./flowstore.ts";
 import { FLOW_ACTS, putAwayAct } from "./flows.ts";
@@ -69,11 +70,14 @@ export interface Act {
   then: string;
   undo: string | null;
   // `packs`: so a pack's act is said by its own name, never by its id.
-  shows(input: Record<string, unknown>, by: Who, packs: GrantedPack[]): string;
+  // `space`: where it was asked, for a plan that has to say which business.
+  shows(input: Record<string, unknown>, by: Who, packs: GrantedPack[], space?: string): string;
   // "nothing": it's done when it's said. Left out: it waits for a yes.
   needs?: "nothing" | ((input: Record<string, unknown>) => "nothing" | "yes");
   // False when no standing yes can cover it: a person reads each one.
   ahead?: false;
+  // It waits on something outside (a server, a program), so it runs without holding everyone else up.
+  reaches?: true;
   // Where it's offered, in words, for whoever asks what there is.
   where: string;
   // The app's own routes it does the same as (evals/checks/reach.ts).
@@ -181,6 +185,8 @@ export const ACTS: Record<string, Act> = {
   // ---- what's on screen, and work handed to an agent from it (./workspaces.ts, ./runs.ts)
   ...WORKSPACE_ACTS,
   ...RUN_ACTS,
+  // ---- what agents can use, and bringing a business in (./capabilities.ts)
+  ...CAPABILITY_ACTS,
   // ---- what only the old board could do (./coveracts.ts)
   ...COVER_ACTS,
 

@@ -17,6 +17,7 @@ import type { Address, Can, Link, Plan, Series, State, Thing, Tone, Value } from
 import { actOf, canDo } from "./acts.ts";
 import { answersCopy, approvalsFor, finish, type Approval } from "./approvals.ts";
 import { prefill } from "./coveracts.ts";
+import { CAPABILITIES } from "./capabilities.ts";
 import { CARDS } from "./cards.ts";
 import { CHECKS, PEOPLE as PERSONS } from "./peoplekinds.ts";
 import { EVIDENCE, exploring, GOALS, IDEAS } from "./ideakinds.ts";
@@ -25,6 +26,7 @@ import { FLOWS, STEPS } from "./flows.ts";
 import { NEXT, WORKED } from "./growth.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
+import { WORK_KIND } from "./workkind.ts";
 import { lessonsFor } from "./lessons.ts";
 import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
@@ -363,7 +365,7 @@ export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | n
   const own = actOf(act);
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
   const { for: goal, spends } = k.s;
-  const does = own ? own.shows(input, k.by, granted) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
+  const does = own ? own.shows(input, k.by, granted, space) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
   const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${oneLine(why)}`] : [])].join("\n\n");
   return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: plainText(shows), undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
 };
@@ -435,8 +437,6 @@ const said = async (c: Ctx, is?: Kept["s"]["is"][], open = false): Promise<Draft
   return Promise.all(ks.map((k) => saidThing(c, k, granted, settled)));
 };
 
-const WORK: Record<"open" | "running" | "done" | "failed", State> = { open: { id: "open", label: "Waiting for an agent", tone: "wait" }, running: { id: "running", label: "Being worked on", tone: "wait" }, done: { id: "done", label: "Done", tone: "good" }, failed: { id: "failed", label: "Failed", tone: "bad" } };
-
 export const createKinds = (run: RunPort): Kind[] => [
   {
     id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.",
@@ -465,17 +465,7 @@ export const createKinds = (run: RunPort): Kind[] => [
     get: async (c, id) => (id.startsWith("/") ? productThing(c, addressOf(c.product, "page", id), id) : null),
     inside: async (c, id) => { const [h, granted] = await Promise.all([c.happened(id), c.said.packs()]); const at = addressOf(c.product, "page", id); return [{ kind: "break", things: h.shifts.map((s) => breakThing(c, h, s)) }, { kind: "change", things: h.history.map((t) => changeThing(c, h, t)) }, { kind: "page", things: pageThings(c, h, granted).filter((p) => p.at !== at) }]; },
   },
-  {
-    id: "work", one: "Piece of work", many: "Being worked on", says: "Something an agent was asked to do, and how it's going.",
-    list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.requests.list(c.product)).map((r): Draft => ({
-      at: addressOf(c.product, "work", String(r.id)), kind: "work", name: clip(r.asked, 140), day: r.createdAt.slice(0, 10), state: WORK[r.status],
-      says: clip(r.status === "running" ? r.progress || "Started." : r.response || (r.status === "open" ? "The next agent that connects picks it up." : "It ended without saying anything."), 300),
-      ...(r.response.length > 300 || r.steps.length ? { more: [...(r.response.length > 300 ? [r.response] : []), ...r.steps.slice(-20)] } : {}),
-      ...(r.agent ? { by: { name: r.agent, is: "agent" as const } } : {}),
-      ...(r.costUsd === null ? {} : { values: [{ id: "cost", label: "Cost", value: Math.round(r.costUsd * 100) / 100, unit: "$" }] }),
-      ...(r.status === "open" || r.status === "running" ? { can: [canDo("stop")] } : {}),
-    })) : [],
-  },
+  WORK_KIND,
   {
     id: "version", one: "Version", many: "Versions being tried", says: "Main, and each bet on a different buyer, promise, price or product.",
     list: async (c) => (await c.gtm.branches(c.product)).map((b): Draft => ({
@@ -504,5 +494,6 @@ export const createKinds = (run: RunPort): Kind[] => [
   CARDS,
   WORKSPACES,
   SURFACES,
+  CAPABILITIES,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
 ];

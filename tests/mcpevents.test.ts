@@ -77,7 +77,7 @@ describe.each([
   it("says it has events, and which", async () => {
     const c = await connect(build({}));
     expect(c.hello.result?.capabilities).toMatchObject({ tools: {}, extensions: { "io.modelcontextprotocol/events": {} } });
-    expect((await c.rpc("events/list")).result).toMatchObject({ events: [{ name: "wake.ready", delivery: ["poll", "push"] }] });
+    expect((await c.rpc("events/list")).result).toMatchObject({ events: [{ name: "wake.ready", delivery: ["poll", "push"] }, { name: "work.ready", delivery: ["poll", "push"] }] });
   });
 
   it("starts from now, then hears each new wake once, with only where it is", async () => {
@@ -142,5 +142,26 @@ describe.each([
     await wake("strelva");
     await new Promise((r) => setTimeout(r, 1300));
     expect(c.notes.length).toBe(heard);
+  });
+});
+
+describe("work.ready", () => {
+  it("says what was asked and has no agent, never a turn Tract is on or what waits its turn", async () => {
+    const c = await connect(buildTwo(gtm, { cwd: strelva }));
+    const heard = async (cursor?: string) => (await c.rpc("events/poll", { name: "work.ready", ...(cursor ? { cursor } : {}) })).result as { events: { eventId: string; data: Record<string, string> }[]; cursor: string };
+    const first = await heard("0");
+    expect(first.events).toEqual([]);
+    const open = await gtm.requests.file("strelva", [], "Do the thing for Dana");
+    const queued = await gtm.requests.file("strelva", [], "Another");
+    await gtm.requests.queue(queued.id, strelva);
+    await gtm.requests.file("strelva", [], "Change the product: a button");
+    await gtm.requests.file("other", [], "Not theirs");
+    const r = await heard("0");
+    expect(r.events.map((e) => e.data)).toEqual([{ at: `strelva/work/${open.id}`, product: "strelva" }]);
+    expect(JSON.stringify(r)).not.toContain("Dana");
+    expect((await heard(r.cursor)).events).toEqual([]);
+    // Handed to whoever connects, it's said again.
+    await gtm.requests.give(open.id, "anyone");
+    expect((await heard(r.cursor)).events).toHaveLength(1);
   });
 });

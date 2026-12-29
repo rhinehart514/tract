@@ -455,6 +455,46 @@ do $$ begin
 end $$;
 `;
 
+// Work a person can look inside and steer: every step of a run, what it can be resumed from, who has it,
+// and where it waits its turn. `offer` is the order open work was last offered, so it's announced once.
+const INSPECTOR = `create sequence agent_offers;
+alter table agent_requests add column parent bigint;
+alter table agent_requests add column session text not null default '';
+alter table agent_requests add column fork integer not null default 0;
+alter table agent_requests add column session_cost double precision not null default 0;
+alter table agent_requests add column allow_from double precision not null default 0;
+alter table agent_requests add column words text not null default '';
+alter table agent_requests add column assignee text not null default '';
+alter table agent_requests add column holder text not null default '';
+alter table agent_requests add column heard_at text;
+alter table agent_requests add column paused_by text not null default '';
+alter table agent_requests add column tokens bigint;
+alter table agent_requests add column made text not null default '[]';
+alter table agent_requests add column queued_repo text not null default '';
+alter table agent_requests add column queued_n bigint;
+alter table agent_requests add column offer bigint not null default nextval('agent_offers');
+create table agent_steps (
+  request bigint not null, n integer not null, at text not null default tract_now(), kind text not null, says text not null,
+  tool text not null default '', input text not null default '', output text not null default '', ms integer, outside integer not null default 0,
+  primary key (request, n)
+);
+do $$ begin
+  execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', 'agent_steps_changed', 'agent_steps');
+end $$;
+`;
+
+// What was last learned of a connected capability, and every use of one (docs/adr/0043). What's
+// connected is folded from what was said; secrets are never in here.
+const CAPABILITIES = `create table env_capabilities (capability text primary key, tools text not null default '[]', program text not null default '', why text not null default '', checked_at text not null default '');
+create table env_capability_uses (id bigserial primary key, capability text not null, space text not null, tool text not null, by_name text not null, ms integer not null, ok integer not null, input text not null, answer text not null, at text not null default tract_now());
+create index env_capability_uses_by on env_capability_uses (capability, id);
+do $$ declare t text; begin
+  foreach t in array array['env_capabilities', 'env_capability_uses'] loop
+    execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', t || '_changed', t);
+  end loop;
+end $$;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -478,4 +518,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 20, name: "flows", sql: FLOWS },
   { version: 21, name: "when work ended", sql: WORK_DONE },
   { version: 22, name: "workspaces", sql: WORKSPACES },
+  { version: 23, name: "work inspector", sql: INSPECTOR },
+  { version: 24, name: "capabilities", sql: CAPABILITIES },
 ];

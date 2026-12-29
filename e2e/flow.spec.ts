@@ -43,7 +43,7 @@ const AT = "strelva/flow/someone-has-the-problem";
 const URL = "/#/in/strelva?at=flow%2Fsomeone-has-the-problem";
 
 test("a new one is picked from the product and drawn", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await page.getByRole("button", { name: "Draw what happens next" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What should happen next?" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();

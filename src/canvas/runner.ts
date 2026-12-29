@@ -25,7 +25,7 @@ import { createSdkMcpServer, query as sdkQuery, tool as sdkTool, type CanUseTool
 import { z } from "zod";
 import { readRefusal } from "../core/readpolicy.ts";
 import { IDEAS_MARK, IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
-import { WORK_MARK, workOf } from "../core/workask.ts";
+import { carryOn, WORK_MARK, workOf } from "../core/workask.ts";
 import { DRAW_MARK, drawOf } from "../core/drawask.ts";
 import { ROUND_MARK, roundOf } from "../core/rounds.ts";
 import { WAKE_MARK, wakeOf } from "../core/wakes.ts";
@@ -37,7 +37,7 @@ import { findPeople, foundWords, ghCli, MAX_PHRASES, readPost, sameLink, SOURCES
 import type { AgentRequests } from "./requests.ts";
 import { startGoal } from "../mcp/prompts.ts";
 import { MARKETING_NOTES, marketingNotes } from "../truth/start.ts";
-import type { Budget, Grant } from "./budget.ts";
+import { SMALLEST_RUN_USD, type Budget, type Grant } from "./budget.ts";
 
 export const CLI = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const LIMIT_MS = 6 * 60 * 1000;
@@ -83,7 +83,7 @@ export const verbsFor = (instruction: string): { says: string[]; goal?: string; 
 // Whether a run has Tract's two tools and nothing else.
 export const closed = (v: ReturnType<typeof verbsFor>): boolean => v !== null && (v.draw !== undefined || (v.wake !== undefined && !v.open));
 // `request`: the run's own, which is how it shows which wake it was started for.
-export const verbsEnv = (v: { says?: string[] | undefined; goal?: string | undefined; wake?: string | undefined; draw?: string | undefined; request?: number | undefined }): Record<string, string> => ({ ...(v.says ? { TRACT_SAYS: v.says.join(",") } : {}), ...(v.goal ? { TRACT_FOR: v.goal } : {}), ...(v.draw ? { TRACT_DRAW: v.draw } : {}), ...(v.wake ? { TRACT_WAKE: v.wake, TRACT_REQUEST: String(v.request ?? "") } : {}) });
+export const verbsEnv = (v: { says?: string[] | undefined; goal?: string | undefined; wake?: string | undefined; draw?: string | undefined; request?: number | undefined }): Record<string, string> => ({ ...(v.says ? { TRACT_SAYS: v.says.join(",") } : {}), ...(v.goal ? { TRACT_FOR: v.goal } : {}), ...(v.draw ? { TRACT_DRAW: v.draw } : {}), ...(v.wake ? { TRACT_WAKE: v.wake } : {}), ...(v.wake || v.request !== undefined ? { TRACT_REQUEST: String(v.request ?? "") } : {}) });
 // What a start may call: the reads it judges from, and the writes the goal needs. It has no say at all,
 // and none says yes for the person.
 export const START_TOOLS = ["look", "propose_product", "start_product", "get_offer", "propose_architecture", "propose_offer_change", "propose_claim_change", "branch_from_main", "get_branches", "get_checks"];
@@ -228,12 +228,14 @@ export const FIND_STEPS = [
   "If the search's Sources lines say Reddit couldn't be reached or was read from an archive, or a source was skipped, say so in your answer in one short sentence with how to turn it on.",
 ];
 
+const saidSince = (r: AgentRequest): string[] => (r.words ? [`What the person has said since it was asked, newest last. Do what it says:\n${r.words}`] : []);
 // Looking for ideas and testing them has nothing to do with the board: what was asked for is the whole of it.
 const ideasPrompt = (r: AgentRequest): string =>
   [
     `You are answering a request filed from the Tract app for product "${r.product}" (request id ${r.id}).`,
     r.instruction.slice((isIdeas(r.instruction) ? IDEAS_MARK : workOf(r.instruction) ? WORK_MARK : wakeOf(r.instruction) ? WAKE_MARK : drawOf(r.instruction) ? DRAW_MARK : ROUND_MARK).length).trim(),
-    ...(r.steps.length ? ["Another agent started this and was stopped. Read what it left first, and carry on from there."] : []),
+    ...(r.steps.length ? [`Another agent started this and was stopped. Read what it left first, and carry on from there. It got this far, oldest first:\n${r.steps.slice(-40).map((s) => `- ${s}`).join("\n")}`] : []),
+    ...saidSince(r),
     // Drawing, and a turn about somebody, get nothing from outside.
     ...(closed(verbsFor(r.instruction)) ? [] : [`To find people describing the problem, ${FIND_PEOPLE} searches Hacker News, GitHub, Bluesky and Reddit, and ${FIND_READ} reads one thread. WebFetch can't open reddit.com. If one of these isn't here, use web search.`]),
   ].join("\n\n");
@@ -244,6 +246,7 @@ export const promptFor = (r: AgentRequest, earlier: AgentRequest[], open: Discov
     ...historyOf(earlier),
     `Request: ${r.instruction}`,
     ...(r.steps.length ? [`Another agent started this and was stopped before it finished. It got this far, oldest first; look at what it left before you do anything again:\n${r.steps.slice(-40).map((s) => `- ${s}`).join("\n")}`] : []),
+    ...saidSince(r),
     r.selection.length ? `The person selected these: ${r.selection.join(", ")}. Plain ids are cards (look with kind "card"); claim:<id> is a fact (get_offer); asset:<id> is copy (look with kind "copy").` : "The person had nothing selected: the whole product is in scope.",
     "Look at the product first (look, and look with kind \"card\"), then get_offer and get_signals if they help.",
     "The current directory is the product's repo. Read code only to ground what the product really does. A fact proven only by a README or doc is a promise, not proof: before advising outreach, a launch or a payment, check the code really does it, and if it doesn't, say so and advise building or testing that first.",
@@ -557,6 +560,10 @@ export interface AgentRunner {
   // `grant`: budget already reserved for it (src/canvas/budget.ts); the run gives it back when it ends.
   run(request: AgentRequest, repo: string, grant?: Grant): Promise<void>;
   stop(id: number): void;
+  // Resolves once the latest run of this request has ended and what it cost is written down.
+  halted?(id: number): Promise<void>;
+  // The agents a run can be given to, when there's more than the one in `name`.
+  agents?: readonly string[];
   // `then`: once the start ends (done or failed), with its run, e.g. to find people for its branches.
   start(dir: string, then?: (s: StartRun) => unknown): StartRun;
   starting(dir: string): StartRun | null;
@@ -638,6 +645,12 @@ interface Spec {
   // A share of the day already reserved for this run (a branch fill): the run spends from it
   // instead of taking its own.
   grant?: Grant;
+  // Kept on this computer by Claude Code so it can be gone on with: a session to resume, whether it
+  // goes its own way from there, and what that session's total already came to.
+  persist?: boolean;
+  resume?: string;
+  fork?: boolean;
+  before?: number;
 }
 
 interface Outcome {
@@ -648,7 +661,33 @@ interface Outcome {
   costUsd: number | null;
   durationMs: number | null;
   model: string;
+  // The session's own total so far, when it said one.
+  total?: number;
+  tokens?: number | null;
 }
+
+// Sonnet's list prices a million tokens (checked 2026-12-29). Only for a run stopped before it could say
+// what it cost: without this, pausing and going on would spend without the day's budget ever seeing it.
+const PRICE = { input: 2, cacheWrite: 2.5, cacheRead: 0.1, output: 10 };
+interface Usage {
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+}
+const counted = (all: Iterable<Usage>): { costUsd: number | null; tokens: number | null } => {
+  let usd = 0;
+  let tokens = 0;
+  for (const u of all) {
+    const [i, o, w, r] = [u.input_tokens ?? 0, u.output_tokens ?? 0, u.cache_creation_input_tokens ?? 0, u.cache_read_input_tokens ?? 0];
+    usd += (i * PRICE.input + o * PRICE.output + w * PRICE.cacheWrite + r * PRICE.cacheRead) / 1_000_000;
+    tokens += i + o + w + r;
+  }
+  return tokens ? { costUsd: Math.round(usd * 10_000) / 10_000, tokens } : { costUsd: null, tokens: null };
+};
+// A step keeps what the tool said without the fence: the step itself is marked as outside content.
+const unfenced = (s: string): string => s.replaceAll(UNTRUSTED_OPEN, "").replaceAll(UNTRUSTED_CLOSE, "").trim();
+const shown = (s: string, outside: boolean): string => (outside ? unfenced(cleanOutside(unfenced(s))) : s);
 
 // `store`: the store's folder and the old SQLite file, handed to `tract mcp` so the agent's MCP
 // server reaches the same store this process does.
@@ -659,7 +698,17 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
   const limitMs = opts.limitMs ?? LIMIT_MS;
   const running = new Map<number, AbortController>();
   const starts = new Map<string, StartRun>();
-  const stopped = new Set<number>();
+  // Which start of a request is the live one: stopping it, or starting it again, leaves the earlier one
+  // with nothing to say but what it cost.
+  const turns = new Map<number, number>();
+  const ends = new Map<number, Promise<void>>();
+  const next = (id: number): number => ((n) => (turns.set(id, n), n))((turns.get(id) ?? 0) + 1);
+  const begin = (id: number): { live: () => boolean; done: () => void } => {
+    const n = next(id);
+    let done: () => void = () => undefined;
+    ends.set(id, new Promise<void>((r) => (done = r)));
+    return { live: () => turns.get(id) === n, done };
+  };
   // Each run's MCP server is told the product it's for: people data of any other product is refused.
   const mcpServers = ({ product, says, goal, wake, draw, request }: Spec): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv({ says, goal, wake, draw, request }) } } });
   const web = opts.fetch ?? (fetch);
@@ -707,7 +756,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       canUseTool: gate(allowed, onDenied, spec.policy),
       hooks,
       outputFormat: { type: "json_schema", schema: spec.schema },
-      persistSession: false,
+      persistSession: spec.persist ?? false,
+      ...(spec.persist && spec.resume ? { resume: spec.resume, forkSession: spec.fork ?? false } : {}),
     };
   };
 
@@ -737,12 +787,21 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       abort.abort();
     }, spec.limitMs ?? limitMs);
     const began = Date.now();
+    const used = new Map<string, Usage>();
+    // Stopped before it could say: counted from what each answer used.
+    const cut = (error: string): Outcome => ({ output: null, error, ...counted(used.values()), durationMs: Date.now() - began, model });
     try {
       const deny = await deniedServers(spec);
       for await (const m of query({ prompt: spec.prompt, options: optionsFor(spec, abort, onDenied, deny) })) {
         each(m);
+        if (m.type === "assistant") {
+          const msg = m.message as { id?: string; usage?: Usage };
+          if (msg.usage) used.set(msg.id ?? String(used.size), msg.usage);
+        }
         if (m.type !== "result") continue;
-        const spent = { costUsd: m.total_cost_usd, durationMs: m.duration_ms, model };
+        // A resumed session's total counts what it cost before: only what's new is this run's.
+        const total = m.total_cost_usd;
+        const spent = { costUsd: spec.resume && total >= (spec.before ?? 0) ? total - (spec.before ?? 0) : total, total, tokens: counted(used.values()).tokens, durationMs: m.duration_ms, model };
         if (m.subtype === "success" && !m.is_error) return { output: m.structured_output ?? null, error: "", ...spent };
         if (m.subtype === "error_max_budget_usd") return { output: null, error: `It hit its spend cap ($${capOf(spec).toFixed(2)}) before finishing.`, ...spent };
         if (m.subtype === "error_max_turns") return { output: null, error: "It ran out of turns before finishing.", ...spent };
@@ -750,63 +809,94 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         const said = m.subtype === "success" ? m.result : m.errors.join(" ");
         return { output: null, error: why("", said, m.subtype), ...spent };
       }
-      return { output: null, error: timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", "", "no result"), costUsd: null, durationMs: Date.now() - began, model };
+      return cut(timedOut ? "The agent took too long and was stopped." : abort.signal.aborted ? "Stopped." : why("", "", "no result"));
     } catch (e) {
-      if (timedOut) return { output: null, error: "The agent took too long and was stopped.", costUsd: null, durationMs: Date.now() - began, model };
-      if (abort.signal.aborted) return { output: null, error: "Stopped.", costUsd: null, durationMs: Date.now() - began, model };
-      return { output: null, error: why(e instanceof Error ? e.message : String(e), "", "error"), costUsd: null, durationMs: Date.now() - began, model };
+      if (timedOut) return cut("The agent took too long and was stopped.");
+      if (abort.signal.aborted) return cut("Stopped.");
+      return cut(why(e instanceof Error ? e.message : String(e), "", "error"));
     } finally {
       clearTimeout(timer);
     }
   };
 
   // Steps from the stream: each tool call said plainly, text as "Thinking".
-  const toolUses = (m: SDKMessage): { name: string; id: string }[] =>
-    m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "tool_use" || c.type === "mcp_tool_use" ? [{ name: c.name, id: c.id }] : [])) : [];
-  const saidText = (m: SDKMessage): boolean => m.type === "assistant" && m.message.content.some((c) => c.type === "text" && c.text.trim().length > 0);
+  const toolUses = (m: SDKMessage): { name: string; id: string; input: unknown }[] =>
+    m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "tool_use" || c.type === "mcp_tool_use" ? [{ name: c.name, id: c.id, input: c.input }] : [])) : [];
+  const textOf = (m: SDKMessage): string => (m.type === "assistant" ? m.message.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n").trim() : "");
+  const saidText = (m: SDKMessage): boolean => textOf(m).length > 0;
   const toolResults = (m: SDKMessage): { id: string; error: boolean; text: string }[] => {
     if (m.type !== "user" || typeof m.message.content === "string") return [];
     return m.message.content.flatMap((c) => (c.type === "tool_result" ? [{ id: c.tool_use_id, error: Boolean(c.is_error), text: typeof c.content === "string" ? c.content : (c.content ?? []).flatMap((x) => (x.type === "text" ? [x.text] : [])).join("\n") }] : []));
   };
 
   // A request's run, start to end: steps as it goes, then its answer or why it failed, and what it cost.
-  const runRequest = (request: AgentRequest, spec: Spec, open: Discovered[], finish: (o: Outcome) => string | null, confirm?: string): void => {
+  // `again`: what to start instead when the session it was to resume can't be.
+  const runRequest = (request: AgentRequest, first: Spec, open: Discovered[], finish: (o: Outcome) => string | null, turn: ReturnType<typeof begin>, o2: { confirm?: string; again?: () => Spec } = {}): void => {
     const abort = new AbortController();
     running.set(request.id, abort);
+    const { confirm } = o2;
     let callId: string | null = null;
+    let session = "";
+    let answered = false;
     // Steps are written one after another, in the order they happened.
-    let steps: Promise<void> = Promise.resolve();
-    const step = (text: string) => {
-      steps = steps.then(() => requests.progress(request.id, text)).catch(() => undefined);
+    let steps: Promise<unknown> = Promise.resolve();
+    const then = (work: () => Promise<unknown>) => {
+      steps = steps.then(work).catch(() => undefined);
     };
-    const onDenied = (tool: string) => step(`Blocked ${tool.split("__").pop() ?? tool}: not allowed`);
-    drive(
-      spec,
-      abort,
-      (m) => {
-        for (const t of toolUses(m)) {
-          step(labelOf(t.name, open));
-          if (confirm && t.name === confirm) callId = t.id;
-        }
-        if (confirm && callId && toolResults(m).some((r) => r.id === callId && !r.error)) step(SAVED_IN_GMAIL);
-        if (saidText(m)) step("Thinking");
-      },
-      onDenied,
-    )
-      .then(async (o) => {
-        await steps;
-        running.delete(request.id);
-        // Stopped by the person: the request may already be gone, and there's nothing to record.
-        if (stopped.has(request.id) || !(await requests.exists(request.id))) return;
-        await requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model });
-        // The run's end closes the request: its structured answer, or the reply it gave through MCP.
-        const r = await requests.get(request.id);
-        if (r.status !== "running") return;
-        const answer = o.error ? null : finish(o) || r.response || null;
-        if (answer) await requests.resolve(request.id, answer.slice(0, 1000));
-        else await requests.fail(request.id, o.error || "The agent finished without an answer.");
-      })
-      .catch(() => undefined);
+    const onDenied = (tool: string) => then(() => requests.progress(request.id, `Blocked ${tool.split("__").pop() ?? tool}: not allowed`, { kind: "blocked", tool }));
+    // Each call's row, so its answer and how long it took are written on it.
+    const calls = new Map<string, { tool: string; began: number; n: Promise<number> }>();
+    const each = (spec: Spec) => (m: SDKMessage) => {
+      const id = (m as { session_id?: string }).session_id;
+      if (spec.persist && id && id !== session) {
+        session = id;
+        then(() => requests.keep(request.id, { session: id, fork: false }));
+      }
+      if (m.type === "assistant") answered = true;
+      const said = textOf(m);
+      for (const t of toolUses(m)) {
+        const label = labelOf(t.name, open);
+        const n = steps.then(() => requests.progress(request.id, label, { kind: "tool", tool: t.name, input: JSON.stringify(t.input ?? {}) })).catch(() => 0);
+        steps = n;
+        calls.set(t.id, { tool: t.name, began: Date.now(), n });
+        if (confirm && t.name === confirm) callId = t.id;
+      }
+      for (const r of toolResults(m)) {
+        const c = calls.get(r.id);
+        if (c) then(async () => requests.endStep(request.id, await c.n, { output: shown(r.text, isOutside(c.tool, spec.reads)), ms: Date.now() - c.began, blocked: r.error && r.text.includes("isn't allowed"), outside: isOutside(c.tool, spec.reads) }));
+      }
+      if (confirm && callId && toolResults(m).some((r) => r.id === callId && !r.error)) then(() => requests.progress(request.id, SAVED_IN_GMAIL, { kind: "result" }));
+      if (said) then(() => requests.progress(request.id, "Thinking", { kind: "thinking", output: said }));
+    };
+    const spent = async (o: Outcome) => {
+      await steps;
+      if (!(await requests.exists(request.id))) return;
+      await requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model, tokens: o.tokens ?? null });
+      if (first.persist && o.total !== undefined) await requests.keep(request.id, { sessionCost: o.total });
+    };
+    void (async () => {
+      let o = await drive(first, abort, each(first), onDenied);
+      // The session is gone (cleared off this computer, or never saved): it starts again with its steps.
+      if (first.resume && o2.again && o.error && !answered && turn.live() && !abort.signal.aborted) {
+        await requests.keep(request.id, { session: "", sessionCost: 0 });
+        await requests.progress(request.id, "Couldn't pick up where it was, so it's starting again with its steps so far", { kind: "result" });
+        const fresh = o2.again();
+        await spent(o);
+        o = await drive(fresh, abort, each(fresh), onDenied);
+      }
+      if (running.get(request.id) === abort) running.delete(request.id);
+      await spent(o);
+      // Stopped, paused or started again since: the request may be gone, and there's nothing to answer.
+      if (!turn.live() || !(await requests.exists(request.id))) return;
+      // The run's end closes the request: its structured answer, or the reply it gave through MCP.
+      const r = await requests.get(request.id);
+      if (r.status !== "running") return;
+      const answer = o.error ? null : finish(o) || r.response || null;
+      if (answer) await requests.resolve(request.id, answer.slice(0, 1000));
+      else await requests.fail(request.id, o.error || "The agent finished without an answer.");
+    })()
+      .catch(() => undefined)
+      .finally(turn.done);
   };
 
   const answerOf = (o: Outcome): string | null => {
@@ -824,12 +914,22 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         await grant?.done(null);
         throw e;
       }
-      stopped.delete(request.id);
+      const turn = begin(request.id);
+      const quit = async () => {
+        await grant?.done(null);
+        turn.done();
+      };
       connectors
         .granted(request.product, repo)
         .then(async (open) => {
-          if (stopped.has(request.id)) {
-            await grant?.done(null);
+          if (!turn.live()) return quit();
+          // What one run may spend, less what this one has spent since a person last said yes to it.
+          const cap = opts.budgetUsd ?? BUDGETS_USD.board;
+          const used = Math.max(0, (request.costUsd ?? 0) - (request.allowFrom ?? 0));
+          const left = Math.round((cap - used) * 10_000) / 10_000;
+          if (used > 0 && left < SMALLEST_RUN_USD) {
+            await quit();
+            await requests.fail(request.id, `It has used the $${cap.toFixed(2)} one run may spend. Redirect it or fork it to go on.`);
             return;
           }
           if (open.length && !closed(verbsFor(request.instruction))) await requests.progress(request.id, `Opening ${open.map((c) => c.label).join(", ")}`);
@@ -842,26 +942,28 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
           // A drawing run gets look and say and nothing else: no files, no web, no connected tools. So does a
           // turn in a flow that's about a person or carries anybody's words (src/env/wakes.ts, opensUp).
           const bare = closed(verbs);
-          runRequest(
-            request,
-            { kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: bare ? [] : [...READERS, ...WEB], allowed: bare ? tract(IDEAS_TOOLS) : [...tract(verbs ? IDEAS_TOOLS : TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], ...(verbs ? { ...verbs, request: request.id, limitMs: opts.limitMs ?? IDEAS_LIMIT_MS } : { says: BOARD_SAYS }), reads: bare ? [] : reads, bare, strict: bare || open.length === 0, servers: bare ? [] : open.map((c) => c.name), schema: ANSWER_SCHEMA, policy: readPolicy(repo), ...(grant ? { grant } : {}) },
-            open,
-            answerOf,
-          );
+          // Only work asked for in a workspace is kept to be gone on with; the rest starts again with its steps.
+          const persist = workOf(request.instruction) !== null || Boolean(request.session);
+          const fresh = (): Spec => ({ kind: "board", product: request.product, prompt: promptFor(request, earlier, open), cwd: repo, builtins: bare ? [] : [...READERS, ...WEB], allowed: bare ? tract(IDEAS_TOOLS) : [...tract(verbs ? IDEAS_TOOLS : TOOLS), ...reads, ...READERS, ...WEB, ...REDDIT, ...FIND], ...(verbs ? { ...verbs, request: request.id, limitMs: opts.limitMs ?? IDEAS_LIMIT_MS } : { says: BOARD_SAYS, request: request.id }), reads: bare ? [] : reads, bare, strict: bare || open.length === 0, servers: bare ? [] : open.map((c) => c.name), schema: ANSWER_SCHEMA, policy: readPolicy(repo), persist, ...(used > 0 ? { budgetUsd: left } : {}), ...(grant ? { grant } : {}) });
+          const resume = persist && request.session ? request.session : "";
+          const spec: Spec = resume ? { ...fresh(), resume, fork: request.fork ?? false, before: request.sessionCost ?? 0, prompt: carryOn(request.words ?? "") } : fresh();
+          // A share of the day given to this run is used up by the first try, so a second takes its own.
+          runRequest(request, spec, open, answerOf, turn, { again: () => ((s) => (delete s.grant, s))(fresh()) });
         })
         .catch(async (e: unknown) => {
-          await grant?.done(null);
+          await quit();
           await requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined);
         });
     },
     async mail(request, repo) {
       await requests.start(request.id, "claude");
-      stopped.delete(request.id);
+      const turn = begin(request.id);
       connectors
         .mailDraft(repo)
         .then(async (tool) => {
-          if (stopped.has(request.id)) return;
+          if (!turn.live()) return turn.done();
           if (!tool) {
+            turn.done();
             await requests.fail(request.id, "Gmail isn't connected to Claude. Connect it at claude.ai/settings/connectors, then try again.");
             return;
           }
@@ -885,10 +987,14 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
               const out = o.output as { note?: unknown } | null;
               return (typeof out?.note === "string" && out.note.trim()) || "Done.";
             },
-            tool,
+            turn,
+            { confirm: tool },
           );
         })
-        .catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
+        .catch((e: unknown) => {
+          turn.done();
+          return requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined);
+        });
     },
     async collect(prompt, repo, open, budgetUsd, product = "") {
       const reads = open.flatMap((c) => c.reads);
@@ -917,9 +1023,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     async change(request, work, prompt, test) {
       const abort = new AbortController();
       running.set(request.id, abort);
-      stopped.delete(request.id);
       const calls: string[] = [];
-      let steps: Promise<void> = Promise.resolve();
+      let steps: Promise<unknown> = Promise.resolve();
       const step = (text: string) => {
         steps = steps.then(() => requests.progress(request.id, text)).catch(() => undefined);
       };
@@ -970,9 +1075,10 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls };
     },
     stop(id) {
-      stopped.add(id);
+      next(id);
       running.get(id)?.abort();
     },
+    halted: (id) => ends.get(id) ?? Promise.resolve(),
     start(dir, then) {
       const was = starts.get(dir);
       if (was?.status === "running") return was;

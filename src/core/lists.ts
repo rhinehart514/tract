@@ -18,7 +18,7 @@ export interface Job {
 // Its last run, read back from the request it filed.
 export interface JobRun {
   at: string;
-  status: "open" | "running" | "done" | "failed";
+  status: "open" | "running" | "paused" | "done" | "failed";
   said: string;
 }
 
@@ -62,7 +62,7 @@ export const parseJob = (raw: string | null): Job | null => {
 export const jobDue = (job: Job | null, last: JobRun | null, now: number): boolean => {
   if (!job?.on) return false;
   if (!last) return true;
-  if (last.status === "open" || last.status === "running") return false;
+  if (last.status === "open" || last.status === "running" || last.status === "paused") return false;
   return now - atMs(last.at) >= EVERY_MS[job.every];
 };
 

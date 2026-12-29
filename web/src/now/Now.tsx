@@ -5,8 +5,8 @@
 //
 // Down: a thing's name. Up: the path, or Back, which finds the row you came from. ⌘K goes to the box.
 
-import { Plus, Settings, Waypoints } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import type { Address, Can, Group, Seen, Thing, Value } from "@protocol/types.ts";
 import { addDays } from "@core/dates.ts";
@@ -26,19 +26,16 @@ import { Chart, Days } from "./Chart";
 import { Go, Links, readable } from "./Detail";
 import type { Dated, Span, Time } from "./Line";
 import { Morning, theirsIn } from "./Morning";
-import { Rail } from "./Rail";
 import { endsOf, Receipt, Things, type Doing, type Ends } from "./Things";
 import { Shape } from "./Tone";
 import { useNotify } from "./useNotify";
 import { isSum, Worth } from "./Worth";
 import { useMapped } from "@/map/useMapped";
-import { addressIn, hashOf, kindIn, MAP, spaceOf, WAITING } from "./where";
+import { addressIn, hashOf, kindIn, spaceOf, WAITING, trail } from "./where";
 
 const MapInset = lazy(() => import("@/map/Inset"));
 
 // Where you went in from each place, and how far down it you were.
-const from = new Map<string, { to: string; scroll: number }>();
-let shownBefore = false;
 
 const FRESH = { span: null, point: null, chosen: null, settled: null, ends: {} };
 
@@ -53,7 +50,9 @@ export interface OnBoards {
   others: { id: string; name: string }[];
 }
 
-export function Now({ hash, boards, onStart, onSettings }: { hash: string; boards: OnBoards; onStart: () => void; onSettings: () => void }) {
+// `menu`: opens the shell's rail where it's folded away. `onTick`: the shell's lists are read again when
+// this place hears from the server.
+export function Now({ hash, boards, menu, onTick, onStart, onSettings }: { hash: string; boards: OnBoards; menu: ReactNode; onTick: (tick: number) => void; onStart: () => void; onSettings: () => void }) {
   useNotify();
   const at = useMemo(() => addressIn(hash), [hash]);
   // All there is of one kind is a place too, with a name of its own: no address starts with "?".
@@ -63,6 +62,7 @@ export function Now({ hash, boards, onStart, onSettings }: { hash: string; board
   const t = useMemo(() => (kind && seen ? allOf(seen, kind) : (seen?.thing ?? null)), [kind, seen]);
   const name = t?.name ?? (kind ? KINDS[kind] ?? kind : nameOf(at));
   const space = spaceOf(at);
+  useEffect(() => onTick(tick), [onTick, tick]);
   // A business with loops opens with their map, which says what its paragraphs and tables would.
   const mapped = useMapped(kind ? "" : at, tick);
   const box = useRef<BoxHandle>(null);
@@ -77,21 +77,17 @@ export function Now({ hash, boards, onStart, onSettings }: { hash: string; board
 
   // ---- moving between places
 
-  const was = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const prev = was.current;
-    was.current = place;
-    if (prev === place || (prev === null && !shownBefore)) {
-      shownBefore = true;
-      return;
-    }
+    const prev = trail.place;
+    trail.place = place;
+    if (prev === null || prev === place) return;
     // Back, or up, to where you went in from: the row you left. Anywhere else: its name.
-    const back = prev === null ? undefined : from.get(place);
+    const back = prev === null ? undefined : trail.from.get(place);
     const row = back?.to === prev ? main.current?.parentElement?.querySelector<HTMLElement>(`[data-at="${CSS.escape(back.to)}"] [data-row="name"]`) : null;
     if (main.current) main.current.scrollTop = row ? (back?.scroll ?? 0) : 0;
     (row ?? title.current)?.focus({ preventScroll: true });
   }, [place]);
-  const leave = useCallback((to: string) => void from.set(place, { to, scroll: main.current?.scrollTop ?? 0 }), [place]);
+  const leave = useCallback((to: string) => void trail.from.set(place, { to, scroll: main.current?.scrollTop ?? 0 }), [place]);
   const go = useCallback((to: Address) => void (window.location.hash = hashOf(to)), []);
 
   const stale = old !== null && t !== null;
@@ -174,16 +170,10 @@ export function Now({ hash, boards, onStart, onSettings }: { hash: string; board
   const loading = !t && !error;
   const unread = t && !kind && !own && !partsOfAddress(at).kind && space !== "~" && t.state?.id !== "exploring" && (at !== "" || products.length > 0);
   return (
-    <div className="flex min-h-0 flex-1 bg-background">
-      <a href="#main" onClick={(e) => { e.preventDefault(); title.current?.focus(); }} className="sr-only z-popover focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground">
-        Skip to what's here
-      </a>
-      <a href="#box" onClick={(e) => { e.preventDefault(); box.current?.focus(); }} className="sr-only z-popover focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground">
-        Skip to find or ask
-      </a>
-    <Rail at={at} followed={!at && !kind} tick={tick} onStart={onStart} />
+    <div className="flex min-h-0 min-w-0 flex-1 bg-background">
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 px-4 sm:px-6 pointer-coarse:h-14">
+        {menu}
         <nav aria-label="Where you are" className="min-w-0 flex-1 text-sm">
           <ol className="flex min-w-0 items-center">
             {pathTo(at, kind, seen).map((p, i) => (
@@ -211,12 +201,6 @@ export function Now({ hash, boards, onStart, onSettings }: { hash: string; board
             <Button variant="ghost" size="icon" className="size-8 lg:hidden pointer-coarse:size-11" aria-label="Start another product" onClick={onStart}><Plus /></Button>
           </Tooltip>
         )}
-        <Tooltip label="Map" keys="M">
-          <a href={MAP} aria-label="Map" className="grid size-8 place-items-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11"><Waypoints className="size-4" aria-hidden="true" /></a>
-        </Tooltip>
-        <Tooltip label="Settings">
-          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Settings" onClick={onSettings}><Settings /></Button>
-        </Tooltip>
       </header>
 
       <main ref={main} id="main" aria-busy={loading} className="min-h-0 flex-1 scroll-pt-4 scroll-pb-44 overflow-y-auto">
@@ -354,7 +338,7 @@ export function Now({ hash, boards, onStart, onSettings }: { hash: string; board
         </div>
       </main>
 
-      <section aria-label="Find or ask" id="box" className="pointer-events-none fixed inset-x-0 bottom-0 z-bar lg:left-60 bg-linear-to-t from-background via-background/90 to-transparent px-4 pt-8 pb-4 sm:pb-6">
+      <section aria-label="Find or ask" id="box" className="pointer-events-none fixed inset-x-0 bottom-0 z-bar left-(--rail) bg-linear-to-t from-background via-background/90 to-transparent px-4 pt-8 pb-4 sm:pb-6">
         <div className="pointer-events-auto mx-auto max-w-2xl">
           <Box ref={box} at={at} name={name} version={t?.version} offered={t?.can ?? []} chosen={chosen} span={span} products={products} commands={commands} onGo={go} onUnchoose={() => set({ chosen: null })} onUnspan={() => set({ span: null })} />
         </div>

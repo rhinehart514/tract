@@ -13,7 +13,7 @@ import { GtmError } from "../shared/errors.ts";
 import type { Budget } from "./budget.ts";
 import { ANSWER_SCHEMA, BOARD_SAYS, BUDGETS_USD, CLI, closed, IDEAS_LIMIT_MS, IDEAS_TOOLS, promptFor, TOOLS, verbsEnv, verbsFor, type AgentRunner } from "./runner.ts";
 import type { AgentRequest } from "../core/types.ts";
-import type { AgentRequests } from "./requests.ts";
+import type { AgentRequests, StepDetail } from "./requests.ts";
 
 const LIMIT_MS = 10 * 60 * 1000;
 // What Codex brings of its own that a run has no use for, or that reaches this computer.
@@ -70,10 +70,14 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
   const bin = opts.bin ?? "codex";
   if (spawnSync(bin, ["--version"], { stdio: "ignore" }).status !== 0) return null;
   const running = new Map<number, ChildProcess>();
-  const stopped = new Set<number>();
+  // As in runner.ts: which start of a request is the live one. Codex can't resume here (its runs are kept
+  // nowhere on this computer), so one that's gone on with starts again with its steps so far.
+  const turns = new Map<number, number>();
+  const ends = new Map<number, Promise<void>>();
+  const next = (id: number): number => ((n) => (turns.set(id, n), n))((turns.get(id) ?? 0) + 1);
 
   // One run to its end: each tool it calls as it goes, then what it said last, or why it couldn't.
-  const drive = ({ id, product, instruction }: AgentRequest, prompt: string, step: (s: string) => void): Promise<{ answer: string; error: string; ms: number }> =>
+  const drive = ({ id, product, instruction }: AgentRequest, prompt: string, step: (s: string, detail?: StepDetail) => void): Promise<{ answer: string; error: string; ms: number; tokens: number | null }> =>
     new Promise((done) => {
       const began = Date.now();
       // A folder of its own: the product's repo is never in reach.
@@ -81,29 +85,34 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
       const schema = join(dir, "answer.json");
       writeFileSync(schema, JSON.stringify(ANSWER_SCHEMA));
       const verbs = verbsFor(instruction);
-      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv(verbs ? { ...verbs, request: id } : { says: BOARD_SAYS }) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}), bare: closed(verbs) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv({ ...(verbs ?? { says: BOARD_SAYS }), request: id }) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}), bare: closed(verbs) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
       running.set(id, child);
       let buffer = "";
       let err = "";
       let said = "";
       let failed = "";
       let late = false;
+      let tokens: number | null = null;
       const timer = setTimeout(() => {
         late = true;
         child.kill("SIGTERM");
       }, opts.limitMs ?? (verbs ? IDEAS_LIMIT_MS : LIMIT_MS));
       const line = (l: string) => {
-        let e: { type?: string; message?: string; error?: { message?: string }; item?: { type?: string; text?: string; server?: string; tool?: string } };
+        let e: { type?: string; message?: string; error?: { message?: string }; usage?: { input_tokens?: number; output_tokens?: number }; item?: { type?: string; text?: string; server?: string; tool?: string; arguments?: unknown; result?: unknown; query?: string } };
         try {
           e = JSON.parse(l) as typeof e;
         } catch {
           return;
         }
         if (e.type === "error" || e.type === "turn.failed") failed = e.error?.message ?? e.message ?? "Codex stopped.";
-        if (e.type === "item.started" && e.item?.type === "mcp_tool_call") step((e.item.tool ?? "Working").replaceAll("_", " "));
-        if (e.type === "item.started" && e.item?.type === "web_search") step("Searching the web");
+        if (e.type === "item.started" && e.item?.type === "mcp_tool_call") step((e.item.tool ?? "Working").replaceAll("_", " "), { kind: "tool", tool: e.item.tool, input: JSON.stringify(e.item.arguments ?? {}) });
+        if (e.type === "item.started" && e.item?.type === "web_search") step("Searching the web", { kind: "tool", tool: "web_search", input: e.item.query });
+        if (e.type === "item.completed" && e.item?.type === "mcp_tool_call" && e.item.result) step(`Heard back from ${(e.item.tool ?? "a tool").replaceAll("_", " ")}`, { kind: "result", tool: e.item.tool, output: JSON.stringify(e.item.result), outside: true });
         if (e.type === "item.completed" && e.item?.type === "agent_message") said = e.item.text ?? said;
-        if (e.type === "turn.completed") failed = "";
+        if (e.type === "turn.completed") {
+          failed = "";
+          if (e.usage) tokens = (tokens ?? 0) + (e.usage.input_tokens ?? 0) + (e.usage.output_tokens ?? 0);
+        }
       };
       child.stdout.setEncoding("utf8").on("data", (d: string) => {
         const lines = (buffer + d).split("\n");
@@ -124,7 +133,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
           answer = said.trim();
         }
         const error = late ? "The agent took too long and was stopped." : why || failed || (code ? `Codex stopped: ${err.trim().split("\n").at(-1)?.slice(0, 200) || `exit ${code}`}` : answer ? "" : "The agent finished without an answer.");
-        done({ answer, error, ms: Date.now() - began });
+        done({ answer, error, ms: Date.now() - began, tokens });
       };
       let ended = false;
       const once = (code: number | null, why?: string) => {
@@ -148,7 +157,8 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
         await given?.done(null);
         throw e;
       }
-      stopped.delete(request.id);
+      const n = next(request.id);
+      const live = () => turns.get(request.id) === n;
       const work = async () => {
         const grant = given ?? (opts.budget ? await opts.budget.take(request.product, "board", opts.budgetUsd ?? BUDGETS_USD.board) : null);
         if (grant && grant.cap <= 0) {
@@ -156,17 +166,19 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
           await requests.fail(request.id, opts.budget?.spentWords(await opts.budget.daily()) ?? "Today's budget is spent.");
           return;
         }
-        let steps: Promise<void> = Promise.resolve();
+        let steps: Promise<unknown> = Promise.resolve();
         try {
-          if (stopped.has(request.id)) return;
+          if (!live()) return;
           const earlier = (await requests.list(request.product)).filter((e) => e.id < request.id && (e.status === "done" || e.status === "failed")).slice(0, 6).reverse();
           const prompt = `${promptFor(request, earlier, []).replaceAll('agent "claude"', 'agent "codex"')}\n\n${closed(verbsFor(request.instruction)) ? BARE : NOTE}`;
-          const o = await drive(request, prompt, (s) => {
-            steps = steps.then(() => requests.progress(request.id, s)).catch(() => undefined);
+          const o = await drive(request, prompt, (s, detail) => {
+            // A tool's answer is a row of its own, not what it's doing now.
+            steps = steps.then(() => (detail?.kind === "result" ? requests.addStep(request.id, s, detail) : requests.progress(request.id, s, detail))).catch(() => undefined);
           });
           await steps;
-          if (stopped.has(request.id) || !(await requests.exists(request.id))) return;
-          await requests.spent(request.id, { costUsd: null, durationMs: o.ms, model: opts.model ?? "codex" });
+          if (!(await requests.exists(request.id))) return;
+          await requests.spent(request.id, { costUsd: null, durationMs: o.ms, model: opts.model ?? "codex", tokens: o.tokens });
+          if (!live()) return;
           const r = await requests.get(request.id);
           if (r.status !== "running") return;
           const answer = o.error ? "" : o.answer || r.response;
@@ -176,12 +188,13 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
           await grant?.done(grant.cap);
         }
       };
-      work().catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).catch(() => undefined));
+      ends.set(request.id, work().catch((e: unknown) => requests.fail(request.id, e instanceof Error ? e.message : String(e)).then(() => undefined, () => undefined)));
     },
     stop(id) {
-      stopped.add(id);
+      next(id);
       running.get(id)?.kill("SIGTERM");
     },
+    halted: (id) => ends.get(id) ?? Promise.resolve(),
     start: () => {
       throw NEEDS("Starting a product from the app");
     },

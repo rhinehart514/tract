@@ -1,0 +1,901 @@
+// One workspace on the canvas: its surfaces laid out on the room there is, moved and sized by hand or
+// by key, what's picked across them, who else is working on it, and the one input. Everything done here
+// is a change or an act like any agent's; nothing is kept that only this screen knows.
+
+import { PanelRight, Plus } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as Press, type ReactNode } from "react";
+import { addressOf, partsOfAddress } from "@protocol/client.ts";
+import type { Address, Can, Thing } from "@protocol/types.ts";
+import type { Shows, Surface } from "@core/workspace.ts";
+import { ErrorState } from "@/components/patterns/ErrorState";
+import { Say } from "@/components/patterns/Say";
+import { Skeleton } from "@/components/patterns/Skeleton";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { Sheet } from "@/components/ui/sheet";
+import { toast } from "@/components/ui/toast";
+import { Tooltip } from "@/components/ui/tooltip";
+import { useKeys } from "@/hooks/useKeys";
+import { useMedia } from "@/hooks/useMedia";
+import { modalOpen } from "@/lib/focus";
+import { nameOf, placeQuery, useOnce, type Outcome } from "@/lib/protocol";
+import { cn } from "@/lib/utils";
+import { Answer } from "@/now/Answer";
+import { addressIn, hashOf, MAP, trail } from "@/now/where";
+import { ActForm, needsWords } from "./ActForm";
+import { ask, madeAt, press, why } from "./ask";
+import { Bar, type Armed, type BarHandle, type Chip, type Done } from "./Bar";
+import { Card, HEAD, type CardHandlers } from "./Card";
+import { acrossFor, afterOf, beside, boxes, dropAt, moved, snap, type Box } from "./grid";
+import { Inspector, type Working } from "./Inspector";
+import { KINDS, VERB_IDS, VERBS, type Command, type VerbId } from "./intent";
+import { keepWorkspace } from "./last";
+import { makeWorkspace } from "./make";
+import { changed, STAYS, touched } from "./presence";
+import { ADDABLE, starter, STARTING } from "./starts";
+import { pickKey, type Picked } from "./types";
+import { canOf, fitted, useActs, type Act } from "./useActs";
+import { dataOf, useWorkspace } from "./useWorkspace";
+
+const goTo = (hash: string): void => void (window.location.hash = hash);
+const NONE: Thing[] = [];
+const INSPECTOR = "tract:inspector";
+const INSPECTOR_W = 304;
+const PAD = 40;
+const kept = (): boolean | null => {
+  try {
+    const v = localStorage.getItem(INSPECTOR);
+    return v === null ? null : v === "1";
+  } catch {
+    return null;
+  }
+};
+const keep = (open: boolean): void => {
+  try {
+    localStorage.setItem(INSPECTOR, open ? "1" : "0");
+  } catch {
+    // Kept for this page only.
+  }
+};
+const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && Boolean(t.closest("input,textarea,select,[contenteditable],[role=listbox],[role=menu]"));
+
+interface Shell {
+  // The button that opens the rail, when it's folded away.
+  menu: ReactNode;
+  rail: () => void;
+  onTick: (tick: number) => void;
+  onStart: () => void;
+  onSettings: () => void;
+}
+export function WorkspaceScreen({ space, id, ...shell }: { space: string; id: string } & Shell) {
+  return id === "new" ? <NewWorkspace key={space} space={space} {...shell} /> : <Open key={`${space}/${id}`} space={space} id={id} {...shell} />;
+}
+
+// What every workspace screen knows about the businesses.
+const useBusinesses = () => {
+  const root = useOnce(placeQuery("")).seen;
+  return useMemo(() => (root?.groups.find((g) => g.kind === "product")?.things ?? []).map((t) => ({ at: t.at, name: t.name })), [root]);
+};
+const commandsOf = (space: string): Command[] => [
+  { id: "new-workspace", label: "New workspace" },
+  { id: "business", label: `Everything in ${nameOf(space)}` },
+  { id: "everything", label: "Go to everything" },
+  { id: "map", label: "Open the map" },
+  { id: "start", label: "Start a business" },
+  { id: "settings", label: "Settings" },
+  { id: "rail", label: "Show or hide the rail" },
+  { id: "inspector", label: "Show or hide the inspector" },
+  { id: "keys", label: "Keys" },
+];
+const goCommand = (space: string, id: string, shell: Shell): boolean => {
+  if (id === "new-workspace") goTo(hashOf(addressOf(space, "workspace", "new")));
+  else if (id === "business") goTo(`#/in/${encodeURIComponent(space)}?at=all`);
+  else if (id === "everything") goTo("#/");
+  else if (id === "map") goTo(MAP);
+  else if (id === "start") shell.onStart();
+  else if (id === "settings") shell.onSettings();
+  else if (id === "rail") shell.rail();
+  else return false;
+  return true;
+};
+
+// A workspace not made yet: a few ways to begin, and the input already waiting.
+function NewWorkspace({ space, ...shell }: { space: string } & Shell) {
+  const bar = useRef<BarHandle>(null);
+  const [busy, setBusy] = useState(false);
+  const [bad, setBad] = useState("");
+  const businesses = useBusinesses();
+  const { acts } = useActs();
+  const name = businesses.find((b) => b.at === space)?.name ?? nameOf(space);
+  useEffect(() => {
+    document.title = `New workspace · ${name} · Tract`;
+    bar.current?.focus();
+  }, [name]);
+  const make = async (called: string, goal: string, shows?: Shows) => {
+    if (busy) return;
+    setBusy(true);
+    setBad("");
+    const s = shows ? starter({ id: "", name: "", goal: "", away: false, from: null, n: 0, surfaces: [] }, shows) : null;
+    try {
+      const r = await makeWorkspace(space, called, goal, s ? [s] : []);
+      if ("at" in r) return goTo(hashOf(r.at));
+      setBad(r.refused);
+    } catch (e) {
+      setBad((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-(--canvas)">
+      <header className="flex h-12 shrink-0 items-center gap-1 px-3 sm:px-4 pointer-coarse:h-14">
+        {shell.menu}
+        <nav aria-label="Where you are" className="flex min-w-0 items-center text-sm">
+          <a href={hashOf(space)} className="truncate rounded-item px-1 text-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">{name}</a>
+          <span aria-hidden="true" className="px-1 text-foreground/70">/</span>
+          <h1 className="truncate px-1 font-medium text-foreground">New workspace</h1>
+        </nav>
+      </header>
+      <main id="main" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4">
+        <ul aria-label="Start with" className="w-full max-w-sm">
+          {STARTING.map((s) => (
+            <li key={s.label}>
+              <button type="button" disabled={busy} onClick={() => (s.shows ? void make(s.label, "", s.shows) : bar.current?.focus())} className="flex min-h-11 w-full items-center rounded-item px-3 text-left text-sm text-foreground outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60">
+                {s.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </main>
+      <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-5">
+        <Bar ref={bar} space={space} chips={[{ id: "at", says: `${name} / New workspace` }]} armed={null} onDisarm={() => undefined} acts={acts} commands={[]} businesses={[]} picked={0} first busy={busy} onDo={(d) => d.is === "workspace" && void make(d.name, d.goal)} onEscape={() => window.history.back()}>
+          <p role="alert" className="pb-2 text-center text-xs text-destructive empty:hidden">{bad}</p>
+        </Bar>
+      </div>
+    </div>
+  );
+}
+
+interface Note {
+  says: string;
+  bad?: boolean;
+}
+
+function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
+  const ws = useWorkspace(space, id);
+  const { at: wsAt, view, groups } = ws;
+  const businesses = useBusinesses();
+  const business = businesses.find((b) => b.at === space)?.name ?? nameOf(space);
+  const { acts, of } = useActs();
+  const { onTick } = shell;
+  useEffect(() => onTick(ws.tick), [onTick, ws.tick]);
+  useEffect(() => keepWorkspace(space, id), [space, id]);
+  useEffect(() => {
+    document.title = `${ws.old ? "Not up to date · " : ""}${business}: ${view && view.name !== business ? view.name : "Main"} · Tract`;
+  }, [view, business, ws.old]);
+
+  // ---- the room there is
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const wide = useMedia("(min-width: 1280px)");
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  // Come here from somewhere else in the app: the name takes the focus, so a reader hears where it is.
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const prev = trail.place;
+    trail.place = addressIn(window.location.hash);
+    if (prev !== null && prev !== trail.place) title.current?.focus({ preventScroll: true });
+  }, [space, id]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => setSize((s) => ((w, h) => (s.w === w && s.h === h ? s : { w, h }))(el.clientWidth - (el.clientWidth < 600 ? 24 : PAD), el.clientHeight));
+    measure();
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+
+  // ---- the inspector
+
+  const [pinned, setPinned] = useState<boolean | null>(kept);
+  const [dismissed, setDismissed] = useState(false);
+  const [picks, setPicks] = useState<ReadonlyMap<string, Picked>>(new Map());
+  const inspecting = (pinned ?? wide) || (picks.size > 0 && !dismissed && pinned === null);
+  const showInspector = useCallback((open: boolean) => {
+    setPinned(open);
+    setDismissed(!open);
+    keep(open);
+  }, []);
+  const docked = wide && inspecting;
+  const across = size.w ? acrossFor(size.w, size.w + (docked ? INSPECTOR_W : 0)) : 12;
+  const narrow = across === 1;
+
+  // ---- what's drawn, and in what order
+
+  const [order, setOrder] = useState<{ id: string; after: string | null } | null>(null);
+  const [sizing, setSizing] = useState<{ id: string; w: number; h: number } | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [full, setFull] = useState<string | null>(null);
+  const [scroll, setScroll] = useState(0);
+  const surfaces = useMemo(() => {
+    let s: (Surface & { long?: true })[] = view?.surfaces ?? [];
+    if (order) s = moved(s, order.id, order.after);
+    if (sizing) s = s.map((x) => (x.id === sizing.id ? { ...x, w: sizing.w, h: sizing.h } : x));
+    return s;
+  }, [view, order, sizing]);
+  const laid = useMemo(() => boxes(surfaces, size.w || 1, across), [surfaces, size.w, across]);
+  const [glide, setGlide] = useState(false);
+  const placed = size.w > 0 && surfaces.length > 0;
+  useEffect(() => {
+    if (!placed) return;
+    const f = requestAnimationFrame(() => setGlide(true));
+    return () => cancelAnimationFrame(f);
+  }, [placed]);
+
+  const byId = useMemo(() => new Map(groups.map((g) => [g.kind, g])), [groups]);
+  const things = useMemo(() => new Map(groups.flatMap((g) => g.things.map((t) => [t.at, t] as const))), [groups]);
+  const surfaceAt = useCallback((s: string) => addressOf(space, "surface", `${id}.${s}`), [space, id]);
+  const picked = useMemo(() => new Set(picks.keys()), [picks]);
+  const [active, setActive] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  // ---- who else is here
+
+  const data = useMemo(() => dataOf(ws.seen?.thing), [ws.seen]);
+  const [tags, setTags] = useState<ReadonlyMap<string, { name: string; until: number }>>(new Map());
+  const before = useRef<{ n: number; surfaces: Surface[] } | null>(null);
+  useEffect(() => {
+    if (!data || data.n === before.current?.n) return;
+    const was = before.current;
+    before.current = data;
+    const by = touched(was, data, data.history ?? [], Date.now());
+    if (!by.size) return;
+    const t = window.setTimeout(() => {
+      const until = Date.now() + STAYS;
+      setTags((m) => new Map([...m, ...[...by].map(([k, name]) => [k, { name, until }] as const)]));
+      // What an agent added is brought into sight if nothing here has the keyboard.
+      const added = was ? changed(was.surfaces, data.surfaces).find((x) => !was.surfaces.some((y) => y.id === x) && by.has(x)) : undefined;
+      if (added && (!document.activeElement || document.activeElement === document.body)) canvas.current?.querySelector(`[data-surface="${CSS.escape(added)}"]`)?.scrollIntoView({ block: "nearest" });
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [data]);
+  useEffect(() => {
+    if (!tags.size) return;
+    const t = window.setTimeout(() => setTags((m) => new Map([...m].filter(([, v]) => v.until > Date.now()))), Math.max(200, Math.min(...[...tags.values()].map((v) => v.until)) - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [tags]);
+
+  const work = useOnce({ at: space, kind: "work", limit: 30 }, ws.tick).seen;
+  const working = useMemo<Working[]>(
+    () =>
+      (work?.groups.flatMap((g) => g.things) ?? [])
+        .filter((w) => ["running", "open", "queued", "paused"].includes(w.state?.id ?? "") && (w.data as { into?: string } | undefined)?.into === wsAt)
+        .map((w) => ({
+          at: w.at,
+          name: w.name,
+          by: w.by?.name ?? w.state?.label ?? "An agent",
+          busy: w.state?.id === "running",
+          says: w.says,
+          // Holding it, going on and stopping are done from here; the rest is on the run itself.
+          can: (w.can ?? []).filter((c) => ["pause", "resume", "stop"].includes(c.act)),
+        })),
+    [work, wsAt],
+  );
+
+  // ---- picking
+
+  // A verb waiting in the input for its words.
+  const [armed, setArmed] = useState<Armed | null>(null);
+
+  const pick = useCallback((p: Picked | null, more = false) => {
+    setDismissed(false);
+    setArmed(null);
+    setPicks((m) => {
+      if (!p) return new Map();
+      const k = pickKey(p);
+      if (!more) return new Map([[k, p]]);
+      const next = new Map(m);
+      if (next.has(k)) next.delete(k);
+      else next.set(k, p);
+      return next;
+    });
+  }, []);
+
+  // ---- saying things
+
+  const bar = useRef<BarHandle>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
+  const [plan, setPlan] = useState<Thing | null>(null);
+  const [form, setForm] = useState<{ act: Act; on: Address } | null>(null);
+  const [help, setHelp] = useState(false);
+  useEffect(() => {
+    if (!note || note.bad) return;
+    const t = window.setTimeout(() => setNote(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [note]);
+
+  const settle = useCallback(
+    (r: Outcome, label: string) => {
+      if (r.was === "waiting") return setPlan({ at: r.at, kind: "want", name: label, says: label, version: r.waits.digest, waits: r.waits });
+      if (r.was === "done") {
+        setNote({ says: r.says });
+        const made = madeAt(r.says);
+        if (made?.kind === "workspace" && !(made.space === space && made.id === id)) goTo(hashOf(addressOf(made.space, "workspace", made.id)));
+        return;
+      }
+      setNote({ says: why(r), bad: true });
+    },
+    [space, id],
+  );
+  const run = useCallback(
+    async (label: string, how: () => Promise<Outcome>) => {
+      setBusy(true);
+      setNote(null);
+      try {
+        // What's still on its way is said first, so an act sees the workspace as it's drawn.
+        settle(await how(), label);
+      } catch (e) {
+        setNote({ says: `${(e as Error).message} It may not have been sent.`, bad: true });
+      }
+      setBusy(false);
+    },
+    [settle],
+  );
+
+  const add = useCallback(
+    (shows: Shows, o: Partial<Surface> = {}) => {
+      if (!view) return;
+      const about = [...picks.values()].find((p) => !p.part)?.at;
+      const kind = about ? partsOfAddress(about).kind : "";
+      const s = starter(view, shows, { ...(about && (shows === "proof" || (shows === "preview" && kind === "copy") || (shows === "loop" && kind === "flow")) ? { at: [about] } : {}), ...o });
+      if (!s) {
+        setNote({ says: shows === "made" ? "Say what it should do, and an agent builds it." : "Pick what it should show first.", bad: true });
+        return;
+      }
+      ws.arrange([{ put: s, ...(active && view.surfaces.some((x) => x.id === active) ? { after: active } : {}) }]);
+      setActive(s.id);
+      requestAnimationFrame(() => requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(s.id)}"]`)?.focus()));
+    },
+    [view, picks, active, ws],
+  );
+
+  // What a verb is about: what's picked, or else the surface that has the keyboard.
+  const targets = useCallback(
+    (surface?: string): Picked[] => {
+      const s = view?.surfaces.find((x) => x.id === surface);
+      if (surface && s) return [{ at: surfaceAt(s.id), name: s.name }];
+      if (picks.size) return [...picks.values()];
+      const a = view?.surfaces.find((x) => x.id === active);
+      return a ? [{ at: surfaceAt(a.id), name: a.name }] : [];
+    },
+    [view, picks, active, surfaceAt],
+  );
+
+  const runVerb = useCallback(
+    (verb: VerbId, words: string, on: Picked[], to?: Shows) => {
+      const mine = on.filter((p) => partsOfAddress(p.at).space === space);
+      const first = mine[0]?.at;
+      const rest = [...new Set(on.map((p) => p.at).filter((a) => a !== first))];
+      const parts = on.filter((p) => p.part).map((p) => `“${p.name}”`);
+      const how = [words, parts.length ? `About ${parts.join(", ")}.` : ""].filter(Boolean).join(" ");
+      const target = first ?? wsAt;
+      const give: Record<string, unknown> =
+        verb === "explore" ? { looking: how, into: wsAt }
+        : verb === "compare" ? { with: rest, how, into: wsAt }
+        : verb === "fork" || verb === "simulate" ? { how, into: wsAt }
+        : verb === "transform" ? { to, how, into: wsAt }
+        : { how, about: rest, into: wsAt, on: rest };
+      const input = fitted(of(verb), give);
+      // Two things compared are put side by side at once; anything said about them goes to an agent.
+      void run(VERBS[verb].label, async () => {
+        await ws.flush();
+        return press({ space, act: verb, on: target, input });
+      });
+    },
+    [space, wsAt, of, run, ws],
+  );
+  // From a key, a menu or a button: what can happen at once does; what takes words or a yes is put in
+  // the input, with what will happen written under it.
+  const verb = useCallback(
+    (v: VerbId, surface?: string) => {
+      const on = targets(surface);
+      const one = on.length === 1 ? on[0] : undefined;
+      const k = one ? partsOfAddress(one.at) : null;
+      const s = k?.kind === "surface" ? view?.surfaces.find((x) => surfaceAt(x.id) === one?.at) : undefined;
+      const instant =
+        (v === "compare" && on.filter((p) => !p.part).length >= 2) ||
+        (v === "fork" && (on.length === 0 || k?.kind === "surface")) ||
+        (v === "simulate" && (s?.shows === "model" || k?.kind === "idea"));
+      if (instant) return runVerb(v, "", on);
+      // Kept, so what it's about doesn't change between here and Enter.
+      if (surface) setPicks(new Map(on.map((p) => [pickKey(p), p])));
+      setArmed({ verb: v });
+      requestAnimationFrame(() => bar.current?.focus());
+    },
+    [targets, view, surfaceAt, runVerb],
+  );
+
+  const onDo = (d: Done) => {
+    const on = [...picks.values()];
+    setArmed(null);
+    setNote(null);
+    if (d.is === "agent") {
+      const mine = on.filter((p) => partsOfAddress(p.at).space === space);
+      const parts = on.filter((p) => p.part).map((p) => `“${p.name}”`);
+      const how = [d.words, parts.length ? `About ${parts.join(", ")}.` : ""].filter(Boolean).join(" ");
+      return void run("Ask", async () => {
+        await ws.flush();
+        return press({ space, act: "direct", on: mine[0]?.at ?? wsAt, input: fitted(of("direct"), { how, about: on.map((p) => p.at).filter((a) => a !== mine[0]?.at), into: wsAt }) });
+      });
+    }
+    if (d.is === "verb") {
+      const v = targets();
+      const wants = d.verb === "reuse" || (d.verb === "transform" && !d.to) || (d.verb === "compare" && !d.words && v.filter((p) => !p.part).length < 2);
+      if (!wants) return runVerb(d.verb, d.words, v, d.to);
+      setArmed({ verb: d.verb });
+      bar.current?.focus();
+      if (d.verb === "compare") setNote({ says: "Pick two or more to put side by side, or say what to compare.", bad: true });
+      return;
+    }
+    if (d.is === "reuse") {
+      const from = targets().find((p) => ["surface", "workspace", "flow"].includes(partsOfAddress(p.at).kind))?.at ?? wsAt;
+      const there = partsOfAddress(d.business).space;
+      return void run(VERBS.reuse.label, async () => {
+        await ws.flush();
+        return press({ space: there, act: "reuse", on: there, input: { from } });
+      });
+    }
+    if (d.is === "add") return add(d.shows);
+    if (d.is === "preview") return add("preview", { url: d.url, name: new URL(d.url).hostname.replace(/^www\./, "") });
+    if (d.is === "note") return add("document", { text: d.text.slice(0, 100_000), name: (d.text.split("\n")[0] ?? "").replace(/^#+\s*/, "").slice(0, 60) || "Notes" });
+    // A business of its own, asked for where businesses are made: its plan is read before the yes.
+    if (d.is === "bring") return void run("Bring it in", () => ask({ space: "~", act: "bring-in", input: { from: d.url } }));
+    if (d.is === "workspace")
+      return void run("New workspace", async () => {
+        const r = await makeWorkspace(space, d.name, d.goal);
+        if (!("at" in r)) return { was: "refused", says: r.refused };
+        goTo(hashOf(r.at));
+        return { was: "done", says: "", at: r.at, undo: null };
+      });
+    if (d.is === "go") return goTo(hashOf(d.to));
+    if (d.is === "command") {
+      if (d.id === "inspector") return showInspector(!inspecting);
+      if (d.id === "keys") return setHelp(true);
+      goCommand(space, d.id, shell);
+      return;
+    }
+    const act = of(d.id);
+    if (!act) return;
+    const target = on.find((p) => partsOfAddress(p.at).space === space)?.at ?? wsAt;
+    if (needsWords(act)) return setForm({ act, on: target });
+    void run(act.label, () => ask({ space, act: act.id, on: target }));
+  };
+
+  const inspectorAct = useCallback(
+    (on: Address, can: Can) => {
+      const known = of(can.act);
+      const act: Act = { id: can.act, label: can.label, then: can.then, instant: can.needs === "nothing", input: can.input ?? known?.input ?? {} };
+      if (needsWords(act)) return setForm({ act, on });
+      void run(can.label, () => ask({ space: partsOfAddress(on).space, act: can.act, on }));
+    },
+    [of, run],
+  );
+
+  const take = useCallback(
+    (s: string) => {
+      const name = view?.surfaces.find((x) => x.id === s)?.name ?? s;
+      const next = view ? (beside(laid.boxes, s, "ArrowRight") ?? beside(laid.boxes, s, "ArrowLeft") ?? beside(laid.boxes, s, "ArrowDown") ?? beside(laid.boxes, s, "ArrowUp")) : null;
+      ws.arrange([{ drop: s }]);
+      setPicks((m) => new Map([...m].filter(([k]) => !k.startsWith(surfaceAt(s)))));
+      setFull((f) => (f === s ? null : f));
+      requestAnimationFrame(() => (next ? canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(next)}"]`) : null)?.focus());
+      toast.show(`Took away ${name}`, { label: "Undo", run: () => void ws.undo().then((says) => setNote({ says })) });
+    },
+    [view, laid, ws, surfaceAt],
+  );
+  const shift = useCallback(
+    (s: string, by: -1 | 1) => {
+      const list = view?.surfaces ?? [];
+      const i = list.findIndex((x) => x.id === s);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      ws.arrange([{ move: s, after: by < 0 ? (list[j - 1]?.id ?? null) : (list[j]?.id ?? null) }], `move:${s}`);
+      requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "nearest" }));
+    },
+    [view, ws],
+  );
+  const resize = useCallback(
+    (s: string, dw: number, dh: number) => {
+      const b = laid.boxes.find((x) => x.id === s);
+      if (!b || !view?.surfaces.some((x) => x.id === s)) return;
+      const now = snap(b, size.w, across);
+      ws.arrange([{ set: { id: s, w: Math.max(2, Math.min(12, now.w + dw)), h: Math.max(2, Math.min(24, now.h + dh)) } }], `size:${s}`);
+    },
+    [laid, view, ws, size.w, across],
+  );
+
+  // ---- hands on a card
+
+  const live = useRef({ laid, view, size, across, take, shift, resize, pick, verb, ws, full, run, space, settle });
+  useLayoutEffect(() => {
+    live.current = { laid, view, size, across, take, shift, resize, pick, verb, ws, full, run, space, settle };
+  });
+  const cancel = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancel.current?.(), []);
+
+  const [handlers] = useState<CardHandlers>(() => {
+    const cardOf = (s: string) => canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(s)}"]`);
+    // Followed on the window until it lifts, so it's never lost outside the card.
+    const follow = (move: (e: PointerEvent) => void, up: (kept: boolean) => void) => {
+      const end = (kept: boolean) => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", lift);
+        window.removeEventListener("pointercancel", drop);
+        window.removeEventListener("keydown", esc, true);
+        cancel.current = null;
+        up(kept);
+      };
+      const lift = () => end(true);
+      const drop = () => end(false);
+      const esc = (e: KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        end(false);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", lift);
+      window.addEventListener("pointercancel", drop);
+      window.addEventListener("keydown", esc, true);
+      cancel.current = () => end(false);
+    };
+    return {
+      grab(s, e: Press) {
+        if (e.button !== 0) return;
+        const el = cardOf(s);
+        const from = live.current.laid.boxes.find((b) => b.id === s);
+        const c = canvas.current;
+        if (!el || !from || !c) return;
+        // Holding it back would also hold back the focus a click gives.
+        e.preventDefault();
+        el.focus({ preventScroll: true });
+        const r = c.getBoundingClientRect();
+        const hold = { x: e.clientX - r.left - from.x, y: e.clientY - r.top - from.y };
+        const start = { x: e.clientX, y: e.clientY };
+        let going = false;
+        let over = "";
+        let to: string | null | undefined;
+        follow(
+          (m) => {
+            if (!going) {
+              if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < 4) return;
+              going = true;
+              setDragging(s);
+            }
+            const sc = scroller.current;
+            if (sc) {
+              const v = sc.getBoundingClientRect();
+              if (m.clientY > v.bottom - 110) sc.scrollTop += 14;
+              else if (m.clientY < v.top + 40) sc.scrollTop -= 14;
+            }
+            const now = c.getBoundingClientRect();
+            const p = { x: m.clientX - now.left, y: m.clientY - now.top };
+            // Its own transform and nothing else, so it keeps up with the hand.
+            el.style.transform = `translate3d(${p.x - hold.x}px, ${p.y - hold.y}px, 0)`;
+            const hit = dropAt(live.current.laid.boxes, s, p);
+            if (!hit || hit.over === over) return;
+            over = hit.over;
+            to = hit.after;
+            setOrder({ id: s, after: hit.after });
+          },
+          (keptIt) => {
+            setDragging(null);
+            setOrder(null);
+            const list = live.current.view?.surfaces ?? [];
+            if (!going) return;
+            // The click that ends a drag picks nothing.
+            const eat = (ev: Event) => ev.stopPropagation();
+            window.addEventListener("click", eat, { capture: true, once: true });
+            window.setTimeout(() => window.removeEventListener("click", eat, true), 0);
+            if (keptIt && to !== undefined && to !== afterOf(list, s)) live.current.ws.arrange([{ move: s, after: to }]);
+          },
+        );
+      },
+      size(s, e: Press, edge) {
+        if (e.button !== 0) return;
+        const from = live.current.laid.boxes.find((b) => b.id === s);
+        if (!from) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const start = { x: e.clientX, y: e.clientY };
+        let now: { w: number; h: number } | null = null;
+        const was = snap(from, live.current.size.w, live.current.across);
+        follow(
+          (m) => {
+            const next = snap({ w: from.w + (edge === "y" ? 0 : m.clientX - start.x), h: from.h + (edge === "x" ? 0 : m.clientY - start.y) }, live.current.size.w, live.current.across);
+            if (next.w === (now ?? was).w && next.h === (now ?? was).h) return;
+            now = next;
+            setSizing({ id: s, ...next });
+          },
+          (keptIt) => {
+            setSizing(null);
+            if (keptIt && now) live.current.ws.arrange([{ set: { id: s, ...(edge === "y" ? {} : { w: now.w }), ...(edge === "x" ? {} : { h: now.h }) } }]);
+          },
+        );
+      },
+      pick: (p, more) => live.current.pick(p, more),
+      open: (p) => {
+        live.current.pick(p);
+        setPinned((x) => (x === false ? null : x));
+      },
+      change: (s, patch, o) => live.current.ws.arrange([{ set: { ...patch, id: s } }], o?.key === undefined ? undefined : `${s}:${o.key}`),
+      arrange: (ops) => live.current.ws.arrange(ops),
+      // A surface's asking is never its own yes: what needs one is read by a person first.
+      ask: async (act, on, input) => {
+        const r = await ask({ space: partsOfAddress(on).space, act, on, ...(input ? { input } : {}) });
+        live.current.settle(r, act);
+        return r;
+      },
+      verb: (v, s) => live.current.verb(v, s),
+      move: (s, by) => live.current.shift(s, by),
+      resize: (s, dw, dh) => live.current.resize(s, dw, dh),
+      take: (s) => live.current.take(s),
+      fill: (s) => {
+        setFull(s);
+        setScroll(scroller.current?.scrollTop ?? 0);
+        if (s) requestAnimationFrame(() => cardOf(s)?.focus());
+      },
+      active: (s) => setActive(s),
+    };
+  });
+
+  // ---- keys
+
+  const verbsHere = useMemo(() => VERB_IDS.filter((v) => of(v)), [of]);
+  useKeys((e) => {
+    if (modalOpen() || e.defaultPrevented) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      bar.current?.focus();
+      return;
+    }
+    if (typing(e.target)) return;
+    if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      e.preventDefault();
+      void ws.undo().then((says) => setNote({ says }), (err: Error) => setNote({ says: err.message, bad: true }));
+      return;
+    }
+    const card = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-surface]") : null;
+    const s = card?.dataset.surface ?? null;
+    const onCard = card !== null && e.target === card;
+    const focusCard = (x: string) => {
+      const el = canvas.current?.querySelector<HTMLElement>(`[data-surface="${CSS.escape(x)}"]`);
+      el?.focus();
+      el?.scrollIntoView({ block: "nearest" });
+    };
+    if (e.key === "Escape") {
+      // One level at a time.
+      if (armed) setArmed(null);
+      else if (plan || form) {
+        setPlan(null);
+        setForm(null);
+      }
+      else if (full) setFull(null);
+      else if (picks.size) setPicks(new Map());
+      else if (card && !onCard && s) focusCard(s);
+      else if (card) card.blur();
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (mod) return;
+    if (e.altKey) {
+      if (!onCard || !s || !e.key.startsWith("Arrow")) return;
+      e.preventDefault();
+      if (e.shiftKey) resize(s, e.key === "ArrowRight" ? (across < 12 ? 6 : 1) : e.key === "ArrowLeft" ? (across < 12 ? -6 : -1) : 0, e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0);
+      else shift(s, e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    const k = e.key.toLowerCase();
+    if (e.key === "/") bar.current?.focus();
+    else if (e.key === "?") setHelp(true);
+    else if (e.key === "]") showInspector(!inspecting);
+    else if (e.key.startsWith("Arrow") && (onCard || e.target === document.body)) {
+      const to = s ? beside(laid.boxes, s, e.key as "ArrowLeft") : (laid.boxes[0]?.id ?? null);
+      if (!to) return;
+      focusCard(to);
+    } else if (e.key === "Enter" && onCard) card?.querySelector<HTMLElement>("header + div :is(a,button,input,textarea,select,[tabindex='0'])")?.focus();
+    else if (e.key === " " && onCard && s) pick({ at: surfaceAt(s), name: view?.surfaces.find((x) => x.id === s)?.name ?? s }, e.shiftKey);
+    else if (k === "f" && s) handlers.fill(full ? null : s);
+    else if ((e.key === "Backspace" || e.key === "Delete") && onCard && s) take(s);
+    else {
+      const v = verbsHere.find((x) => VERBS[x].key === k);
+      if (!v || e.shiftKey) return;
+      verb(v);
+    }
+    e.preventDefault();
+  });
+
+  // ---- what's shown
+
+  const chips: Chip[] = [
+    { id: "at", says: `${business} / ${!view || id === "main" ? "Main" : view.name}` },
+    ...(armed ? [{ id: "verb", says: `${VERBS[armed.verb].label}${armed.to ? ` ${KINDS.find((k) => k.shows === armed.to)?.label.toLowerCase() ?? ""}` : ""}`, off: () => setArmed(null) }] : []),
+    ...[...picks.entries()].slice(0, 6).map(([key, p]) => ({ id: key, says: p.name, off: () => setPicks((m) => new Map([...m].filter(([x]) => x !== key))) })),
+    ...(picks.size > 6 ? [{ id: "more", says: `${picks.size - 6} more` }] : []),
+  ];
+  const agents = [...new Set([...working.filter((w) => w.busy).map((w) => w.by), ...[...tags.values()].map((t) => t.name)])];
+  const failed = !view && ws.error;
+  const inspector = view && (
+    <Inspector
+      picks={[...picks.values()]}
+      verbs={verbsHere}
+      onVerb={(v) => verb(v)}
+      onDrop={(key) => setPicks((m) => new Map([...m].filter(([x]) => x !== key)))}
+      onAct={inspectorAct}
+      onAskAbout={() => bar.current?.focus()}
+      workspace={{ name: view.name, goal: view.goal, things }}
+      history={ws.history}
+      working={working}
+      onGoal={(goal) => ws.arrange([{ call: { goal } }])}
+      onUndo={(n) => void ws.undo(n).then((says) => setNote({ says }))}
+      onRun={(w, c) => void run(c.label, () => ask({ space, act: c.act, on: w }))}
+      onClose={() => showInspector(false)}
+    />
+  );
+  const bottom = 96;
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-(--canvas)">
+        <header className="flex h-12 shrink-0 items-center gap-1 px-3 sm:px-4 pointer-coarse:h-14">
+          {shell.menu}
+          <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center text-sm">
+            {id === "main" ? (
+              <h1 ref={title} tabIndex={-1} className="truncate rounded-item px-1 font-medium text-foreground outline-none">{view?.name ?? business}</h1>
+            ) : (
+              <>
+                <a href={hashOf(addressOf(space, "workspace", "main"))} className="max-w-1/3 shrink-0 truncate rounded-item px-1 text-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">{business}</a>
+                <span aria-hidden="true" className="px-1 text-foreground/70">/</span>
+                <h1 ref={title} tabIndex={-1} className="truncate rounded-item px-1 font-medium text-foreground outline-none">{view?.name ?? nameOf(wsAt)}</h1>
+              </>
+            )}
+            {view?.goal && <span className="ml-2 min-w-0 truncate text-foreground/70 max-md:hidden">{view.goal}</span>}
+          </nav>
+          {agents.length > 0 && (
+            <ul aria-label="Agents here" className="flex min-w-0 shrink gap-1">
+              {agents.slice(0, 3).map((a) => (
+                <li key={a} className={cn("max-w-40 truncate rounded-full rounded-bl-none px-2 py-0.5 text-xs text-primary-foreground", /claude/i.test(a) ? "bg-claude" : "bg-(--agent-1)")}>{a}</li>
+              ))}
+            </ul>
+          )}
+          {(ws.unsent || ws.old !== null) && (
+            <button type="button" onClick={ws.retry} className="shrink-0 rounded-full px-2 text-xs font-medium text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
+              {ws.unsent ? "Not saved yet" : "Not up to date"}
+            </button>
+          )}
+          <Menu>
+            <MenuTrigger aria-label="Add to the workspace" className="grid size-8 shrink-0 place-items-center rounded-full text-foreground/70 outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
+              <Plus className="size-4" aria-hidden="true" />
+            </MenuTrigger>
+            <MenuContent align="end">
+              {ADDABLE.map((s) => (
+                <MenuItem key={s} className="pointer-coarse:min-h-11" onClick={() => add(s)}>{KINDS.find((k) => k.shows === s)?.label}</MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
+          <Tooltip label="Inspector" keys="]">
+            <Button variant="ghost" size="icon" className="size-8 shrink-0 pointer-coarse:size-11" aria-label="Inspector" aria-pressed={inspecting} onClick={() => showInspector(!inspecting)}><PanelRight /></Button>
+          </Tooltip>
+        </header>
+
+        <div
+          ref={scroller}
+          id="main"
+          role="main"
+          aria-busy={!view && !failed}
+          className={cn("min-h-0 flex-1 overflow-x-hidden px-3 pt-3 sm:px-5", full ? "overflow-y-hidden" : "overflow-y-auto")}
+          onClick={(e) => {
+            const t = e.target as HTMLElement;
+            if (t === e.currentTarget || t === canvas.current) setPicks(new Map());
+          }}
+        >
+          {failed ? (
+            <ErrorState message={failed.message} onRetry={ws.retry} />
+          ) : (
+            <div ref={canvas} className="relative" style={{ height: laid.height + bottom + 40 }}>
+              {!view && [0, 1, 2].map((i) => <Skeleton key={i} className="mb-3.5 h-52 rounded-panel bg-background" />)}
+              {view && size.w > 0 && surfaces.map((s) => {
+                const b = laid.boxes.find((x) => x.id === s.id) as Box;
+                const g = byId.get(s.id);
+                const isFull = full === s.id;
+                const tag = tags.get(s.id)?.name ?? null;
+                return (
+                  <Card
+                    key={s.id}
+                    surface={s}
+                    space={space}
+                    at={surfaceAt(s.id)}
+                    n={data?.n ?? 0}
+                    box={isFull ? { id: s.id, x: 0, y: Math.max(0, scroll - 12), w: size.w, h: Math.max(HEAD * 4, size.h - bottom - 16) } : b}
+                    things={g?.things ?? NONE}
+                    total={g?.total ?? 0}
+                    picked={picked}
+                    selected={picked.has(surfaceAt(s.id))}
+                    tag={tag}
+                    full={isFull}
+                    active={active === s.id}
+                    dragging={dragging === s.id}
+                    glide={glide && sizing?.id !== s.id}
+                    narrow={narrow}
+                    verbs={verbsHere}
+                    renaming={renaming === s.id}
+                    setRenaming={setRenaming}
+                    h={handlers}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {view && view.surfaces.length === 0 && (
+            <ul aria-label="Start with" className="absolute inset-x-0 top-1/3 mx-auto w-full max-w-sm px-4">
+              {STARTING.map((s) => (
+                <li key={s.label}>
+                  <button type="button" onClick={() => (s.shows ? add(s.shows) : bar.current?.write(view.goal))} className="flex min-h-11 w-full items-center rounded-item px-3 text-left text-sm text-foreground outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60">{s.label}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-bar px-3 pb-3 sm:px-4 sm:pb-5", inspecting && !wide && "sm:pr-80")}>
+          <Bar ref={bar} space={space} chips={chips} armed={armed} onDisarm={() => setArmed(null)} acts={acts} commands={commandsOf(space)} businesses={businesses.filter((b) => b.at !== space)} picked={picks.size} first={false} busy={busy} onDo={onDo} onEscape={() => setPicks(new Map())}>
+            {form ? (
+              <div className="mb-2">
+                <ActForm key={`${form.act.id} ${form.on}`} act={form.act} about={`About ${nameOf(form.on)}`} busy={busy} onClose={() => setForm(null)} onSend={(input) => {
+                  setForm(null);
+                  // The form showed what it does beside the button: pressing it is the yes.
+                  void run(form.act.label, () => press({ space: partsOfAddress(form.on).space, act: form.act.id, on: form.on, input }));
+                }} />
+              </div>
+            ) : plan ? (
+              <section aria-label="Read this before you say yes" className="mb-2 max-h-[60dvh] space-y-3 overflow-y-auto rounded-panel bg-background p-4 shadow-float ring-1 ring-border">
+                <div className="flex items-center gap-3">
+                  <h2 className="flex-1 text-sm font-medium text-foreground">{canOf(of(plan.waits?.plan.act ?? "") ?? { id: "", label: plan.name, then: "", instant: false, input: {} }).label}</h2>
+                  <Button size="sm" variant="ghost" className="-mr-2 pointer-coarse:min-h-11" onClick={() => { setPlan(null); setNote({ says: "It waits with the rest of what waits on you." }); }}>Later</Button>
+                </div>
+                <Answer key={plan.version} thing={plan} onSettled={(x) => { setPlan(null); setNote({ says: `${x.yes ? "You said yes." : "You said no."} ${x.says}` }); }} />
+              </section>
+            ) : null}
+            {(note || ws.refused) && (
+              <p className={cn("mx-auto mb-2 flex w-fit max-w-full items-start gap-2 rounded-tile bg-background px-3 py-2 text-xs wrap-anywhere shadow-card", note?.bad || ws.refused ? "text-destructive" : "text-foreground")}>
+                <span>{ws.refused ? `Not taken: ${ws.refused}` : note?.says}</span>
+                <button type="button" className="shrink-0 rounded-item text-muted-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11" onClick={() => { setNote(null); ws.forget(); }}>Close</button>
+              </p>
+            )}
+          </Bar>
+        </div>
+        <Say>{ws.refused ? `Not taken: ${ws.refused}` : (note?.says ?? (tags.size ? `${[...new Set([...tags.values()].map((t) => t.name))].join(", ")} changed ${tags.size === 1 ? (view?.surfaces.find((s) => tags.has(s.id))?.name ?? "something") : `${tags.size} surfaces`}.` : ""))}</Say>
+      </div>
+
+      {inspecting && inspector && (
+        <div className={cn("shrink-0", wide ? "w-76 border-l border-border" : "absolute top-0 right-0 bottom-0 z-overlay w-76 shadow-float max-sm:top-auto max-sm:bottom-28 max-sm:left-0 max-sm:h-[60dvh] max-sm:w-full max-sm:overflow-hidden max-sm:rounded-t-panel")}>
+          {inspector}
+        </div>
+      )}
+
+      <Sheet open={help} onOpenChange={setHelp} title="Keys" className="max-w-sm">
+        <dl className="space-y-1 p-5 text-sm">
+          {[...verbsHere.map((v) => [VERBS[v].key.toUpperCase(), VERBS[v].label]), ["⌘K or /", "The input"], ["⌘ Enter", "Hand it to an agent"], ["Arrows", "Between surfaces"], ["Enter", "Go into one"], ["Space", "Pick it"], ["⌥ Arrows", "Move it"], ["⌥⇧ Arrows", "Resize it"], ["F", "Full screen"], ["Backspace", "Take it away"], ["⌘Z", "Undo"], ["[  ]", "Rail, inspector"], ["M", "Map"], ["Esc", "Back one level"]].map(([k, v]) => (
+            <div key={v} className="flex justify-between gap-4 py-1">
+              <dt className="text-foreground">{v}</dt>
+              <dd><kbd className="text-muted-foreground">{k}</kbd></dd>
+            </div>
+          ))}
+        </dl>
+      </Sheet>
+    </div>
+  );
+}

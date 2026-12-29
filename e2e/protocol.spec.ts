@@ -83,6 +83,7 @@ test("everything the home shows comes through the protocol", async ({ page }) =>
   await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Strelva", exact: true }).click();
   await expect(h1(page)).toContainText("Strelva");
+  await page.getByRole("link", { name: "All of it" }).click();
   await page.getByRole("list", { name: /What was done/ }).getByRole("link").first().click();
   await expect(h1(page)).toContainText("Put the prices back");
   // The shell's own: the list of products for its menu, its live stream, and which build this is.
@@ -131,7 +132,7 @@ test("a yes is given from the home with nothing but a keyboard", async ({ page }
 
 test("a plan that changed is read again before anyone can agree to it", async ({ page }) => {
   await bot.say({ is: "want", act: "citewatch.example/recheck", input: { questions: 41 } });
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   const row = waiting(page).getByRole("listitem").filter({ hasText: "Ask the questions again" }).first();
   await row.getByRole("button", { name: /^Answer/ }).click();
   await expect(row.getByText(/It asks them today\./)).toBeVisible();
@@ -147,7 +148,7 @@ test("a plan that changed is read again before anyone can agree to it", async ({
 });
 
 test("what another client says shows while you're looking, and nothing you hold is lost", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await expect(h1(page)).toContainText("Strelva");
   const box = page.getByRole("textbox", { name: /Find anything/ });
   await box.fill("half a thought about something quite long that is still being written");
@@ -158,7 +159,7 @@ test("what another client says shows while you're looking, and nothing you hold 
 });
 
 test("when the door stops answering it says so beside the sentence, and when it's back", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await expect(h1(page)).toContainText("Strelva");
   await page.route("**/tract/v0/look", (r) => r.abort());
   // The request already open ends when something changes; every one after it fails.
@@ -196,7 +197,7 @@ const tasting = async (page: Page, space: string, ago = 0): Promise<void> => {
 
 test("a kind nobody here has heard of is drawn, opened, gone into and asked of like any other", async ({ page }) => {
   await tasting(page, "strelva");
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   const row = page.getByRole("list", { name: /Tastings/ }).getByRole("listitem");
   await expect(row).toContainText("Lively");
   await expect(row).toContainText("Eleven came, and four asked the price.");
@@ -224,7 +225,7 @@ test("a kind nobody here has heard of is drawn, opened, gone into and asked of l
 for (const [where, space, ago] of [["with no line of its own", "acme", 0], ["whose own lines are of other days", "strelva", 200]] as const)
   test(`a kind's line is drawn on the days it covers, in a product ${where}`, async ({ page }) => {
     await tasting(page, space, ago);
-    await page.goto(`/#/in/${space}`);
+    await page.goto(`/#/in/${space}?at=all`);
     const line = page.getByRole("list", { name: /Tastings/ }).getByRole("img", { name: /People at the door/ });
     await expect(line).toBeVisible();
     // All of it inside the picture, and the picture as wide as the room it has.
@@ -241,7 +242,7 @@ for (const [where, space, ago] of [["with no line of its own", "acme", 0], ["who
   });
 
 test("a pack's act is asked for and agreed to in one go, once it has said what it does", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
   const form = page.getByRole("form", { name: "Ask the questions again" });
   await form.getByLabel("Questions").fill("12");
@@ -254,7 +255,7 @@ test("a pack's act is asked for and agreed to in one go, once it has said what i
 test("an act that changed after its form was opened is read again before anyone's yes is on it", async ({ page }) => {
   const asks = async () => (await bot.c.look({ at: "strelva", kind: "said", text: "Ask the questions" })).groups[0]?.total ?? 0;
   const before = await asks();
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
   const form = page.getByRole("form", { name: "Ask the questions again" });
   await form.getByLabel("Questions").fill("13");
@@ -276,7 +277,7 @@ test("an act that changed after its form was opened is read again before anyone'
 
 for (const [what, was, now] of [["after", "It asks them today.", "It asks them today, and rings each one."], ["before", "It asks them today, and rings each one.", "It bills your card. It asks them today, and rings each one."]] as const) test(`a plan with more ${what} what the box said is shown whole, and waits`, async ({ page }) => {
   await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack(was) }));
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await page.getByRole("button", { name: "Ask the questions again", exact: true }).click();
   const form = page.getByRole("form", { name: "Ask the questions again" });
   await form.getByLabel("Questions").fill("14");
@@ -336,7 +337,7 @@ test("the box goes to things of every kind, and never asks about a product nobod
 });
 
 test("what couldn't be sent keeps its words, and sending it again is one ask", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=all");
   const box = page.getByRole("textbox", { name: /Find anything/ });
   await box.fill("write down everything a new shop asks before it orders its first box");
   await expect(page.getByRole("button", { name: "Ask an agent" })).toBeEnabled();
@@ -357,7 +358,7 @@ test("what couldn't be sent keeps its words, and sending it again is one ask", a
 });
 
 test("an ask that failed says so, and sent again it's a new one", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=all");
   const box = page.getByRole("textbox", { name: /Find anything/ });
   const words = "count how many shops come back for a second order of boxes";
   await box.fill(words);
@@ -381,7 +382,7 @@ test("an ask that failed says so, and sent again it's a new one", async ({ page 
 });
 
 test("a failure that never reached the page isn't called done when the words are sent again", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=all");
   const box = page.getByRole("textbox", { name: /Find anything/ });
   await box.fill("list every shop that asked for a smaller box and never bought one");
   await expect(page.getByRole("button", { name: "Ask an agent" })).toBeEnabled();
@@ -474,7 +475,7 @@ test("where you are is in the title and has the focus, and Back returns to the r
 });
 
 test("what waits and isn't a yes or no is finished on its own row", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=all");
   const row = waiting(page).getByRole("listitem").filter({ hasText: "Write the prediction" });
   await row.getByRole("button", { name: /^More about/ }).click();
   await row.getByRole("button", { name: "Write its prediction" }).click();
@@ -486,16 +487,17 @@ test("going into a product already seen coming is instant, and nothing jumps whe
   await page.goto("/");
   const row = page.getByRole("link", { name: "Strelva", exact: true });
   await expect(row).toBeVisible();
-  const ready = page.waitForResponse((r) => r.url().endsWith("/look") && (r.request().postDataJSON() as { at?: string; kind?: string }).at === "strelva" && (r.request().postDataJSON() as { kind?: string }).kind === "page").catch(() => null);
-  await row.hover();
-  await Promise.race([ready, page.waitForTimeout(1500)]);
+  // Seen once, so there's something to show the moment it's opened again.
+  await row.click();
+  await expect(page.locator("[data-surface]").first()).toBeVisible();
+  await page.goBack();
+  await expect(row).toBeVisible();
   const took = await page.evaluate(
     () =>
       new Promise<{ ms: number }>((resolve) => {
         const start = performance.now();
         new MutationObserver((_, o) => {
-          if (!document.querySelector("h1")?.textContent?.includes("Strelva: ") && !document.querySelector("nav[aria-label='Where you are'] a")) return;
-          if (!document.querySelector("main ul li a")) return;
+          if (!document.querySelector("[data-surface]")) return;
           o.disconnect();
           resolve({ ms: performance.now() - start });
         }).observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -524,6 +526,7 @@ test("a product whose file is gone doesn't take the others with it", async ({ pa
     // Either it's left out or said to be broken: the others can still be gone into.
     await page.getByRole("link", { name: "Strelva", exact: true }).click();
     await expect(h1(page)).toContainText(/Strelva/);
+    await page.getByRole("link", { name: "All of it" }).click();
     await expect(page.getByRole("list", { name: /What was done/ })).toBeVisible();
   } finally {
     renameSync(`${file}.gone`, file);
@@ -546,7 +549,7 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
       await clean("everything");
       // Its state is in words at any width.
       await expect(page.getByRole("list", { name: /^Products/ }).getByRole("listitem").first().getByText(/^(Fell|Rose|Steady|Not being read)$/)).toBeVisible();
-      await page.goto("/#/in/strelva");
+      await page.goto("/#/in/strelva?at=all");
       await expect(page.getByRole("list", { name: /What was done/ })).toBeVisible();
       await page.getByRole("button", { name: "In words, and day by day" }).click();
       await page.getByRole("button", { name: "Pick days" }).click();
@@ -572,7 +575,7 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
 
 test("it holds with colours forced", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await expect(page.getByRole("slider")).toBeVisible();
   // The line is drawn in the colour the person chose for text.
   const [line, text] = await page.evaluate(() => [getComputedStyle(document.querySelector("svg[role=slider] path[fill=none]") as Element).stroke, getComputedStyle(document.querySelector("h1") as Element).color]);
@@ -601,7 +604,7 @@ test("answered at its own address, it's said and titled as done, not as somethin
 
 test("numbers below nothing stay inside the picture, over a rule for nothing", async ({ page }) => {
   await bot.say({ space: "acme", is: "saw", from: "the till", numbers: Array.from({ length: 30 }, (_, i) => ({ metric: "till.example/net", day: addDays(localDay(), -31 + i), value: i * 2 - 40 })) });
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=all");
   const line = page.getByRole("slider", { name: /till\.example\/net/ }).or(page.getByRole("img", { name: /till\.example\/net/ })).first();
   await expect(line).toBeVisible();
   const ys = await line.evaluate((el) => ({ high: (el as SVGSVGElement).viewBox.baseVal.height, ys: [...(el.querySelector("path[fill=none]")?.getAttribute("d") ?? "").matchAll(/[ML]-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1])) }));
@@ -611,7 +614,7 @@ test("numbers below nothing stay inside the picture, over a rule for nothing", a
 });
 
 test("a name that couldn't be looked up is never taken for something to ask", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await expect(h1(page)).toContainText("Strelva");
   let broken = true;
   await page.route("**/tract/v0/look", (r) => (broken && (r.request().postDataJSON() as Look).text ? r.fulfill({ status: 500, json: { code: "internal", says: "Something went wrong." } }) : r.fallback()));

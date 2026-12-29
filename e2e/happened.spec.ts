@@ -38,8 +38,10 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await product.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/in\/strelva$/);
+  // A business opens on its workspace, under its name; the day it broke is in all of it.
   await expect(says).toBeFocused();
   await expect(says).toContainText("Strelva");
+  await page.getByRole("link", { name: "All of it" }).click();
   await page.getByRole("list", { name: /Parts of the site/ }).getByRole("link", { name: "/prices" }).click();
   await expect(page).toHaveURL(/#\/in\/strelva\?at=%2Fprices$/);
   await expect(page.getByRole("navigation", { name: "Where you are" })).toContainText("Strelva");
@@ -52,14 +54,14 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(page.getByText(/1 day wasn't read/)).toBeVisible();
 
   // Up comes back to the row it went in from.
-  await page.getByRole("navigation", { name: "Where you are" }).getByRole("link", { name: "Strelva" }).click();
-  await expect(page).toHaveURL(/#\/in\/strelva$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=all$/);
   await expect(page.getByRole("link", { name: "/prices" }).first()).toBeFocused();
 });
 
 test("days are picked by dragging, from the keyboard, or by their dates", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   const clear = page.getByRole("button", { name: /Clear the days picked/ });
   const line = page.getByRole("slider");
   await line.focus();
@@ -72,7 +74,7 @@ test("days are picked by dragging, from the keyboard, or by their dates", async 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(clear).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/in\/strelva$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=all$/);
 
   await page.getByRole("button", { name: "Pick days" }).click();
   await page.getByLabel("From", { exact: true }).fill(addDays(localDay(), -10));
@@ -92,7 +94,7 @@ test("days are picked by dragging, from the keyboard, or by their dates", async 
 test("numbers that can't be read say so and offer another try, never a calm sentence", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   await page.route("**/tract/v0/look", (r) => r.fulfill({ status: 500, json: { code: "internal", says: "The store is busy." } }));
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=all");
   await expect(page.getByRole("heading", { level: 1, name: "Couldn't read strelva" })).toBeVisible();
   await expect(page.getByRole("main").getByText("The store is busy.")).toBeVisible();
   await page.goto("/#/");

@@ -28,7 +28,9 @@ import { CanvasSchema, writeScratch } from "../truth/scratch.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
 import { findRepos } from "./repos.ts";
+import { FRAME_HEADERS, FRAME_HTML, FRAME_PATH } from "./frame.ts";
 import { createDoor, DOOR } from "../env/door.ts";
+import { setSecret } from "../env/capabilities.ts";
 import { createEnv } from "../env/index.ts";
 import { watchEvidence } from "../env/ideas.ts";
 import { FILL_ASKED } from "./launch.ts";
@@ -103,6 +105,7 @@ export const NOT_A_YES: Record<string, string[]> = {
     "PUT /api/you",
   ],
   "puts something back as it was": ["POST /api/products/:product/restore", "POST /api/products/:product/history/undo", "POST /api/products/:product/runs/:run/undo", "POST /api/products/:product/checkpoints/:id/restore"],
+  "keeps a secret a person typed, which approves nothing": ["POST /api/capabilities/secret"],
   "writes down what was heard or came back": ["POST /api/products/:product/said", "DELETE /api/products/:product/said/:id", "POST /api/products/:product/results/said", "POST /api/signals/dismiss", "POST /api/signals/:id/reopen"],
   "asks an agent for work: it shows as asked, within the day's budget": [
     "POST /api/products/:product/requests",
@@ -119,7 +122,7 @@ export const NOT_A_YES: Record<string, string[]> = {
 };
 
 // Writes that wait on the outside world, so they don't queue behind each other or hold others up.
-const OUTSIDE = /^\/api\/(previews$|portfolio\/connectors$|products\/[^/]+\/(results\/pull|connectors)$)/;
+const OUTSIDE = /^\/api\/(previews$|capabilities\/secret$|portfolio\/connectors$|products\/[^/]+\/(results\/pull|connectors)$)/;
 
 const WEB_DIR = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 const HEARTBEAT_MS = 20_000;
@@ -758,6 +761,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       return c.json({ ok: true as const });
     })
 
+    // A secret something connected needs. Kept in a file beside Tract's own state, never in the store,
+    // a statement or an answer (src/signal/capabilities.ts). It only goes in: nothing here reads it back.
+    .post("/api/capabilities/secret", valid("json", z.object({ capability: z.string().min(1).max(60), name: z.string().min(1).max(40), value: z.string().min(6).max(4000).regex(/^[^\r\n\0]*$/) })), async (c) => {
+      await setSecret(gtm, c.req.valid("json"));
+      return c.json({ ok: true as const });
+    })
+
     // This page as a client of the protocol: its person signs with a key only this browser holds, and
     // this launch's key vouches for it, as it does for every click here.
     .post("/api/key", valid("json", z.object({ public: z.string().min(40).max(400), name: z.string().trim().min(1).max(60).default("You") })), async (c) => {
@@ -790,6 +800,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
   // Not built (the Vite dev server serves the app): a plain page that still carries the key, which
   // web/vite.config.ts reads and puts in the page it serves.
   const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
+  // Where a page an agent wrote runs, alone and with no network (./frame.ts). The same for everybody.
+  app.get(FRAME_PATH, (c) => c.body(FRAME_HTML, 200, FRAME_HEADERS));
   app.get("*", async (c, next) => {
     if (c.req.path.startsWith("/api/") || c.req.path.startsWith(DOOR)) return next();
     const s = built();
