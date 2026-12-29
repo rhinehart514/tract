@@ -111,6 +111,8 @@ export const thePublicWeb: Pages = { page: readPublic, post: (url) => readPost(u
 // What's written on a page that draws itself later is still in what was served, between other things.
 const served = (html: string): string => html.replace(/\\u([0-9a-f]{4})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/\\[nrt]/g, " ").replace(/<[^>]+>/g, " ");
 const EMPTY = 200;
+// Why a page didn't open, in plain words.
+export const why = (e: unknown): string => whyOf(e);
 const whyOf = (e: unknown): string => {
   const { name = "", message = "", code = "" } = e as { name?: string; message?: string; code?: string };
   if (name === "TimeoutError" || name === "AbortError") return "it didn't answer in time";

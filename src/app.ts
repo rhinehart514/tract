@@ -80,6 +80,10 @@ import { createRecord, type RecordStore } from "./record/index.ts";
 import { createFlowStore, type FlowStore } from "./env/flowstore.ts";
 import { createSaid, type Said } from "./env/said.ts";
 import { createWorkStore, type WorkStore } from "./env/workstore.ts";
+import { createBroughtStore, type BroughtStore } from "./env/broughtstore.ts";
+import { createLiveStore, type LiveStore } from "./env/livestore.ts";
+import type { Hosting } from "./signal/live.ts";
+import type { Readers } from "./signal/bring.ts";
 import { vouch } from "./env/receipts.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
@@ -158,6 +162,10 @@ export interface Gtm {
   // Where each signal is in a flow, and whose turn it is (src/env/flowstore.ts).
   flows: FlowStore;
   workspaces: WorkStore;
+  // What was brought in from outside, taken apart into items.
+  brought: BroughtStore;
+  // The pages put live, and whether they still open.
+  live: LiveStore;
   // Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts).
   quotes: Quotes;
   // What agents connected, and the calls Tract makes with it (src/signal/capabilities.ts).
@@ -287,7 +295,7 @@ export { GMAIL_ASKED };
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
 // `pullRequests`: how a pull request's state is read (gh pr view).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; quotes?: Pages; reach?: ReachOptions } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; quotes?: Pages; brought?: Readers; hosting?: Hosting; reach?: ReachOptions } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -1684,6 +1692,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     statements: said,
     flows: createFlowStore(db),
     workspaces: createWorkStore(db),
+    brought: createBroughtStore(db, pages.brought),
+    live: createLiveStore(db, pages.hosting),
     quotes: createQuotes(db, pages.quotes),
     reach: createReach(db, pages.reach),
     changes,

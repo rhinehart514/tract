@@ -495,6 +495,21 @@ do $$ declare t text; begin
 end $$;
 `;
 
+// What was brought in from outside, taken apart (docs/adr/0044). The words themselves are here and not
+// in what was said, which only carries their length and mark.
+const BROUGHT = `create table env_sources (space text not null, id text not null, name text not null, url text not null default '', shape text not null, body text not null, n integer not null default 1, by_name text not null, speaks text not null, day text not null, at text not null default tract_now(), away integer not null default 0, primary key (space, id));
+do $$ begin
+  execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', 'env_sources_changed', 'env_sources');
+end $$;
+`;
+
+// Pages put live, and what opening each one last found (docs/adr/0046).
+const LIVE = `create table env_live (name text primary key, space text not null, host text not null, title text not null, url text not null default '', surface text not null default '', page text not null, mark text not null, before text not null default '', whose text not null default '', held text not null default '', held_until text not null default '', links text not null default '[]', state text not null, says text not null default '', by_name text not null, speaks text not null, day text not null, checked_at text not null default '', at text not null default tract_now());
+do $$ begin
+  execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', 'env_live_changed', 'env_live');
+end $$;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -520,4 +535,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 22, name: "workspaces", sql: WORKSPACES },
   { version: 23, name: "work inspector", sql: INSPECTOR },
   { version: 24, name: "capabilities", sql: CAPABILITIES },
+  { version: 25, name: "brought in", sql: BROUGHT },
+  { version: 26, name: "live pages", sql: LIVE },
 ];

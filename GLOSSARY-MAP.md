@@ -40,6 +40,8 @@ A goal agents work on by themselves (adr 0039) is **handed over**, and a person 
 
 A **workspace** (adr 0043) is what's on screen around one thing somebody is trying to do. What's in it is a **surface**: ideas laid out, a comparison, a model, a preview, agents at work, what backs it. A **fork** is a copy that goes its own way, of a workspace, a surface or a loop.
 
+What's brought in from outside (adr 0044) is a **source**, and each row, reply, request or part of it an **item**; on screen it's called by its own name and counted in its own words (rows, replies, requests, parts). A surface **folds** to its one line and **opens** again; **at a glance** is all of them folded (adr 0045). A page anyone can open is **live**: it's **put live** and **taken down** (adr 0046).
+
 ## Retired words
 
 The app's controlled vocabulary: one word per thing. A retired word still means what it meant in old

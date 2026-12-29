@@ -29,6 +29,8 @@ export interface Frame {
   menu: ReactNode;
   rail: () => void;
   onTick: (tick: number) => void;
+  // One thing fills the screen: the rail steps aside, and comes back after.
+  onFocus: (on: boolean) => void;
 }
 
 export function Shell({ at, hash, onStart, onSettings, children }: { at: string; hash: string; onStart: () => void; onSettings: () => void; children: (f: Frame) => ReactNode }) {
@@ -36,9 +38,11 @@ export function Shell({ at, hash, onStart, onSettings, children }: { at: string;
   const [shut, setShut] = useState(folded);
   const [drawer, setDrawer] = useState(false);
   const [tick, setTick] = useState(0);
-  const docked = wide && !shut;
+  const [focused, setFocused] = useState(false);
+  const docked = wide && !shut && !focused;
   const toggle = useCallback(() => {
     if (!wide) return setDrawer((o) => !o);
+    if (focused) return setFocused(false);
     setShut((was) => {
       try {
         localStorage.setItem(FOLDED, was ? "1" : "0");
@@ -47,7 +51,7 @@ export function Shell({ at, hash, onStart, onSettings, children }: { at: string;
       }
       return !was;
     });
-  }, [wide]);
+  }, [wide, focused]);
   // Somewhere else: the drawer has done its job.
   const [was, setWas] = useState(hash);
   if (was !== hash) {
@@ -81,7 +85,7 @@ export function Shell({ at, hash, onStart, onSettings, children }: { at: string;
           {rail}
         </Sheet>
       )}
-      {children({ menu, rail: toggle, onTick: setTick })}
+      {children({ menu, rail: toggle, onTick: setTick, onFocus: setFocused })}
     </div>
   );
 }

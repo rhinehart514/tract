@@ -15,6 +15,7 @@ import type { Address, Can, Pack, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
+import { BROUGHT_ACTS } from "./brought.ts";
 import { CAPABILITY_ACTS } from "./capabilities.ts";
 import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
 import { itemOfRef } from "./flowstore.ts";
@@ -22,6 +23,7 @@ import { FLOW_ACTS, putAwayAct } from "./flows.ts";
 import { GROWTH_ACTS } from "./growth.ts";
 import { HANDOVER_ACTS } from "./handover.ts";
 import { IDEA_ACTS } from "./ideas.ts";
+import { LIVE_ACTS } from "./live.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
 import { RUN_ACTS } from "./runs.ts";
 import { WAKE_ACTS } from "./wakes.ts";
@@ -186,6 +188,9 @@ export const ACTS: Record<string, Act> = {
   // ---- what's on screen, and work handed to an agent from it (./workspaces.ts, ./runs.ts)
   ...WORKSPACE_ACTS,
   ...RUN_ACTS,
+  // ---- anything from outside, to work with (./brought.ts)
+  ...BROUGHT_ACTS,
+  ...LIVE_ACTS,
   // ---- what agents can use, and bringing a business in (./capabilities.ts)
   ...CAPABILITY_ACTS,
   // ---- what only the old board could do (./coveracts.ts)

@@ -58,7 +58,7 @@ test("before anything has happened, a business offers ways to begin", async ({ p
   await expect(page.getByRole("list", { name: "Start with" }).getByRole("button").first()).toBeVisible();
   await expect(card(page, "loops")).toHaveCount(0);
   // Arranged by somebody, everything in it is there whether or not it holds anything yet.
-  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "numbers" }, { set: { id: "work", w: 6 } }, { set: { id: "loops", w: 6 } }] } });
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "numbers" }, { set: { id: "ideas", fold: false } }, { set: { id: "work", w: 6, fold: false } }, { set: { id: "loops", w: 6, fold: false } }] } });
   await expect(card(page, "loops")).toBeVisible();
 });
 
@@ -119,6 +119,26 @@ test("a card is dragged by its head, resized by its edge, and each undone", asyn
   await expect.poll(async () => (await box(page, "work")).width).toBeGreaterThan(before.width + 100);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await surfaces()).find((s) => s.id === "work")?.w).toBe(6);
+});
+
+test("what has nothing for anyone folds itself under the rest, and opens where it's dropped", async ({ page }) => {
+  const set = (fold: false | null) => bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: ["ideas", "work", "loops"].map((id) => ({ set: { id, fold } })) } });
+  await set(null);
+  await open(page);
+  await expect(card(page, "loops")).toContainText("Nothing runs by itself yet.");
+  await expect(card(page, "waiting").getByRole("option").first()).toBeVisible();
+  await expect.poll(async () => (await box(page, "loops")).height).toBeLessThan(100);
+  await page.waitForTimeout(400);
+  const [from, to] = [await box(page, "loops"), await box(page, "waiting")];
+  await page.mouse.move(from.x + 60, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + 60, { steps: 12 });
+  await page.mouse.up();
+  await expect(card(page, "loops").getByRole("button", { name: /^Fold / })).toHaveCount(1);
+  await expect.poll(async () => ((o) => o.indexOf("loops") < o.indexOf("waiting"))(await order())).toBe(true);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => order()).toEqual(["ideas", "waiting", "work", "loops"]);
+  await set(false);
 });
 
 test("by keys alone: move, rename, full screen, pick two and compare", async ({ page }) => {
@@ -211,7 +231,111 @@ test("an agent builds while a person watches", async ({ page }) => {
   await expect(page.getByRole("list", { name: "Agents here" })).toContainText("Claude");
   await page.waitForTimeout(400);
   await shot(page, "agent");
+  // What changed is kept a press away, not beside everything all the time.
+  await expect(page.getByRole("complementary", { name: "Inspector" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Inspector", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("Added “Pricing, three ways”.");
+});
+
+test("a file dropped anywhere becomes rows, and says what it comes to when it's folded", async ({ page }) => {
+  await open(page);
+  const data = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(["Customer,Spent\nAnn,$1200\nBo,$300\n"], "customers.csv", { type: "text/csv" }));
+    return d;
+  });
+  const sheet = page.locator("[data-surface]", { hasText: "customers.csv" });
+  for (const type of ["dragenter", "dragover", "drop"]) await card(page, "ideas").dispatchEvent(type, { dataTransfer: data });
+  await expect(sheet.getByRole("option", { name: /Ann/ })).toBeVisible();
+  // Nothing in it has a state, so no column is spent on one.
+  await expect(sheet.getByRole("button", { name: "Sort by State" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^At a glance/ }).click();
+  await expect(sheet).toContainText("2 rows. Spent: $1,500 in all, $750 in the middle.");
+  await expect(sheet.getByRole("option")).toHaveCount(0);
+  await shot(page, "glance");
+  await clean(page);
+  await page.getByRole("button", { name: /^At a glance/ }).click();
+  await expect(sheet.getByRole("option", { name: /Ann/ })).toBeVisible();
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "customers-csv" }] } });
+});
+
+// A zip with nothing squeezed, which is all an Office file is.
+const zipOf = (files: Record<string, string>): Buffer => {
+  const parts: Buffer[] = [];
+  const index: Buffer[] = [];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const [n, body] = [Buffer.from(name), Buffer.from(text)];
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt32LE(body.length, 18);
+    head.writeUInt32LE(body.length, 22);
+    head.writeUInt16LE(n.length, 26);
+    const row = Buffer.alloc(46);
+    row.writeUInt32LE(0x02014b50, 0);
+    row.writeUInt32LE(body.length, 20);
+    row.writeUInt32LE(body.length, 24);
+    row.writeUInt16LE(n.length, 28);
+    row.writeUInt32LE(at, 42);
+    parts.push(head, n, body);
+    index.push(row, n);
+    at += 30 + n.length + body.length;
+  }
+  const list = Buffer.concat(index);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(list.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, list, end]);
+};
+test("files as people really have them all come in, and one that can't be read is named", async ({ page }) => {
+  await open(page);
+  const words = (t: string) => `<c t="inlineStr"><is><t>${t}</t></is></c>`;
+  // No cell says where it is, a title stands over the headers, and the money is in euros.
+  const xlsx = zipOf({
+    "xl/workbook.xml": '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Q3" r:id="a"/><sheet name="Old" state="veryHidden" r:id="a"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/styles.xml": '<styleSheet><numFmts><numFmt numFmtId="170" formatCode="[$€-407]#,##0.00"/><numFmt numFmtId="171" formatCode="h:mm"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs></styleSheet>',
+    "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row>${words("Third quarter")}</row><row>${words("Buyer")}${words("Paid")}${words("Opens")}${words("Note")}</row><row>${words("Zoe")}<c s="1"><v>1200.5</v></c><c s="2"><v>0.5625</v></c></row><row>${words("Yan")}<c s="1"><v>99.5</v></c><c s="2"><v>0.375</v></c>${words("late")}</row></sheetData></worksheet>`,
+  });
+  const run = (t: string) => `<w:r><w:t>${t}</w:t></w:r>`;
+  const docx = zipOf({ "word/document.xml": `<w:document xmlns:w="w" xmlns:mc="mc"><w:body><w:p>${run("Outside the box.")}<w:r><mc:AlternateContent><mc:Choice><w:txbxContent><w:p>${run("Inside the box.")}</w:p></w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent><w:p>${run("Inside the box.")}</w:p></w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>` });
+  const email = `<table>${"<tr><td>One of many lines</td></tr>".repeat(8)}</table><div>Pay by Friday</div><ul><li><p>Bring boots</p></li></ul>`;
+  await page.getByLabel("Files to open here").setInputFiles([
+    { name: "quarter.xlsx", mimeType: "", buffer: xlsx },
+    { name: "locked.xlsx", mimeType: "", buffer: Buffer.from("d0cf11e0a1b11ae10000", "hex") },
+    { name: "boxes.docx", mimeType: "", buffer: docx },
+    { name: "note.html", mimeType: "text/html", buffer: Buffer.from(email) },
+    { name: "montreal.csv", mimeType: "text/csv", buffer: Buffer.from("Name,City\nJosé,Montréal\nAna,Erie\n", "latin1") },
+  ]);
+  await expect(page.getByText(/locked\.xlsx: It's locked with a password/)).toBeVisible();
+  const from = async (id: string) => (await bot.look({ at: "acme", kind: "item", where: [{ field: "from", is: id }], limit: 50 })).groups[0]?.things ?? [];
+  expect((await from("quarter")).map((t) => [t.name, ...(t.values ?? []).map((v) => `${String(v.value)}${v.unit ?? ""}`)])).toEqual([["Zoe", "1200.5€", "13:30"], ["Yan", "99.5€", "09:00", "late"]]);
+  expect((await from("boxes")).map((t) => t.name)).toEqual(["Outside the box.", "Inside the box."]);
+  expect((await from("note")).map((t) => t.name).slice(-2)).toEqual(["Pay by Friday", "Bring boots"]);
+  expect((await from("montreal")).map((t) => t.name)).toEqual(["José", "Ana"]);
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: ["quarter-xlsx", "boxes-docx", "note-html", "montreal-csv"].map((drop) => ({ drop })) } });
+});
+
+test("a page made here is put live from here, once it has said what that means", async ({ page }) => {
+  await open(page);
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ put: { id: "offer", shows: "preview", name: "Holiday page", html: "<h1>A dozen for the holidays</h1><a href='https://example.com/order'>Reserve a box</a>" }, after: null }] } });
+  await card(page, "offer").getByRole("heading", { level: 2 }).click();
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await inspector.getByRole("button", { name: "Put it live" }).click();
+  await expect(page.getByRole("textbox", { name: "Name in its address" })).toHaveValue("acme-holiday-page");
+  await shot(page, "go-live");
+  await clean(page);
+  // The first press only says what a yes would do: nothing leaves on a form alone.
+  await page.locator("form").getByRole("button", { name: "Put it live" }).click();
+  await expect(page.getByText(/GitHub doesn't allow a shop/).first()).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, "go-live-plan");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "offer" }] } });
 });
 
 test("a change that can't be said waits, and says so", async ({ page }) => {
@@ -234,7 +358,7 @@ test("a sentence makes a workspace, which starts empty", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/workspace%2Freaching-schools/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reaching schools");
-  await expect(page.getByRole("list", { name: "Start with" }).getByRole("button")).toHaveCount(4);
+  await expect(page.getByRole("list", { name: "Start with" }).getByRole("button")).toHaveCount(5);
   await shot(page, "empty");
   await clean(page);
   // It's the one opened again from the business.

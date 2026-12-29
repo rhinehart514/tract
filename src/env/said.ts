@@ -85,7 +85,11 @@ const hashOf = (token: string) => createHash("sha256").update(token).digest("hex
 
 // What a step carries is whatever a tool was given and gave back, so a key in it never reaches the store.
 const clean = (v: unknown): unknown => (typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(clean) : typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
-const bodyOf = (s: Statement): string => canonical(s.is === "want" && s.act === "step" ? { ...s, input: clean(s.input) as Record<string, unknown> } : s);
+// What was brought in is kept once, taken apart, by whoever keeps those (./broughtstore.ts): here it's
+// how long it was and its mark, so the same words are still the same statement.
+const marked = (text: string): string => `${text.length.toLocaleString("en-US")} characters, sha256:${hashOf(text)}`;
+const bodyOf = (s: Statement): string =>
+  canonical(s.is === "want" && s.act === "step" ? { ...s, input: clean(s.input) as Record<string, unknown> } : s.is === "want" && s.act === "import" && typeof s.input?.text === "string" ? { ...s, input: { ...s.input, text: marked(s.input.text) } } : s);
 export const createSaid = (db: Sql) => {
   const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
   // Everything said in a space, newest first, less what was taken back and the taking back itself.

@@ -2,37 +2,35 @@
 
 [![5 facts proven by code](./tract-proof.svg)](./PROOF.md)
 
-Tract lets your coding agent run your go-to-market from a file in your repo.
+Tract is where one person runs many small businesses with AI agents.
 
-It's for the solo founder who ships with Claude Code and can build almost anything, but keeps hitting the same
-wall: getting it in front of people who pay.
+Each business opens on a workspace. Drop in a rival's pricing page, a thread, a spreadsheet of customers or a
+repo's open requests, and it becomes rows you can sort, point at and turn into an idea. Ask for a comparison, a
+model or a page, and an agent builds it beside what you're looking at. When something is ready for people, say yes
+and it goes live.
 
-Your agent already knows your code. Tract gives it the rest: one `.tract` file next to the code holds who you
-sell to, the promise, the price, the facts your copy is allowed to state, and the bet you're making. Claude
-Code, Codex or Cursor reads and changes it through Tract's MCP server, and you watch every change land in the
-Tract app.
+![A business in Tract: where it could go, what waits on you, agents at work and what runs by itself](docs/media/workspace.png)
 
-It starts with what the product should be. Your agent thinks that through with you and proposes one line: what the
-product does today, and what it's becoming. Once you agree, every agent you run in that repo starts from it, so what
-gets built and what gets sold are the same product. A branch can try a different version of it. `tract product`
-shows the thinking, including what you turned down and why.
+**What you can do in it**
 
-Every claim in your copy points at the code that proves it. A commit hook runs `tract check`, so when a change
-makes a claim untrue, the commit stops and names the claim, before a buyer ever reads it. `tract proof` writes
-the badge at the top of this page and [PROOF.md](./PROOF.md): each fact beside the file that proves it.
+- **Bring anything in.** Drop Excel, CSV, Word, PDF or HTML files anywhere, or paste a link to a page, a Hacker News
+  thread, a GitHub repo or a shared Google sheet.
+- **Think it through on screen.** Ideas on a canvas, options side by side, a model with levers, a real preview. You and
+  your agents change the same things, and anything can be undone.
+- **Put it live.** A page goes on your own GitHub, Cloudflare or Vercel account after your yes. Tract then opens it
+  from outside to check it's the page you agreed to and its links work, and counts what comes back.
+- **Leave it running.** Draw what should happen when somebody pays, asks or cancels, set how much and how long, and
+  turn it on. `tract on` keeps it going with the window closed (not while the computer is asleep).
+- **See it in five seconds.** What needs you comes first. What doesn't is one line until you open it.
 
-Every bet has a stop rule: "if fewer than 5 agencies pay by March 1, I stop." Tract counts toward it and tells
-you when to quit, keep going, or scale.
+**Use the agents you have.** Claude Code and Codex work inside it, and any agent that speaks MCP can read and change
+the same workspace through two tools, `look` and `say`. It can connect to other MCP servers, APIs and programs too.
 
-It finds the people. Ask Claude to find five to talk to and it reads Hacker News, Bluesky, Reddit and GitHub
-for people who said they have your problem in the last 60 days, saves each one with the post that proves it,
-and drafts a reply for you to read. Approving a reply opens the thread, or X or Bluesky, with the words in and a
-ref on every link, so what comes back is counted.
+**Nothing reaches anyone without your yes.** Agents propose. What publishes, spends or posts waits for you, and you're
+shown exactly what a yes would do. Your data stays on your computer.
 
-Nothing reaches a buyer without your yes. Agents draft and propose; you approve in the app. Tract never sends
-anything itself.
-
-![A fact going red: tract check passes, an edit removes the line that proves a fact, tract check fails, and the app shows the fact with no proof](docs/media/demo.gif)
+Facts in your copy point at the code that proves them. When a change makes one untrue, `tract check` stops the commit.
+[PROOF.md](./PROOF.md) shows Tract's own.
 
 ## Install
 
@@ -40,6 +38,13 @@ You need Node 24.15 or newer.
 
 ```bash
 npm install -g tract-gtm
+```
+
+The version on npm is older than this page. To run what's described here:
+
+```bash
+git clone https://github.com/rhinehart514/tract && cd tract
+pnpm install && pnpm build && node bin/tract.mjs open
 ```
 
 And in Claude Code, the plugin (the MCP server plus a skill that tells Claude when to use it):
@@ -50,7 +55,7 @@ And in Claude Code, the plugin (the MCP server plus a skill that tells Claude wh
 
 ## First run
 
-Inside your product's repo:
+Starting from nothing: `tract`, then say what you want. With a product already, inside its repo:
 
 ```bash
 tract start
@@ -102,7 +107,7 @@ bet:
     pass: 5 agencies on a paid plan
 ```
 
-Plus the cards of its go-to-market, the copy waiting for your yes, and what your agents changed and why. It's plain YAML, it lives
+Plus its cards, the copy waiting for your yes, and what your agents changed and why. It's plain YAML, it lives
 in git, and your people data (leads, replies, results) stays on your machine, never in the repo.
 
 How it works underneath, every command and every agent tool: [docs/how-it-works.md](docs/how-it-works.md).

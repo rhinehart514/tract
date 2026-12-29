@@ -109,6 +109,8 @@ tract people          # where each person or company stands (asked, told, tried,
 tract subjects        # the real things the GTM is about (audiences, rivals, partners, channels, markets), each kept once
 tract subjects merge <a> <b>   # a and b are one thing: every card, rule and claim on a moves to b; a's id stays in b's history
 tract doctor          # data, app build, Tract app, and the MCP in Claude Code and Codex
+tract on              # keep Tract on with its window closed: it starts when you sign in and again if it stops, so loops
+                      # and agents carry on (tract off undoes it). A computer that's asleep or off still stops them
 tract digest          # run Tract's jobs once and post one notification of what waits on you; setup runs it every
                       # morning at 8:30 (--off stops that, --on starts it); log in ~/.local/state/tract/digest.log
 ```

@@ -1,7 +1,7 @@
 {
   "name": "tract-gtm",
   "version": "0.2.0",
-  "description": "Your coding agent runs your go-to-market from a .tract file in your repo. Every claim in your copy is checked against your code on each commit, and nothing reaches a buyer without your yes.",
+  "description": "Run many small businesses with AI agents from one workspace. Bring anything in, build it on screen, put it live with your yes. Nothing reaches anyone without it.",
   "keywords": [
     "go-to-market",
     "gtm",
@@ -92,6 +92,7 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
+    "unpdf": "^3.1.0",
     "vite": "8.4.0",
     "vitest": "5.1.2"
   }

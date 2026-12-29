@@ -3,6 +3,7 @@
 
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { partsOfAddress } from "@protocol/client.ts";
 import type { Address, Can, Thing, Value } from "@protocol/types.ts";
 import { valueText } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
@@ -27,16 +28,36 @@ export interface Working {
 const H = "text-xs text-muted-foreground";
 const rowButton = "pointer-coarse:min-h-11";
 
-const Verbs = ({ verbs, onVerb }: { verbs: VerbId[]; onVerb: (v: VerbId) => void }) => (
+// What suits each kind of thing comes first; the rest is one press away.
+const SUITS: Record<string, VerbId[]> = {
+  item: ["explore", "compare", "execute", "verify"],
+  source: ["explore", "transform", "watch", "compare"],
+  idea: ["execute", "verify", "simulate", "fork"],
+  goal: ["explore", "simulate", "execute", "watch"],
+  work: ["verify", "execute", "fork", "transform"],
+  surface: ["explore", "execute", "fork", "transform"],
+  workspace: ["explore", "execute", "fork", "reuse"],
+  several: ["compare", "explore", "execute", "transform"],
+};
+const OTHERS: VerbId[] = ["explore", "execute", "verify", "watch"];
+function Verbs({ verbs, kind, onVerb }: { verbs: VerbId[]; kind: string; onVerb: (v: VerbId) => void }) {
+  const [all, setAll] = useState(false);
+  const first = (SUITS[kind] ?? OTHERS).filter((v) => verbs.includes(v));
+  const shown = all ? [...first, ...verbs.filter((v) => !first.includes(v))] : first;
+  return (
   <div role="group" aria-label="What to do with it" className="-mx-2 grid grid-cols-2 gap-x-2">
-    {verbs.map((v) => (
+    {shown.map((v) => (
       <button key={v} type="button" onClick={() => onVerb(v)} className="flex min-h-8 items-center gap-2 rounded-item px-2 text-left text-sm text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
         <span className="min-w-0 flex-1 truncate">{VERBS[v].label}</span>
         <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground pointer-coarse:hidden">{VERBS[v].key.toUpperCase()}</kbd>
       </button>
     ))}
+    {verbs.length > first.length && (
+      <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="flex min-h-8 items-center rounded-item px-2 text-left text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">{all ? "Fewer" : "More"}</button>
+    )}
   </div>
-);
+  );
+}
 
 export function Inspector({ picks, verbs, onVerb, onDrop, onAct, onAskAbout, workspace, history, working, onGoal, onUndo, onRun, onClose }: {
   picks: Picked[];
@@ -54,6 +75,7 @@ export function Inspector({ picks, verbs, onVerb, onDrop, onAct, onAskAbout, wor
   onClose: () => void;
 }) {
   const [one] = picks;
+  const [past, setPast] = useState(false);
   return (
     <aside aria-label="Inspector" className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 pr-2 pl-5 pointer-coarse:h-14">
@@ -68,7 +90,7 @@ export function Inspector({ picks, verbs, onVerb, onDrop, onAct, onAskAbout, wor
         ) : (
           <>
             <Goal key={workspace.goal} goal={workspace.goal} onSave={onGoal} />
-            <Verbs verbs={verbs} onVerb={onVerb} />
+            <Verbs verbs={verbs} kind="workspace" onVerb={onVerb} />
             {working.length > 0 && (
               <section aria-label="At work" className="space-y-1">
                 <h3 className={H}>At work</h3>
@@ -94,7 +116,7 @@ export function Inspector({ picks, verbs, onVerb, onDrop, onAct, onAskAbout, wor
               <section aria-label="History" className="space-y-1">
                 <h3 className={H}>History</h3>
                 <ul>
-                  {history.map((h) => (
+                  {(past ? history : history.slice(0, 3)).map((h) => (
                     <li key={h.n} className="group/h flex items-start gap-2 border-b border-border py-2 last:border-0">
                       <div className="min-w-0 flex-1">
                         <p className={`text-sm wrap-anywhere ${h.undone ? "text-muted-foreground line-through" : "text-foreground"}`}>{h.says}</p>
@@ -106,6 +128,7 @@ export function Inspector({ picks, verbs, onVerb, onDrop, onAct, onAskAbout, wor
                     </li>
                   ))}
                 </ul>
+                {history.length > 3 && <Button size="sm" variant="ghost" className={`${rowButton} -ml-3.5`} aria-expanded={past} onClick={() => setPast(!past)}>{past ? "Only the last few" : `${history.length - 3} before that`}</Button>}
               </section>
             )}
           </>
@@ -177,7 +200,7 @@ function One({ pick, things, verbs, onVerb, onAct, onAskAbout }: { pick: Picked;
           {t.waits && <Answer thing={t} onSettled={() => undefined} />}
         </>
       )}
-      <Verbs verbs={verbs} onVerb={onVerb} />
+      <Verbs verbs={verbs} kind={partsOfAddress(pick.at).kind} onVerb={onVerb} />
       {t && !pick.part && <Detail thing={{ ...t, links, can: (t.can ?? []).filter((c) => c.act !== "direct" && !AGENTS.includes(c.act) && !(verbs as string[]).includes(c.act)) }} onAsk={onAskAbout} onAct={(c) => onAct(pick.at, c)} />}
       {backs.length > 0 && (
         <section aria-label="What backs it" className="space-y-1">
@@ -222,7 +245,7 @@ function Several({ picks, things, verbs, onVerb, onDrop }: { picks: Picked[]; th
           </ul>
         </section>
       )}
-      <Verbs verbs={verbs} onVerb={onVerb} />
+      <Verbs verbs={verbs} kind="several" onVerb={onVerb} />
     </>
   );
 }

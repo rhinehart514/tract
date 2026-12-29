@@ -26,7 +26,8 @@ export const starter = (w: Workspace, shows: Shows, o: Partial<Surface> = {}): S
 // The kinds somebody can add with nothing picked and nothing typed.
 export const ADDABLE: Shows[] = ["canvas", "document", "compare", "model", "list", "run", "preview"];
 
-export const STARTING: { label: string; shows?: Shows; agent?: true }[] = [
+export const STARTING: { label: string; shows?: Shows; agent?: true; file?: true }[] = [
+  { label: "A file, or drop one anywhere", file: true },
   { label: "Ideas laid out", shows: "canvas" },
   { label: "Numbers to play with", shows: "model" },
   { label: "A page of notes", shows: "document" },

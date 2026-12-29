@@ -179,7 +179,7 @@ const groupWords = (s: Seen, g: Group, told: string, before: Set<string>, o: Tel
   if (!g.total) return [`${g.label}: nothing.`];
   const length: Length = o.length !== "full" ? "line" : g.things.length === 1 ? "full" : "short";
   return [
-    `${g.label} (${g.total > g.things.length ? `${g.things.length} of ${g.total}` : g.total}${above ? `, ${above} told above` : ""})`,
+    `${g.label} (${g.total > g.things.length ? `${g.things.length} of ${g.total}` : g.total}${above ? `, ${above} told above` : ""})${g.says ? `: ${g.says}` : ""}`,
     ...fresh.flatMap((t) => thingWords(t, { ...o, length, told, in: placeOf(s, t) }).map((l, i) => `${i ? "    " : "  "}${l.replace(/\n/g, "\n    ")}`)),
     ...(g.more ? [o.addresses ? `  More: look again with kind "${g.kind}" and after "${g.more}"` : "  There's more."] : []),
   ];

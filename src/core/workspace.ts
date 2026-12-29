@@ -71,6 +71,8 @@ export interface Surface {
   // Of 12 across, and rows of about 80 pixels. Left out: the workspace gives it the room it needs.
   w?: number;
   h?: number;
+  // Down to its one line, or open. Left out: it folds itself once nothing in it needs anyone (./brief.ts).
+  fold?: boolean;
   // The things it shows: these, and what the query finds.
   at?: Address[];
   look?: Query;
@@ -312,7 +314,7 @@ export const layOut = (surfaces: Surface[], across: number, needs?: ReadonlyMap<
     // On a narrow screen anything over half goes the whole way across.
     const w = across >= 12 ? Math.min(12, ask) : across <= 4 ? across : ask > 6 ? across : Math.max(Math.ceil(across / 2), Math.min(across, ask));
     const row = rows.at(-1);
-    const item = { x, w, h: Math.max(2, Math.min(24, x.h ?? needs?.get(x.id) ?? dh)), set: x.w !== undefined };
+    const item = { x, w, h: Math.max(x.fold ? 1 : 2, Math.min(24, x.h ?? needs?.get(x.id) ?? dh)), set: x.w !== undefined };
     if (row && used + w <= across) {
       row.push(item);
       used += w;

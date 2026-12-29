@@ -41,6 +41,7 @@ export function Run(p: SurfaceProps) {
   const { things, total, picked, onPick, ask, width, height, at } = p;
   const [open, setOpen] = useState<Address | null>(null);
   const [note, setNote] = useState("");
+  const [past, setPast] = useState(false);
   // Which box of the open run to put the cursor in, when a key asked for it.
   const [wants, setWants] = useState<{ box: "redirect" | "fork-run" | "delegate"; n: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -81,11 +82,15 @@ export function Run(p: SurfaceProps) {
     e.stopPropagation();
   };
 
+  // Finished work is its count, until somebody wants to read it; the newest is always there.
+  const over = things.filter((t) => t.state?.id === "done").slice(1);
+  const shown = past || over.length < 3 || over.some((t) => t.at === open) ? things : things.filter((t) => !over.includes(t));
+
   if (!things.length) return <p className="px-4 py-3 text-sm text-muted-foreground">Nothing running.</p>;
 
   const rows = (
     <ul className="min-w-0 overflow-y-auto overscroll-contain" style={{ maxHeight: height }}>
-      {things.map((t) => {
+      {shown.map((t) => {
         const ms = tookOf(t, now);
         const cost = costOf(t);
         const pause = offer(t, "pause");
@@ -130,6 +135,13 @@ export function Run(p: SurfaceProps) {
           </li>
         );
       })}
+      {over.length >= 3 && (
+        <li>
+          <button type="button" aria-expanded={past} onClick={() => setPast(!past)} className="w-full px-4 py-2.5 text-left text-xs text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-inset pointer-coarse:min-h-11">
+            {past ? "Fold what's finished" : `${over.length} more finished`}
+          </button>
+        </li>
+      )}
       {total > things.length && <li className="px-4 py-2 text-xs text-muted-foreground">{total - things.length} more</li>}
     </ul>
   );

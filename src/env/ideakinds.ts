@@ -57,7 +57,7 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
   const state: State = x.away ? AWAY : tried ? { id: "tried", label: "Being tried", tone: "good" } : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is checking it", tone: "wait" } : counts ? { id: b.against > b.for ? "against" : "backed", label: counts, tone: b.against > b.for ? "bad" : "quiet" } : { id: "guess", label: "Only a guess so far", tone: "wait" };
   const from = all.ideas.find((y) => y.at === x.from);
   const goal = all.goals.find((g) => g.at === x.goal);
-  const links: Link[] = [...(goal ? [{ as: "for", to: goal.at, name: clip(goal.says, 120) }] : []), ...(from ? [{ as: "grew from", to: from.at, name: from.name }] : []), ...(tried && x.tried ? [{ as: "being tried as", to: x.tried, name: x.name }] : []), ...doing(x, busy)];
+  const links: Link[] = [...(goal ? [{ as: "for", to: goal.at, name: clip(goal.says, 120) }] : []), ...(from ? [{ as: "grew from", to: from.at, name: from.name }] : x.from ? [{ as: "came from", to: x.from, name: "What was brought in" }] : []), ...(tried && x.tried ? [{ as: "being tried as", to: x.tried, name: x.name }] : []), ...doing(x, busy)];
   return {
     at: x.at, kind: "idea", name: x.name, says: x.says, day: x.day, by: x.by, state,
     more: [...(x.away ? [`Put away by ${x.away.by}: ${x.away.why}`] : [])],

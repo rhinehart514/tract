@@ -143,6 +143,8 @@ export interface Group {
   kind: string;
   label: string;
   total: number;
+  // What they come to together, when the count alone says too little.
+  says?: string;
   things: Thing[];
   // Look again with `after` for the rest; null at the end.
   more: string | null;

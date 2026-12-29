@@ -12,6 +12,8 @@ export interface Cmd {
 export const FIRST: readonly Cmd[] = [
   { use: "tract start", does: "In a product's repo: write its .tract file, draft its cards, open the app. Run this first." },
   { use: "tract open", does: "Open the app for your products (plain tract does too)." },
+  { use: "tract on", does: "Keep Tract going with its window closed, so loops and agents carry on." },
+  { use: "tract off", does: "Stop keeping Tract going." },
   { use: "tract status", does: "What to decide first across your products, and each one's bet and number." },
   { use: "tract look [address | /page] [--all] [--kind change] [--where state=worked] [--text words] [--order -day] [--limit 20]", does: "Read anything Tract holds, by its address: everything, a product, a page, a change." },
   { use: "tract look [address] --watch | --brief | --json | --addresses", does: "Follow a place and print what changes, a line each; or say it shorter, as data, or with addresses." },

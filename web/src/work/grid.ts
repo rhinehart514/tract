@@ -35,6 +35,13 @@ export const needOf = (s: Surface, n: number, across = 12): number | null => {
   if (s.shows === "compare" && !s.cells && !s.rows?.length) return 3;
   return null;
 };
+// A folded card is its name and its line, and a row more for what may not be missed. The folded ones sit
+// together under the rest, in their own order.
+export const FOLD_MUST = 3;
+export const folding = <T extends Surface>(surfaces: T[], folded: ReadonlyMap<string, number>, across: number): T[] => [
+  ...surfaces.filter((s) => !folded.has(s.id)),
+  ...surfaces.filter((s) => folded.has(s.id)).map((s) => ({ ...s, fold: true, w: across >= 12 ? 4 : 3, h: folded.get(s.id) ? 2 : 1 })),
+];
 export const boxes = (surfaces: Surface[], width: number, across: number, needs?: ReadonlyMap<string, number>): { boxes: Box[]; height: number } => {
   const { placed, tall } = layOut(surfaces, across, needs);
   const col = (width - GAP * (across - 1)) / across;
