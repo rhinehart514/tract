@@ -83,7 +83,7 @@ const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) ===
 const refOf = (s: Statement): string => plainAddress(s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
 // Moving things about in a workspace: its own history has them (./workspaces.ts).
 const QUIET = new Set(["arrange", "undo-change"]);
-const OTHER_WORDS = "You already said something else with this id. Give a new statement a new id.";
+const otherWords = (space: string, r: Row): GtmError => new GtmError(`You already said something else with this id [${saidAt(space, num(r.seq))}]. If that's the same thing, it's kept and there's nothing to do. If not, give this one a new id.`, 409, "same_id");
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
 // What a step carries is whatever a tool was given and gave back, so a key in it never reaches the store.
@@ -97,13 +97,13 @@ export const createSaid = (db: Sql) => {
   const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
   // Everything said in a space, newest first, less what was taken back and the taking back itself.
   // (`at_ref <> ''` below is what lets the partial index be used.)
-  // `numbers`: of what was seen, only what carries numbers. `open`: only wants nobody has answered.
-  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number; numbers?: boolean; open?: boolean } = {}): Promise<Kept[]> =>
+  // `numbers`: of what was seen, only what carries numbers. `named`: only what says who. `open`: only wants nobody has answered.
+  const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number; numbers?: boolean; named?: boolean; open?: boolean } = {}): Promise<Kept[]> =>
     (
       await db.all(
         `select * from env_statements e where space = ? and quiet = 0 and is_a in (select json_array_elements_text(?::json)) and seq < ?
            and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
-           ${o.numbers ? `and (is_a <> 'saw' or body like '%"numbers":[%')` : ""}${o.open ? " and not exists (select 1 from env_settled s where s.want = e.seq)" : ""}
+           ${o.numbers ? `and (is_a <> 'saw' or body like '%"numbers":[%')` : ""}${o.named ? ` and body like '%"who":%'` : ""}${o.open ? " and not exists (select 1 from env_settled s where s.want = e.seq)" : ""}
          order by seq desc limit ?`,
         space,
         JSON.stringify(o.is ?? ["saw", "did", "think", "want", "answer"]),
@@ -148,14 +148,14 @@ export const createSaid = (db: Sql) => {
       const body = bodyOf(s);
       const r = await db.one("insert into env_statements (space, id, key, name, speaks, is_a, at_ref, body, day, quiet) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key, id) do nothing returning seq", s.space, s.id, from.key, from.who.name, from.who.is, s.is, refOf(s), body, today, s.is === "want" && QUIET.has(s.act) ? 1 : 0);
       if (r) return { seq: num(r.seq), had: false };
-      const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
-      if (str(was?.body) !== body) throw new GtmError(OTHER_WORDS, 409, "same_id");
+      const was = await db.one("select space, seq, body from env_statements where key = ? and id = ?", from.key, s.id);
+      if (was && str(was.body) !== body) throw otherWords(str(was.space), was);
       return { seq: num(was?.seq), had: true };
     },
     // Whether this very statement is already here, by its place. Other words under its id are refused.
     async had(from: Speaker, s: Statement): Promise<number | null> {
-      const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
-      if (was && str(was.body) !== bodyOf(s)) throw new GtmError(OTHER_WORDS, 409, "same_id");
+      const was = await db.one("select space, seq, body from env_statements where key = ? and id = ?", from.key, s.id);
+      if (was && str(was.body) !== bodyOf(s)) throw otherWords(str(was.space), was);
       return was ? num(was.seq) : null;
     },
     list,

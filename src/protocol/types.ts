@@ -198,7 +198,9 @@ export interface Saw extends Said {
   // Where it was read, for a person who'd check: "Search Console", "asked 40 questions".
   from: string;
   numbers?: { metric: string; about?: Address; day: Day; value: number }[];
-  words?: { text: string; url: string; about?: Address };
+  // `who` said it, as the page names them: kept with their other words as one person, and shown only to
+  // whoever may see people. `note` is why it matters, in the speaker's own words.
+  words?: { text: string; url: string; who?: string; note?: string; about?: Address };
   event?: Happening;
 }
 
@@ -273,7 +275,8 @@ export interface Plan {
 }
 
 export type Receipt = { id: string } & (
-  | { was: "kept"; at: Address }
+  // `says`: whose record it joined, when they were already here.
+  | { was: "kept"; at: Address; says?: string }
   // The same statement was here already.
   | { was: "had"; at: Address }
   | { was: "done"; at: Address; says: string }

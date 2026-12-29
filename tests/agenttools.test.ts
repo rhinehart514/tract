@@ -88,6 +88,15 @@ describe("add_signal with several people", () => {
     expect(await signalCount()).toBe(0);
   });
 
+  it("takes what's said beside signals when every item says the same, and refuses it when one doesn't", async () => {
+    const both = { kind: "person", source_name: "Hacker News", themes: ["x"] };
+    const differs = await call("add_signal", { product: P, ...both, signals: [person("di", both), person("ed", { ...both, source_name: "Reddit" })] });
+    expect(differs).toMatchObject({ isError: true, text: expect.stringMatching(/Put source_name inside each item/) });
+    expect(await signalCount()).toBe(0);
+    expect((await call("add_signal", { product: P, ...both, signals: [person("di", both), person("ed", both)] })).isError).toBeFalsy();
+    expect(await signalCount()).toBe(2);
+  });
+
   it("refuses a typo inside an item instead of dropping the person's words, and a bad byte names its item and field", async () => {
     const typo = await call("add_signal", { product: P, signals: [{ kind: "person", title: "ana", evidnce: "my exact words", source_url: "https://example.com/1" }] });
     expect(typo.isError).toBe(true);

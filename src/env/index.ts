@@ -19,11 +19,13 @@ import { ACTS, actOf, canDo, checkInput, needsOf, type Doing } from "./acts.ts";
 import { goalFor, goalMark, ROUND } from "./handover.ts";
 import { markOf, standingFor } from "./standing.ts";
 import { seesSaid } from "./wakes.ts";
+import { idOf, sayingIn, someonesIn } from "./whose.ts";
+import { markOf as whoseMark, sameSaying, type Someone } from "../core/whose.ts";
 import { oneNext } from "./growth.ts";
 import { across, inOrder, MORNING, running } from "./morning.ts";
 import type { Surface } from "../core/workspace.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
-import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Speaker } from "./said.ts";
+import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Kept, type Speaker } from "./said.ts";
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day is YYYY-MM-DD").refine(realDay, "not a real day");
 const At = z.string().min(1).max(600);
@@ -62,7 +64,7 @@ export const StatementIn = z.discriminatedUnion("is", [
     is: z.literal("saw"),
     from: z.string().trim().min(1).max(100),
     numbers: z.array(z.strictObject({ metric: z.string().min(1).max(160), about: At.optional(), day: Day, value: z.number() })).min(1).max(5000).optional(),
-    words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), about: At.optional() }).optional(),
+    words: z.strictObject({ text: z.string().min(1).max(8000), url: z.url({ protocol: /^https?$/ }), who: z.string().trim().min(1).max(200).optional().describe("Who said it, as the page names them. Everything kept from one person becomes one record"), note: z.string().trim().min(1).max(500).optional().describe("Why it matters, in your words"), about: At.optional().describe("Only an address, like acme/page/%2Fprices. Leave it out otherwise") }).optional(),
     event: Happening.optional(),
   }),
   z.strictObject({ ...base, is: z.literal("did"), says: Says, day: Day, about: z.array(At).max(50).optional(), for: At.optional(), failed: z.literal(true).optional().describe("Only with `for`"), spent: z.number().min(0).max(1_000_000).optional().describe("Only with `for`. Otherwise put what it cost in `says`") }),
@@ -72,6 +74,14 @@ export const StatementIn = z.discriminatedUnion("is", [
   z.strictObject({ ...base, is: z.literal("unsay"), of: At }),
 ]);
 export const SayIn = z.strictObject({ say: z.array(z.unknown()).min(1).max(100) });
+
+// Whose record a new saying joins, in words, or "" when they're new.
+const joins = (space: string, had: Someone[], k: Kept): string => {
+  const s = sayingIn(space, k);
+  const p = s ? had.find((x) => x.all.some((y) => whoseMark(y) === whoseMark(s))) : undefined;
+  if (!s || !p) return "";
+  return `${p.name} was already here [${addressOf(space, "person", idOf(p))}]${p.all.some((x) => sameSaying(x, s)) ? ", with these same words, so they still count once" : ", so this was added to them: still one person"}.`;
+};
 
 class No extends Error {
   readonly code: Refusal;
@@ -455,6 +465,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const pageIn = (space: string, at: string | undefined) => {
     if (at === undefined) return;
     plainAddress(at);
+    if (/\s/.test(at) || !at.includes("/") && at !== space) throw new No("invalid", `“${at.slice(0, 80)}” isn't an address, like ${addressOf(space, "page", "/prices")}. Leave \`about\` out if there's none: who said something goes in \`who\`, and why it matters in \`note\`, both inside \`words\`.`);
     if (partsOfAddress(at).space !== space) throw new No("invalid", `${at} isn't in ${space}. An address starts with its product: ${addressOf(space, "page", at.startsWith("/") ? at : "/prices")}`);
   };
   const finish = async (seq: number, how: () => Promise<{ state: "done" | "approved"; says: string }>): Promise<string> => {
@@ -563,6 +574,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
             if (n.day > today()) throw new No("invalid", `${n.day} hasn't happened yet.`);
           }
           pageIn(s.space, s.words?.about);
+          if (s.words && [s.words.who, s.words.note].some((v) => v !== undefined && EMAIL.test(v))) throw new No("invalid", "Leave email addresses out of `who` and `note`. Use the name the page gives them.");
           if (s.event) {
             const e = s.event;
             // Money, numbers and finds come with their own proof, so an event can't claim to be one.
@@ -634,8 +646,11 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           break;
         }
       }
+      // Whoever said it may already be here, however they were kept: then this joins them, and it's said.
+      const theirs = s.is === "saw" && (s.words?.who ?? s.event?.who) && allows(from.people, s.space) ? await someonesIn(gtm, s.space) : [];
       const { seq, had } = await said.keep(from, s, today());
       const at = saidAt(s.space, seq);
+      const joined = theirs.length && !had ? joins(s.space, theirs, { seq, key: from.key, by: from.who, day: today(), at: "", s }) : "";
       if (doing && s.is === "did") await said.became(doing.seq, s.failed ? "failed" : "done", s.says);
       // Taken back, it stands as whatever was last said of it, or as still to do.
       if (undone) {
@@ -672,7 +687,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         const plan = k ? planOf(s.space, k, await said.packs()) : null;
         if (plan) return { id: s.id, was: "waiting", at, plan, digest: await digestOf(plan), ...(why ? { says: why } : {}) };
       }
-      return { id: s.id, was: had ? "had" : "kept", at };
+      return had ? { id: s.id, was: "had", at } : { id: s.id, was: "kept", at, ...(joined ? { says: joined } : {}) };
     } catch (e) {
       if (e instanceof No) return { id, was: "refused", code: e.code, says: e.message };
       if (e instanceof GtmError) return { id, was: "refused", code: REFUSED.has(e.code) ? (e.code as Refusal) : e.status === 404 ? "not_found" : "invalid", says: e.message };

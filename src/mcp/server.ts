@@ -352,10 +352,12 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
 
   const addSignals = async (asked: Partial<z.infer<typeof SignalItem>> & { product: string; agent: string; signals?: z.infer<typeof SignalItem>[] }) => {
     const { signals, product, agent, ...single } = asked;
-    if (signals && (single.kind || single.title)) throw new GtmError("Pass either signals (several people) or kind and title (one), not both.", 400, "invalid");
+    // Said once beside them and again inside every one of them is the same thing twice, so nothing's lost.
+    const repeats = (k: string) => (signals ?? []).every((x) => JSON.stringify(x[k as keyof typeof x]) === JSON.stringify(single[k as keyof typeof single]));
+    if (signals && ((single.kind && !repeats("kind")) || single.title)) throw new GtmError("Pass either signals (several people) or kind and title (one), not both.", 400, "invalid");
     if (!signals && !(single.kind && single.title !== undefined)) throw new GtmError("add_signal needs kind and title for one signal, or signals for several.", 400, "invalid");
     // Beside signals only card is shared: anything else there would be lost, so it's refused by name.
-    const beside = signals ? (passed.get(asked) ?? []).filter((k) => k in SignalItem.shape && k !== "card") : [];
+    const beside = signals ? (passed.get(asked) ?? []).filter((k) => k in SignalItem.shape && k !== "card" && !repeats(k)) : [];
     if (beside.length) throw new GtmError(`Put ${beside.join(", ")} inside each item of signals: beside signals, only card is shared. Nothing was saved.`, 400, "invalid");
     const items = signals ?? [{ ...single, kind: single.kind as NonNullable<typeof single.kind>, title: single.title ?? "" }];
     // Every card is checked before anything is written. A card on any GTM: a branch's own card fills while main stays open.
