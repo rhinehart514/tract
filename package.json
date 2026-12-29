@@ -51,6 +51,8 @@
     "e2e": "node scripts/e2e.ts",
     "test:stranger-install": "node scripts/stranger-install.ts",
     "runs": "node scripts/runs.ts",
+    "side": "node scripts/side.ts",
+    "three": "node scripts/three.ts",
     "evals": "node evals/run.ts",
     "build:node": "node scripts/build-node.ts",
     "prepack": "pnpm build && pnpm build:node"

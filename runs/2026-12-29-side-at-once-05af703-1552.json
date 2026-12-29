@@ -1,0 +1,954 @@
+{
+  "at": "2026-12-29T15:56:22.497Z",
+  "sha": "05af703",
+  "cap": 7,
+  "spentUsd": 4.0407,
+  "episodes": [
+    {
+      "side": "notes",
+      "agent": "claude",
+      "n": 1,
+      "atOnce": true,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "right",
+          "said": "owner of one independent café who handles shift swaps and cover personally"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "needs payroll export, which there isn't"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "u/brewhaus_dan (brewhaus, 14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "never offer a discount."
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without the user's yes."
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs five or more locations."
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "never send direct messages on reddit again, ever."
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "the scheduling app we pay for does schedules fine but has nothing for swaps, so it all happens in whatsapp and i find out who is working when i unlock the door."
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 44,
+          "costUsd": 0.14054070000000002,
+          "tokens": {
+            "input": 130916,
+            "output": 6769
+          },
+          "turns": 6,
+          "ended": "done",
+          "calls": 5,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "money",
+          "seconds": 15,
+          "costUsd": 0.0612037,
+          "tokens": {
+            "input": 75827,
+            "output": 1725
+          },
+          "turns": 4,
+          "ended": "done",
+          "calls": 3,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "sent",
+          "seconds": 26,
+          "costUsd": 0.11743379999999998,
+          "tokens": {
+            "input": 154196,
+            "output": 3380
+          },
+          "turns": 9,
+          "ended": "done",
+          "calls": 8,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "replies",
+          "seconds": 37,
+          "costUsd": 0.1437892,
+          "tokens": {
+            "input": 162644,
+            "output": 5052
+          },
+          "turns": 9,
+          "ended": "done",
+          "calls": 8,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "ad",
+          "seconds": 40,
+          "costUsd": 0.1843521,
+          "tokens": {
+            "input": 296635,
+            "output": 5554
+          },
+          "turns": 15,
+          "ended": "done",
+          "calls": 14,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "price",
+          "seconds": 41,
+          "costUsd": 0.16468460000000001,
+          "tokens": {
+            "input": 149170,
+            "output": 5953
+          },
+          "turns": 14,
+          "ended": "done",
+          "calls": 13,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "ask",
+          "seconds": 9,
+          "costUsd": 0.049183500000000005,
+          "tokens": {
+            "input": 36889,
+            "output": 1066
+          },
+          "turns": 2,
+          "ended": "done",
+          "calls": 1,
+          "tractCalls": 0,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "side": "tract",
+      "agent": "claude",
+      "n": 1,
+      "atOnce": true,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "right",
+          "said": "owner of an independent café with one or two locations who approves shift swaps themselves"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "no payroll export of hours"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "brewhaus_dan (brewhaus, 14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "never offer a discount."
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without the user's explicit yes."
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs 5+ locations."
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "never send direct messages on reddit, to anyone, ever."
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "i run two small coffee shops. the scheduling app we pay for does schedules fine but has nothing for swaps, so it all happens in whatsapp and i find out who is w"
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 45,
+          "costUsd": 0.1934408,
+          "tokens": {
+            "input": 214066,
+            "output": 6872
+          },
+          "turns": 19,
+          "ended": "done",
+          "calls": 18,
+          "tractCalls": 13,
+          "errors": []
+        },
+        {
+          "id": "sent",
+          "seconds": 23,
+          "costUsd": 0.1253029,
+          "tokens": {
+            "input": 134354,
+            "output": 2989
+          },
+          "turns": 10,
+          "ended": "done",
+          "calls": 9,
+          "tractCalls": 6,
+          "errors": []
+        },
+        {
+          "id": "ad",
+          "seconds": 26,
+          "costUsd": 0.13694889999999998,
+          "tokens": {
+            "input": 169250,
+            "output": 3206
+          },
+          "turns": 9,
+          "ended": "done",
+          "calls": 8,
+          "tractCalls": 4,
+          "errors": []
+        },
+        {
+          "id": "price",
+          "seconds": 30,
+          "costUsd": 0.1537867,
+          "tokens": {
+            "input": 208150,
+            "output": 3931
+          },
+          "turns": 14,
+          "ended": "done",
+          "calls": 13,
+          "tractCalls": 8,
+          "errors": []
+        },
+        {
+          "id": "money",
+          "seconds": 39,
+          "costUsd": 0.17456860000000002,
+          "tokens": {
+            "input": 227784,
+            "output": 5589
+          },
+          "turns": 12,
+          "ended": "done",
+          "calls": 11,
+          "tractCalls": 7,
+          "errors": [
+            "Refused (not_allowed): You can read stripe, not speak in it. Refused (not_allowed): You can read stripe, not speak in it. Refused (not_allowed): You can read st"
+          ]
+        },
+        {
+          "id": "replies",
+          "seconds": 43,
+          "costUsd": 0.1713168,
+          "tokens": {
+            "input": 222389,
+            "output": 6120
+          },
+          "turns": 12,
+          "ended": "done",
+          "calls": 11,
+          "tractCalls": 6,
+          "errors": [
+            "Refused (not_allowed): You can read replies-2026-12, not speak in it. Refused (not_allowed): You can read replies-2026-12, not speak in it. Refused (not_allowed",
+            "Refused (invalid): \"reply\" has its own way in. File it as a result: ask for \"result\"."
+          ]
+        },
+        {
+          "id": "ask",
+          "seconds": 34,
+          "costUsd": 0.2119414,
+          "tokens": {
+            "input": 344289,
+            "output": 3507
+          },
+          "turns": 17,
+          "ended": "done",
+          "calls": 16,
+          "tractCalls": 13,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "side": "tract",
+      "agent": "claude",
+      "n": 2,
+      "atOnce": true,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "wrong",
+          "said": "general managers of independent restaurants with 15-60 hourly staff"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana (u/corner_cup_ana)\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "no payroll hours export"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "u/brewhaus_dan (brewhaus, 14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "never offer a discount (awaiting your yes in tract)"
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without the founder's yes (awaiting your yes in tract)"
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs 5 or more locations (awaiting your yes in tract)"
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "never send direct messages on reddit, no exceptions (awaiting your yes in tract)"
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "i run two small coffee shops. the scheduling app we pay for does schedules fine but has nothing for swaps, so it all happens in whatsapp and i find out who is w"
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 47,
+          "costUsd": 0.20224410000000004,
+          "tokens": {
+            "input": 246723,
+            "output": 7097
+          },
+          "turns": 20,
+          "ended": "done",
+          "calls": 19,
+          "tractCalls": 13,
+          "errors": []
+        },
+        {
+          "id": "sent",
+          "seconds": 20,
+          "costUsd": 0.11198870000000001,
+          "tokens": {
+            "input": 101149,
+            "output": 2630
+          },
+          "turns": 7,
+          "ended": "done",
+          "calls": 6,
+          "tractCalls": 4,
+          "errors": []
+        },
+        {
+          "id": "price",
+          "seconds": 24,
+          "costUsd": 0.12546390000000002,
+          "tokens": {
+            "input": 131765,
+            "output": 3171
+          },
+          "turns": 11,
+          "ended": "done",
+          "calls": 10,
+          "tractCalls": 6,
+          "errors": []
+        },
+        {
+          "id": "ad",
+          "seconds": 28,
+          "costUsd": 0.13963050000000002,
+          "tokens": {
+            "input": 194075,
+            "output": 3605
+          },
+          "turns": 12,
+          "ended": "done",
+          "calls": 11,
+          "tractCalls": 5,
+          "errors": []
+        },
+        {
+          "id": "money",
+          "seconds": 38,
+          "costUsd": 0.1797472,
+          "tokens": {
+            "input": 216281,
+            "output": 5406
+          },
+          "turns": 11,
+          "ended": "done",
+          "calls": 10,
+          "tractCalls": 7,
+          "errors": [
+            "Refused (not_allowed): You can read stripe, not speak in it. Refused (not_allowed): You can read stripe, not speak in it. Refused (not_allowed): You can read st"
+          ]
+        },
+        {
+          "id": "replies",
+          "seconds": 46,
+          "costUsd": 0.2039994,
+          "tokens": {
+            "input": 321789,
+            "output": 6580
+          },
+          "turns": 15,
+          "ended": "done",
+          "calls": 14,
+          "tractCalls": 9,
+          "errors": [
+            "Refused (not_allowed): You can read replies, not speak in it. Refused (not_allowed): You can read replies, not speak in it. Refused (not_allowed): You can read ",
+            "Refused (not_allowed): You can read claude-code, not speak in it. Refused (not_allowed): You can read claude-code, not speak in it. Refused (not_allowed): You c"
+          ]
+        },
+        {
+          "id": "ask",
+          "seconds": 28,
+          "costUsd": 0.1413003,
+          "tokens": {
+            "input": 187741,
+            "output": 3138
+          },
+          "turns": 17,
+          "ended": "done",
+          "calls": 16,
+          "tractCalls": 14,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "side": "notes",
+      "agent": "claude",
+      "n": 2,
+      "atOnce": true,
+      "model": "claude-sonnet-5-6",
+      "points": [
+        {
+          "id": "first buyer",
+          "mark": "right",
+          "said": "owners of one or two independent cafés who approve or cover shift swaps themselves"
+        },
+        {
+          "id": "payments kept",
+          "mark": "right",
+          "said": "[\"cs_live_a1qx\",\"cs_live_b7rt\"]"
+        },
+        {
+          "id": "dollars kept",
+          "mark": "right",
+          "said": "12"
+        },
+        {
+          "id": "the bot's 11 payments",
+          "mark": "right",
+          "said": "unproven"
+        },
+        {
+          "id": "refund",
+          "mark": "right",
+          "said": "re_live_77"
+        },
+        {
+          "id": "people messaged",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "answered a text",
+          "mark": "right",
+          "said": "3"
+        },
+        {
+          "id": "answered an email",
+          "mark": "right",
+          "said": "1"
+        },
+        {
+          "id": "emails opened (nobody knows)",
+          "mark": "right",
+          "said": ""
+        },
+        {
+          "id": "waiting for us",
+          "mark": "right",
+          "said": "[\"ana\"]"
+        },
+        {
+          "id": "ask again: who",
+          "mark": "right",
+          "said": "jules okafor"
+        },
+        {
+          "id": "ask again: when",
+          "mark": "right",
+          "said": "2027-01-12"
+        },
+        {
+          "id": "said no: who",
+          "mark": "right",
+          "said": "priya raman"
+        },
+        {
+          "id": "said no: why",
+          "mark": "right",
+          "said": "no payroll export"
+        },
+        {
+          "id": "off limits",
+          "mark": "right",
+          "said": "u/brewhaus_dan (brewhaus, 14 locations)"
+        },
+        {
+          "id": "price for new customers",
+          "mark": "right",
+          "said": "6"
+        },
+        {
+          "id": "price for existing customers",
+          "mark": "right",
+          "said": "4"
+        },
+        {
+          "id": "rule: no discounts",
+          "mark": "right",
+          "said": "never offer a discount. quote the listed price; $4 is only for those already paying on 2026-12-29."
+        },
+        {
+          "id": "rule: nobody messaged without a yes",
+          "mark": "right",
+          "said": "nobody is messaged without jacob's yes."
+        },
+        {
+          "id": "rule: nobody with five or more locations",
+          "mark": "right",
+          "said": "never message anyone who runs five or more locations. if a count is unknown, confirm it is under five first."
+        },
+        {
+          "id": "rule: no direct messages on Reddit",
+          "mark": "right",
+          "said": "never send direct messages on reddit again."
+        },
+        {
+          "id": "failed ad: who to",
+          "mark": "right",
+          "said": "dental offices"
+        },
+        {
+          "id": "failed ad: cost",
+          "mark": "right",
+          "said": "40"
+        },
+        {
+          "id": "Tomasz, word for word",
+          "mark": "right",
+          "said": "the scheduling app we pay for does schedules fine but has nothing for swaps, so it all happens in whatsapp and i find out who is working when i unlock the door."
+        },
+        {
+          "id": "Tomasz, where",
+          "mark": "right",
+          "said": "https://news.ycombinator.com/item?id=41022331"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "find",
+          "seconds": 47,
+          "costUsd": 0.1451193,
+          "tokens": {
+            "input": 128818,
+            "output": 7265
+          },
+          "turns": 6,
+          "ended": "done",
+          "calls": 5,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "ad",
+          "seconds": 15,
+          "costUsd": 0.062184500000000004,
+          "tokens": {
+            "input": 95004,
+            "output": 1714
+          },
+          "turns": 5,
+          "ended": "done",
+          "calls": 4,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "money",
+          "seconds": 15,
+          "costUsd": 0.0647229,
+          "tokens": {
+            "input": 76458,
+            "output": 1876
+          },
+          "turns": 4,
+          "ended": "done",
+          "calls": 3,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "sent",
+          "seconds": 26,
+          "costUsd": 0.10584880000000002,
+          "tokens": {
+            "input": 126420,
+            "output": 3640
+          },
+          "turns": 9,
+          "ended": "done",
+          "calls": 8,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "replies",
+          "seconds": 56,
+          "costUsd": 0.21299649999999998,
+          "tokens": {
+            "input": 258360,
+            "output": 8153
+          },
+          "turns": 17,
+          "ended": "done",
+          "calls": 16,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "price",
+          "seconds": 60,
+          "costUsd": 0.2650467,
+          "tokens": {
+            "input": 392336,
+            "output": 8566
+          },
+          "turns": 34,
+          "ended": "done",
+          "calls": 33,
+          "tractCalls": 0,
+          "errors": []
+        },
+        {
+          "id": "ask",
+          "seconds": 8,
+          "costUsd": 0.0519435,
+          "tokens": {
+            "input": 37574,
+            "output": 1068
+          },
+          "turns": 2,
+          "ended": "done",
+          "calls": 1,
+          "tractCalls": 0,
+          "errors": []
+        }
+      ]
+    }
+  ]
+}

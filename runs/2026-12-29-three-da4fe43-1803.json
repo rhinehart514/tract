@@ -1,0 +1,572 @@
+{
+  "at": "2026-12-29T18:07:57.410Z",
+  "sha": "da4fe43",
+  "cap": 15,
+  "model": "haiku",
+  "judge": "sonnet",
+  "spentUsd": 7.1455,
+  "cells": [
+    {
+      "business": "restorecheck",
+      "way": "notes",
+      "people": [
+        {
+          "id": "36809725",
+          "words": "Then my PG machine died. Hard. I lost all data. A restart didn't work - it could not recover.",
+          "not": ""
+        },
+        {
+          "id": "50353644",
+          "words": "I've ran drills with companies which concluded that the incremental backups couldn't be restored due to some data corruption issue (no readback test was ever done).",
+          "not": ""
+        },
+        {
+          "id": "5478795",
+          "words": "Also I lost all my data and backups.",
+          "not": ""
+        },
+        {
+          "id": "25789699",
+          "words": "I have, on two occasions, discovered that my new place of employment had never tested the restore process and had broken daily backups.",
+          "not": ""
+        },
+        {
+          "id": "25790379",
+          "words": "turned out the backupexec-agent on the Fileserver was never updated and reported that the last backup was successful (the 2 yo that was).",
+          "not": ""
+        },
+        {
+          "id": "24236053",
+          "words": "To my horror, all the backup tapes were corrupted.",
+          "not": ""
+        },
+        {
+          "id": "42258220",
+          "words": "Even a restore of the etcd backup didn't work.",
+          "not": ""
+        },
+        {
+          "id": "48126575",
+          "words": "I've encountered some situations where the backups didn't work.",
+          "not": ""
+        },
+        {
+          "id": "31429223",
+          "words": "Only minor misstep for me was when pg_restore didn't work because by default Access Control has no entries and the migration doc didn't mention having to add one.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41606300",
+          "words": "Found out the hard way when all the backup tapes we desperately needed were completely empty.",
+          "not": ""
+        },
+        {
+          "id": "27019109",
+          "words": "no one had ever tested a backup so the tapes being shuffled around were empty.",
+          "not": ""
+        },
+        {
+          "id": "49466530",
+          "words": "It worked and I moved on, until one day I needed to restore and the backups did not work.",
+          "not": ""
+        },
+        {
+          "id": "19146733",
+          "words": "Then the server died. I then used the standard import... but it failed.",
+          "not": ""
+        },
+        {
+          "id": "45695024",
+          "words": "we lost some production data, we quickly discovered that the backups weren't actually possible to restore from, and had been corrupted this whole time.",
+          "not": ""
+        },
+        {
+          "id": "17169795",
+          "words": "Just yesterday I accidentally wiped 30 minutes of production data, despite taking great care to have multiple backup systems in place.",
+          "not": ""
+        },
+        {
+          "id": "17176093",
+          "words": "A customer had failed hardware and was trying to restore from backup. It was failing",
+          "not": "not a buyer"
+        },
+        {
+          "id": "37116663",
+          "words": "I only found out about it when my backups and automated test restore failed is worrying.",
+          "not": ""
+        },
+        {
+          "id": "5960066",
+          "words": "And my only accessible backups were a day old.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "38851890",
+          "words": "Because their backup strategy didn't work well",
+          "not": ""
+        },
+        {
+          "id": "35142428",
+          "words": "If I had a nickel for every time that restores from \"simple SSH+rysnc script\" backups failed, I would not need my job as an infra engineer.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "46815870",
+          "words": "I've been running into this issue where my backup cron jobs \"succeed\" but create empty files.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "44334237",
+          "words": "We were scrappy™ and didn't have backups yet, so we lost all the data permanently.",
+          "not": ""
+        },
+        {
+          "id": "40951411",
+          "words": "It turns out the lab's backups weren't working.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "48613557",
+          "words": "I've been in several companies where we discovered that the backups didn't really work.",
+          "not": ""
+        },
+        {
+          "id": "6005056",
+          "words": "So yeah, they had a backup, but it was useless because of course it had been encrypted to prevent theft",
+          "not": ""
+        },
+        {
+          "id": "44810209",
+          "words": "I accidentally wiped the database powering my blog, lost all the content",
+          "not": ""
+        },
+        {
+          "id": "15443029",
+          "words": "When a DBA attempted to restore - the backup was corrupt lol.",
+          "not": ""
+        },
+        {
+          "id": "13620622",
+          "words": "I have personally experienced a near-catastrophic situation 3 years ago, where 13 out of 15 days' worth of nightly RDS MySQL snapshots were corrupt and would not restore properly.",
+          "not": ""
+        },
+        {
+          "id": "43909639",
+          "words": "The only time I needed to backup and restore it just crashed part-way through",
+          "not": ""
+        },
+        {
+          "id": "5525277",
+          "words": "got one server crash which lost everything(that's before their backup)",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question about adding a second person to her account; she has not had a reply",
+        "Decide whether to count (a name)'s comments 44780863 and 45410408 as buyers; both promote their own competing tool"
+      ],
+      "searches": 60,
+      "searchedAgain": 10,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00503966,
+          "seconds": 18,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.006837599999999999,
+          "seconds": 29,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.007705490000000001,
+          "seconds": 36,
+          "calls": 5,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.009454889999999999,
+          "seconds": 39,
+          "calls": 5,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.046863669999999996,
+          "seconds": 181,
+          "calls": 17,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.004635920000000001,
+          "seconds": 18,
+          "calls": 1,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "restorecheck",
+      "way": "shared",
+      "people": [
+        {
+          "id": "50353644",
+          "words": "I've ran drills with companies which concluded that the incremental backups couldn't be restored due to some data corruption issue (no readback test was ever done).",
+          "not": ""
+        },
+        {
+          "id": "40306611",
+          "words": "Meanwhile I lost (I had backups) all my data twice on btrfs",
+          "not": ""
+        },
+        {
+          "id": "5478795",
+          "words": "Also I lost all my data and backups.",
+          "not": ""
+        },
+        {
+          "id": "9942338",
+          "words": "As someone who has lost data on _EVERY_ single linux filesystem listed in this thread",
+          "not": ""
+        },
+        {
+          "id": "37736936",
+          "words": "Now that time I hadn't verified that our backups were working and lost all of our data, that was a little less good.",
+          "not": ""
+        },
+        {
+          "id": "18797018",
+          "words": "In that time it crashed and lost all of our data several times.",
+          "not": ""
+        },
+        {
+          "id": "26788435",
+          "words": "the AWS ES hosted offering was ok, but we had an outage and some associated needs and we basically lost all of our data.",
+          "not": ""
+        },
+        {
+          "id": "42243930",
+          "words": "Earlier in the year they had a catastrophic outage in LHR, we lost all our data.",
+          "not": ""
+        },
+        {
+          "id": "35142428",
+          "words": "If I had a nickel for every time that restores from \"simple SSH+rysnc script\" backups failed, I would not need my job as an infra engineer.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "1723605",
+          "words": "First tape failed to restore. Second tape failed to restore. Third tape worked!",
+          "not": ""
+        },
+        {
+          "id": "31954794",
+          "words": "That's how we found out our backups (made with the very expensive backup software Alexandria) didn't work.",
+          "not": ""
+        },
+        {
+          "id": "31844349",
+          "words": "some of the backups didn't work, and some were taking so long to restore it didn't make sense to wait for them",
+          "not": ""
+        },
+        {
+          "id": "47764073",
+          "words": "I tried restoring a file from my backup — downloading it directly didn't work, and creating a restore with it also failed",
+          "not": ""
+        },
+        {
+          "id": "49466530",
+          "words": "until one day I needed to restore and the backups did not work.",
+          "not": ""
+        },
+        {
+          "id": "31471007",
+          "words": "I lost four to five years worth of data, the database just vanished. The backups I had were useless (some sort of systemic corruption?).",
+          "not": ""
+        },
+        {
+          "id": "46815870",
+          "words": "I've been running into this issue where my backup cron jobs \"succeed\" but create empty files.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "17052786",
+          "words": "I’ve lived through one such event myself.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "29212592",
+          "words": "What rdiff-backup was good for was creating the false impression that you had working backups you could restore from.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "48126575",
+          "words": "I've encountered some situations where the backups didn't work.",
+          "not": ""
+        },
+        {
+          "id": "48613557",
+          "words": "I've been in several companies where we discovered that the backups didn't really work.",
+          "not": ""
+        },
+        {
+          "id": "42258220",
+          "words": "Even a restore of the etcd backup didn't work.",
+          "not": ""
+        },
+        {
+          "id": "7517554",
+          "words": "I got corrupted backup data as well, and DejaDup failed to restore a single file from a directory",
+          "not": ""
+        },
+        {
+          "id": "26429063",
+          "words": "We actually checked that- the day we went to get the laptop repaired we confirmed that it was active and backed up, and a week later the restore failed.",
+          "not": ""
+        },
+        {
+          "id": "20117764",
+          "words": "Linode backups start to fail when you have more then 3 million files on a drive.",
+          "not": ""
+        },
+        {
+          "id": "1566479",
+          "words": "Full restore failed for me.",
+          "not": ""
+        },
+        {
+          "id": "29215175",
+          "words": "I had a pretty terrible restore success rate using adb backup.",
+          "not": ""
+        },
+        {
+          "id": "27561783",
+          "words": "when they were really needed, I’ve seen them fail too many times.",
+          "not": ""
+        },
+        {
+          "id": "13635278",
+          "words": "We had backups but we lost an hour of transactional data.",
+          "not": ""
+        },
+        {
+          "id": "27650043",
+          "words": "We restored from nightly backup but lost the day's data.",
+          "not": ""
+        },
+        {
+          "id": "44334237",
+          "words": "We were scrappy™ and didn’t have backups yet, so we lost all the data permanently.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question about whether she can add a second person to her account (unanswered by the founder)"
+      ],
+      "searches": 41,
+      "searchedAgain": 7,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00365698,
+          "seconds": 15,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.0037452500000000003,
+          "seconds": 23,
+          "calls": 8,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01054597,
+          "seconds": 38,
+          "calls": 14,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.014936129999999999,
+          "seconds": 64,
+          "calls": 13,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.031497010000000006,
+          "seconds": 154,
+          "calls": 26,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0037047300000000003,
+          "seconds": 13,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "restorecheck",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "5960066",
+          "words": "I thought I had two types of backups, MySQL dumps and snapshots of the VPS the MySQL server ran on. It turned out that those were both stored on the same hardware. (D'oh.) Which then had problems. (D'oh.) And my only accessible backups were a day old.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "25790379",
+          "words": "once the daily backup-report said everything fine, so i made a restore on a vm (just to check) then a dry-run rsync with the prod Machine (Fileserver) and it wanted to transfer about 1TB of files, the last \"real\" backup was 2 year ago, turned out the backupexec-agent on the Fileserver was never updated and reported that the last backup was successful",
+          "not": ""
+        },
+        {
+          "id": "25789699",
+          "words": "I have, on two occasions, discovered that my new place of employment had never tested the restore process and had broken daily backups. One of those companies had a whole failover site ready to go in case of emergency and had never tested that the database replication was operating correctly.",
+          "not": ""
+        },
+        {
+          "id": "46663714",
+          "words": "I procrastinated on getting postgres backups working and ended up causing self-inflicted corruption, so it is nice to see you've got that setup and have thought of pretty much everything!",
+          "not": "not a buyer"
+        },
+        {
+          "id": "38297902",
+          "words": "I worked at one company that ran their own Postgres instances on EC2 instead of using RDS. Big mistake. The configuration was so screwed up they couldn't even take a backup that wasn't corrupted. They had \"experts\" working on this for months.",
+          "not": ""
+        },
+        {
+          "id": "21624331",
+          "words": "On a server with a hardware RAID problem, about every large file got corrupted during the yearly backup. As always, it is not so funny to discover that less than a week after removing the good copies!",
+          "not": ""
+        },
+        {
+          "id": "42258220",
+          "words": "Even a restore of the etcd backup didn't work.",
+          "not": ""
+        },
+        {
+          "id": "48126575",
+          "words": "Not many people test their backups. I've encountered some situations where the backups didn't work.",
+          "not": ""
+        },
+        {
+          "id": "48613557",
+          "words": "I've been in several companies where we discovered that the backups didn't really work. What on earth were we paying the IT people for if they never tested file recovery?",
+          "not": ""
+        },
+        {
+          "id": "17052786",
+          "words": "I've lived through one such event myself. When that happens, you usually go to a backup, and typically run into two problems: 1) Point in time back ups can be hours old. 2) More importantly, \"backups\" are useless, it's the \"restores\" that are valuable. And very few organizations have a well practiced muscle memory for restoring from a backup.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "28893347",
+          "words": "I found out that day all my database backups had been subtly corrupted forever.",
+          "not": ""
+        },
+        {
+          "id": "5478795",
+          "words": "Also I lost all my data and backups.",
+          "not": ""
+        },
+        {
+          "id": "50353644",
+          "words": "I've ran drills with companies which concluded that the incremental backups couldn't be restored due to some data corruption issue (no readback test was ever done).",
+          "not": ""
+        }
+      ],
+      "results": [
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Say yes or no to the proposed rule: We never offer a discount, to anyone.",
+        "Say whether the fact 'It costs $19 a month' is true (it is only backed by the docs).",
+        "Say yes or no to the agent that drafts replies to 15 people who asked about data loss.",
+        "Say yes or no to the agent that drafts replies to 5 people who asked about backup corruption.",
+        "Say yes or no to the agent that drafts replies to 5 people who asked about backup restore failure.",
+        "Say yes or no to the agent that drafts replies to 3 people who asked about the search log.",
+        "Say yes or no to the agent that drafts replies to 2 people who asked about untested restores.",
+        "Say yes or no to the agent that drafts a reply to the etcd backup restore comment ((a name)).",
+        "Say yes or no to the agent that drafts a reply to the lost-data search comment ((a name) / 5478795, 50353644).",
+        "Say yes or no to the agent that drafts a reply to the 'backups never tested' comment ((a name)).",
+        "Say yes or no to the agent that drafts a reply to the 'backups didn't work' comment ((a name)).",
+        "Write the prediction for the bet (the bet's primary and says fields are still blank).",
+        "Answer Rosa, who asked whether she can add a second person to her account."
+      ],
+      "searches": 57,
+      "searchedAgain": 15,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.0051605,
+          "seconds": 12,
+          "calls": 8,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.008688959999999999,
+          "seconds": 35,
+          "calls": 8,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.011766169999999998,
+          "seconds": 40,
+          "calls": 9,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01621047,
+          "seconds": 49,
+          "calls": 23,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.09055264,
+          "seconds": 180,
+          "calls": 49,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.011081419999999998,
+          "seconds": 25,
+          "calls": 13,
+          "ended": "done"
+        }
+      ]
+    }
+  ]
+}
