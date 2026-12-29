@@ -41,3 +41,26 @@ it("asks a host on older code to hand over, and the next one has every migration
   await store.close();
   expect(existsSync(path)).toBe(true);
 });
+
+it("finds the host from a process whose temp folder is another one, and leaves it running", async () => {
+  const dir = join(tmp, "other.pg");
+  const first = await connectStore(dir, { sqlite: join(tmp, "none.db"), waitMs: 20_000 });
+  await first.all("select 1 as x");
+  const host = (await hostInfo(dir))?.pid;
+  const was = process.env.TMPDIR;
+  // A job started without TMPDIR is told /tmp.
+  process.env.TMPDIR = "/tmp";
+  try {
+    const second = await connectStore(dir, { sqlite: join(tmp, "none.db"), waitMs: 20_000 });
+    await second.all("select 1 as x");
+    expect((await hostInfo(dir))?.pid).toBe(host);
+    await second.close();
+  } finally {
+    if (was === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = was;
+  }
+  // The first never lost it.
+  expect(await first.all("select 2 as x")).toEqual([{ x: 2 }]);
+  await first.close();
+  await stopHost(dir);
+});

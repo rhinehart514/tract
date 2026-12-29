@@ -4,6 +4,7 @@
 import { execFile } from "node:child_process";
 import type { Change } from "../core/record.ts";
 import { isShared, routesOf } from "../core/routes.ts";
+import { shippingHeadOf } from "../shared/gitref.ts";
 
 // Work nobody outside the repo can see.
 const UNSEEN = /^(tests?|docs?|chore|ci|build|style)(\(.*?\))?!?:/i;
@@ -23,7 +24,7 @@ const shippingRef = async (repo: string): Promise<string> => {
 };
 
 // The commit that's live, so an answer worked out for it can be said again.
-export const shippedAt = async (repo: string): Promise<string> => (await git(repo, ["rev-parse", await shippingRef(repo)]))?.trim() ?? "";
+export const shippedAt = async (repo: string): Promise<string> => shippingHeadOf(repo) ?? (await git(repo, ["rev-parse", await shippingRef(repo)]))?.trim() ?? "";
 
 // Null when git can't be read here: that's different from nothing having changed.
 export const changesIn = async (repo: string, since: string): Promise<Change[] | null> => {

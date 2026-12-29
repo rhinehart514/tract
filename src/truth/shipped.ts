@@ -8,6 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { perCommit } from "../shared/gitref.ts";
 
 export interface Shipped {
   sha: string;
@@ -45,6 +46,8 @@ export interface Followed {
 }
 // The adding commit never changes, so it's read once per repo.
 const added = new Map<string, Followed>();
+// Until it's committed, git is asked once for each commit that lands.
+const adding = perCommit<string>();
 export const followedSince = (repo: string): Followed | null => {
   const known = added.get(repo);
   if (known) return known;
@@ -57,7 +60,7 @@ export const followedSince = (repo: string): Followed | null => {
   if (!files.length) return null;
   try {
     // Oldest last: the first commit to add any root .tract file.
-    const log = execFileSync("git", ["-C", repo, "log", "--diff-filter=A", "--format=%H%x1f%cI", "--", ...files.map((f) => `:(top,literal)${f}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 });
+    const log = adding(repo, files.join("\0"), () => execFileSync("git", ["-C", repo, "log", "--diff-filter=A", "--format=%H%x1f%cI", "--", ...files.map((f) => `:(top,literal)${f}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 }), () => true);
     const [sha, at] = (log.trim().split("\n").pop() ?? "").split("\x1f");
     if (sha && at) {
       const f = { sha, at };
@@ -76,8 +79,14 @@ export const followedSince = (repo: string): Followed | null => {
 
 // `since`: when the changelog was last published (ISO), or null for the last two weeks.
 // A folder with no git history has nothing to announce; git failing is reported, not hidden.
-export const unannounced = (repo: string, since: string | null): { commits: Shipped[]; problem: string | null } => {
-  if (!existsSync(join(repo, ".git"))) return { commits: [], problem: null };
+type Listed<T> = { commits: T[]; problem: string | null };
+// "14 days ago" moves on by itself, so an answer is kept for the hour it was worked out in.
+const windowOf = (repo: string, since: string | null): string => JSON.stringify([since, followedSince(repo), Math.floor(Date.now() / 3_600_000)]);
+const listings = perCommit<Listed<Shipped>>();
+const details = perCommit<Listed<ShippedDetail>>();
+export const unannounced = (repo: string, since: string | null): Listed<Shipped> =>
+  existsSync(join(repo, ".git")) ? listings(repo, windowOf(repo, since), () => listSince(repo, since), (l) => !l.problem) : { commits: [], problem: null };
+const listSince = (repo: string, since: string | null): Listed<Shipped> => {
   let out: string;
   try {
     out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%x1e%h%x1f%s%x1f%cI", "--name-only", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
@@ -108,7 +117,8 @@ export interface ShippedDetail extends Shipped {
 }
 const BODY_MAX = 400;
 const FILES_MAX = 12;
-export const unannouncedDetail = (repo: string, since: string | null): { commits: ShippedDetail[]; problem: string | null } => {
+export const unannouncedDetail = (repo: string, since: string | null): Listed<ShippedDetail> => details(repo, windowOf(repo, since), () => detailSince(repo, since), (l) => !l.problem);
+const detailSince = (repo: string, since: string | null): Listed<ShippedDetail> => {
   const listed = unannounced(repo, since);
   if (!listed.commits.length) return { commits: [], problem: listed.problem };
   const want = new Set(listed.commits.map((c) => c.sha));
