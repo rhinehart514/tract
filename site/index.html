@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cofork</title>
+<meta name="description" content="Cofork keeps your buyer, promise, price and proof in one file beside your code, so your coding agent can help you sell what you build. Free and open source.">
+<link rel="canonical" href="https://cofork.dev/">
+<meta property="og:title" content="Cofork">
+<meta property="og:description" content="Your coding agent can help you sell it, too.">
+<meta property="og:url" content="https://cofork.dev/">
+<meta property="og:type" content="website">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--canvas:#eceef1;--surface:#f7f8fa;--ink:#17181b;--muted:#5c616b;--line:#e3e5e9;--blue:#3d7bf7;--shadow:0 1px 2px #1a1d2414,0 6px 20px #1a1d2412}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ol{margin:0}
+h1,h2{font-weight:500;letter-spacing:-.025em;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(36px,6vw,60px)}
+h2{font-size:clamp(28px,3.6vw,38px)}
+h3{font-size:18px;font-weight:500}
+a{color:inherit;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.band{padding:clamp(48px,7vw,96px) max(20px,calc((100vw - 1120px)/2))}
+.soft{color:var(--muted)}
+nav{display:flex;align-items:center;justify-content:space-between;padding:16px max(20px,calc((100vw - 1120px)/2))}
+.logo{display:flex;align-items:center;gap:10px;font-weight:500;text-decoration:none}
+.logo img{width:28px;height:28px}
+nav a{min-height:44px;display:flex;align-items:center}
+.hero{padding-top:clamp(28px,5vw,64px);padding-bottom:clamp(32px,4vw,56px)}
+.hero p{max-width:60ch;margin-top:20px;font-size:19px;color:var(--muted)}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.pill{display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:99px;background:var(--ink);color:#fff;text-decoration:none;font-weight:500}
+.ghost{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.canvas{background:var(--canvas) radial-gradient(#cfd3da 1px,transparent 1.2px) 0 0/22px 22px}
+.fork{display:grid;grid-template-columns:minmax(0,1fr) 110px minmax(0,1.1fr);align-items:center}
+.fork svg{width:100%;height:100%;min-height:380px;display:block}
+.kids{display:grid;gap:20px;height:100%;grid-auto-rows:1fr}
+.card{background:#fff;border-radius:18px;padding:20px 22px;box-shadow:var(--shadow);display:flex;flex-direction:column;justify-content:center;gap:4px}
+.card small{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.card i{width:8px;height:8px;border-radius:9px;background:var(--dot,#aab0ba)}
+.card.kept{box-shadow:0 0 0 2px var(--blue),var(--shadow)}
+.note{margin-top:28px;font-size:15px;color:var(--muted);max-width:70ch}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:40px}
+.three p{margin-top:8px;color:var(--muted)}
+.set{background:var(--surface);border-block:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(28px,6vw,80px);align-items:start}
+.two>div>p{margin-top:16px;color:var(--muted);max-width:46ch}
+ol{list-style:none;padding:0;display:grid;gap:22px}
+.cmd{display:flex;align-items:center;gap:8px;margin-top:8px;background:#fff;border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);padding:4px 4px 4px 18px}
+.cmd code{flex:1;font:15px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere;padding:8px 0}
+button{font:500 15px Geist,system-ui,sans-serif;color:var(--ink);background:var(--canvas);border:0;border-radius:11px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{background:var(--line)}
+.plain{padding:0;margin:0;list-style:none;display:grid}
+.plain li{padding:16px 0;border-top:1px solid var(--line)}
+.plain li:last-child{border-bottom:1px solid var(--line)}
+footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:28px max(20px,calc((100vw - 1120px)/2)) 40px;border-top:1px solid var(--line);font-size:15px;color:var(--muted)}
+footer span{flex:1 1 260px}
+@media(max-width:760px){.three,.two{grid-template-columns:minmax(0,1fr)}.three{gap:28px}
+.fork{grid-template-columns:28px minmax(0,1fr);row-gap:20px}.fork>.card{grid-column:1/-1}.fork svg{min-height:0}}
+</style>
+</head>
+<body>
+<nav><a class="logo" href="/"><img src="/icon.svg" alt="">Cofork</a><a href="https://github.com/rhinehart514/tract">GitHub</a></nav>
+<main>
+<section class="band hero">
+<h1>Your coding agent can help you sell it, too.</h1>
+<p>Cofork keeps your buyer, promise, price and proof in one file beside your code. Claude Code, Codex or Cursor works from it, and nothing reaches a buyer without your yes.</p>
+<div class="go"><a class="pill" href="#install">Install it free</a><a class="pill ghost" href="https://github.com/rhinehart514/tract">See the code</a></div>
+</section>
+<section class="band canvas" aria-label="Example of one product tried three ways">
+<div class="fork">
+<div class="card"><small>Your product today</small><h3>Pagewatch</h3><p class="soft">Nightly checks for every client page</p></div>
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="#9aa1ad" stroke-width="2"><path vector-effect="non-scaling-stroke" d="M0 50C55 50 45 15 100 15M0 50H100M0 50C55 50 45 85 100 85"/></svg>
+<div class="kids">
+<div class="card kept"><small><i style="--dot:#3d7bf7"></i>Someone paid, so you keep it</small><h3>For agencies, $29 a month</h3><p class="soft">Know before your client does</p></div>
+<div class="card"><small><i style="--dot:#e9b872"></i>Still asking people</small><h3>For freelancers, $9 a month</h3><p class="soft">Every site you look after, checked</p></div>
+<div class="card"><small><i></i>Nobody wanted it, so you stop</small><h3>For online shops, $49 a month</h3><p class="soft">Never lose a sale to a broken page</p></div>
+</div>
+</div>
+<p class="note">This is where the name comes from: fork a business the way you fork code, together with your agents. Pagewatch is an example. Trying versions side by side is built, but it isn’t in the version you install yet.</p>
+</section>
+<section class="band">
+<h2>What it does today</h2>
+<div class="three">
+<div><h3>Finds people with the problem</h3><p>Your agent looks through Hacker News, Bluesky, Reddit and GitHub for people who said they have it. Each one is saved with the post that shows it.</p></div>
+<div><h3>Keeps your claims true</h3><p>Each fact in your copy points at the code behind it. When a change breaks one, the commit stops and names it.</p></div>
+<div><h3>Tells you when to stop</h3><p>Every bet starts with a line like “if fewer than 5 agencies pay by March 1, I stop.” Cofork counts toward it.</p></div>
+</div>
+</section>
+<section class="band set" id="install">
+<div class="two">
+<div><h2>Set it up in your project</h2><p>You need Node 24.15 or newer. With Claude Code installed, Claude reads your code and writes the first draft. You check it before any of it counts.</p><p>Cofork used to be called Tract, so the commands still say <code>tract</code>.</p></div>
+<ol>
+<li>Install it<div class="cmd"><code>npm install -g tract-gtm</code><button type="button">Copy</button></div></li>
+<li>Start it inside your product’s folder<div class="cmd"><code>tract start</code><button type="button">Copy</button></div></li>
+</ol>
+</div>
+</section>
+<section class="band">
+<div class="two">
+<div><h2>Good to know</h2><p>It’s early, and the code is open for you to read.</p></div>
+<ul class="plain">
+<li>It never sends anything. Agents write drafts, and you approve them.</li>
+<li>It runs on your own computer. Leads, replies and results stay there and never go in your code.</li>
+<li>It’s free, under the MIT license.</li>
+</ul>
+</div>
+</section>
+</main>
+<footer><span>Cofork, made in Buffalo by Jacob Rhinehart</span><a href="https://github.com/rhinehart514/tract">GitHub</a><a href="https://www.npmjs.com/package/tract-gtm">npm</a><a href="https://github.com/rhinehart514/tract/issues">Report a problem</a></footer>
+<script>
+for (const b of document.querySelectorAll('button')) b.addEventListener('click', async () => {
+  const code = b.previousElementSibling
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = 'Copied' }
+  catch { getSelection().selectAllChildren(code); b.textContent = 'Selected' }
+  setTimeout(() => { b.textContent = 'Copy' }, 1600)
+})
+</script>
+</body>
+</html>
