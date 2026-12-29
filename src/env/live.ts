@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { localDay, shortDay } from "../core/dates.ts";
-import { foundSays, GONE, HOST_IDS, HOSTS, linksIn, needsTract, readyPage, type Found } from "../core/live.ts";
+import { foundSays, GONE, HOST_IDS, HOSTS, linksIn, needsTract, othersIn, readyPage, type Found } from "../core/live.ts";
 import { totalsLine, totalsOf } from "../core/outcomes.ts";
 import type { Surface } from "../core/workspace.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
@@ -54,13 +54,14 @@ const settle = (l: Live, f: Found): { state: LiveState; says: string } => {
   if (f.is === "changed" && l.state === "going" && !l.before) return { state: "going", says: "It isn't showing at its address yet." };
   return { state: f.is === "up" ? "up" : f.is === "changed" ? "changed" : "down", says: foundSays(f, l.links.length) };
 };
+const others = (links: string[], name: string): string => ((o) => (o.length ? `Some of its links already carried another name (${o.slice(0, 5).join(", ")}) and keep it, so what comes back through those counts there, not here.` : ""))(othersIn(links, name));
 const at = (l: Live): string => addressOf(l.space, "live", l.name);
 
 const liveThing = async (c: Ctx, l: Live, results: string | null): Promise<Draft> => {
   const { canDo } = await import("./acts.ts");
   return {
     at: at(l), kind: "live", name: l.title, says: results ? `${results}. ${l.says}` : l.says, day: l.day, by: l.by, state: STATES[l.state],
-    more: [l.url, `On your ${HOSTS[l.host].label} account. ${l.checked ? `Last opened ${l.checked.slice(0, 16).replace("T", " ")} UTC.` : ""}`.trim(), `Its links carry ref=${l.name}, so replies, signups and payments that come back with it count here.${results ? "" : " None yet."}`],
+    more: [l.url, `On your ${HOSTS[l.host].label} account. ${l.checked ? `Last opened ${l.checked.slice(0, 16).replace("T", " ")} UTC.` : ""}`.trim(), `Its links carry ref=${l.name}, so replies, signups and payments that come back with it count here.${results ? "" : " None yet."}`, ...[others(l.links, l.name)].filter(Boolean)],
     ...(l.surface ? { links: [{ as: "made in", to: l.surface, name: l.title }] } : {}),
     ...(l.url && l.state !== "away" ? { open: { label: "Open it", url: l.url } } : {}),
     can: l.state === "away" ? [] : !l.url ? [canDo("take-down")] : [canDo("check-live"), canDo("take-down")],
@@ -166,7 +167,7 @@ export const LIVE_ACTS: Record<string, Act> = {
       const says = found.is === "up" ? foundSays(found, live.links.length) : `${label} took it, but it isn't showing yet. Tract looks again every few minutes.`;
       const ws = await readWorkspace(d.gtm, d.space, partsOfAddress(surface).id.split(".")[0] ?? "main");
       if (!ws?.surfaces.some((y) => y.look?.kind === "live")) await addSurface(d, addressOf(d.space, "workspace", partsOfAddress(surface).id.split(".")[0] ?? "main"), { shows: "list", name: "Live", look: { kind: "live", limit: 30 } }, partsOfAddress(surface).id.split(".")[1]).catch(() => undefined);
-      return `${found.is === "up" ? `It's live at ${url}.` : `It's going up at ${url}.`} ${says} [${at(live)}]`;
+      return `${found.is === "up" ? `It's live at ${url}.` : `It's going up at ${url}.`} ${[says, others(live.links, live.name)].filter(Boolean).join(" ")} [${at(live)}]`;
     },
   },
   "check-live": {

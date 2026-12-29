@@ -310,7 +310,7 @@ test("files as people really have them all come in, and one that can't be read i
     { name: "note.html", mimeType: "text/html", buffer: Buffer.from(email) },
     { name: "montreal.csv", mimeType: "text/csv", buffer: Buffer.from("Name,City\nJosé,Montréal\nAna,Erie\n", "latin1") },
   ]);
-  await expect(page.getByText(/locked\.xlsx: It's locked with a password/)).toBeVisible();
+  await expect(page.getByText(/locked\.xlsx: It's locked with a password/).first()).toBeVisible();
   const from = async (id: string) => (await bot.look({ at: "acme", kind: "item", where: [{ field: "from", is: id }], limit: 50 })).groups[0]?.things ?? [];
   expect((await from("quarter")).map((t) => [t.name, ...(t.values ?? []).map((v) => `${String(v.value)}${v.unit ?? ""}`)])).toEqual([["Zoe", "1200.5€", "13:30"], ["Yan", "99.5€", "09:00", "late"]]);
   expect((await from("boxes")).map((t) => t.name)).toEqual(["Outside the box.", "Inside the box."]);

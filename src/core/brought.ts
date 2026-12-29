@@ -84,8 +84,9 @@ export const squared = (rows: string[][]): string[][] => {
   const from = usual < 2 ? 0 : Math.max(0, filled.findIndex((n) => n > 1));
   // Only over the headers: a few lines, not a page of words that ends in a table.
   const kept = from > 5 ? rows : rows.slice(from);
-  const wide = kept.reduce((n, r) => Math.max(n, r.length), 0);
-  return kept.map((r) => (r.length < wide ? [...r, ...Array.from({ length: wide - r.length }, () => "")] : r));
+  const wide = Math.min(MOST_FIELDS, kept.reduce((n, r) => Math.max(n, r.length), 0));
+  // Past the most Tract keeps a row is only counted, so one very wide row can't make every other as big.
+  return kept.map((r, i) => (i > MOST_ITEMS ? r : r.length < wide ? [...r, ...Array.from({ length: wide - r.length }, () => "")] : r.slice(0, wide)));
 };
 // The mark that splits every line the same way, or null when nothing does.
 // `named`: its name says it is a table, so rows may stop early or run on.
@@ -180,7 +181,7 @@ const most = <T>(xs: T[], ok: (x: T) => boolean): boolean => xs.length > 0 && xs
 
 export const table = (given: string[][], name: string): Brought => {
   const rows = squared(given);
-  const wide = Math.min(MOST_FIELDS, rows[0]?.length ?? 0);
+  const wide = rows[0]?.length ?? 0;
   const first = rows[0] ?? [];
   // A first row of words over rows with numbers, or of names used once each, says what the columns are.
   const headed = first.slice(0, wide).filter(Boolean).length >= Math.min(2, wide) && first.every((c) => !numberIn(c) && !dayIn(c) && !WEB.test(c) && c.length < 80) && new Set(first.filter(Boolean)).size === first.filter(Boolean).length;

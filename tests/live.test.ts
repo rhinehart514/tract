@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { carries, linksIn, needsTract, readyPage } from "../src/core/live.ts";
+import { carries, linksIn, needsTract, othersIn, readyPage } from "../src/core/live.ts";
 import { createEnv, type Env } from "../src/env/index.ts";
 import { liveNameOf, pageMark, watchLive } from "../src/env/live.ts";
 import type { Speaker } from "../src/env/said.ts";
@@ -26,6 +26,11 @@ describe("the page as it goes out", () => {
     expect(carries(out, "m2")).toBe(false);
     expect(out.startsWith("<!doctype html><html><head><meta")).toBe(true);
     expect(out.match(/<title/g)).toHaveLength(1);
+  });
+  it("a payment link copied from an older page counts here; somebody else's code is left alone and said", () => {
+    const links = linksIn(readyPage('<a href="https://buy.stripe.com/a?ref=old&client_reference_id=old">Buy</a><a href="https://shop.example/?ref=ann20">Shop</a>', { ref: "new-page", mark: "m", title: "x" }));
+    expect(links).toEqual(["https://buy.stripe.com/a?ref=new-page&client_reference_id=new-page", "https://shop.example/?ref=ann20"]);
+    expect(othersIn(links, "new-page")).toEqual(["ann20"]);
   });
   it("a bare scrap of a page is made whole", () => expect(readyPage("<h1>Hi</h1>", { ref: "a-b", mark: "m", title: "A <b>" })).toBe('<!doctype html><meta charset="utf-8"><meta name="tract-page" content="m"><title>A &lt;b></title><meta name="viewport" content="width=device-width, initial-scale=1"><h1>Hi</h1>'));
   it("one that talks to Tract can't leave", () => {
@@ -164,6 +169,14 @@ describe("going live", () => {
     await w.pass();
     w.stop();
     expect(heard).toEqual(["kit-slow down"]);
+  });
+  it("a failure past the most a surface draws is still said, to a screen and to a glance", async () => {
+    await ask("arrange", "kit/workspace/main", { ops: [{ put: { id: "one", shows: "list", name: "One", look: { kind: "live", limit: 1, order: { by: "name", up: true } } } }] });
+    const seen = await env.look({ at: "kit/workspace/main" }, person);
+    const g = seen.groups.find((x) => x.kind === "one");
+    expect([g?.things.map((t) => t.name), g?.brief?.quiet]).toEqual([["Page offer"], false]);
+    expect(g?.brief?.must).toEqual([expect.objectContaining({ why: "failed", at: "kit/live/kit-slow" })]);
+    expect(seen.thing?.more?.find((l) => l.startsWith("One: "))).toMatch(/Page slow: doesn't open/);
   });
   it("comes down with a yes, and says so to whoever opens it", async () => {
     expect(JSON.stringify(await yes(await ask("take-down", "kit/live/kit-offer")))).toMatch(/It's down/);

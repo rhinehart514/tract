@@ -1,7 +1,7 @@
 // A page made here, put where anyone can open it (docs/adr/0046). Pure: which hosts there are, what a
 // page needs before it goes, and what's looked for once it has. Running it is src/signal/live.ts.
 
-import { tagUrl } from "./ref.ts";
+import { isPaymentLink, tagUrl } from "./ref.ts";
 
 export const HOSTS = {
   // Its limits page, read 2026-12-29: not "a free web-hosting service to run your online business".
@@ -24,10 +24,27 @@ const markTag = (mark: string): string => `<meta name="tract-page" content="${ma
 export const carries = (html: string, mark: string): boolean => mark !== "" && html.includes(markTag(mark));
 // Any version of a page Tract put up, whichever it is.
 export const fromTract = (html: string): boolean => /<meta name="tract-page" content="[0-9a-f]+">/.test(html);
+// One link with this page's name on it. A payment link always takes it: that's the person's own shop, and
+// one copied from an older page would count its sales for that one. Any other link that has a ref keeps it,
+// since it can be somebody else's, like the code an affiliate is paid by (`othersIn` says which).
+const named = (url: string, ref: string): string => {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  if (!isPaymentLink(u)) return tagUrl(url, ref);
+  u.searchParams.set("ref", ref);
+  u.searchParams.set("client_reference_id", ref);
+  return u.toString();
+};
+// The names other than its own that a page's links carry, so what comes back by them counts there.
+export const othersIn = (links: string[], ref: string): string[] => [...new Set(links.map((l) => new URL(l).searchParams.get("ref") ?? "").filter((r) => r && r !== ref))];
 // The page as it goes out: its links carry its name, so what comes back counts by it, and it says which
 // version it is, so opening it later can tell it's this one.
 export const readyPage = (html: string, o: { ref: string; mark: string; title: string }): string => {
-  const tagged = html.replace(HREF, (all, start: string, q: string, url: string) => (/^https?:\/\//i.test(url) ? `${start}${q}${tagUrl(plain(url), o.ref).replace(/&/g, "&amp;")}${q}` : all));
+  const tagged = html.replace(HREF, (all, start: string, q: string, url: string) => (/^https?:\/\//i.test(url) ? `${start}${q}${named(plain(url), o.ref).replace(/&/g, "&amp;")}${q}` : all));
   const head = `${/<meta[^>]+charset/i.test(tagged) ? "" : '<meta charset="utf-8">'}${markTag(o.mark)}${/<title[\s>]/i.test(tagged) ? "" : `<title>${text(o.title)}</title>`}${/name\s*=\s*["']viewport/i.test(tagged) ? "" : '<meta name="viewport" content="width=device-width, initial-scale=1">'}`;
   const at = /<head(?:\s[^>]*)?>/i.exec(tagged) ?? /<html(?:\s[^>]*)?>/i.exec(tagged) ?? /<!doctype[^>]*>/i.exec(tagged);
   const cut = at ? at.index + at[0].length : 0;

@@ -242,9 +242,10 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
   const [full, setFull] = useState<string | null>(null);
   const [scroll, setScroll] = useState(0);
   const byId = useMemo(() => new Map(groups.map((g) => [g.kind, g])), [groups]);
-  // What each comes to. One that has nothing for anyone folds itself, but only between visits: never
+  // What each comes to: of all it finds, which only the server has; what's being written or dragged here is
+  // summed up here. One that has nothing for anyone folds itself, but only between visits: never
   // while somebody is reading it.
-  const briefs = useMemo(() => new Map((view?.surfaces ?? []).map((s) => ((g): [string, Brief] => [s.id, briefOf(s, g?.things ?? NONE, g?.total ?? 0, localDay(), g?.says)])(byId.get(s.id)))), [view, byId]);
+  const briefs = useMemo(() => new Map((view?.surfaces ?? []).map((s) => ((g): [string, Brief] => [s.id, s.look && g?.brief ? g.brief : briefOf(s, g?.things ?? NONE, g?.total ?? 0, localDay(), g?.says)])(byId.get(s.id)))), [view, byId]);
   const [glancing, setGlancing] = useState(false);
   const [quiet, setQuiet] = useState<ReadonlySet<string> | null>(null);
   if (quiet === null && view && groups.length >= view.surfaces.length) setQuiet(new Set(view.surfaces.filter((s) => briefs.get(s.id)?.quiet).map((s) => s.id)));
@@ -270,7 +271,7 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
     () => new Map((view?.surfaces ?? []).flatMap((s) => ((b) => (b && full !== s.id && inHand !== s.id && !(order?.id === s.id && order.opens) && (glancing || (s.fold ?? (quiet?.has(s.id) === true && foldsOf(s, b)))) ? [[s.id, b.must.length] as const] : []))(briefs.get(s.id)))),
     [view, briefs, glancing, quiet, full, inHand, order],
   );
-  const glance = useMemo(() => glanceOf((view?.surfaces ?? []).map((surface) => ({ surface, things: byId.get(surface.id)?.things ?? NONE, brief: briefs.get(surface.id) as Brief }))), [view, byId, briefs]);
+  const glance = useMemo(() => glanceOf((view?.surfaces ?? []).map((surface) => ({ surface, brief: briefs.get(surface.id) as Brief }))), [view, briefs]);
   const { onFocus } = shell;
   useEffect(() => {
     onFocus(full !== null);

@@ -243,7 +243,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   // whole workspace, and an agent reads exactly what the person sees. A thing they may not see, or that
   // has gone, is left out, and the surface says how many it names.
   // A surface's things, how many there are past what it draws, and what they come to when a count says too little.
-  type Shown = [{ id: string; many: string }, Draft[], number, string];
+  // What it draws, how many there are, what they come to, and all of them.
+  type Shown = [{ id: string; many: string }, Draft[], number, string, Draft[]];
   const surfaced = async (from: Speaker, space: string, surfaces: Surface[]): Promise<Shown[]> => {
     const ctx = new Map<string, Promise<Ctx | null>>();
     const memo: Ctx["memo"] = new Map();
@@ -277,8 +278,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const most = q?.limit ?? 50;
       const things = [...named.flat(), ...kept.slice(0, most).map((d) => k?.light?.(d) ?? d)].filter((d, i, all) => all.findIndex((x) => x.at === d.at) === i);
       // What it finds past the most it draws is counted, so nobody takes a part for the whole.
+      const all = [...new Map([...named.flat(), ...kept].map((d) => [d.at, d])).values()];
       const c = k?.tells && kept.length ? await cOf(partsOfAddress(kept[0]?.at ?? "").space) : null;
-      return [{ id: s.id, many: s.name }, things, things.length + Math.max(0, kept.length - most), c && k?.tells && !named.flat().length ? await k.tells(c, kept) : ""];
+      return [{ id: s.id, many: s.name }, things, things.length + Math.max(0, kept.length - most), c && k?.tells && !named.flat().length ? await k.tells(c, kept) : "", all];
     }));
   };
 
@@ -379,7 +381,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const laid = (thing: Draft, path: Seen["path"], groups: Shown[], q: Look): Seen => {
     // What each comes to, and what may not be missed, so nobody has to read all of it to know.
     const surfaces = thing.kind === "workspace" ? ((thing.data?.surfaces ?? []) as Surface[]) : [];
-    const told = surfaces.flatMap((s) => ((g) => (g ? [{ surface: s, things: g[1], brief: briefOf(s, g[1], g[2], today(), g[3]) }] : []))(groups.find(([k]) => k.id === s.id)));
+    const told = surfaces.flatMap((s) => ((g) => (g ? [{ surface: s, brief: briefOf(s, g[4], g[2], today(), g[3]) }] : []))(groups.find(([k]) => k.id === s.id)));
     const glance = glanceOf(told);
     const t = versioned(
       surfaces.length
@@ -390,11 +392,13 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           }
         : thing,
     );
+    const briefs = new Map(told.map((x) => [x.surface.id, x.brief]));
     const out = groups.map(([k, ds, total, says]): Group => {
+      const sum = briefs.get(k.id);
       const { things, more } = pageOf(ds, undefined, 200);
-      return { kind: k.id, label: k.many, total, ...(says ? { says } : {}), things: things.map(versioned).map((x) => (q.brief ? brief(x) : (({ can, ...rest }) => (x.waits || x.kind === "work" ? { ...rest, ...(can ? { can } : {}) } : rest))(x))), more };
+      return { kind: k.id, label: k.many, total, ...(says ? { says } : {}), ...(sum ? { brief: sum } : {}), things: things.map(versioned).map((x) => (q.brief ? brief(x) : (({ can, ...rest }) => (x.waits || x.kind === "work" ? { ...rest, ...(can ? { can } : {}) } : rest))(x))), more };
     });
-    return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
+    return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.brief, g.things.map((x) => [x.at, x.version])])]) };
   };
 
   const look = async (q: Look, from: Speaker, signal?: AbortSignal): Promise<Seen> => {

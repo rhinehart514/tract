@@ -29,6 +29,8 @@ export interface Brief {
   must: Must[];
   // Nothing in it needs anyone now, so it can fold itself.
   quiet: boolean;
+  // The work an agent is at now, by address, so one shown twice is counted once.
+  working: string[];
 }
 
 const AT_WORK = new Set(["running", "open", "queued"]);
@@ -72,7 +74,9 @@ const mustOf = (things: Told[], today: string): Must[] =>
     : ((end) => (end ? [{ why: "due" as const, says: `${t.name}: ends ${end === today ? "today" : end}`, at: t.at }] : []))(endOf(t, today)),
   );
 
-export const briefOf = (s: Surface, things: Told[], total: number, today: string, tells = ""): Brief => {
+// `things`: everything it's of, not only what it draws, or something that needs a person could go unsaid.
+export const briefOf = (s: Surface, things: Told[], total: number, today: string, tells = ""): Brief => ({ ...saysOf(s, things, total, today, tells), working: things.filter((t) => t.kind === "work" && t.state?.id === "running").map((t) => t.at) });
+const saysOf = (s: Surface, things: Told[], total: number, today: string, tells: string): Omit<Brief, "working"> => {
   const all = Math.max(total, things.length);
   const must = mustOf(things, today);
   switch (s.shows) {
@@ -149,9 +153,8 @@ export interface Glance {
   failed: number;
   says: string;
 }
-export const glanceOf = (all: { surface: Surface; things: Told[]; brief: Brief }[]): Glance => {
-  const once = new Map(all.flatMap((x) => x.things.map((t) => [t.at, t] as const)));
-  const working = [...once.values()].filter((t) => t.kind === "work" && t.state?.id === "running").length;
+export const glanceOf = (all: { surface: Surface; brief: Brief }[]): Glance => {
+  const working = new Set(all.flatMap((x) => x.brief.working)).size;
   const musts = new Map(all.flatMap((x) => x.brief.must.map((m) => [m.at ?? `${x.surface.id} ${m.says}`, m] as const)));
   const n = (why: Why) => [...musts.values()].filter((m) => m.why === why).length;
   const [yes, failed] = [n("yes"), n("failed")];

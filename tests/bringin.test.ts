@@ -168,7 +168,7 @@ describe("what a surface says of itself", () => {
     expect([b.must, foldsOf(run, b)]).toEqual([[{ why: "failed", says: "Page: failed", at: "kit/x/Page" }], false]);
     expect(foldsOf(run, briefOf(run, [thing({ state: bad, day: "2026-12-01" })], 1, today))).toBe(true);
   });
-  it("what somebody chose wins", () => expect(foldsOf({ ...run, fold: false }, { says: "", must: [], quiet: true })).toBe(false));
+  it("what somebody chose wins", () => expect(foldsOf({ ...run, fold: false }, { says: "", must: [], quiet: true, working: [] })).toBe(false));
   it("a decision, a guess and a day that's coming are never lost", () => {
     const list: Surface = { id: "w", shows: "list", name: "Waiting", look: { kind: "waiting" } };
     expect(briefOf(list, [thing({ kind: "waiting", name: "Post to Reddit", waits: {} })], 1, today)).toMatchObject({ says: "1 thing waits on you.", quiet: false, must: [{ why: "yes", says: "Post to Reddit" }] });
@@ -179,7 +179,7 @@ describe("what a surface says of itself", () => {
   it("a business in one breath counts each thing once", () => {
     const w = thing({ name: "a", state: { id: "running", label: "On it", tone: "wait" } });
     const ask = thing({ name: "b", kind: "waiting", waits: {} });
-    const of = (surface: Surface, things: Told[]) => ({ surface, things, brief: briefOf(surface, things, things.length, today) });
+    const of = (surface: Surface, things: Told[]) => ({ surface, brief: briefOf(surface, things, things.length, today) });
     expect(glanceOf([of(run, [w]), of({ ...run, id: "r2" }, [w, ask]), of({ id: "l", shows: "list", name: "L" }, [ask])]).says).toBe("1 agent working · 1 waits on you");
   });
 });

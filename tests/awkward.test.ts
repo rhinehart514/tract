@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { briefOf, type Told } from "../src/core/brief.ts";
-import { broughtSays, numberIn, sumsOf, takeApart, tellsOf, thread } from "../src/core/brought.ts";
+import { broughtSays, MOST_FIELDS, numberIn, sumsOf, takeApart, tellsOf, thread } from "../src/core/brought.ts";
 import { pageParts } from "../src/signal/bring.ts";
 
 const sums = (csv: string) => sumsOf(takeApart(csv, "x.csv")).map((s) => [s.label, s.total]);
@@ -42,6 +42,10 @@ describe("nothing brought in can hold everything else up", () => {
     expect(takeApart(`a,b\n${"1,2\n".repeat(200_000)}`, "x.csv").of).toBe(200_000);
     expect(takeApart("mouse\n".repeat(200_000), "x").of).toBe(200_000);
     expect(Date.now() - t).toBeLessThan(5000);
+  });
+  it("one very wide row doesn't make every other as wide", () => {
+    const b = takeApart(`${"a,".repeat(700_000)}z\n${"1,2\n".repeat(20_000)}`, "x.csv");
+    expect([b.fields.length <= MOST_FIELDS, b.of]).toEqual([true, 20_001]);
   });
   it("a page of tags that never close", () => {
     const t = Date.now();
