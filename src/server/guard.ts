@@ -19,12 +19,15 @@ import type { MiddlewareHandler } from "hono";
 
 export const KEY_HEADER = "x-tract-key";
 export const KEY_META = "tract-key";
+export const HOSTED_META = "tract-hosted";
 
 export type Guard = {
   // The launch key the app must send. Null (tests) skips the key and the Host port check.
   key: string | null;
   // The port the server listens on, for the Host check. Null accepts any port on loopback.
   port: number | null;
+  // Online, in a workspace's own process (docs/hosted.md): there's no computer of theirs to look for folders on.
+  hosted?: true;
 };
 
 // A fresh key per launch. TRACT_LAUNCH_KEY lets the browser tests know it; it's read once and taken
@@ -90,4 +93,4 @@ export const guard =
   };
 
 // The key, written into the app's page as <meta name="tract-key">.
-export const withKey = (html: string, key: string | null): string => (key === null ? html : html.replace("<head>", `<head>\n    <meta name="${KEY_META}" content="${key}" />`));
+export const withKey = (html: string, key: string | null, hosted = false): string => (key === null ? html : html.replace("<head>", `<head>\n    <meta name="${KEY_META}" content="${key}" />${hosted ? `\n    <meta name="${HOSTED_META}" content="1" />` : ""}`));

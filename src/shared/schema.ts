@@ -510,6 +510,13 @@ do $$ begin
 end $$;
 `;
 
+// What every agent and program was given to read, and when (docs/adr/0048): what they said is in
+// env_statements already. `at_ref` is what they asked for, "" for everything they may see.
+const LOOKS = `
+create table env_looks (id ${ID}, key text not null, name text not null, speaks text not null, space text not null, at_ref text not null default '', kind text not null default '', at text not null default ${NOW});
+create index env_looks_by_key on env_looks (key, id desc);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -537,4 +544,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 24, name: "capabilities", sql: CAPABILITIES },
   { version: 25, name: "brought in", sql: BROUGHT },
   { version: 26, name: "live pages", sql: LIVE },
+  { version: 27, name: "looks", sql: LOOKS },
 ];

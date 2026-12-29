@@ -32,7 +32,7 @@ const MOST = 4_000_000;
 const HOPS = 5;
 const PRIVATE_WORDS = "it isn't on the public web";
 // The address that was checked is the one connected to: the name isn't looked up a second time.
-const publicOnly: LookupFunction = (host, o, done) =>
+export const publicOnly: LookupFunction = (host, o, done) =>
   resolveName(host, { ...o, all: true }, (e, found) => {
     if (e) return done(e, "", 0);
     const first = found.find((a) => isPublic(a.address));

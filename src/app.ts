@@ -58,7 +58,7 @@ import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
 import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
-import { hookInstalled } from "./truth/start.ts";
+import { hookInstalled, online } from "./truth/start.ts";
 import { startFiles } from "./truth/landing.ts";
 import { judgeStart, startInputOf, type StartVerdict } from "./core/started.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
@@ -1292,7 +1292,8 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const runNames = undecided.length ? await activity.runNames(product, undecided.flatMap((h) => (h.run ? [h.run] : []))) : new Map<string, never>();
     items.push(...agentItems(undecided, runNames, (id) => (pages.length > 1 ? (pages.find((p) => p.id === id)?.name ?? null) : null)));
     // Setup is a to-do, not a decision: it's listed with the checks and never counted. Once it's done it's gone.
-    if (!hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
+    // Online there are no commits here to check (docs/hosted.md).
+    if (!online() && !hookInstalled(repo)) items.push({ id: "setup-commit-check", kind: "setup", title: "Check facts on every commit", sub: "A commit that makes a fact untrue will stop.", ref: null });
     const brief = (await board.briefs(product))[""];
     if (brief?.next) items.push({ id: brief.adopted ? "advice-taken" : "advice", kind: "advice", title: brief.next, sub: brief.adopted ? "You took this advice" : "Claude's advice", ref: null });
     // The same order the portfolio's ranked list puts them in (core/decide.ts).

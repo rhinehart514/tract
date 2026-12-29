@@ -32,6 +32,7 @@ import { FRAME_HEADERS, FRAME_HTML, FRAME_PATH } from "./frame.ts";
 import { createDoor, DOOR } from "../env/door.ts";
 import { setSecret } from "../env/capabilities.ts";
 import { createEnv } from "../env/index.ts";
+import { remoteMcp } from "../mcp/two.ts";
 import { watchEvidence } from "../env/ideas.ts";
 import { FILL_ASKED } from "./launch.ts";
 import { createLive } from "./live.ts";
@@ -783,7 +784,8 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))));
 
   // The protocol's own door (src/env/door.ts). It has its own keys, so the guard above isn't on it.
-  app.route(DOOR, createDoor(createEnv(gtm, { runner: () => runner, turn: writes }), gtm.statements));
+  const env = createEnv(gtm, { runner: () => runner, turn: writes });
+  app.route(DOOR, createDoor(env, gtm.statements, remoteMcp(gtm, env)));
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;
   // index.html always revalidates so a new build shows on the next load. Any other path
@@ -795,13 +797,13 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     const at = statSync(join(WEB_DIR, "index.html"), { throwIfNoEntry: false })?.mtimeMs;
     if (at !== undefined && statics?.built !== at) {
       const onFound = (path: string, c: { header: (k: string, v: string) => void }) => c.header("cache-control", path.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
-      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: withKey(readFileSync(join(WEB_DIR, "index.html"), "utf8"), door.key), built: at };
+      statics = { files: serveStatic({ root: WEB_DIR, onFound }), index: withKey(readFileSync(join(WEB_DIR, "index.html"), "utf8"), door.key, door.hosted), built: at };
     }
     return statics;
   };
   // Not built (the Vite dev server serves the app): a plain page that still carries the key, which
   // web/vite.config.ts reads and puts in the page it serves.
-  const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key);
+  const unbuilt = withKey("<!doctype html><html><head><title>Tract</title></head><body>The app isn't built. Run `pnpm build` in the gtm repo.</body></html>", door.key, door.hosted);
   // Where a page an agent wrote runs, alone and with no network (./frame.ts). The same for everybody.
   app.get(FRAME_PATH, (c) => c.body(FRAME_HTML, 200, FRAME_HEADERS));
   app.get("*", async (c, next) => {

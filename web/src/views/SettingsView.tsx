@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ProductSummary, StrategyRule } from "@core/types.ts";
 import { api } from "@/lib/api";
+import { HOSTED } from "@/lib/hosted";
 import { keys } from "@/lib/queries";
 import { ConnectorsView } from "./ConnectorsView";
 import { DailyBudget } from "./DailyBudget";
@@ -31,6 +32,13 @@ export function SettingsView({ product: given, products, onChanged }: { product:
   const rules: StrategyRule[] = offer.data?.product === product ? (offer.data?.rules ?? []) : [];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
+      {HOSTED && (
+        <section aria-label="Access and data" className="border-b border-border px-6 py-5">
+          <h2 className="text-sm font-medium">Agents and your data</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Connect an agent, see what each has read, or take everything with you.</p>
+          <a href="/workspace" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4">Open</a>
+        </section>
+      )}
       {product && (
         <section aria-label="Tools" className="border-b border-border">
           {given === null && products.length > 1 ? (

@@ -2,7 +2,7 @@
 // `tract start` says what it found and the one next step (src/start-output.ts).
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
@@ -28,13 +28,16 @@ import { alwaysOn, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
 import { watchLive } from "./env/live.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
-import { defaultSqlitePath, defaultStorePath, memoryStore, stage0Dir } from "./shared/store.ts";
+import { createPGlite, defaultSqlitePath, defaultStorePath, memoryStore, stage0Dir } from "./shared/store.ts";
 import { connectStore, hostInfo, importReportOf, sqliteChangedAfter } from "./shared/storehost.ts";
 import { exportSqlite } from "./shared/import.ts";
 import { eventBus } from "./shared/events.ts";
 import { createProductTruth } from "./truth/index.ts";
 import { quoted } from "./core/claimtext.ts";
 import { ADD_FACT, checkOffer, factState, NO_FACTS } from "./truth/check.ts";
+import { pack, unpack } from "./carry.ts";
+import { GtmError } from "./shared/errors.ts";
+import { youPath } from "./truth/portfolio.ts";
 import { localDay, shortDay, sinceLine } from "./core/dates.ts";
 import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/proof.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
@@ -1754,6 +1757,39 @@ switch (cmd) {
     } else if (existsSync(defaultSqlitePath())) out(`The old SQLite file is at ${defaultSqlitePath()}.`);
     out("tract store export <file.db> writes every row back into a SQLite file.");
     await store.close();
+    break;
+  }
+  case "pack": {
+    // Everything here as one file: to keep, to read, or to open somewhere else (docs/adr/0048).
+    const file = resolve(args[0] ? expandHome(args[0]) : `cofork-${localDay()}.json`);
+    if (existsSync(file)) fail(`${file} is already there. Name a new one: tract pack ~/my-businesses.json`);
+    const g = await gtm();
+    const c = await attempt(() => pack(g.store, { fileOf: (p) => g.truth.fileOf(p), you: youPath() }));
+    writeFileSync(file, JSON.stringify(c), { mode: 0o600 });
+    out(`✓ Everything here is in ${file}: ${c.tables.products?.length ?? 0} businesses. It has people's names and words in it, so keep it somewhere private.`);
+    out(`  Left behind: ${c.leftBehind.join(" ")}`);
+    break;
+  }
+  case "unpack": {
+    const [file, to] = args;
+    if (!file || !to) fail("Name the file and a new folder for it: tract unpack cofork-2026-12-29.json ~/my-businesses");
+    const folder = resolve(expandHome(to as string));
+    if (existsSync(folder)) fail(`${folder} is already there. Name a new folder.`);
+    const raw = await attempt(async () => JSON.parse(readFileSync(resolve(expandHome(file as string)), "utf8")) as unknown);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const you = join(folder, "you.tract");
+    // Nobody else knows this folder yet, so this process may open it alone.
+    const pg = await createPGlite(join(folder, "store"));
+    try {
+      const r = await unpack(raw, pg, { folder, you });
+      out(`✓ ${r.businesses.length} businesses are in ${folder}, with everything known about them.`);
+    } catch (e) {
+      await pg.close();
+      rmSync(folder, { recursive: true, force: true });
+      fail(e instanceof GtmError ? e.message : "It couldn't be unpacked. Nothing was made.");
+    }
+    await pg.close();
+    out(`  Open it: TRACT_STORE=${join(folder, "store")} TRACT_YOU=${you} TRACT_PORT=4318 tract open`);
     break;
   }
   case "promote": {

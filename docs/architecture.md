@@ -11,6 +11,11 @@ ship and learn. It's built first for a studio running many products ([0015](./ad
 Every commercial domain is a way of looking at one small set of shared objects, not a module with its own
 data.
 
+**Where it runs** ([0048](./adr/0048-hosted-and-the-business-stays-theirs.md)): a hosted application that never requires
+people to surrender their business data. Cofork owns the protocol for operating businesses, not the underlying data.
+Hosted first, built so that connected and self-hosted don't need a rebuild. How the hosted one works is in
+[hosted.md](./hosted.md).
+
 ## Three tensions it has to resolve
 
 1. **Feedback is slow.** Code gets a compiler and tests in seconds. Commercial work hears back days or
@@ -298,7 +303,7 @@ file.
 ## Not decided yet
 
 - How Tract is priced, and whether it's sold.
-- Where the studio's Postgres runs.
+- Which company's computers hosted Cofork runs on, and how people sign in to it.
 - Whether the `.tract` file splits when it grows.
 - The per-server trust policy itself, beyond the read policy for catch-all connectors
   ([0018](./adr/0018-per-server-read-policy.md)). It's a security rule and needs its own yes.

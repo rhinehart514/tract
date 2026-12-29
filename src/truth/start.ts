@@ -98,6 +98,8 @@ export const installHook = (dir: string): "added" | "already" | "no-git" => {
   return "added";
 };
 
+// Whether this is a hosted workspace's own process, where there are no programs and no git (src/hosted/cells.ts).
+export const online = (): boolean => process.env.COFORK_BOX !== undefined;
 // Whether this clone's commits are checked: the pre-commit hook runs tract check.
 export const hookInstalled = (dir: string): boolean => {
   const hook = join(dir, ".git", "hooks", "pre-commit");

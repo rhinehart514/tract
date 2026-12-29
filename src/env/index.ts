@@ -447,7 +447,14 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.brief, g.things.map((x) => [x.at, x.version])])]) };
   };
 
+  // What an agent or a program was given is kept with who and when (docs/adr/0048). Told only that nothing
+  // changed, they were given nothing.
   const look = async (q: Look, from: Speaker, signal?: AbortSignal): Promise<Seen> => {
+    const s = await seen(q, from, signal);
+    if (from.who.is !== "person" && s.thing) await said.looked(from, s.thing.at, q.kind ?? "");
+    return s;
+  };
+  const seen = async (q: Look, from: Speaker, signal?: AbortSignal): Promise<Seen> => {
     if (!q.unless) return once(q, from);
     const end = Date.now() + (q.wait ?? 0) * 1000;
     let wake: () => void = () => undefined;
