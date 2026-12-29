@@ -102,6 +102,8 @@ export const MORE: readonly { title: string; cmds: readonly Cmd[] }[] = [
     cmds: [
       { use: "tract digest [--on | --off]", does: "Run the background jobs once and say what waits on you; turn the 08:30 morning digest on or off." },
       { use: "tract store", does: "Where people data lives (Postgres), and the SQLite file it came from." },
+      { use: "tract pack [file.json]", does: "Everything here as one plain file: every business, every record. Yours to keep or take anywhere." },
+      { use: "tract unpack <file.json> <new folder>", does: "Open a packed file as a workspace of its own on this computer." },
       { use: "tract store export <file.db>", does: "Every row written back into a new SQLite file (a backup, or the way back)." },
       { use: "tract promote [--drop]", does: "In a repo: put what a dev build of Tract wrote into the real .tract file, or drop it." },
     ],

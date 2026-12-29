@@ -27,6 +27,7 @@ import { LIVES } from "./live.ts";
 import { FLOWS, STEPS } from "./flows.ts";
 import { NEXT, WORKED } from "./growth.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
+import { ACCESS } from "./access.ts";
 import { standsKind } from "./stands.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
 import { WORK_KIND } from "./workkind.ts";
@@ -515,6 +516,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   SOURCES,
   ITEMS,
   CAPABILITIES,
+  ACCESS,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
   standsKind({ waiting: (c) => waitingAll(c, run), said: (c) => said(c) }),
 ];

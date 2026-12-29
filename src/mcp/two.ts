@@ -2,7 +2,7 @@
 // what every other client reads and says (src/env); an answer can't be given here, because no person's
 // key ever is.
 
-import { McpServer } from "@modelcontextprotocol/server";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
@@ -10,7 +10,7 @@ import { agentName } from "../canvas/activity.ts";
 import { harnessOf } from "../core/guardrails.ts";
 import { OWN_WAKE } from "../core/wakes.ts";
 import { TRACTS } from "../env/flowstore.ts";
-import { createEnv, LookIn, StatementIn } from "../env/index.ts";
+import { createEnv, LookIn, StatementIn, type Env } from "../env/index.ts";
 import { plainAddress, type Speaker } from "../env/said.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { tell } from "../protocol/words.ts";
@@ -106,13 +106,21 @@ export const ownWake = async (gtm: Gtm, wake: string, request: string | undefine
   const w = p.kind === "wake" && /^[1-9]\d{0,14}$/.test(p.id) ? await gtm.flows.oneWake(Number(p.id)) : null;
   return w !== null && w.space === p.space && w.state === "taken" && w.key === TRACTS && w.request !== null && String(w.request) === request;
 };
-export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnType<typeof peopleScope>, "bound">, says = process.env.TRACT_SAYS, goal = process.env.TRACT_FOR, wake = process.env.TRACT_WAKE, request = process.env.TRACT_REQUEST, draw = process.env.TRACT_DRAW): void => {
-  const env = createEnv(gtm);
+// Someone who came with a key, from anywhere: they are who their key says, and nothing this process was
+// started with (its folder, its run) says anything about them.
+export interface Reached {
+  env: Env;
+  // Who they are now. Throws once their key has been ended, so nothing long-lived outlasts it.
+  still: () => Promise<Speaker>;
+}
+export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnType<typeof peopleScope>, "bound">, says = process.env.TRACT_SAYS, goal = process.env.TRACT_FOR, wake = process.env.TRACT_WAKE, request = process.env.TRACT_REQUEST, draw = process.env.TRACT_DRAW, reached?: Reached): void => {
+  const env = reached?.env ?? createEnv(gtm);
   // A turn in a flow, and a drawing, read and speak in their own product only. A drawing sees no people.
   const at = wake ?? draw;
   const space = at === undefined ? null : [partsOfAddress(at).space];
   const made = new Set<string>();
   const from = async (): Promise<Speaker> => {
+    if (reached) return reached.still();
     const s = await speakerOf(gtm, scope, agentName(server.server.getClientVersion()?.name ?? harnessOf(process.env) ?? undefined));
     return space ? { ...s, reads: space, speaks: space, people: draw === undefined ? space : [] } : s;
   };
@@ -122,7 +130,10 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   // Listing one kind of a product, the product itself is told in a line. One thing looked at is told whole.
   server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
     try {
-      return answer(tell(await env.look(q, await from()), { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
+      const seen = await env.look(q, await from());
+      // It may have waited a while for this.
+      await reached?.still();
+      return answer(tell(seen, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
     } catch (e) {
       return answer((e as Error).message, true);
     }
@@ -184,6 +195,18 @@ export const buildTwo = (gtm: Gtm, o: { product?: string | undefined; cwd?: stri
   const server = new McpServer({ name: "tract", version: build().version }, { instructions: HOW });
   registerVerbs(server, gtm, peopleScope(gtm, { ...(o.product ? { product: o.product } : {}), ...(o.cwd ? { cwd: o.cwd } : {}) }));
   return server;
+};
+// The two verbs over HTTP (docs/adr/0048): a fresh server for each request, as whoever's key came with it.
+export const remoteMcp = (gtm: Gtm, env: Env): ((req: Request, from: Speaker, still: () => Promise<Speaker>) => Promise<Response>) => {
+  const handler = createMcpHandler(({ authInfo }) => {
+    const { from, still } = (authInfo?.extra ?? {}) as Partial<Reached> & { from?: Speaker };
+    if (!from || !still) throw new Error("No key came with this.");
+    const server = new McpServer({ name: "tract", version: build().version }, { instructions: HOW });
+    registerVerbs(server, gtm, { bound: async () => (from.speaks?.length === 1 ? (from.speaks[0] ?? null) : null) }, undefined, undefined, undefined, undefined, undefined, { env, still });
+    return server;
+  }, { onerror: (e) => void process.stderr.write(`mcp: ${e.stack ?? e.message}\n`) });
+  // The door has already checked the key: who it is goes along, never the key itself.
+  return (req, from, still) => handler.fetch(req, { authInfo: { token: "", clientId: from.key, scopes: [], extra: { from, still } } });
 };
 export const startTwo = (gtm: Gtm): void => {
   serveStdio(() => buildTwo(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd() }));

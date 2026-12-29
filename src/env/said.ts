@@ -93,6 +93,18 @@ const clean = (v: unknown): unknown => (typeof v === "string" ? redact(v) : Arra
 const marked = (text: string): string => `${text.length.toLocaleString("en-US")} characters, sha256:${hashOf(text)}`;
 const bodyOf = (s: Statement): string =>
   canonical(s.is === "want" && s.act === "step" ? { ...s, input: clean(s.input) as Record<string, unknown> } : s.is === "want" && s.act === "import" && typeof s.input?.text === "string" ? { ...s, input: { ...s.input, text: marked(s.input.text) } } : s);
+export interface Access {
+  key: string;
+  name: string;
+  is: Speaks;
+  // The products it may read and speak in; null is all of them.
+  spaces: string[] | null;
+  since: string | null;
+  endedAt: string | null;
+  looks: number;
+  said: number;
+  last: string | null;
+}
 export const createSaid = (db: Sql) => {
   const settledBy = async (wants: number[]): Promise<Map<number, Settled>> => new Map((wants.length ? await db.all("select * from env_settled where want in (select value::bigint from json_array_elements_text(?::json))", JSON.stringify(wants)) : []).map((r) => [num(r.want), toSettled(r)]));
   // Everything said in a space, newest first, less what was taken back and the taking back itself.
@@ -140,6 +152,46 @@ export const createSaid = (db: Sql) => {
       if (!r) return null;
       const spaces = r.spaces ? json<string[]>(r.spaces, []) : null;
       return { key: str(r.id), who: { name: str(r.name), is: str(r.speaks) as Speaks }, publicKey: str(r.public_key), reads: spaces, speaks: spaces, people: spaces };
+    },
+
+    // ---- who looked at what (docs/adr/0048)
+    async looked(from: Speaker, at: string, kind: string): Promise<void> {
+      await db.run("insert into env_looks (key, name, speaks, space, at_ref, kind) values (?, ?, ?, ?, ?, ?)", from.key, from.who.name, from.who.is, at ? partsOfAddress(at).space : "", at, kind);
+    },
+    // Everyone who has looked or spoken, or can: each key, and each agent on this computer by the name it gives.
+    async access(space?: string): Promise<Access[]> {
+      const here = space === undefined ? "" : "where space in (?, '')";
+      const p = space === undefined ? [] : [space];
+      const [keys, looks, spoke] = await Promise.all([
+        db.all("select * from env_keys where speaks <> 'person' order by id"),
+        db.all(`select key, max(name) as name, max(speaks) as speaks, count(*) as n, max(at) as last from env_looks ${here} group by key`, ...p),
+        db.all(`select key, max(name) as name, max(speaks) as speaks, count(*) as n, max(said_at) as last from env_statements where speaks <> 'person' ${space === undefined ? "" : "and space = ?"} group by key`, ...p),
+      ]);
+      const by = new Map<string, Access>();
+      for (const r of keys) {
+        const spaces = r.spaces ? json<string[]>(r.spaces, []) : null;
+        if (space !== undefined && spaces && !spaces.includes(space)) continue;
+        by.set(str(r.id), { key: str(r.id), name: str(r.name), is: str(r.speaks) as Speaks, spaces, since: str(r.made_at), endedAt: strOrNull(r.ended_at), looks: 0, said: 0, last: null });
+      }
+      const of = (r: Row): Access => {
+        let a = by.get(str(r.key));
+        if (!a) by.set(str(r.key), (a = { key: str(r.key), name: str(r.name), is: str(r.speaks) as Speaks, spaces: null, since: null, endedAt: null, looks: 0, said: 0, last: null }));
+        if (str(r.last) > (a.last ?? "")) a.last = str(r.last);
+        return a;
+      };
+      for (const r of looks) of(r).looks = num(r.n);
+      for (const r of spoke) of(r).said = num(r.n);
+      return [...by.values()].sort((a, b) => (b.last ?? b.since ?? "").localeCompare(a.last ?? a.since ?? ""));
+    },
+    // What one of them read and said, newest first.
+    async trail(key: string, limit = 100, space?: string): Promise<{ at: string; did: "looked" | "said"; what: string }[]> {
+      return (
+        await db.all(
+          `select * from (select at, 'looked' as did, case when at_ref = '' then 'everything' else at_ref end || case when kind = '' then '' else ', kind ' || kind end as what, id as n from env_looks where key = ? and (?::text is null or space in (?, ''))
+             union all select said_at as at, 'said' as did, space || '/said/' || seq as what, seq as n from env_statements where key = ? and (?::text is null or space = ?)) t order by at desc, n desc limit ?`,
+          key, space ?? null, space ?? "", key, space ?? null, space ?? "", limit,
+        )
+      ).map((r) => ({ at: str(r.at), did: str(r.did) as "looked" | "said", what: str(r.what) }));
     },
 
     // ---- statements

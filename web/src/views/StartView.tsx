@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { CATCH_UP_ASKED, catchUpAsk } from "@core/asks.ts";
 import type { Address } from "@protocol/types.ts";
 import { api, type Repo } from "@/lib/api";
+import { HOSTED } from "@/lib/hosted";
 import { keys } from "@/lib/queries";
 import { cn, tildeDir } from "@/lib/utils";
 import { StartWords } from "./StartWords";
@@ -36,7 +37,24 @@ const MODES: { id: Mode; title: string; says: string }[] = [
   { id: "words", title: "Nothing built yet", says: "Work out what's worth doing first" },
 ];
 
-export function StartView({ first, onStarted: opened, onWords }: { first: boolean; onStarted: (product: string) => void; onWords: (to: Address) => void }) {
+interface StartProps {
+  first: boolean;
+  onStarted: (product: string) => void;
+  onWords: (to: Address) => void;
+}
+// Online there's no computer to look for a repo on: a business starts from words.
+export const StartView = (p: StartProps) => (HOSTED ? <FromWords {...p} /> : <FromRepos {...p} />);
+
+function FromWords({ first, onWords }: StartProps) {
+  return (
+    <div className={cn("mx-auto w-full max-w-2xl space-y-6 px-4", first ? "py-10 md:py-14" : "py-6")}>
+      {first && <h2 className="text-2xl font-medium tracking-tight text-foreground">What are you working on?</h2>}
+      <StartWords onStarted={onWords} />
+    </div>
+  );
+}
+
+function FromRepos({ first, onStarted: opened, onWords }: StartProps) {
   const qc = useQueryClient();
   const [mode, setMode] = useState<Mode>("selling");
   // A product started here, already selling, gets its catch-up filed once.

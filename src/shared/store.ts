@@ -62,13 +62,13 @@ export const PARSERS = { [types.INT8]: (v: string) => Number(v), [types.NUMERIC]
 
 export const createPGlite = async (dir?: string): Promise<PGlite> => PGlite.create({ ...(dir ? { dataDir: dir } : {}), extensions: { vector }, parsers: PARSERS });
 
-// Bring a database up to the newest schema: each missing migration runs in its own transaction.
-export const migrate = async (pg: PGlite): Promise<number[]> => {
+// Bring a database up to the newest schema (or to `upTo`): each missing migration runs in its own transaction.
+export const migrate = async (pg: PGlite, upTo = Infinity): Promise<number[]> => {
   await pg.exec("create table if not exists schema_migrations (version integer primary key, name text not null, at text not null)");
   const done = new Set((await pg.query<{ version: number }>("select version from schema_migrations")).rows.map((r) => r.version));
   const ran: number[] = [];
   for (const m of MIGRATIONS) {
-    if (done.has(m.version)) continue;
+    if (done.has(m.version) || m.version > upTo) continue;
     await pg.transaction(async (tx) => {
       await tx.exec(m.sql);
       await tx.query("insert into schema_migrations (version, name, at) values ($1, $2, $3)", [m.version, m.name, new Date().toISOString()]);

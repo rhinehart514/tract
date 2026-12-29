@@ -174,7 +174,7 @@ export const IDEA_ACTS: Record<string, Act> = {
     input: Start,
     where: "~",
     ahead: false,
-    then: "It gets a folder of its own on this computer, and a place here. No code is needed, and nobody hears about it.",
+    then: "It gets a place of its own here, with its files in one folder. No code is needed, and nobody hears about it.",
     undo: "Take it off Tract's list. The folder stays until you delete it.",
     shows: (i) => ((s) => [s.name, s.goal].filter(Boolean).join("\n\n"))(Start.parse(i)),
     async run(i, d) {
