@@ -38,6 +38,8 @@ Before there's a product (adr 0038): a **goal** is **what you want**; an **idea*
 
 A goal agents work on by themselves (adr 0039) is **handed over**, and a person can **take it back**. One go at it is a **round**, shown as **Work on it now**. Money it could still cost is **set aside**.
 
+A **workspace** (adr 0043) is what's on screen around one thing somebody is trying to do. What's in it is a **surface**: ideas laid out, a comparison, a model, a preview, agents at work, what backs it. A **fork** is a copy that goes its own way, of a workspace, a surface or a loop.
+
 ## Retired words
 
 The app's controlled vocabulary: one word per thing. A retired word still means what it meant in old
@@ -47,7 +49,6 @@ says a retired word: `tests/vocabulary.test.ts` reads this table and fails if on
 | Retired | Use instead | Why |
 |---|---|---|
 | GTM, GTMs | branch (main is the first) | Since adr 0023 a GTM page is a branch; the screen said both for one thing |
-| Fork | New branch | A git word for the same act, with two names on one screen |
 | Said it | Asked | A person's stages are asked, told, tried it, paid, left, quiet |
 | To look at, Needs you, to decide | Waiting on you | Four names for what waits on a person |
 | Board | Map | The old board is gone (adr 0042); every loop in every business is the map |

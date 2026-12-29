@@ -18,7 +18,7 @@ import type { Kept } from "./said.ts";
 const Line = (max: number) => z.string().trim().min(1).max(max);
 const Start = z.strictObject({ name: Line(60).describe("What to call it for now"), goal: Line(1000).optional().describe("What you want it to do, or what you're wondering about") });
 const Goal = z.strictObject({ goal: Line(1000).describe("What you want to happen, in your own words") });
-const Explore = z.strictObject({ looking: z.string().trim().max(1000).default("").describe("Anything to look at first, or to leave out") });
+const Explore = z.strictObject({ looking: z.string().trim().max(1000).default("").describe("Anything to look at first, or to leave out, and how many you want"), into: z.string().max(500).optional().describe("The workspace to lay them out in") });
 const Idea = z.strictObject({
   name: Line(80),
   says: Line(400).describe("What it is, in a sentence or two a stranger would understand"),
@@ -194,12 +194,16 @@ export const IDEA_ACTS: Record<string, Act> = {
   explore: {
     label: "Look for ideas",
     input: Explore,
-    where: "a goal",
-    then: "An agent searches the web for different ways to do this and brings back about five, with pages that back them and pages that don't. It stays within the day's budget and contacts nobody.",
+    where: "a goal, or anything else to look around from",
+    then: "An agent searches the web for different ways to do this and brings them back, with pages that back them and pages that don't. It stays within the day's budget and contacts nobody.",
     undo: "Stop it any time.",
     shows: (i) => ["Look for ideas", Explore.parse(i).looking].filter(Boolean).join("\n\n"),
-    check: async (_, d) => { await on(d, "goal"); },
     async run(i, d) {
+      const x = Explore.parse(i);
+      if (x.into || partsOfAddress(d.on ?? "").kind !== "goal") {
+        const [{ handOff }, { intoOf }] = await Promise.all([import("./runs.ts"), import("./workspaces.ts")]);
+        return handOff(d, { verb: "explore", words: x.looking, on: d.on && d.on !== d.space ? [d.on] : [], into: intoOf(d, x.into) });
+      }
       const g = await on(d, "goal");
       return send(d, exploreAsk(d.space, g.at, g.says, 5, Explore.parse(i).looking), `Look for ideas: ${g.says}`);
     },

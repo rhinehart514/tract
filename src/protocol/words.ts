@@ -157,6 +157,7 @@ export const thingWords = (t: Thing, o: Telling & Around = {}): string[] => {
   for (const s of series) out.push(plainText(seriesWords(s, now, all())));
   if (t.by && !has(all(), `by ${t.by.name}`)) out.push(`By ${oneLine(t.by.name)}.`);
   if (t.open) out.push(`${t.open.label}: ${oneLine(t.open.url)}`);
+  if (o.addresses && t.data) out.push(`As data: ${JSON.stringify(t.data)}`);
   if (o.addresses) out.push(...(t.links ?? []).map((l) => `${l.as}: ${oneLine(l.name)} [${l.to}]`), ...(t.can ?? []).map((c) => `Can be asked for: ${canWords(c)}`), `version ${t.version}`);
   else if (t.can?.length) out.push(`Can be asked for here: ${t.can.map((c) => c.label).join("; ")}.`);
   return out;

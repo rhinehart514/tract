@@ -77,6 +77,8 @@ export const pathOfPage = (at: string): string | null => {
 const toKept = (r: Row): Kept => ({ seq: num(r.seq), key: str(r.key), by: { name: str(r.name), is: str(r.speaks) as Speaks }, day: str(r.day), at: str(r.said_at), s: JSON.parse(str(r.body)) as Statement });
 const toSettled = (r: Row): Settled => ({ want: num(r.want), yes: num(r.yes) === 1, by: str(r.by_name), state: str(r.state) as SettledState, says: str(r.says), at: str(r.at), order: num(r.seq), over: str(r.digest) });
 const refOf = (s: Statement): string => plainAddress(s.is === "answer" ? s.to : s.is === "unsay" ? s.of : s.is === "think" ? s.about : s.is === "did" ? (s.for ?? "") : s.is === "want" ? (s.on ?? "") : "");
+// Moving things about in a workspace: its own history has them (./workspaces.ts).
+const QUIET = new Set(["arrange", "undo-change"]);
 const OTHER_WORDS = "You already said something else with this id. Give a new statement a new id.";
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -88,7 +90,7 @@ export const createSaid = (db: Sql) => {
   const list = async (space: string, o: { is?: Statement["is"][]; before?: number; limit?: number; numbers?: boolean; open?: boolean } = {}): Promise<Kept[]> =>
     (
       await db.all(
-        `select * from env_statements e where space = ? and is_a in (select json_array_elements_text(?::json)) and seq < ?
+        `select * from env_statements e where space = ? and quiet = 0 and is_a in (select json_array_elements_text(?::json)) and seq < ?
            and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
            ${o.numbers ? `and (is_a <> 'saw' or body like '%"numbers":[%')` : ""}${o.open ? " and not exists (select 1 from env_settled s where s.want = e.seq)" : ""}
          order by seq desc limit ?`,
@@ -133,7 +135,7 @@ export const createSaid = (db: Sql) => {
     // The same id with the same words is the same statement; with other words it's refused.
     async keep(from: Speaker, s: Statement, today: Day): Promise<{ seq: number; had: boolean }> {
       const body = canonical(s);
-      const r = await db.one("insert into env_statements (space, id, key, name, speaks, is_a, at_ref, body, day) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key, id) do nothing returning seq", s.space, s.id, from.key, from.who.name, from.who.is, s.is, refOf(s), body, today);
+      const r = await db.one("insert into env_statements (space, id, key, name, speaks, is_a, at_ref, body, day, quiet) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key, id) do nothing returning seq", s.space, s.id, from.key, from.who.name, from.who.is, s.is, refOf(s), body, today, s.is === "want" && QUIET.has(s.act) ? 1 : 0);
       if (r) return { seq: num(r.seq), had: false };
       const was = await db.one("select seq, body from env_statements where key = ? and id = ?", from.key, s.id);
       if (str(was?.body) !== body) throw new GtmError(OTHER_WORDS, 409, "same_id");

@@ -25,6 +25,7 @@ import { createSdkMcpServer, query as sdkQuery, tool as sdkTool, type CanUseTool
 import { z } from "zod";
 import { readRefusal } from "../core/readpolicy.ts";
 import { IDEAS_MARK, IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
+import { WORK_MARK, workOf } from "../core/workask.ts";
 import { DRAW_MARK, drawOf } from "../core/drawask.ts";
 import { ROUND_MARK, roundOf } from "../core/rounds.ts";
 import { WAKE_MARK, wakeOf } from "../core/wakes.ts";
@@ -71,6 +72,8 @@ export const IDEAS_TOOLS = ["look", "say"];
 // or one flow (TRACT_DRAW). Null for a run about the board.
 export const verbsFor = (instruction: string): { says: string[]; goal?: string; wake?: string; draw?: string; open?: true } | null => {
   if (isIdeas(instruction)) return { says: IDEAS_SAYS };
+  const asked = workOf(instruction);
+  if (asked) return { says: asked.says };
   const round = roundOf(instruction);
   if (round) return { says: round.says, goal: round.goal };
   const drawn = drawOf(instruction);
@@ -229,7 +232,7 @@ export const FIND_STEPS = [
 const ideasPrompt = (r: AgentRequest): string =>
   [
     `You are answering a request filed from the Tract app for product "${r.product}" (request id ${r.id}).`,
-    r.instruction.slice((isIdeas(r.instruction) ? IDEAS_MARK : wakeOf(r.instruction) ? WAKE_MARK : drawOf(r.instruction) ? DRAW_MARK : ROUND_MARK).length).trim(),
+    r.instruction.slice((isIdeas(r.instruction) ? IDEAS_MARK : workOf(r.instruction) ? WORK_MARK : wakeOf(r.instruction) ? WAKE_MARK : drawOf(r.instruction) ? DRAW_MARK : ROUND_MARK).length).trim(),
     ...(r.steps.length ? ["Another agent started this and was stopped. Read what it left first, and carry on from there."] : []),
     // Drawing, and a turn about somebody, get nothing from outside.
     ...(closed(verbsFor(r.instruction)) ? [] : [`To find people describing the problem, ${FIND_PEOPLE} searches Hacker News, GitHub, Bluesky and Reddit, and ${FIND_READ} reads one thread. WebFetch can't open reddit.com. If one of these isn't here, use web search.`]),

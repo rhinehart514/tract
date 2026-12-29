@@ -20,6 +20,7 @@ import { markOf, standingFor } from "./standing.ts";
 import { seesSaid } from "./wakes.ts";
 import { oneNext } from "./growth.ts";
 import { across, inOrder, MORNING, running } from "./morning.ts";
+import type { Surface } from "../core/workspace.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Speaker } from "./said.ts";
 
@@ -104,6 +105,14 @@ const matches = (t: Draft, q: Look): boolean => {
     const v = fieldOf(t, w.field);
     return (w.is === undefined || v === w.is || (v !== null && String(v).toLowerCase() === String(w.is).toLowerCase())) && (w.over === undefined || (typeof v === "number" && v > w.over)) && (w.under === undefined || (typeof v === "number" && v < w.under));
   });
+};
+const narrow = (ds: Draft[], q: Pick<Look, "text" | "where" | "order">): Draft[] => {
+  const kept = q.text || q.where ? ds.filter((d) => matches(d, q)) : [...ds];
+  const by = q.order?.by;
+  if (!by) return kept;
+  const way = q.order?.up ? 1 : -1;
+  // Ones without it go last whichever way it's ordered.
+  return kept.sort((a, b) => ((x, y) => (x === y ? 0 : x === null ? 1 : y === null ? -1 : (x < y ? -1 : 1) * way))(fieldOf(a, by), fieldOf(b, by)));
 };
 // Where a page ended: the last thing on it, and its place in case it has gone since.
 const cursor = (at: string, n: number): string => Buffer.from(JSON.stringify([at, n])).toString("base64url");
@@ -217,6 +226,43 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     return { thing, c, kind, id: p.id };
   };
 
+  // What each surface of a workspace shows, read live, as one group per surface: so one look follows the
+  // whole workspace, and an agent reads exactly what the person sees. A thing they may not see, or that
+  // has gone, is left out, and the surface says how many it names.
+  const surfaced = async (from: Speaker, space: string, surfaces: Surface[]): Promise<[{ id: string; many: string }, Draft[]][]> => {
+    const ctx = new Map<string, Promise<Ctx | null>>();
+    const memo: Ctx["memo"] = new Map();
+    const ps = await products(from);
+    const cOf = (id: string) => { let c = ctx.get(id); if (!c) ctx.set(id, (c = Promise.resolve(ps.some((p) => p.id === id) ? context(from, id, memo) : null))); return c; };
+    const lists = new Map<string, Promise<Draft[]>>();
+    const listed = (id: string, k: Kind) => { const key = `${id}\0${k.id}`; let l = lists.get(key); if (!l) lists.set(key, (l = cOf(id).then((c) => (c ? k.list(c) : [])).catch(lost<Draft[]>(() => [])))); return l; };
+    const one = async (at: string): Promise<Draft[]> => {
+      const p = partsOfAddress(at);
+      const c = await cOf(p.space);
+      if (!c) return [];
+      try {
+        if (!p.kind) return [await productThing(c, addressOf(p.space))];
+        const k = kindOf(p.kind);
+        if (!k || !p.id) return [];
+        if (k.id === "said") return [await saidOne(c, p.id)];
+        const t = (k.get ? await k.get(c, p.id) : null) ?? (await listed(p.space, k)).find((d) => partsOfAddress(d.at).id === p.id);
+        return t ? [t] : [];
+      } catch (e) {
+        return lost<Draft[]>(() => [])(e);
+      }
+    };
+    return Promise.all(surfaces.map(async (s): Promise<[{ id: string; many: string }, Draft[]]> => {
+      const named = await Promise.all((s.at ?? []).map(one));
+      const q = s.look;
+      const k = q ? kindOf(q.kind) : undefined;
+      // "*" is every business the reader may see.
+      const spaces = q?.space === "*" ? ps.map((p) => p.id) : [q?.space ?? space];
+      const found = q?.kind === "product" ? (await Promise.all((q.space && q.space !== "*" ? [q.space] : ps.map((p) => p.id)).map((id) => one(addressOf(id))))).flat() : q && k ? (await Promise.all(spaces.map((id) => listed(id, k)))).flat() : [];
+      const things = [...named.flat(), ...(q ? narrow(found, q).slice(0, q.limit ?? 50) : [])];
+      return [{ id: s.id, many: s.name }, things.filter((d, i) => things.findIndex((x) => x.at === d.at) === i)];
+    }));
+  };
+
   const once = async (q: Look, from: Speaker): Promise<Seen> => {
     const at = plainAddress(q.at ?? "");
     const { space, kind: atKind } = partsOfAddress(at);
@@ -281,6 +327,10 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         const shown = kinds.filter((k) => wanted(k.id) && (q.kind === k.id || !k.asked));
         if (!shown.length) throw new GtmError(`There's no kind called ${q.kind ?? ""}. There's ${kindsHere(kinds)}.`, 404, "not_found");
         groups = await Promise.all(shown.map(async (k): Promise<[Kind, Draft[]]> => [k, await k.list(f.c)]));
+      } else if (f.kind.id === "workspace" || f.kind.id === "surface") {
+        const d = f.thing.data as unknown as { surfaces?: Surface[] } & Surface;
+        groups = await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? []));
+        return laid(f.thing, path, groups, q);
       } else if (f.kind.inside) groups = (await f.kind.inside(f.c, f.id)).filter((g) => wanted(g.kind)).map((g) => [kindOf(g.kind) ?? { id: g.kind, many: g.kind }, g.things]);
       if (f.kind && f.kind.id !== "said") {
         const about = (await said.about(at)).filter((k) => seesSaid(from.people, space, k));
@@ -294,18 +344,23 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const limit = q.limit ?? (q.kind ? 50 : 8);
     if (q.after && !q.kind) throw new GtmError("Say which kind the next page is of.", 400, "invalid");
     const out = groups.flatMap(([k, ds]): Group[] => {
-      const kept = q.text || q.where ? ds.filter((d) => matches(d, q)) : [...ds];
-      const by = q.order?.by;
-      if (by) {
-        const way = q.order?.up ? 1 : -1;
-        // Ones without it go last whichever way it's ordered.
-        kept.sort((a, b) => ((x, y) => (x === y ? 0 : x === null ? 1 : y === null ? -1 : (x < y ? -1 : 1) * way))(fieldOf(a, by), fieldOf(b, by)));
-      }
+      const kept = narrow(ds, q);
       if (!kept.length && !filtering) return [];
       const { things, more } = pageOf(kept, q.after, limit);
       return [{ kind: k.id, label: k.many, total: kept.length, things: things.map(versioned).map((t) => (q.brief || !q.kind ? { ...brief(t), ...((k.id === "happened" || k.id === "sent" || k.id === "unpaid" || t.state?.id === "post") && !q.brief && t.can ? { can: t.can } : {}), ...(t.waits && !q.brief ? { waits: t.waits, ...(t.more ? { more: t.more } : {}) } : {}), ...(t.kind === "product" && !q.brief && t.series ? { series: t.series } : {}) } : t)), more }];
     });
     const t = versioned(thing);
+    return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
+  };
+
+  // A workspace's answer keeps what its surfaces draw (numbers, days, steps, what waits), and leaves out
+  // what can be done to each thing until one is looked at.
+  const laid = (thing: Draft, path: Seen["path"], groups: [{ id: string; many: string }, Draft[]][], q: Look): Seen => {
+    const t = versioned(thing);
+    const out = groups.map(([k, ds]): Group => {
+      const { things, more } = pageOf(ds, undefined, 200);
+      return { kind: k.id, label: k.many, total: ds.length, things: things.map(versioned).map((x) => (q.brief ? brief(x) : (({ can, ...rest }) => (x.waits || x.kind === "work" ? { ...rest, ...(can ? { can } : {}) } : rest))(x))), more };
+    });
     return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
   };
 

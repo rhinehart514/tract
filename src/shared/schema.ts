@@ -442,6 +442,19 @@ end $$;
 // When a piece of work ended, so what got done since somebody last looked can be told.
 const WORK_DONE = `alter table agent_requests add column done_at text;`;
 
+// Workspaces (docs/adr/0043): how each one stands, and every change to it with what undoes it. A person
+// dragging says hundreds of small things, so they're kept out of what's read back as said.
+const WORKSPACES = `alter table env_statements add column quiet integer not null default 0;
+create table env_workspaces (space text not null, id text not null, n bigint not null, body text not null, by_name text not null, speaks text not null, day text not null, at text not null default tract_now(), primary key (space, id));
+create table env_workspace_changes (
+  space text not null, id text not null, n bigint not null, key text not null, by_name text not null, speaks text not null, says text not null,
+  back text not null, undoes bigint, undone_by bigint, at text not null default tract_now(), primary key (space, id, n)
+);
+do $$ begin
+  execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', 'env_workspaces_changed', 'env_workspaces');
+end $$;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -464,4 +477,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 19, name: "quotes", sql: QUOTES },
   { version: 20, name: "flows", sql: FLOWS },
   { version: 21, name: "when work ended", sql: WORK_DONE },
+  { version: 22, name: "workspaces", sql: WORKSPACES },
 ];

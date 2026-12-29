@@ -106,6 +106,8 @@ export interface Thing {
   can?: Can[];
   // Something asked for, as data: what whoever does the work goes by, before the yes and after it.
   asks?: { act: string; on: Address | null; input: Record<string, unknown> };
+  // The thing itself, for whoever draws it or changes a part of it: a workspace's surfaces, one surface.
+  data?: Record<string, unknown>;
   // It waits for a person: what their yes would cover, and the digest it's signed over.
   waits?: { plan: Plan; digest: string };
   // Somewhere outside to go and see it, or finish it: a pull request, a page.

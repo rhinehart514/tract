@@ -24,6 +24,7 @@ import { SIGNALS } from "./signals.ts";
 import { FLOWS, STEPS } from "./flows.ts";
 import { NEXT, WORKED } from "./growth.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
+import { SURFACES, WORKSPACES } from "./workspaces.ts";
 import { lessonsFor } from "./lessons.ts";
 import { allows, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 
@@ -501,5 +502,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   PERSONS,
   CHECKS,
   CARDS,
+  WORKSPACES,
+  SURFACES,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
 ];

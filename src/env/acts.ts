@@ -22,7 +22,9 @@ import { GROWTH_ACTS } from "./growth.ts";
 import { HANDOVER_ACTS } from "./handover.ts";
 import { IDEA_ACTS } from "./ideas.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
+import { RUN_ACTS } from "./runs.ts";
 import { WAKE_ACTS } from "./wakes.ts";
+import { WORKSPACE_ACTS } from "./workspaces.ts";
 import { addressOf } from "../protocol/client.ts";
 
 const PackId = z.string().max(100).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "A pack's id is a domain its maker holds: citewatch.example");
@@ -176,6 +178,9 @@ export const ACTS: Record<string, Act> = {
   ...GROWTH_ACTS,
   "put-away": putAwayAct(IDEA_ACTS["put-away"] as Act),
   ...WAKE_ACTS,
+  // ---- what's on screen, and work handed to an agent from it (./workspaces.ts, ./runs.ts)
+  ...WORKSPACE_ACTS,
+  ...RUN_ACTS,
   // ---- what only the old board could do (./coveracts.ts)
   ...COVER_ACTS,
 

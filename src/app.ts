@@ -78,6 +78,7 @@ import { ownHostOf } from "./core/hosts.ts";
 import { createRecord, type RecordStore } from "./record/index.ts";
 import { createFlowStore, type FlowStore } from "./env/flowstore.ts";
 import { createSaid, type Said } from "./env/said.ts";
+import { createWorkStore, type WorkStore } from "./env/workstore.ts";
 import { vouch } from "./env/receipts.ts";
 import { createBudget, type Budget } from "./canvas/budget.ts";
 import { createLinkCheck, runChecks } from "./canvas/gtmchecks.ts";
@@ -155,6 +156,7 @@ export interface Gtm {
   statements: Said;
   // Where each signal is in a flow, and whose turn it is (src/env/flowstore.ts).
   flows: FlowStore;
+  workspaces: WorkStore;
   // Whether words quoted as evidence are on the page they were quoted from (src/signal/quotes.ts).
   quotes: Quotes;
 
@@ -1678,6 +1680,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     record,
     statements: said,
     flows: createFlowStore(db),
+    workspaces: createWorkStore(db),
     quotes: createQuotes(db, pages.quotes),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
