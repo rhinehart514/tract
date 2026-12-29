@@ -64,6 +64,8 @@ used most had no place for who said it; and one mistake in a batch lost everythi
 - The three environments: one cheap model, one run a business. "Buyers" are people who described the problem in
   public. Nobody was contacted and nobody paid. What waits on the founder is what the last agent said does. It
   didn't test months of history.
+- Two agents saving to the shared files in the same moment could overwrite each other in these runs, so shared
+  files may have done a little better than shown. Fixed for the next run.
 - The side by side: one model, one made-up business, three runs a side and one after the change. Too few to tell small differences from chance.
 - The business was small enough to fit in one file, which suits notes.
 - The side by side measured remembering. It did not measure finding buyers, coordinating, recovering or earning.
