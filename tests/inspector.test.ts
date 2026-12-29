@@ -176,6 +176,15 @@ describe("steering a run", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("doesn't let an agent start what nobody has started, by pausing it and resuming it", async () => {
+    const { id } = await gtm.requests.file(P, [], "Something long", "long");
+    expect((await say(codex, "pause", {}, work(id))).was).toBe("done");
+    expect(await say(codex, "resume-run", {}, work(id))).toMatchObject({ was: "refused", code: "not_allowed" });
+    expect(calls).toHaveLength(0);
+    await press("resume-run", {}, work(id));
+    await until(() => calls.length === 1);
+  });
+
   it("redirects straight away, carrying on with what it knew", async () => {
     const id = await start();
     await press("redirect", { words: "Look at prices instead" }, work(id));

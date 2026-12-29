@@ -417,7 +417,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
 
   type Wanted = Extract<Statement, { is: "want" }>;
   type Asker = Pick<Speaker, "key" | "who" | "publicKey" | "people" | "reads">;
-  const doingOf = (s: Wanted, from: Asker): Doing => ({ gtm, runner: runner(), space: s.space, on: s.on ?? null, by: from.who, why: s.why ?? "", key: from.key, reads: from.reads, person: from.who.is === "person" && from.publicKey !== "", people: allows(from.people, s.space) });
+  const doingOf = (s: Wanted, from: Asker): Doing => ({ gtm, runner: runner(), space: s.space, on: s.on ?? null, by: from.who, why: s.why ?? "", key: from.key, reads: from.reads, person: from.who.is === "person" && from.publicKey !== "", people: allows(from.people, s.space), sees: from.people });
   // What a yes starts: Tract's own act is done here; a pack's is its maker's to do.
   const carryOut = (seq: number, s: Wanted, from: Asker, input: Record<string, unknown>): Promise<string> =>
     finish(seq, async () => {
@@ -597,7 +597,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
             const under = free || goal === undefined ? null : await goalFor(gtm, s.space, plainAddress(goal), s.act, s.spends ?? 0, today());
             if (under && "why" in under) why = under.why;
             const covered = under && "seq" in under ? { by: under.by, mark: goalMark(under.seq) } : null;
-            const standing = free || covered ? null : await standingFor(said, from, s.space, s.act, input, today());
+            const standing = free || covered ? null : await standingFor(said, from, s.space, s.act, input, today(), async () => (await gtm.truth.list()).map((p) => p.id));
             const a = covered ?? (standing && { by: standing.by, mark: markOf(standing.seq) });
             if (!free && !a) return undefined;
             return (await said.settle(seq, { yes: true, by: a?.by ?? from.who.name, digest: a?.mark ?? "", state: "started" })) ? a : undefined;

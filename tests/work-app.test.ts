@@ -65,6 +65,32 @@ describe("changes before the server has them", () => {
     expect(sync.get().unsent).toBe(true);
   });
 
+  it("doesn't say a change twice when the server's own news of it lands before its answer", async () => {
+    let w: Workspace = { ...base(), surfaces: [{ id: "d", shows: "document", name: "d", text: "title\nend" }] };
+    let answer = () => {};
+    let n = 0;
+    const sync = createSync({
+      newId: () => `c${++n}`,
+      read: () => Promise.resolve(w),
+      send: (id, ops) => {
+        w = replay(w, [{ id, ops, holding: false, sent: true }]);
+        return n > 1 ? Promise.resolve(null) : new Promise((r) => (answer = () => r(null)));
+      },
+    });
+    const text = () => (sync.get().view as Workspace).surfaces[0]?.text ?? "";
+    sync.see(w);
+    w = replay(w, [{ id: "x", ops: [{ set: { id: "d", text: "title\nend\ntheirs" } }], holding: false, sent: true }]);
+    sync.change([{ set: { id: "d", text: "title\nend\nmine" }, over: "title\nend" }]);
+    await settle();
+    sync.see(w);
+    expect(text()).toBe("title\nend\nmine");
+    sync.change([{ set: { id: "d", text: `${text()}!` }, over: text() }]);
+    answer();
+    await settle();
+    expect(text()).toBe("title\nend\ntheirs\n\nmine!");
+    expect(w.surfaces[0]?.text).toBe(text());
+  });
+
   it("passes over what somebody else has since taken away", () => {
     const w = replay(base(), [{ id: "a", ops: [{ set: { id: "gone", name: "x" } }, { drop: "work" }], holding: false, sent: false }]);
     expect(ids(w)).toEqual(["ideas", "waiting", "loops", "numbers"]);

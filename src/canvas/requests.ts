@@ -267,7 +267,8 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
       db.tx(async () => {
         const r = await get(id);
         if (!live(r)) throw new GtmError(r.status === "paused" ? "It's already paused." : "It has finished, so there's nothing to pause.", 409, "answered");
-        await db.run("update agent_requests set status = 'paused', progress = '', working_on = '[]', queued_repo = '', paused_by = ? where id = ?", by, id);
+        // Paused before it ever started, nobody but a person can set it going: that would be starting it.
+        await db.run("update agent_requests set status = 'paused', progress = '', working_on = '[]', queued_repo = '', paused_by = ? where id = ?", r.status === "running" ? by : "", id);
         return get(id);
       }),
     reopen: (id) =>

@@ -365,7 +365,7 @@ export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | n
   const own = actOf(act);
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
   const { for: goal, spends } = k.s;
-  const does = own ? own.shows(input, k.by, granted, space) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
+  const does = own ? own.shows(input, k.by, granted, space, on) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
   const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${oneLine(why)}`] : [])].join("\n\n");
   return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: plainText(shows), undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
 };

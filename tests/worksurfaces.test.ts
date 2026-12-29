@@ -10,11 +10,19 @@ import { createApp } from "../src/server/http.ts";
 import { memoryStore } from "../src/shared/store.ts";
 import { covering, keeping, limiter, narrowed, readQuery, readSay, told } from "../web/src/work/surfaces/Made.bridge.ts";
 import { differs, readNumber, tryOf, tryPatch } from "../web/src/work/surfaces/Model.data.ts";
-import { framable } from "../web/src/work/surfaces/Preview.data.ts";
+import { framable, inside } from "../web/src/work/surfaces/Preview.data.ts";
 import { backingOf } from "../web/src/work/surfaces/Proof.data.ts";
 import { handsOf, linesOf, stepsOf, took, tookOf } from "../web/src/work/surfaces/Run.data.ts";
 
 const thing = (t: Partial<Thing> & { at: string }): Thing => ({ kind: "idea", name: t.at, says: "", version: "1", ...t });
+
+describe("an address inside this house", () => {
+  it("is known however its name ends", () => {
+    for (const u of ["http://localhost./x", "http://printer.local./x", "http://192.168.1.1/x", "http://router/"]) expect(inside(u), u).toBe(true);
+    expect(inside("https://example.com./x")).toBe(false);
+    expect(framable("http://localhost.:4317/", { hostname: "localhost", port: "4317" })).toBeNull();
+  });
+});
 
 describe("what a made page may ask for", () => {
   const reads = [{ kind: "idea", limit: 5 }, { space: "beta", kind: "goal" }];

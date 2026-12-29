@@ -93,6 +93,10 @@ export const createSync = (wire: Wire) => {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let sending: Promise<void> | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  // What the server said while a change was on its way: it may have that change in it already, and playing
+  // the change over it again would say it twice. It's taken in once the change has been answered.
+  let held: Workspace | null = null;
+  let away = false;
 
   const set = (next: Partial<State>) => {
     const s = { ...state, ...next };
@@ -102,7 +106,10 @@ export const createSync = (wire: Wire) => {
   };
   // Older than what's here: an answer that was on its way before the change after it.
   const see = (w: Workspace | null) => {
-    if (w && (!state.server || w.n >= state.server.n)) set({ server: w });
+    if (!w || (state.server && w.n < state.server.n)) return;
+    if (state.server && away) {
+      if (!held || w.n >= held.n) held = w;
+    } else set({ server: w });
   };
   const release = (id: string) => {
     clearTimeout(timers.get(id));
@@ -114,14 +121,22 @@ export const createSync = (wire: Wire) => {
       const head = state.queue[0];
       if (!head || head.holding) return;
       set({ queue: state.queue.map((p) => (p.id === head.id ? { ...p, sent: true } : p)) });
+      away = true;
       try {
         const r = await wire.send(head.id, head.ops);
         // Read again before letting go of it, so the change never blinks out between the two.
-        const now = r ? null : await wire.read();
+        const read = r ? null : await wire.read();
+        const now = held && (!read || held.n > read.n) ? held : read;
+        held = null;
+        away = false;
         const queue = state.queue.filter((p) => p.id !== head.id);
         const newer = now && (!state.server || now.n >= state.server.n);
         set({ queue, unsent: false, ...(newer ? { server: now } : {}), ...(r ? { refused: r.refused } : {}) });
       } catch {
+        const news = held;
+        held = null;
+        away = false;
+        see(news);
         set({ unsent: true });
         clearTimeout(retry);
         retry = setTimeout(() => void pump(), RETRY);

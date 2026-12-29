@@ -19,8 +19,10 @@ export function useVersions(at: string, v: Version | null): Version | null {
 
 // An address inside this computer or this house: opening one can do something there, so an agent putting
 // it here isn't enough. A person says to show it.
+// A name may end in a dot and still be the same name.
+const hostOf = (u: URL): string => u.hostname.replace(/\.+$/, "").toLowerCase();
 export const inside = (url: string): boolean => {
-  const h = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const h = hostOf(new URL(url)).replace(/^\[|\]$/g, "");
   return !h.includes(".") || /^(127|10|0)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || /\.(local|localhost|internal|lan|home|arpa)$/.test(h);
 };
 // Said yes to since the page was opened.
@@ -36,5 +38,5 @@ export const framable = (url: string, app: { hostname: string; port: string }): 
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   const local = (h: string) => h === "localhost" || h === "0.0.0.0" || h === "[::1]" || h.startsWith("127.") || h.endsWith(".localhost");
-  return local(u.hostname) && local(app.hostname) && u.port === app.port ? null : u.href;
+  return local(hostOf(u)) && local(app.hostname) && u.port === app.port ? null : u.href;
 };

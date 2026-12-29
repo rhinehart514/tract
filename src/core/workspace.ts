@@ -169,10 +169,14 @@ export const mergeText = (base: string, mine: string, theirs: string): string =>
   const out: string[] = [];
   let [i, x, y] = [0, 0, 0];
   const put = (n: number, ax: number, by: number) => {
-    const [was, ours, now] = [o.slice(i, n).join("\n"), a.slice(x, ax), b.slice(y, by)];
+    const old = o.slice(i, n);
+    const [was, ours, now] = [old.join("\n"), a.slice(x, ax), b.slice(y, by)];
     const same = ours.join("\n") === now.join("\n");
     if (ours.join("\n") === was && ours.length === n - i) out.push(...now);
     else if ((now.join("\n") === was && now.length === n - i) || same) out.push(...ours);
+    // One only wrote around these lines, and the other changed them: the change goes where they were.
+    else if (within(now, old) >= 0) out.push(...now.slice(0, within(now, old)), ...ours, ...now.slice(within(now, old) + old.length));
+    else if (within(ours, old) >= 0) out.push(...ours.slice(0, within(ours, old)), ...now, ...ours.slice(within(ours, old) + old.length));
     else out.push(...now, ...(now.length && ours.length ? [""] : []), ...ours);
   };
   for (let n = 0; n < o.length; n++) {
@@ -185,6 +189,8 @@ export const mergeText = (base: string, mine: string, theirs: string): string =>
   put(o.length, a.length, b.length);
   return out.join("\n");
 };
+// Where these lines are, together and in order, inside those.
+const within = (lines: string[], these: string[]): number => (these.some(Boolean) ? lines.findIndex((_, i) => i + these.length <= lines.length && these.every((l, j) => lines[i + j] === l)) : -1);
 // Which line of `b` each line of `a` still is.
 const sameLines = (a: string[], b: string[]): Map<number, number> => {
   const out = new Map<number, number>();

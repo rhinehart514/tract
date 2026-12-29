@@ -58,8 +58,9 @@ export interface Doing {
   key: string;
   person: boolean;
   people: boolean;
-  // The products they may read; null is all of them.
+  // The products they may read, and whose people they may see; null is all of them.
   reads: string[] | null;
+  sees: string[] | null;
 }
 export interface Act {
   label: string;
@@ -70,8 +71,8 @@ export interface Act {
   then: string;
   undo: string | null;
   // `packs`: so a pack's act is said by its own name, never by its id.
-  // `space`: where it was asked, for a plan that has to say which business.
-  shows(input: Record<string, unknown>, by: Who, packs: GrantedPack[], space?: string): string;
+  // `space` and `on`: where it was asked and of what, for a plan that has to say so.
+  shows(input: Record<string, unknown>, by: Who, packs: GrantedPack[], space?: string, on?: Address): string;
   // "nothing": it's done when it's said. Left out: it waits for a yes.
   needs?: "nothing" | ((input: Record<string, unknown>) => "nothing" | "yes");
   // False when no standing yes can cover it: a person reads each one.

@@ -14,7 +14,7 @@ import type { Act, Doing } from "./acts.ts";
 import { readFlows } from "./flows.ts";
 import { readThinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
-import { handOff } from "./runs.ts";
+import { handOff, mayPoint, pointed } from "./runs.ts";
 import { allows, plainAddress } from "./said.ts";
 import type { KeptWorkspace, WorkspaceChange } from "./workstore.ts";
 
@@ -120,6 +120,23 @@ const checkSurface = (s: Surface): void => {
 const stands = (w: { surfaces: Surface[] }): void => {
   for (const s of w.surfaces) checkSurface(s);
 };
+// A made surface runs its own page in front of a person, who may read more than whoever wrote it, and
+// keeps things where that writer can read them. So whoever writes the page or says what it reads has to be
+// able to read all of it themselves. `same`: one it's a copy of, or was: nothing new is being asked of it.
+const UNPEOPLED = new Set(["idea", "goal", "evidence", "workspace", "surface", "page", "version", "fact", "lesson"]);
+const pageOf = (s: Surface): string => JSON.stringify([s.shows, s.html, s.reads, s.look, s.at]);
+const mayRead = (d: Doing, s: Surface, same?: Surface): void => {
+  if (s.shows !== "made" || d.person || (same && pageOf(s) === pageOf(same))) return;
+  const reads = [...(s.reads ?? []), ...(s.look ? [s.look] : [])].map((q) => ({ space: q.space ?? d.space, kind: q.kind }));
+  for (const { space, kind } of [...reads, ...(s.at ?? []).map((a) => partsOfAddress(a))]) {
+    if (!allows(d.reads, space)) throw new GtmError(`${s.name}: it reads ${space}, and you can't.`, 403, "not_allowed");
+    if (!UNPEOPLED.has(kind) && !allows(d.sees, space)) throw new GtmError(`${s.name}: a ${kind || "business"} in ${space} can say who people are, and you can't see that.`, 403, "not_allowed");
+  }
+};
+const fits = (d: Doing, copied?: Surface) => (after: { surfaces: Surface[] }, before?: { surfaces: Surface[] }): void => {
+  stands(after);
+  for (const s of after.surfaces) mayRead(d, s, before?.surfaces.find((x) => x.id === s.id) ?? copied);
+};
 // Words too long to send with everything else: whoever draws it asks for that surface alone.
 const LONG = 4000;
 const without = <T extends object>(x: T, ...keys: string[]): T => Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k))) as T;
@@ -200,13 +217,13 @@ export const intoOf = (d: Doing, into: unknown): string => {
   if (typeof into === "string" && (p.kind !== "workspace" || p.space !== d.space)) throw new GtmError(`\`into\` is a workspace in ${d.space}: ${addressOf(d.space, "workspace", MAIN)}.`, 400, "invalid");
   return p.kind === "workspace" ? p.id : p.kind === "surface" ? p.id.slice(0, p.id.indexOf(".")) : MAIN;
 };
-const change = async (d: Doing, id: string, ops: Op[]) => d.gtm.workspaces.change(d.space, id, ops, who(d), { first: id === MAIN ? await first(d.gtm, d.space) : null, ok: stands });
-const add = async (d: Doing, into: unknown, s: Omit<Surface, "id">, beside?: string): Promise<string> => {
+const change = async (d: Doing, id: string, ops: Op[], copied?: Surface) => d.gtm.workspaces.change(d.space, id, ops, who(d), { first: id === MAIN ? await first(d.gtm, d.space) : null, ok: fits(d, copied) });
+const add = async (d: Doing, into: unknown, s: Omit<Surface, "id">, beside?: string, copied?: Surface): Promise<string> => {
   const ws = intoOf(d, into);
   const w = await readWorkspace(d.gtm, d.space, ws);
   if (!w) throw new GtmError(`There's no workspace ${ws} here.`, 404, "not_found");
   const id = newIdIn(w, s.name);
-  await change(d, ws, [{ put: { ...s, id }, ...(beside && w.surfaces.some((x) => x.id === beside) ? { after: beside } : {}) }]);
+  await change(d, ws, [{ put: { ...s, id }, ...(beside && w.surfaces.some((x) => x.id === beside) ? { after: beside } : {}) }], copied);
   return surfaceAt(d.space, ws, id);
 };
 // Somewhere to watch from, wherever work was handed over. It's Tract's own doing, so nobody's undo meets it.
@@ -216,6 +233,7 @@ export const showWork = async (d: Doing, ws: string): Promise<void> => {
   await d.gtm.workspaces.change(d.space, ws, [{ put: { id: newIdIn(w, "Agents at work"), shows: "run", name: "Agents at work", look: { kind: "work", limit: 30 } } }], { key: "tract", by: { name: "Tract", is: "agent" }, day: localDay() });
 };
 const surfaceOn = async (d: Doing): Promise<{ w: Workspace; s: Surface } | null> => ((p) => (p.kind === "surface" ? surfaceOf(d.gtm, d.space, p.id) : null))(partsOfAddress(d.on ?? ""));
+const goesInto = (into: string | undefined): string => (into ? `Into: ${into}` : "");
 const withWords = (i: Record<string, unknown>): "nothing" | "yes" => (i.how ? "yes" : "nothing");
 
 // The numbers an idea already has, as something to play with.
@@ -261,7 +279,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       if (!id) throw new GtmError("Give it an id too: lowercase-with-dashes.", 400, "invalid");
       if (id === MAIN || (await d.gtm.workspaces.read(d.space, id))) throw new GtmError(`There's already one at ${addressOf(d.space, "workspace", id)}. Arrange that one, or give this another name.`, 409, "invalid");
       if (new Set(x.surfaces.map((s) => s.id)).size !== x.surfaces.length) throw new GtmError("Two surfaces have the same id.", 400, "invalid");
-      stands(x);
+      fits(d)(x);
     },
     async run(i, d) {
       const x = Make.parse(i);
@@ -291,7 +309,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     undo: "Undo that one.",
     shows: () => "Undo",
     async run(i, d) {
-      return (await d.gtm.workspaces.undo(d.space, await wsOn(d), who(d), Undo.parse(i).n)).says;
+      return (await d.gtm.workspaces.undo(d.space, await wsOn(d), who(d), Undo.parse(i).n, { any: d.person, ok: fits(d) })).says;
     },
   },
   compare: {
@@ -301,7 +319,12 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     needs: withWords,
     then: "They're put side by side. Say what matters, and an agent fills in the rest.",
     undo: "Undo it in the workspace.",
-    shows: (i) => ((x) => ["Compare", x.how ?? ""].filter(Boolean).join("\n\n"))(Compare.parse(i)),
+    shows: (i, _by, _packs, _space, on) => ((x) => ["Compare", x.how ?? "", pointed([on, ...x.with]), goesInto(x.into)].filter(Boolean).join("\n\n"))(Compare.parse(i)),
+    async check(i, d) {
+      const x = Compare.parse(i);
+      mayPoint(d, x.with);
+      intoOf(d, x.into);
+    },
     async run(i, d) {
       const x = Compare.parse(i);
       const at = [...new Set([...(d.on ? [d.on] : []), ...x.with].map(plainAddress))];
@@ -317,7 +340,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     needs: withWords,
     then: "A copy goes its own way, and this one stays as it is.",
     undo: "Put the copy away.",
-    shows: (i) => ((x) => ["Fork", x.how ?? ""].filter(Boolean).join("\n\n"))(Fork.parse(i)),
+    shows: (i, _by, _packs, _space, on) => ((x) => ["Fork", x.how ?? "", pointed([on]), goesInto(x.into)].filter(Boolean).join("\n\n"))(Fork.parse(i)),
     async run(i, d) {
       const x = Fork.parse(i);
       const p = partsOfAddress(d.on ?? "");
@@ -332,7 +355,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       }
       if (x.how) return handOff(d, { verb: "fork", words: x.how, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
       const here = await surfaceOn(d);
-      if (here) return `Forked: ${await add(d, x.into, { ...here.s, name: x.name ?? `${here.s.name}, another way`.slice(0, 80) }, here.s.id)}.`;
+      if (here) return `Forked: ${await add(d, x.into, { ...here.s, name: x.name ?? `${here.s.name}, another way`.slice(0, 80) }, here.s.id, here.s)}.`;
       throw new GtmError("Say what should be different, in `how`, and an agent tries it.", 400, "invalid");
     },
   },
@@ -343,7 +366,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     needs: (i) => (i.how ? "yes" : "nothing"),
     then: "Thousands of versions of it are worked out here, on this computer. Nothing is spent.",
     undo: "Nothing to undo: trying numbers changes nothing.",
-    shows: (i) => ((x) => ["Simulate", x.how ?? ""].filter(Boolean).join("\n\n"))(Simulate.parse(i)),
+    shows: (i, _by, _packs, _space, on) => ((x) => ["Simulate", x.how ?? "", pointed([on]), goesInto(x.into)].filter(Boolean).join("\n\n"))(Simulate.parse(i)),
     async run(i, d) {
       const x = Simulate.parse(i);
       const here = await surfaceOn(d);
@@ -365,7 +388,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     needs: withWords,
     then: "A new surface beside it, of the same things. This one stays.",
     undo: "Undo it in the workspace.",
-    shows: (i) => ((x) => [`Turn it into ${x.to === "made" ? "something interactive" : `a ${x.to}`}`, x.how ?? ""].filter(Boolean).join("\n\n"))(Transform.parse(i)),
+    shows: (i, _by, _packs, _space, on) => ((x) => [`Turn it into ${x.to === "made" ? "something interactive" : `a ${x.to}`}`, x.how ?? "", pointed([on]), goesInto(x.into)].filter(Boolean).join("\n\n"))(Transform.parse(i)),
     async run(i, d) {
       const x = Transform.parse(i);
       if (x.how) return handOff(d, { verb: "transform", words: `Turn it into a ${x.to} surface. ${x.how}`, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
@@ -397,7 +420,9 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
         if (!w) throw new GtmError("That workspace isn't there.", 404, "not_found");
         const name = x.name ?? w.name;
         const id = await freeId(d, slug(name));
-        await d.gtm.workspaces.make(d.space, { id, name, goal: w.goal, surfaces: w.surfaces.map((s) => carried(s, p.space, d.space)), away: false, from, n: 0 }, who(d));
+        const surfaces = w.surfaces.map((s) => carried(s, p.space, d.space));
+        fits(d)({ surfaces });
+        await d.gtm.workspaces.make(d.space, { id, name, goal: w.goal, surfaces, away: false, from, n: 0 }, who(d));
         return `Ready here: ${addressOf(d.space, "workspace", id)}.`;
       }
       if (p.kind === "surface") {

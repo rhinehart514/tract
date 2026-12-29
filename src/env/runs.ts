@@ -15,6 +15,7 @@ import { isVerb, readWorkAsk, takenBrief, VERBS, workAsk, type Verb } from "../c
 import { addressOf, newId, partsOfAddress } from "../protocol/client.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { Act, Doing } from "./acts.ts";
+import { allows, plainAddress } from "./said.ts";
 
 export interface HandOff {
   verb: Verb;
@@ -72,6 +73,16 @@ export const handOff = async (d: Doing, h: HandOff): Promise<string> => {
   return go(d, r.id);
 };
 
+// What a run is pointed at is read by it and can end up where whoever asked can see: only what they can
+// read themselves, and all of it in the plan the person says yes to.
+export const mayPoint = (d: Doing, on: string[]): void => {
+  for (const a of on) {
+    const { space } = partsOfAddress(plainAddress(a));
+    if (space !== "~" && !allows(d.reads, space)) throw new GtmError(`There's no ${space} here.`, 404, "not_found");
+  }
+};
+export const pointed = (on: (string | undefined)[]): string => ((all) => (all.length ? `Looking at: ${all.join(", ")}` : ""))([...new Set(on.filter((a): a is string => Boolean(a)))]);
+
 const At = z.string().min(1).max(500);
 const Words = z.strictObject({
   how: z.string().trim().max(1800).default("").describe("What you want, in your own words"),
@@ -84,7 +95,12 @@ const verb = (id: "direct" | "execute" | "verify", o: { then: string; where: str
   where: o.where,
   then: o.then,
   undo: "Stop it any time, and undo what it put in the workspace.",
-  shows: (i) => ((x) => [VERBS[id].label, x.how].filter(Boolean).join("\n\n"))(Words.parse(i)),
+  shows: (i, _by, _packs, _space, on) => ((x) => [VERBS[id].label, x.how, pointed([on, ...x.about]), x.into ? `Into: ${x.into}` : ""].filter(Boolean).join("\n\n"))(Words.parse(i)),
+  async check(i, d) {
+    const x = Words.parse(i);
+    mayPoint(d, x.about);
+    (await import("./workspaces.ts")).intoOf(d, x.into);
+  },
   async run(i, d) {
     const x = Words.parse(i);
     const { intoOf } = await import("./workspaces.ts");

@@ -22,6 +22,8 @@ export interface WorkspaceChange {
   // It put another one back.
   undoes: number | null;
 }
+// Refuses a result that wouldn't stand, given what it was before.
+type Fits = (after: Workspace, before: Workspace) => void;
 type Body = Pick<Workspace, "name" | "goal" | "surfaces" | "away"> & { from: Address | null };
 const toKept = (r: Row): KeptWorkspace => ({ id: str(r.id), n: num(r.n), ...(JSON.parse(str(r.body)) as Body), by: { name: str(r.by_name), is: str(r.speaks) as Speaks }, day: str(r.day), at: str(r.at) });
 const toChange = (r: Row): WorkspaceChange => ({ n: num(r.n), key: str(r.key), by: { name: str(r.by_name), is: str(r.speaks) as Speaks }, says: str(r.says), at: str(r.at), undone: numOrNull(r.undone_by) !== null, undoes: numOrNull(r.undoes) });
@@ -54,13 +56,13 @@ export const createWorkStore = (db: Sql) => {
     },
     // Changes what's there now, whoever changed it since this was asked for. `first`: what it is before
     // anyone has changed it. `ok`: refuses a result that wouldn't stand.
-    change: (space: string, id: string, ops: Op[], who: { key: string; by: Who; day: Day }, o: { first?: Workspace | null; ok?: (w: Workspace) => void } = {}): Promise<{ workspace: Workspace; says: string }> =>
+    change: (space: string, id: string, ops: Op[], who: { key: string; by: Who; day: Day }, o: { first?: Workspace | null; ok?: Fits } = {}): Promise<{ workspace: Workspace; says: string }> =>
       db.tx(async () => {
         const w = (await read(space, id)) ?? o.first;
         if (!w) throw new GtmError(`There's no workspace ${id} here.`, 404, "not_found");
         const says = opWords(w, ops);
         const { workspace, back } = doing(w, ops);
-        o.ok?.(workspace);
+        o.ok?.(workspace, w);
         await write(space, workspace, who, says, back, null);
         return { workspace, says };
       }),
@@ -70,17 +72,23 @@ export const createWorkStore = (db: Sql) => {
         await write(space, { ...w, n: 1 }, who, "Made it.", [], null);
       }),
     // Puts back what one change did: the last one that was theirs and still stands, unless it's named.
-    // Only what that change touched goes back.
-    undo: (space: string, id: string, who: { key: string; by: Who; day: Day }, n?: number): Promise<{ workspace: Workspace; says: string }> =>
+    // Only what that change touched goes back. `any`: a person may put back anybody's.
+    undo: (space: string, id: string, who: { key: string; by: Who; day: Day }, n?: number, o: { any?: boolean; ok?: Fits } = {}): Promise<{ workspace: Workspace; says: string }> =>
       db.tx(async () => {
         const w = await read(space, id);
         const r = n === undefined
           ? await db.one("select * from env_workspace_changes where space = ? and id = ? and key = ? and undone_by is null and undoes is null and back <> '[]' order by n desc limit 1", space, id, who.key)
-          : await db.one("select * from env_workspace_changes where space = ? and id = ? and n = ?", space, id, n);
+          : await db.one("select * from env_workspace_changes where space = ? and id = ? and n = ? and (key = ? or ?::int = 1)", space, id, n, who.key, o.any ? 1 : 0);
         const back = r ? (JSON.parse(str(r.back)) as Op[]) : [];
         if (!w || !r || !back.length) throw new GtmError("There's nothing of yours to undo here.", 404, "not_found");
         if (numOrNull(r.undone_by) !== null) throw new GtmError("That was undone already.", 409, "invalid");
+        // Taking away what they added would take away what others have put in it since.
+        const added = back.flatMap((b) => ("drop" in b ? [b.drop] : []));
+        const since = added.length ? await db.all("select back from env_workspace_changes where space = ? and id = ? and n > ? and key <> ? and undone_by is null and undoes is null", space, id, num(r.n), str(r.key)) : [];
+        const worked = added.find((a) => since.some((x) => (JSON.parse(str(x.back)) as Op[]).some((b) => ("set" in b && b.set.id === a && Object.keys(b.set).some((k) => !["id", "w", "h"].includes(k))) || ("put" in b && b.put.id === a))));
+        if (worked !== undefined) throw new GtmError(`Somebody else has worked on “${w.surfaces.find((s) => s.id === worked)?.name ?? worked}” since it was added. Take it away itself if you don't want it.`, 409, "invalid");
         const { workspace, back: again } = doing(w, back);
+        o.ok?.(workspace, w);
         await write(space, workspace, who, `Undid: ${str(r.says)}`, again, num(r.n));
         await db.run("update env_workspace_changes set undone_by = ? where space = ? and id = ? and n = ?", workspace.n, space, id, num(r.n));
         return { workspace, says: `Undid: ${str(r.says)}` };

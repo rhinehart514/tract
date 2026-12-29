@@ -15,6 +15,7 @@ import type { Speaker } from "../src/env/said.ts";
 import { newId } from "../src/protocol/client.ts";
 import type { Receipt } from "../src/protocol/types.ts";
 import { tell } from "../src/protocol/words.ts";
+import { makeKey } from "../src/protocol/sign.ts";
 import { memoryStore } from "../src/shared/store.ts";
 
 const MRR: Model = {
@@ -110,6 +111,10 @@ describe("two people writing in one page", () => {
     expect(mergeText("a\nb\nc", "a\nc", "a\nb\nc\nd")).toBe("a\nc\nd");
     expect(mergeText("a\nb", "a\nb\nsame", "a\nb\nsame")).toBe("a\nb\nsame");
     expect(mergeText("", "mine", "theirs")).toBe("theirs\n\nmine");
+  });
+  it("puts a changed line where it was, not twice, when the other only wrote around it", () => {
+    expect(mergeText("title\nmy line", "title\nmy line!", "title\nagent line\n\nmy line")).toBe("title\nagent line\n\nmy line!");
+    expect(mergeText("title\nmy line", "title\nnew\nmy line\nmore", "title\nYour line")).toBe("title\nnew\nYour line\nmore");
   });
   it("without what it was written over, the last word stands", () => expect(text(arrange(page(base), [{ set: { id: "d", text: "New" } }]).workspace)).toBe("New"));
 });
@@ -208,5 +213,62 @@ describe("through the protocol", () => {
   it("words are an agent's to do, and wait for a yes; a run may only say what it's held to", async () => {
     for (const act of ["direct", "execute", "verify", "explore"]) expect((await say(claude, act, act === "explore" ? { looking: "30 of them" } : { how: "x" }, at)).was, act).toBe("waiting");
     expect((await say(claude, "compare", { how: "Which is cheapest to try" }, at)).was).toBe("waiting");
+  });
+
+  const scoped = (o: Partial<Speaker> = {}): Speaker => ({ key: "9", who: { name: "Scoped", is: "agent" }, publicKey: "", reads: ["kit"], speaks: ["kit"], people: ["kit"], ...o });
+  const you = async (): Promise<Speaker> => (await gtm.statements.speaker((await gtm.statements.addKey({ name: "You", is: "person", publicKey: (await makeKey()).public })).token)) as Speaker;
+  const made = (id: string, o: Record<string, unknown>) => ({ ops: [{ put: { id, shows: "made", name: "Board", html: "<p>hi</p>", ...o } }] });
+  it("lets nobody write a page that reads, with a person's eyes, what they can't read themselves", async () => {
+    const [narrow, blind] = [scoped(), scoped({ key: "10", people: [] })];
+    const board = "kit/workspace/board";
+    await done(claude, "workspace", { name: "Board" });
+    for (const reads of [{ reads: [{ space: "second", kind: "idea" }] }, { reads: [{ space: "*", kind: "idea" }] }, { look: { space: "second", kind: "idea" } }, { at: ["second/idea/1"] }]) expect(await say(narrow, "arrange", made("m", reads), board), JSON.stringify(reads)).toMatchObject({ was: "refused" });
+    expect(await say(narrow, "workspace", { name: "Other", surfaces: made("m", { reads: [{ space: "second", kind: "idea" }] }).ops.map((o) => o.put) })).toMatchObject({ was: "refused" });
+    expect(await say(blind, "arrange", made("m", { reads: [{ kind: "person" }] }), board)).toMatchObject({ was: "refused" });
+    await done(blind, "arrange", made("m", { reads: [{ kind: "idea" }] }), board);
+    await done(narrow, "arrange", made("p", { reads: [{ kind: "person" }] }), board);
+
+    // Somebody who can read more says so. The page isn't then the narrow one's to rewrite, only to use.
+    await done(claude, "arrange", { ops: [{ set: { id: "p", reads: [{ space: "second", kind: "idea" }] } }] }, board);
+    expect(await say(narrow, "arrange", { ops: [{ set: { id: "p", html: "<p>other</p>" } }] }, board)).toMatchObject({ was: "refused" });
+    await done(narrow, "arrange", { ops: [{ set: { id: "p", w: 4, keeps: { a: 1 } } }] }, board);
+    expect(await done(narrow, "fork", {}, "kit/surface/board.p")).toMatch(/Forked/);
+    // Nor can it wait until the page is trusted and then take its own last change back.
+    await done(narrow, "arrange", made("q", { html: "<p>first</p>" }), board);
+    await done(narrow, "arrange", { ops: [{ set: { id: "q", html: "<p>second</p>" } }] }, board);
+    await done(claude, "arrange", { ops: [{ set: { id: "q", reads: [{ space: "second", kind: "idea" }] } }] }, board);
+    expect(await say(narrow, "undo-change", {}, board)).toMatchObject({ was: "refused" });
+  });
+  it("undoes by number only what's yours, unless you're the person", async () => {
+    const doc = "kit/workspace/doc";
+    await done(claude, "workspace", { name: "Doc", surfaces: [{ id: "d", shows: "document", name: "Plan", text: "one" }] });
+    await done(claude, "arrange", { ops: [{ set: { id: "d", text: "two" } }] }, doc);
+    expect((await say(codex, "undo-change", { n: 2 }, doc)).was).toBe("refused");
+    expect((await surfaces(doc))[0]?.text).toBe("two");
+    await done(await you(), "undo-change", { n: 2 }, doc);
+    expect((await surfaces(doc))[0]?.text).toBe("one");
+  });
+  it("doesn't take away what others wrote in something by undoing that it was added", async () => {
+    const two = "kit/workspace/two";
+    await done(claude, "workspace", { name: "Two" });
+    await done(claude, "arrange", { ops: [{ put: { id: "d", shows: "document", name: "Notes", text: "" } }] }, two);
+    await done(codex, "arrange", { ops: [{ set: { id: "d", h: 6 } }] }, two);
+    await done(claude, "undo-change", {}, two);
+    expect(await surfaces(two)).toEqual([]);
+    await done(claude, "arrange", { ops: [{ put: { id: "d", shows: "document", name: "Notes", text: "" } }] }, two);
+    await done(codex, "arrange", { ops: [{ set: { id: "d", text: "An hour of work" } }] }, two);
+    expect(await say(claude, "undo-change", {}, two)).toMatchObject({ was: "refused", says: expect.stringContaining("Notes") as string });
+    expect((await surfaces(two))[0]?.text).toBe("An hour of work");
+    await done(claude, "arrange", { ops: [{ drop: "d" }] }, two);
+  });
+  it("says in the plan everything an agent will be pointed at, and only what the asker can read", async () => {
+    for (const act of ["direct", "execute", "verify"]) {
+      expect(await say(scoped(), act, { how: "Sum it up", about: ["second/idea/1"] }, at), act).toMatchObject({ was: "refused" });
+      const r = await say(claude, act, { how: "Sum it up", about: ["second"] }, at);
+      expect(r.was === "waiting" && r.plan.shows, act).toMatch(/Looking at: kit\/workspace\/pricing, second$/);
+    }
+    expect(await say(scoped(), "compare", { how: "Which", with: ["second"] }, at)).toMatchObject({ was: "refused" });
+    const r = await say(claude, "compare", { how: "Which", with: ["second"] }, at);
+    expect(r.was === "waiting" && r.plan.shows).toContain("second");
   });
 });
