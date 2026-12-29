@@ -1,6 +1,6 @@
 # A workspace people and agents share
 
-Status: being built, 2026-12-29. Asked for by Jacob: "Rebuild the application experience around the adaptive workspace
+Status: built, 2026-12-29. Not yet used with a real agent, or with a real outside server. Asked for by Jacob: "Rebuild the application experience around the adaptive workspace
 described in PRODUCT.md." Extends 0035 (one screen) and 0036 (look and say); replaces neither.
 
 Why: Tract could hold a goal, ideas, evidence, runs, loops and results, and showed them one list at a time. Working on
@@ -35,4 +35,5 @@ one of them meant leaving the others. An agent could file into it and couldn't a
 ## Limits
 
 - What's in a workspace is on this computer. Two people on two computers don't share one yet.
+- What moves by the clock (`day`, `week`) moves only while Tract is open.
 - Undo works on workspaces. A yes, a post and a payment don't go back.

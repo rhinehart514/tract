@@ -56,7 +56,7 @@ test("before anything has happened, a business offers ways to begin", async ({ p
   await expect(page.getByRole("list", { name: "Start with" }).getByRole("button").first()).toBeVisible();
   await expect(card(page, "loops")).toHaveCount(0);
   // Arranged by somebody, everything in it is there whether or not it holds anything yet.
-  await bot.say([{ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "numbers" }, { set: { id: "work", w: 6 } }, { set: { id: "loops", w: 6 } }] } }]);
+  await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "numbers" }, { set: { id: "work", w: 6 } }, { set: { id: "loops", w: 6 } }] } });
   await expect(card(page, "loops")).toBeVisible();
 });
 

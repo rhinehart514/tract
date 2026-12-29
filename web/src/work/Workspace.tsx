@@ -851,8 +851,9 @@ function Open({ space, id, ...shell }: { space: string; id: string } & Shell) {
               })}
             </div>
           )}
-          {view && surfaces.length === 0 && (
-            <ul aria-label="Start with" className="absolute inset-x-0 top-1/3 mx-auto w-full max-w-sm px-4">
+          {/* Nothing yet, or only what waits on them: a few ways to begin. */}
+          {view && (surfaces.length === 0 || (view.n === 0 && surfaces.every((x) => x.id === "waiting"))) && (
+            <ul aria-label="Start with" className={cn("absolute inset-x-0 mx-auto w-full max-w-sm px-4", !surfaces.length && "top-1/3")} style={surfaces.length ? { top: laid.height + 84 } : undefined}>
               {STARTING.map((s) => (
                 <li key={s.label}>
                   <button type="button" onClick={() => (s.shows ? add(s.shows) : bar.current?.write(view.goal))} className="flex min-h-11 w-full items-center rounded-item px-3 text-left text-sm text-foreground outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60">{s.label}</button>

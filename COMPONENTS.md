@@ -27,6 +27,11 @@
 | Pattern | now/Compare.tsx | Things of one kind side by side: a column each, a row for each thing they all say. Offered by itself once two of them share four values; no kind is named in it. |
 | Pattern | now/Worth.tsx | What an idea comes to if its four guesses hold, half hold, or twice hold. Nothing is kept until "Keep these numbers". |
 | Pattern | views/StartWords.tsx | Starting a business with nothing built: what you want, and a name for now. |
+| Signature | work/Workspace.tsx | What a business opens on: surfaces on the grey, the inspector beside them, one input under them. Every change goes through `ws.arrange`, so it shows at once, is undone with ⌘Z and is what an agent sees. |
+| Pattern | work/Card.tsx | The white card every surface sits in: name, menu, drag by the head, size by the edge, the tag of the agent working on it. A surface never draws its own frame. |
+| Pattern | work/Bar.tsx | The input: what's picked as chips, and what the words could mean as rows. How a sentence is read is `work/intent.ts`, with its tests. |
+| Pattern | work/Inspector.tsx | What's picked and what can be done to it. With nothing picked: what the workspace is for, who is working in it, its history. |
+| Pattern | work/surfaces/ | One file for each kind of surface. It gets `SurfaceProps` (work/types.ts), draws what it's handed and says what changed. A new kind is a line in `SHOWS` and in `surfaces/index.ts`. |
 | Signature | flow/FlowView.tsx | One flow on a full canvas: what should happen when something happens. Name top left; Try it, undo, As text and the one solid Turn on top right; a tray of agents and boxes and one line to an agent at the foot. |
 | Signature | flow/Canvas.tsx | The pen.dev surface for it: dotted light gray, pan and zoom (wheel, trackpad, two fingers), boxes moved by their name, lines pulled from a box's plus, arrows between boxes from the keyboard. |
 | Pattern | flow/Card.tsx | What's in a box, a small widget per kind: a count stepper, days, a split slider, an agent's tag with its job, when and who sees it first, an if's rules in plain words. |
