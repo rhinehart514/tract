@@ -8,7 +8,7 @@ import { canDo } from "./acts.ts";
 import { handedMore, handedState, handedValues, handInput, progressWords, readHanded, type Handed } from "./handover.ts";
 import { backing, readThinking, type Base, type EvidenceRead, type GoalRead, type IdeaRead, type Thinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
-import type { GrantedPack } from "./said.ts";
+import { allows, type GrantedPack } from "./said.ts";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -37,15 +37,18 @@ const allOf = (c: Ctx): Promise<All> => {
 // Where a run on it is, to follow it or stop it.
 const doing = (x: Base, r: AgentRequest | undefined): Link[] => (r ? [{ as: "an agent is on it", to: addressOf(partsOfAddress(x.at).space, "work", String(r.id)), name: "follow it or stop it" }] : []);
 
+// What's quoted from something brought in is seen by whoever may see what was brought in.
+const shown = (c: Ctx, es: EvidenceRead[]): EvidenceRead[] => live(es.filter((e) => e.record === undefined || allows(c.from.people, c.product)));
 const evidenceThing = (e: EvidenceRead): Draft => {
+  const there = e.record !== undefined ? "record" : "page";
   const ok = e.check?.state;
-  const state: State = e.away ? AWAY : !e.check ? { id: "unchecked", label: "Not checked yet", tone: "wait" } : ok === "found" ? { id: e.way, label: e.way === "for" ? "For it" : "Against it", tone: e.way === "for" ? "good" : "bad" } : ok === "missing" ? { id: "missing", label: "The page doesn't say this, so it doesn't count", tone: "bad" } : { id: "unread", label: "Couldn't be checked, so it doesn't count", tone: "quiet" };
+  const state: State = e.away ? AWAY : !e.check ? { id: "unchecked", label: "Not checked yet", tone: "wait" } : ok === "found" ? { id: e.way, label: e.way === "for" ? "For it" : "Against it", tone: e.way === "for" ? "good" : "bad" } : ok === "missing" ? { id: "missing", label: `The ${there} doesn't say this, so it doesn't count`, tone: "bad" } : { id: "unread", label: "Couldn't be checked, so it doesn't count", tone: "quiet" };
   return {
     at: e.at, kind: "evidence", name: e.says, says: `“${e.words}”`, day: e.day, by: e.by, state,
-    more: [...(ok === "unread" && e.check?.why ? [`Tract tried the page: ${e.check.why}.`] : []), ...(e.away ? [`Put away by ${e.away.by}: ${e.away.why}`] : [])],
-    values: [{ id: "way", label: "Brought as", value: e.way === "for" ? "for it" : "against it" }, { id: "site", label: "From", value: siteOf(e.url) }],
-    links: [{ as: "about", to: e.idea, name: "The idea" }],
-    open: { label: `Read it on ${siteOf(e.url)}`, url: e.url },
+    more: [...(ok === "unread" && e.check?.why ? [`Tract tried the ${there}: ${e.check.why}.`] : []), ...(e.away ? [`Put away by ${e.away.by}: ${e.away.why}`] : [])],
+    values: [{ id: "way", label: "Brought as", value: e.way === "for" ? "for it" : "against it" }, { id: "site", label: "From", value: e.url ? siteOf(e.url) : (e.source?.name ?? "Something taken out") }, ...(e.source ? [{ id: "brought", label: "Brought in by", value: e.source.by }] : [])],
+    links: [{ as: "about", to: e.idea, name: "The idea" }, ...(e.record && e.source ? [{ as: "quoted from", to: e.record, name: e.source.name }] : [])],
+    ...(e.url ? { open: { label: `Read it on ${siteOf(e.url)}`, url: e.url } } : {}),
     can: [canDo(e.away ? "bring-back" : "put-away")],
   };
 };
@@ -53,8 +56,9 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
   const b = backing(x);
   const tried = x.tried !== null && all.versions.has(x.tried);
   const busy = working(x.work, all.requests);
-  const counts = [b.for ? `${b.for} for` : "", b.against ? `${b.against} against` : ""].filter(Boolean).join(", ");
-  const state: State = x.away ? AWAY : tried ? { id: "tried", label: "Being tried", tone: "good" } : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is checking it", tone: "wait" } : counts ? { id: b.against > b.for ? "against" : "backed", label: counts, tone: b.against > b.for ? "bad" : "quiet" } : { id: "guess", label: "Only a guess so far", tone: "wait" };
+  const counts = [b.for ? `${b.for} for` : "", b.against ? `${b.against} against` : "", b.own.for ? `${b.own.for} of your records for` : "", b.own.against ? `${b.own.against} of your records against` : ""].filter(Boolean).join(", ");
+  const [pro, con] = [b.for + b.own.for, b.against + b.own.against];
+  const state: State = x.away ? AWAY : tried ? { id: "tried", label: "Being tried", tone: "good" } : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is checking it", tone: "wait" } : counts ? { id: con > pro ? "against" : "backed", label: counts, tone: con > pro ? "bad" : "quiet" } : { id: "guess", label: "Only a guess so far", tone: "wait" };
   const from = all.ideas.find((y) => y.at === x.from);
   const goal = all.goals.find((g) => g.at === x.goal);
   const links: Link[] = [...(goal ? [{ as: "for", to: goal.at, name: clip(goal.says, 120) }] : []), ...(from ? [{ as: "grew from", to: from.at, name: from.name }] : x.from ? [{ as: "came from", to: x.from, name: "What was brought in" }] : []), ...(tried && x.tried ? [{ as: "being tried as", to: x.tried, name: x.name }] : []), ...doing(x, busy)];
@@ -68,6 +72,7 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
       { id: "wrong", label: "Wrong if", value: x.wrong_if },
       { id: "for", label: "Pages for it", value: b.for },
       { id: "against", label: "Pages against it", value: b.against },
+      ...(b.own.for || b.own.against ? [{ id: "own-for", label: "Your own records for it", value: b.own.for }, { id: "own-against", label: "Your own records against it", value: b.own.against }] : []),
       ...(x.sums ? [
         { id: "left", label: "Left in the first month, if the guesses hold", value: workOut(x.sums).left, unit: "$" },
         ...(["people", "buy", "price", "cost"] as const).map((k) => ({ id: `sum-${k}`, label: { people: "People reached in a month", buy: "Who'd buy, in 100", price: "Each pays", cost: "Cost that month" }[k], value: x.sums?.[k] ?? 0, ...(k === "price" || k === "cost" ? { unit: "$" } : {}) })),
@@ -117,12 +122,12 @@ export const IDEAS: Kind = {
     const x = all.ideas.find((i) => String(i.seq) === id);
     if (!x) return [];
     const grew = all.ideas.filter((i) => i.from === x.at);
-    return [{ kind: "evidence", things: live(x.evidence).map(evidenceThing) }, ...(grew.length ? [{ kind: "idea", things: live(grew).map((i) => ideaThing(i, all)) }] : [])];
+    return [{ kind: "evidence", things: shown(c, x.evidence).map(evidenceThing) }, ...(grew.length ? [{ kind: "idea", things: live(grew).map((i) => ideaThing(i, all)) }] : [])];
   },
 };
 export const EVIDENCE: Kind = {
   id: "evidence", one: "Piece of evidence", many: "What pages say", says: "Words quoted from a page, for or against an idea. It counts once Tract has opened the page and found them.",
-  list: async (c) => (await allOf(c)).ideas.flatMap((i) => live(i.evidence).map(evidenceThing)),
+  list: async (c) => (await allOf(c)).ideas.flatMap((i) => shown(c, i.evidence).map(evidenceThing)),
 };
 // How a business with nothing to read yet is doing: what it's working out. Null when it isn't.
 export const exploring = async (c: Ctx): Promise<{ says: string; state: State } | null> => {

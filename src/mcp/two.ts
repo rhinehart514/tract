@@ -186,7 +186,11 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
         const mine = draw !== undefined && !partsOfAddress(draw).kind && r.was === "done" ? /^It's drawn: ([a-z0-9-]+\/flow\/[a-z0-9-]+)/.exec(r.says)?.[1] : undefined;
         if (mine) made.add(mine);
       }
-      rs.push(...got);
+      // What it made has an address of its own, and that's the one the next step goes on.
+      for (const r of got) {
+        const to = r.was === "done" && s.is === "want" ? madeAt(s, r) : "";
+        rs.push(r.was === "done" && to && to !== r.at && !r.says.includes(to) ? { ...r, says: `${r.says} It's ${to}.` } : r);
+      }
     }
     return answer(rs.map(receiptWords).join("\n"), rs.every((r) => r.was === "refused"));
   });

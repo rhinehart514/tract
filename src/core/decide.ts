@@ -145,6 +145,8 @@ export const branchItems = (pages: PageInfo[], open: string, branches: Pick<Bran
     const id = (kind: "bet" | "call") => (p.id === open ? kind : `${kind}-${p.id}`);
     if (b?.recommend?.act === "merge") return [{ id: `merge-${p.id}`, kind: "call", title: `Merge ${p.name} into main?`, sub: b.recommend.why, ref: null }];
     const bet = p.bet && { says: p.bet.says, test: { by: p.bet.by, pass: p.bet.pass } };
+    // A page nobody has put anything on is a blank sheet, not a version somebody is trying.
+    if (!bet?.says && !p.cards && !p.offer.own.length && p.id !== open) return [];
     if (!bet?.says) return [{ id: id("bet"), kind: "bet", title: `Write the prediction for ${p.name}`, sub: "Without one, nothing says whether it worked.", ref: null }];
     if (!betWritten(bet)) return [{ id: id("bet"), kind: "bet", title: `Finish the prediction for ${p.name}`, sub: `Add ${betMissing(bet) ?? "the stop rule"}.`, ref: null }];
     if (p.bet?.stage === "testing" && bet.test.by < today) return [{ id: id("call"), kind: "call", title: `Keep or kill ${p.name}?`, sub: b?.verdict.says ?? "", ref: null }];
@@ -285,7 +287,7 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
         kind: "find" as const,
         title: `${ids.length} people asked about ${themeWords(said.get(theme) ?? theme)}${state}`,
         sub: first ? `“${(first.evidence || first.title).slice(0, 140)}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
-        ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}) },
+        ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}), ...(covered && covered < ids.length ? { undrafted: ids.filter((id) => !mine.some((d) => d.replies.includes(id))) } : {}) },
       };
     });
   // A find with a theme can be built on its own too: its theme rides along.

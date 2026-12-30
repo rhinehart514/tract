@@ -170,7 +170,9 @@ export const stopItem = async (gtm: Gtm, runner: AgentRunner | null, item: Item,
 
 // These quote people or say who words go to, so they're only shown to whoever may see them.
 const QUOTES = new Set(["go-on", "hand-back", "let-go", "draft", "mark-sent"]);
-export const seesSaid = (people: string[] | null, space: string, k: Kept): boolean => !(k.s.is === "want" && QUOTES.has(k.s.act)) || allows(people, space);
+// Likewise what was pasted in, and words quoted from something brought in: rows can name people.
+const fromInside = (act: string, input: Record<string, unknown> | undefined): boolean => (act === "import" && input?.text !== undefined) || (act === "evidence" && input?.record !== undefined);
+export const seesSaid = (people: string[] | null, space: string, k: Kept): boolean => !(k.s.is === "want" && (QUOTES.has(k.s.act) || fromInside(k.s.act, k.s.input))) || allows(people, space);
 
 // ---- the wake itself
 

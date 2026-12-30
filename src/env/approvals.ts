@@ -123,7 +123,7 @@ export const approvalsFor = async (c: Ctx): Promise<Approval[]> => {
 // What an agent is asked for when a person says yes to having it written.
 const WRITE = "Don't send or post anything.";
 const replyAsk = (signals: number[], theme: string) =>
-  `${signals.length === 1 ? `Write a reply to what someone said (signal ${signals[0]}).` : `${signals.length} people asked about "${theme}" (signals ${signals.join(", ")}). Write a reply to each.`} Read what was said with get_signals and the facts with get_offer. Then suggest_asset with a new asset_id "reply-<signal id>", kind post (or email, with their address as to, if they gave one), and replies [that signal id]. Plain and short, in their words where they fit, facts as worded, one ask. ${WRITE}`;
+  `${signals.length === 1 ? `Write a reply to what someone said (signal ${signals[0]}).` : `${signals.length} people ${theme ? `asked about "${theme}"` : "said something worth answering"} (signals ${signals.join(", ")}). Write a reply to each.`} Read what was said with get_signals and the facts with get_offer. Then suggest_asset with a new asset_id "reply-<signal id>", kind post (or email, with their address as to, if they gave one), and replies [that signal id]. Plain and short, in their words where they fit, facts as worded, one ask. ${WRITE}`;
 const personAsk = (entity: number) =>
   `Someone is waiting on your answer (entity ${entity}). Read their thread with look (kind "person") and the facts with get_offer. Then suggest_asset with a new asset_id "reply-person-${entity}", kind email with their address as to if they have one (else kind post). Plain and short, answer what came back last, facts as worded, one ask. Keep any promise you make dated. ${WRITE}`;
 const shippedAsk = (theme: string, signals: number[], asset: string) =>
@@ -191,7 +191,7 @@ export const finish = async (c: Ctx, t: GateItem, run: RunPort, base: Settle | n
     case "find": {
       const { signal, signals, theme = "" } = t.ref ?? {};
       const ids = signals ?? (signal === undefined ? [] : [signal]);
-      if (!asset && ids.length) settle = write(drafting(ids.length === 1 ? "a reply" : "a reply to each"), replyAsk(ids, theme), ids.length === 1 ? "Write a reply" : "Draft the replies", async () => (await gtm.signal.dismiss(ids, "Not for us"), "Set aside."));
+      if (!asset && ids.length) settle = write(drafting(ids.length === 1 ? "a reply" : "a reply to each"), replyAsk(ids, theme), ids.length === 1 ? "Write a reply" : "Draft the replies", t.id === "finds-to-answer" ? null : async () => (await gtm.signal.dismiss(ids, "Not for us"), "Set aside."));
       if (theme && t.ref?.change === undefined) can.push(prefill("build-ask", { theme }));
       break;
     }

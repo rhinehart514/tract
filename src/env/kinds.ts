@@ -348,6 +348,7 @@ const waitingThing = async (c: Ctx, t: GateItem, run: RunPort, approvals: Approv
       ...(lines.length || settle?.shows ? { more: [...lines, ...(settle?.shows ? [settle.shows] : [])] } : {}),
       ...(plan ? { waits: { plan, digest: await digestOf(plan) } } : {}),
       ...(can.length ? { can } : {}),
+      ...(t.id === TO_ANSWER ? { links: (await waitingHere(c)).items.filter((x) => unanswered(x).length).map((x) => ({ as: "one of these", to: addressOf(c.product, "waiting", x.id), name: x.title })) } : {}),
       ...(t.ref?.url ? { open: { label: "Open the pull request", url: t.ref.url } } : {}),
     },
   };
@@ -364,9 +365,31 @@ const waitingHere = async (c: Ctx): Promise<{ items: GateItem[]; approvals: Appr
   const pointed = new Set(items.flatMap((t) => (answersCopy(t) && t.ref?.asset ? [t.ref.asset] : [])));
   return { items: [...items.filter((t) => (own || !PEOPLE.has(t.kind)) && !(t.kind === "find" && taken.has(t.id)) && !(t.kind === "person" && held.has(t.title))), ...approvals.filter((a) => !a.covers.some((id) => pointed.has(id))).map((a) => a.item)], approvals };
 };
+// Everyone who could get an answer nobody has drafted yet is one yes, however many things they asked
+// about. Each group keeps its own address, where it can be set aside or built. Bigger than one agent
+// can do well is left for the next yes.
+export const TO_ANSWER = "finds-to-answer";
+const MOST_REPLIES = 50;
+const unanswered = (t: GateItem): number[] => {
+  if (t.kind !== "find" || t.ref?.change !== undefined) return [];
+  if (t.ref?.asset) return t.ref.undrafted ?? [];
+  return t.ref?.signals ?? (t.ref?.signal === undefined ? [] : [t.ref.signal]);
+};
+export const oneYes = (items: GateItem[]): GateItem[] => {
+  const open = items.filter((t) => unanswered(t).length);
+  // One group or one person nobody has drafted for is already one yes.
+  if (!open.length || (open.length === 1 && !open[0]?.ref?.asset)) return items;
+  const ids = [...new Set(open.flatMap(unanswered))];
+  const now = ids.slice(0, MOST_REPLIES);
+  const about = open.flatMap((t) => (t.ref?.signals && t.ref.theme ? [`${t.ref.theme.replace(/[-_]+/g, " ").trim()} (${unanswered(t).length})`] : []));
+  const sub = [about.length ? `About ${about.slice(0, 4).join(", ")}${about.length > 4 ? ` and ${about.length - 4} more` : ""}.` : "", ids.length > now.length ? `This does the first ${now.length}.` : ""].filter(Boolean).join(" ");
+  const one: GateItem = { id: TO_ANSWER, kind: "find", title: ids.length === 1 ? "1 more person said something you could answer" : `${ids.length} people said something you could answer`, sub, ref: { signals: now } };
+  // A group with some replies drafted stays too: those wait for their own yes.
+  return items.flatMap((t) => [...(t === open[0] ? [one] : []), ...(unanswered(t).length && !t.ref?.asset ? [] : [t])]);
+};
 export const waitingItem = async (c: Ctx, id: string, run: RunPort) => {
   const { items, approvals } = await waitingHere(c);
-  const t = items.find((x) => x.id === id);
+  const t = (id === TO_ANSWER ? oneYes(items) : items).find((x) => x.id === id);
   return t ? waitingThing(c, t, run, approvals) : null;
 };
 
@@ -459,10 +482,10 @@ const said = async (c: Ctx, is?: Kept["s"]["is"][], open = false): Promise<Draft
 
 const waitingAll = async (c: Ctx, run: RunPort): Promise<Draft[]> => {
   const [{ items, approvals }, wants] = await Promise.all([waitingHere(c), said(c, ["want"], true)]);
-  return [...(await toPost(c)), ...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(items.map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
+  return [...(await toPost(c)), ...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(oneYes(items).map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
 };
 export const createKinds = (run: RunPort): Kind[] => [
-  { id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.", list: (c) => waitingAll(c, run) },
+  { id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.", list: (c) => waitingAll(c, run), get: async (c, id) => (await waitingItem(c, id, run))?.thing ?? null },
   GOALS,
   IDEAS,
   EVIDENCE,

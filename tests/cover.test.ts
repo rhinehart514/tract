@@ -137,7 +137,13 @@ describe("no dead ends", () => {
     }
   });
   it("a find is finished with a yes that asks for a draft, or a no that sets it aside", async () => {
-    const t = await find(/attic\? \(Dee\)/);
+    // Everyone worth answering is one yes, and each of them still opens alone from it.
+    const all = await find(/3 people said something you could answer/);
+    expect(all.state?.id).toBe("yes-or-no");
+    expect((await env.look({ at: all.at }, person)).thing?.more?.join(" ")).toContain("nothing is sent");
+    const at = all.links?.find((l) => /attic\? \(Dee\)/.test(l.name))?.to ?? "";
+    const t = (await env.look({ at }, person)).thing;
+    if (!t) throw new Error(`nothing at ${at}`);
     expect(await yes(t)).toMatchObject({ was: "done", says: "Claude started on it." });
     expect(ran.at(-1)).toContain("Write a reply");
   });

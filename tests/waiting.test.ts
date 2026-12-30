@@ -160,6 +160,10 @@ describe("what each branch waits on", () => {
   const bet = (by: string): NonNullable<PageInfo["bet"]> => ({ says: "They pay", stage: "testing", n: 0, of: 2, by, pass: "2 paying", tally: [], start: null });
   const verdict = { says: "0 of 2", tone: "behind" as const, directional: true };
 
+  it("asks for no prediction on a page with nothing on it", () => {
+    const pages = [page("main", bet("2027-01-31")), page("blank", null), { ...page("drawn", null), cards: 2 }];
+    expect(branchItems(pages, "main", [], TODAY).map((t) => t.id)).toEqual(["bet-drawn"]);
+  });
   it("asks one thing of a branch: the merge before the call, the call once its test ends", () => {
     const pages = [page("main", bet("2027-01-31")), page("paid", bet("2026-12-01")), page("ended", bet("2026-12-01")), page("running", bet("2027-01-31"))];
     const items = branchItems(pages, "ended", [{ id: "paid", verdict, recommend: { act: "merge", why: "1 paid through it." } }], TODAY);

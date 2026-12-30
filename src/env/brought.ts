@@ -140,7 +140,7 @@ const bring = async (d: Doing, x: { url?: string | undefined; text?: string | un
     shows: "list", name: source.name.slice(0, 80), says: hostOf(source.url) || undefined, look: { kind: "item", where: [{ field: "from", is: source.id }], limit: 200 }, w: source.fields.length > 3 ? 8 : 6,
   }));
   if (fresh !== null) return `Read “${source.name}” again: ${fresh || gone ? `${fresh} new, ${gone} gone` : "nothing has changed"}. ${at}.`;
-  return `“${source.name}” is here: ${broughtSays({ ...got, ...(x.part ? { part: true as const } : {}) })} ${at}.`;
+  return `“${source.name}” is here: ${broughtSays({ ...got, ...(x.part ? { part: true as const } : {}) })} ${at}.${d.person ? "" : ` To quote it or build on it: ${addressOf(d.space, "source", source.id)}.`}`;
 };
 const sourceOn = async (d: Doing): Promise<Source> => {
   const p = partsOfAddress(d.on ?? "");

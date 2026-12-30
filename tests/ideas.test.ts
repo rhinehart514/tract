@@ -167,6 +167,35 @@ describe("ideas are brought by anyone, and count for what's behind them", () => 
     expect((await say(agent, "evidence", { way: "for", says: "x", words: "it is", url: "https://a.example" }, x.at)).was).toBe("refused");
     expect((await say(agent, "evidence", { way: "for", says: "x", words: "one two three four", url: "file:///etc/passwd" }, x.at)).was).toBe("refused");
   });
+  it("counts the business's own records apart from other people's pages, and only the words that are there", async () => {
+    await say(person, "import", { name: "searches.csv", text: "Query,Clicks,Impressions\nbakery order list,9,683\ncake order form,2,37\nbread subscription,0,80" });
+    const src = (await all("source"))[0]?.at ?? "";
+    const row = (await all("item"))[0]?.at ?? "";
+    await say(agent, "idea", { ...IDEA, name: "Order list page" });
+    const at = (await named("idea", "Order list page")).at;
+    expect((await say(agent, "evidence", { way: "for", says: "People search for it", words: "Query: bakery order list Clicks: 9", record: row }, at))).toMatchObject({ was: "done" });
+    // Nothing leaves this computer to check it.
+    const before = opened.length;
+    expect(await checkEvidence(gtm)).toBe(0);
+    expect(opened.length).toBe(before);
+    const x = await named("idea", "Order list page");
+    expect(x.state).toMatchObject({ id: "backed", label: "1 of your records for" });
+    expect([value(x, "for"), value(x, "own-for")]).toEqual([0, 1]);
+    const e = await named("evidence", "People search for it");
+    expect([e.state?.id, value(e, "site"), e.links?.some((l) => l.to === row)]).toEqual(["for", "searches.csv", true]);
+    // A key that can't see people can't read the quote, here or where it was said.
+    const blind = { ...agent, key: "mcp:Blind", people: [] };
+    for (const q of [{ at: B, kind: "evidence" }, { at: B, kind: "said" }, { at }]) expect(JSON.stringify(await env.look(q, blind))).not.toContain("bakery order list Clicks");
+    expect(JSON.stringify(await env.look({ at: B, kind: "said" }, blind))).not.toContain("cake order form");
+    // Words that aren't in it, a record that isn't there, both kinds of place, or a key that can't see it.
+    expect(await say(agent, "evidence", { way: "for", says: "x", words: "ten thousand people a day", record: src }, at)).toMatchObject({ was: "refused" });
+    expect(await say(agent, "evidence", { way: "for", says: "x", words: "bakery order list 9", record: `${B}/source/nothing` }, at)).toMatchObject({ was: "refused" });
+    expect(await say(agent, "evidence", { way: "for", says: "x", words: "bakery order list 9", record: src, url: "https://a.example" }, at)).toMatchObject({ was: "refused" });
+    expect(await say({ ...agent, people: [] }, "evidence", { way: "for", says: "x", words: "Query: cake order form Clicks: 2", record: src }, at)).toMatchObject({ was: "refused" });
+    // Taken out, it stops counting.
+    expect((await say(person, "take-out", {}, src)).was).toBe("done");
+    expect((await named("idea", "Order list page")).state?.id).toBe("guess");
+  });
   it("shows the sum with whose guesses they are, and the last ones stand", async () => {
     const at = (await named("idea", "Friday")).at;
     await say(agent, "assume", { people: 100, buy: 5, price: 20, cost: 50, because: "All guesses" }, at);

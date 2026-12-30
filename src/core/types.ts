@@ -818,9 +818,10 @@ export interface GateItem {
   sub: string;
   // A "person" item's: who waits on you (`entity`), and what they said when it was a find (`signal`).
   // An "asked" item's: the signals it answers and their theme (and `asset`, once the replies are drafted).
+  // `undrafted`: those of a find's signals nobody has drafted a reply to, once some have one.
   // A change to the product's code: its id, and its pull request once there is one. Several proofs
   // accepted with one yes: their proposals.
-  ref: { asset?: string; claim?: string; signal?: number; entity?: number; signals?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
+  ref: { asset?: string; claim?: string; signal?: number; entity?: number; signals?: number[]; undrafted?: number[]; theme?: string; proposal?: number; proposals?: number[]; card?: string; change?: number; url?: string } | null;
   // A fact's: how many pieces of copy state it, so one said in many places ranks higher.
   places?: number;
   // A proposal's: what accepting it changes, each line as it reads now and as it would read.
