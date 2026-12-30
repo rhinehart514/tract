@@ -8,9 +8,13 @@ import { readdirSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
+import { runTemp } from "./runtemp.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = fileURLToPath(new URL("../node_modules/@playwright/test/cli.js", import.meta.url));
+
+// Every child inherits the run's temp folder, and it goes however this process ends normally.
+process.on("exit", runTemp());
 
 const args = process.argv.slice(2);
 if (args.length > 0) process.exit(spawnSync(process.execPath, [CLI, "test", ...args], { cwd: ROOT, stdio: "inherit" }).status ?? 1);
