@@ -2,26 +2,26 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* The only place colors are defined. After pen.dev: a cool light-gray canvas, white panels and
-   white cards with a soft shadow, small quiet type, and the ink near-black. Colour is rare: a
-   pastel tag per area of the go-to-market (like pen.dev's cursor labels), the blue of a
-   selection, and three statuses. */
+/* The only place colors are defined. After a surveyor's sheet: a cool pale ground, one green-black
+   drafting ink for everything that's drawn, and carmine, the second ink, for what stands against
+   something or loses money. Water is where money is lost. Colour is rare: a pastel tag per area of
+   the go-to-market, the blue of a selection on the board, and three statuses. */
 :root {
   color-scheme: light;
-  --background: #ffffff;
-  --canvas: #eceef1;
-  --canvas-dot: #d5d8dd;
+  --background: #fcfdfb;
+  --canvas: #e9eeea;
+  --canvas-dot: #cdd6cf;
   --note: #fff4c7;
   --note-ink: #3b3426;
-  --frame-line: #b9bec6;
-  --surface: #f7f8fa;
-  --foreground: #111214;
-  --muted: #f0f1f4;
-  --muted-foreground: #6b6f76;
-  --border: #e3e5e9;
-  --ring: #3a3d42;
-  --primary: #111214;
-  --primary-foreground: #ffffff;
+  --frame-line: #aebab2;
+  --surface: #f4f7f4;
+  --foreground: #10251f;
+  --muted: #e9efea;
+  --muted-foreground: #55665f;
+  --border: #d9e1db;
+  --ring: #10251f;
+  --primary: #123c31;
+  --primary-foreground: #fcfdfb;
   --selection: #3d7bf7;
   /* Claude's cursor on the canvas, so you always know which hand is moving. */
   --claude: #b4532e;
@@ -30,9 +30,15 @@
   --agent-2: #5b5bd6;
   --agent-3: #a15c9a;
   --agent-4: #8a6d1f;
-  --destructive: oklch(0.55 0.18 25);
-  --success: oklch(0.55 0.12 155);
+  --destructive: #b01b43;
+  --success: #14694f;
   --warning: oklch(0.62 0.12 70);
+  /* The survey: ground nobody has checked, ground pages have been read for, and what's under water. */
+  --land: #edf2ea;
+  --land-firm: #e3ecdf;
+  --water: #dfe9ec;
+  --water-line: #7f9ca3;
+  --mark: #a9b8ae;
   /* Cards on the canvas sit on a soft shadow, like objects on a design canvas. */
   --lift-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -10px rgb(0 0 0 / 0.14);
   /* Menus, sheets and panels that float over the canvas. */
@@ -58,6 +64,11 @@
   --color-claude: var(--claude);
   --shadow-card: var(--lift-card);
   --color-surface: var(--surface);
+  --color-land: var(--land);
+  --color-land-firm: var(--land-firm);
+  --color-water: var(--water);
+  --color-water-line: var(--water-line);
+  --color-mark: var(--mark);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
@@ -73,11 +84,12 @@
      the editor, a panel above the bar, a sheet section) is `panel`; what sits inside one
      (a copy chip, an input, a tool button, a menu or tooltip popup, a framed list) is `tile`;
      a row inside a tile (a menu item, a list row, a sticky note's corner) is `item`; a
-     framed group of fields on a page is `frame`. Buttons and status chips are pills (`full`). */
-  --radius-item: 0.5rem;
-  --radius-tile: 0.875rem;
-  --radius-panel: 1.125rem;
-  --radius-frame: 1.5rem;
+     framed group of fields on a page is `frame`. Buttons are tiles; status chips are pills (`full`). All of it
+     is tight, like something drawn with a ruling pen. */
+  --radius-item: 0.1875rem;
+  --radius-tile: 0.3125rem;
+  --radius-panel: 0.4375rem;
+  --radius-frame: 0.75rem;
   /* Stacking, bottom to top. Nothing uses a raw z number: in-component layering is `raised`. */
   --z-index-raised: 1;
   --z-index-canvas: 0;
@@ -90,7 +102,11 @@
   --z-index-popover: 50;
   --z-index-toast: 60;
   /* Type scale, five steps, four per screen at most: xs meta, sm body and rows, lede the bet
-     sentence over the canvas, base panel titles, 2xl the one page title. */
+     sentence over the canvas, base panel titles, 2xl the one page title. And one figure: the money
+     the thing in front of you comes to, the biggest thing on any screen that has one. */
+  --text-figure: 3.5rem;
+  --text-figure--line-height: 1;
+  --text-figure--letter-spacing: -0.045em;
   --text-lede: 0.9375rem;
   --text-lede--line-height: 1.625;
 }
@@ -115,3 +131,25 @@
 
 /* Motion lives in the components (the motion package): cards glide into lanes, the editor
    grows from its card, the queue slides. Reduced motion turns transforms off there too. */
+
+/* A page's line round a plot is drawn, once, when it lands; an agent's sight line keeps moving while
+   it works. Neither happens for someone who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .ring-drawn { stroke-dasharray: 1; animation: ring-drawn 700ms cubic-bezier(0.3, 0.7, 0.2, 1) backwards; }
+  .sight { animation: sight 900ms linear infinite; }
+}
+@keyframes ring-drawn { from { stroke-dashoffset: 1; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes sight { to { stroke-dashoffset: -10; } }
+
+/* A guess you can slide: a hairline and a tab, not the browser's own. */
+.slide { appearance: none; background: transparent; height: 1.75rem; width: 100%; cursor: ew-resize; outline: none; }
+.slide::-webkit-slider-runnable-track { height: 1px; background: var(--foreground); }
+.slide::-moz-range-track { height: 1px; background: var(--foreground); }
+.slide::-webkit-slider-thumb { appearance: none; margin-top: -10px; width: 11px; height: 21px; border-radius: 2px; background: var(--primary); border: 0; }
+.slide::-moz-range-thumb { width: 11px; height: 21px; border-radius: 2px; background: var(--primary); border: 0; }
+.slide:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--ring); outline-offset: 2px; }
+.slide:focus-visible::-moz-range-thumb { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (pointer: coarse) { .slide { height: 2.75rem; } }
+
+/* Words on the sheet stand clear of the lines under them, as they do on any map. */
+.halo { --halo: var(--land); text-shadow: 0 0 2px var(--halo), 1.5px 0 1px var(--halo), -1.5px 0 1px var(--halo), 0 1.5px 1px var(--halo), 0 -1.5px 1px var(--halo), 1px 1px 1px var(--halo), -1px -1px 1px var(--halo), 0 0 4px var(--halo); }

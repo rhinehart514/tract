@@ -80,5 +80,11 @@
 | Pattern | now/Box.tsx | The one place to type (⌘K or /). It finds a thing by name, or asks an agent about where you are and the days you picked. What was typed survives a failure. |
 | Signature | now/Rail.tsx | Every business and its open goals, down the left from 1024px. No numbers but what waits on you. Smaller, Everything is the same list. |
 | Pattern | now/Compare.tsx | Things of one kind side by side: a column each, a row for each thing they all say. Offered by itself once two of them share four values; no kind is named in it. |
-| Pattern | now/Worth.tsx | What an idea comes to if its four guesses hold, half hold, or twice hold. Nothing is kept until "Keep these numbers". |
+| Pattern | now/Worth.tsx | What an idea comes to if its four guesses hold, drawn as ground in profile: slide how many buy and it rises out of the water where it covers its cost. Nothing is kept until "Keep these numbers". |
+| Signature | now/Survey.tsx, now/Land.tsx | A goal as a sheet of surveyed ground: its ideas as plots, the one in hand beside it with its money, a guess to slide, and what stands for and against it. Up is what's left in the first month, below the shore it loses money; across is what pages say; size is people reached. Land also draws a sheet bare (home, an idea's page) or still (a business). |
+| Pattern | now/Plot.tsx | One idea's plot, the same shape wherever it's drawn (from its address). Dashed until a page is read; a line round it for each page, in carmine with ticks for one against. In hand it's filled, and only hatched while it's a guess. |
+| Pattern | now/ground.ts | Pure: which idea is strongest and why (the rule is at the top), and where each lies on the sheet. Worked out each time, never kept. |
+| Pattern | now/Schedule.tsx | The same plots as a list, in the same order, or side by side. |
+| Pattern | now/Sheets.tsx | Businesses on the home and goals in a business, each a sheet with its strongest idea named. |
+| Pattern | now/Evidence.tsx | What pages say, for on one side and against on the other. One that isn't on its page is last, faint, and says why. |
 | Pattern | views/StartWords.tsx | Starting a business with nothing built: what you want, and a name for now. |

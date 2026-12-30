@@ -11,6 +11,11 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **Areas:** nine pastels (`--area-*`), one per part of the go-to-market. They appear only as a card's dot, a tag, or the picked area in the card panel; never as a fill or a border on a card.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
 - **Density:** balanced on lists and forms; compact on the product page's cards.
+- **The survey** (look `atlas`, waiting on Jacob's choice): a goal is ground and its ideas are plots on it. Two inks: a
+  green-black for everything drawn, and carmine for what stands against an idea or loses money. Water is where money is
+  lost. Corners are tight (3, 5, 7, 12px) and buttons are tiles. One figure (`text-figure`, 56px) per screen: the money.
+  Unchecked is dashed, checked is solid, and every line round a plot is one page. Where the table below disagrees with
+  `styles.css`, `styles.css` is right.
 - **The home** (`web/src/now/`): one screen at every depth, on white, one column. Four pieces make all of it: a line, a
   thing (a name and its line), a list of what was done, and one box to type in. Days line up from the top line to the
   last. Red and green mean a number fell or rose. A new need reuses a piece before it adds one.

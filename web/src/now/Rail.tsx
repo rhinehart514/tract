@@ -25,8 +25,8 @@ export function Rail({ at, followed, tick, onStart }: { at: Address; followed: b
   const waits = Map.groupBy(all.filter((t) => t.kind === "waiting"), (t) => spaceOf(t.at));
   const row = (t: Thing, under: boolean) => (
     <a href={hashOf(t.at)} aria-current={t.at === at ? "page" : undefined} onPointerEnter={() => prefetch(t.at)} onFocus={() => prefetch(t.at)} className={cn(ROW, t.at === at ? "bg-muted text-foreground" : under ? "text-muted-foreground" : "text-foreground", !under && "font-medium")}>
-      {under && <Shape tone={t.state?.tone ?? "quiet"} />}
-      <span className="min-w-0 flex-1 truncate">{t.name}</span>
+      {under && t.state && t.state.tone !== "quiet" && <Shape tone={t.state.tone} />}
+      <span className={cn("min-w-0 flex-1", under ? "line-clamp-2" : "truncate")}>{t.name}</span>
       {!under && (waits.get(t.at)?.length ?? 0) > 0 && (
         <span className="text-xs font-normal text-muted-foreground tabular-nums">
           {waits.get(t.at)?.length}

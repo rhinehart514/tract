@@ -1,10 +1,10 @@
-// From 21st.dev (shadcn studio, Base UI), shaped after libraries.dev: pills, one solid primary, a quiet dark pill for the rest.
+// From 21st.dev (shadcn studio, Base UI), shaped after libraries.dev: one solid primary, a quiet one for the rest.
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full text-sm font-medium whitespace-nowrap transition duration-150 ease-out outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/60 active:translate-y-px disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-tile text-sm font-medium whitespace-nowrap transition duration-150 ease-out outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/60 active:translate-y-px disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:size-4",
   {
     variants: {
       variant: {
