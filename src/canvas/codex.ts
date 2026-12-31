@@ -85,7 +85,7 @@ export const createCodexRunner = (requests: AgentRequests, store: { dir: string;
       const schema = join(dir, "answer.json");
       writeFileSync(schema, JSON.stringify(ANSWER_SCHEMA));
       const verbs = verbsFor(instruction);
-      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv({ ...(verbs ?? { says: BOARD_SAYS }), request: id }) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}), bare: closed(verbs) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin, codexArgs({ cwd: dir, schema, model: opts.model, env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, TRACT_TOOLS: "all", ...verbsEnv({ ...(verbs ?? { says: BOARD_SAYS }), request: id }) }, ...(verbs ? { tools: IDEAS_TOOLS } : {}), bare: closed(verbs) }), { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
       running.set(id, child);
       let buffer = "";
       let err = "";

@@ -20,12 +20,19 @@ import { CAPABILITY_ACTS } from "./capabilities.ts";
 import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
 import { itemOfRef } from "./flowstore.ts";
 import { FLOW_ACTS, putAwayAct } from "./flows.ts";
+import { bringBackOnlyStopped, FORK_ACTS, heldWhileAside } from "./forkacts.ts";
+import { PLAY_ACTS } from "./carry.ts";
 import { GROWTH_ACTS } from "./growth.ts";
 import { HANDOVER_ACTS } from "./handover.ts";
-import { IDEA_ACTS } from "./ideas.ts";
+import { AUTHORITY_ACTS, authorities, callOffUnder, markOf } from "./authority.ts";
+import { dayIsSpent, IDEA_ACTS } from "./ideas.ts";
 import { LIVE_ACTS } from "./live.ts";
+import { EACH_ACTS } from "./bulk.ts";
+import { OBJECTIVE_ACTS } from "./objectives.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
 import { RUN_ACTS } from "./runs.ts";
+import { SYSTEM_ACTS } from "./system.ts";
+import { INTENT_ACTS } from "./intent.ts";
 import { WAKE_ACTS } from "./wakes.ts";
 import { WORKSPACE_ACTS } from "./workspaces.ts";
 import { addressOf } from "../protocol/client.ts";
@@ -60,6 +67,9 @@ export interface Doing {
   key: string;
   person: boolean;
   people: boolean;
+  // Whether the person signed this very ask with their own key, and its number once it's kept.
+  signed: boolean;
+  seq: number | null;
   // The products they may read, and whose people they may see; null is all of them.
   reads: string[] | null;
   sees: string[] | null;
@@ -138,7 +148,9 @@ export const ResultIn = z.strictObject({
 });
 const outcomeOf = (r: z.infer<typeof ResultIn>, d: Pick<Doing, "space" | "by">) => ({ product: d.space, ref: r.ref, kind: r.kind, value: r.value, currency: r.currency ?? null, observedAt: r.on, source: r.source, sourceRef: r.source_ref ?? null, key: r.key ?? null, event: r.event ?? null, createdBy: d.by.name });
 const ActId = z.string().trim().min(1).max(160);
-export const AllowIn = z.strictObject({ act: ActId.describe("What may happen without asking"), times: z.number().int().min(1).max(1000), per: z.enum(["day", "week"]), until: Day.describe("The last day it holds"), only: z.record(z.string().max(60), z.string().max(300)).optional().describe("Only when these parts of the ask are exactly this. What's connected needs its capability and tool named: { capability, tool }") });
+// One line, and nothing that reorders it, so it can't pose as part of the plan a person reads.
+const OneLine = (max: number) => z.string().max(max).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]*$/u, "One line, please.");
+export const AllowIn = z.strictObject({ act: ActId.describe("What may happen without asking"), times: z.number().int().min(1).max(1000), per: z.enum(["day", "week"]), until: Day.describe("The last day it holds"), only: z.record(OneLine(60), OneLine(300)).optional().describe("Only when these parts of the ask are exactly this. What's connected needs its capability and tool named: { capability, tool }") });
 
 const onlyOn = (d: Doing, kind: string, what: string): string => {
   const p = partsOfAddress(d.on ?? "");
@@ -177,6 +189,9 @@ const words = (v: unknown): string => (typeof v === "string" ? v : "");
 export const ACTS: Record<string, Act> = {
   // ---- what it could do next (./ideas.ts)
   ...IDEA_ACTS,
+  // ---- objectives, and many at once (./objectives.ts, ./bulk.ts)
+  ...OBJECTIVE_ACTS,
+  ...EACH_ACTS,
   // ---- a goal agents work on by themselves, inside limits (./handover.ts)
   ...HANDOVER_ACTS,
   // ---- what should happen when something happens, and whose turn it is (./flows.ts, ./wakes.ts)
@@ -184,6 +199,15 @@ export const ACTS: Record<string, Act> = {
   // ---- loops that learn from each other (./growth.ts)
   ...GROWTH_ACTS,
   "put-away": putAwayAct(IDEA_ACTS["put-away"] as Act),
+  // ---- an approach's life, and plays (./forkacts.ts, ./carry.ts)
+  ...FORK_ACTS,
+  ...PLAY_ACTS,
+  ...heldWhileAside({ try: IDEA_ACTS.try as Act, challenge: IDEA_ACTS.challenge as Act, explore: IDEA_ACTS.explore as Act }),
+  "bring-back": bringBackOnlyStopped(IDEA_ACTS["bring-back"] as Act),
+  // ---- how the business makes money, and what would have to be true (./system.ts)
+  ...SYSTEM_ACTS,
+  // ---- an intent kept as its own workspace (./intent.ts)
+  ...INTENT_ACTS,
   ...WAKE_ACTS,
   // ---- what's on screen, and work handed to an agent from it (./workspaces.ts, ./runs.ts)
   ...WORKSPACE_ACTS,
@@ -208,6 +232,8 @@ export const ACTS: Record<string, Act> = {
       const told = [ask, ...(d.on && d.on !== d.space ? [`This is about ${d.on}: look there first.`] : []), "The tract tool `look` has what Tract knows."].join("\n\n");
       const r = await d.gtm.requests.file(d.space, [], told.slice(0, 2000), ask.slice(0, 300));
       if (!d.runner) return `Saved as ${addressOf(d.space, "work", String(r.id))}. No agent can start from here, so the next one that connects picks it up.`;
+      const spent = await dayIsSpent(d, addressOf(d.space, "work", String(r.id)));
+      if (spent) return spent;
       await d.runner.run(r, await d.gtm.truth.repoOf(d.space));
       return `${d.runner.name} started: ${addressOf(d.space, "work", String(r.id))}.`;
     },
@@ -561,7 +587,10 @@ export const ACTS: Record<string, Act> = {
     },
   },
 
-  // ---- a yes given ahead (docs/adr/0037)
+  // ---- standing authority, ending it, and who's left alone (./authority.ts)
+  ...AUTHORITY_ACTS,
+
+  // ---- a yes given ahead (docs/adr/0037): an authority over one act, so many times a day
 
   allow: {
     label: "Allow it ahead, within limits",
@@ -572,7 +601,7 @@ export const ACTS: Record<string, Act> = {
     undo: "Ask to stop allowing it. What was already done stays done.",
     shows(i, by, packs) {
       const a = AllowIn.parse(i);
-      return `${by.is === "agent" ? by.name : "Any agent"} may do this in this product without asking each time: ${ACTS[a.act]?.label ?? packActWords(packs, a.act)}.${a.only ? `\n\nOnly when ${Object.entries(a.only).map(([k, v]) => `${k} is ${v}`).join(" and ")}. Whatever else it sends with it isn't read first.` : ""}\n\nUp to ${a.times === 1 ? "once" : `${a.times} times`} in any ${a.per === "day" ? "24 hours" : "7 days"}, until ${fullDay(a.until)}. Agents on this computer are told apart by the name they give.`;
+      return `${by.is === "agent" ? by.name : "Any agent"} may do this in this product without asking each time: ${ACTS[a.act]?.label ?? packActWords(packs, a.act)}.${a.only ? `\n\nOnly when ${Object.entries(a.only).map(([k, v]) => `${JSON.stringify(k)} is ${JSON.stringify(v)}`).join(" and ")}. Whatever else it sends with it isn't read first.` : ""}\n\nUp to ${a.times === 1 ? "once" : `${a.times} times`} in any ${a.per === "day" ? "24 hours" : "7 days"}, until ${fullDay(a.until)}. Agents on this computer are told apart by the name they give.`;
     },
     async check(i, d) {
       const { act, until, only } = AllowIn.parse(i);
@@ -595,9 +624,14 @@ export const ACTS: Record<string, Act> = {
     then: "Every agent has to ask for it again.",
     undo: "Allow it again.",
     shows: (i) => `Every agent has to ask again before: ${ACTS[String(i.act)]?.label ?? String(i.act)}.`,
-    run: async () => "Everyone has to ask again.",
+    async run(i, d) {
+      for (const h of await authorities(d.gtm)) if (h.form === "allow" && h.space === d.space && h.acts.includes(String(i.act))) await callOffUnder(d, markOf(h));
+      return "Everyone has to ask again.";
+    },
   },
 };
+// Work asked for on a paused or stopped approach waits, like its own searches.
+Object.assign(ACTS, heldWhileAside({ work: ACTS.work as Act }));
 export const needsOf = (id: string, input: Record<string, unknown>): "nothing" | "yes" => ((n) => (typeof n === "function" ? n(input) : (n ?? "yes")))(actOf(id)?.needs);
 
 // By its own name only: "constructor" is on every object and does nothing here.

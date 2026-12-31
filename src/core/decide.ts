@@ -15,6 +15,7 @@
 import { betMissing, betWritten } from "./betsentence.ts";
 import type { Branch } from "./branches.ts";
 import { writtenOnly } from "./claimtext.ts";
+import { listedAt } from "./relationships.ts";
 import { agentWord } from "./text.ts";
 import type { BoardChange, Claim, GateItem, PageInfo } from "./types.ts";
 
@@ -282,18 +283,23 @@ export const findDecisions = (finds: OpenFind[], drafts: DraftedReply[], alone =
       const open = mine.find((d) => !d.approved) ?? mine[0];
       const state = !covered ? "" : covered === ids.length ? ": replies drafted" : `: ${covered} of ${ids.length} replies drafted`;
       const first = fs[0];
+      // A listing or a company's own site is about them: nobody there asked anything.
+      const listed = fs.filter((f) => listedAt(f.sourceName)).map((f) => f.id);
+      const asked = ids.length - listed.length;
+      const about = themeWords(said.get(theme) ?? theme);
+      const who = !listed.length ? `${ids.length} people asked about ${about}` : !asked ? `${ids.length} on file about ${about}` : `${asked} ${asked === 1 ? "person" : "people"} asked about ${about}, and ${listed.length} more ${listed.length === 1 ? "is" : "are"} on file`;
       return {
         id: `finds-${theme.replace(/[^a-z0-9]+/g, "-")}`,
         kind: "find" as const,
-        title: `${ids.length} people asked about ${themeWords(said.get(theme) ?? theme)}${state}`,
+        title: `${who}${state}`,
         sub: first ? `“${(first.evidence || first.title).slice(0, 140)}”${first.sourceName ? ` · ${first.sourceName}` : ""}` : "",
-        ref: { signals: ids, theme, ...(open ? { asset: open.asset } : {}), ...(covered && covered < ids.length ? { undrafted: ids.filter((id) => !mine.some((d) => d.replies.includes(id))) } : {}) },
+        ref: { signals: ids, ...(listed.length ? { listed } : {}), theme, ...(open ? { asset: open.asset } : {}), ...(covered && covered < ids.length ? { undrafted: ids.filter((id) => !mine.some((d) => d.replies.includes(id))) } : {}) },
       };
     });
   // A find with a theme can be built on its own too: its theme rides along.
   for (const f of single.slice(0, alone)) {
     const theme = f.themes.map((x) => x.trim()).find(Boolean);
-    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id, ...(theme ? { theme } : {}) } });
+    items.push({ id: `find-${f.id}`, kind: "find", title: f.kind === "product" ? f.title : `“${(f.evidence || f.title).slice(0, 160)}”`, sub: f.sourceName, ref: { signal: f.id, ...(listedAt(f.sourceName) ? { listed: [f.id] } : {}), ...(theme ? { theme } : {}) } });
   }
   return { items, inside };
 };

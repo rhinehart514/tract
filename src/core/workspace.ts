@@ -19,6 +19,7 @@ export const SHOWS = {
   proof: "What backs it, and what doesn't",
   loop: "What happens by itself",
   made: "Something an agent built for this",
+  system: "How a business works, step by step, or a few of its steps",
 } as const;
 export type Shows = keyof typeof SHOWS;
 
@@ -28,9 +29,13 @@ export interface Query {
   space?: string;
   kind: string;
   text?: string;
-  where?: { field: string; is?: string | number; over?: number; under?: number }[];
+  // `over` and `under` may be a day said as a word, like "@month" (./panes.ts).
+  where?: { field: string; is?: string | number; in?: (string | number)[]; not?: string | number; over?: number | string; under?: number | string }[];
   order?: { by: string; up?: boolean };
+  // Counted by this field, over all it finds.
+  group?: string;
   limit?: number;
+  count?: boolean;
 }
 export interface Note {
   id: string;
@@ -96,8 +101,20 @@ export interface Surface {
   // What a made surface may read, and what it keeps for itself.
   reads?: Query[];
   keeps?: Record<string, unknown>;
-  // ---- list
-  as?: "rows" | "cards" | "chart";
+  // ---- system: only these steps, by id. Left out, all of them.
+  steps?: string[];
+  // Why each thing shown is here, by its address.
+  why?: Record<string, string>;
+  // What's pointed at in it, by address: an act asked for here is about these.
+  selected?: string[];
+  // Another surface's id: what's picked there narrows this one (docs/adr/0055).
+  follows?: string;
+  // The months laid out as a pane over time, for something being planned: "@nextquarter".
+  span?: string;
+  // The form a set of things takes; the query, what's selected and why stay as they are when it changes.
+  // ---- list: a table of their numbers, steps by state, over time, or people with why they fit. ---- compare: bets, expected against came.
+  // Side by side, a document and something made are `shows`.
+  as?: "rows" | "cards" | "table" | "steps" | "chart" | "people" | "timeline" | "bets" | "side" | "document";
 }
 export interface Workspace {
   id: string;
@@ -293,7 +310,7 @@ export const newIdIn = (w: Workspace, name: string): string => {
 
 // ---- the room each gets, when nobody said
 
-const ROOM: Record<Shows, [w: number, h: number]> = { canvas: [8, 7], document: [5, 5], list: [4, 5], compare: [8, 5], model: [12, 6], preview: [6, 7], run: [4, 5], proof: [4, 5], loop: [8, 5], made: [6, 6] };
+const ROOM: Record<Shows, [w: number, h: number]> = { canvas: [8, 7], document: [5, 5], list: [4, 5], compare: [8, 5], model: [12, 6], preview: [6, 7], run: [4, 5], proof: [4, 5], loop: [8, 5], made: [6, 6], system: [12, 5] };
 export interface Placed {
   id: string;
   x: number;

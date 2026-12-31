@@ -104,3 +104,13 @@ Look for who already does it and what they charge, who tried it and stopped, peo
 
 ${HOW(space)}
 Your answer to the person, at the end: the strongest thing against it, or that you found nothing against it and where you looked, in two sentences.`;
+export const forkAsk = (space: string, on: string, name: string, says: string, ways: number, how: string): string =>
+  `${IDEAS_MARK}
+Find ${ways} different versions of this way of doing it, for "${space}": “${name}”. ${says}
+${how ? `The person says: ${how}\n` : ""}Each grows from it: ${on} is \`on\` for each idea.
+
+Different means a change that could win or lose: other people, another price, another promise, another way to reach them. Not the same idea reworded.
+For each bring at least two pieces of evidence from different sites, and go looking for one against it. Say each one as soon as it has its evidence, so the person sees them arrive.
+
+${HOW(space)}
+Your answer to the person, at the end: how many you brought, and which one you'd try first and why, in two sentences.`;

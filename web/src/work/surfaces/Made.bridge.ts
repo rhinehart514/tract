@@ -48,8 +48,8 @@ export const narrowed = (things: Thing[], a: Asked): Thing[] => {
       a.where.every((w) => {
         const v = field(t, w.field);
         if (w.is !== undefined && String(v) !== String(w.is)) return false;
-        if (w.over !== undefined && !(typeof v === "number" && v > w.over)) return false;
-        return w.under === undefined || (typeof v === "number" && v < w.under);
+        if (w.over !== undefined && !(typeof v === "number" && v > Number(w.over))) return false;
+        return w.under === undefined || (typeof v === "number" && v < Number(w.under));
       }),
     )
     .slice(0, a.limit ?? 200);

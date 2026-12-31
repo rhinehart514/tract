@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import type { Change } from "../core/record.ts";
 import { isShared, routesOf } from "../core/routes.ts";
-import { shippingHeadOf } from "../shared/gitref.ts";
+import { headOf, inGit, shippingHeadOf } from "../shared/gitref.ts";
 
 // Work nobody outside the repo can see.
 const UNSEEN = /^(tests?|docs?|chore|ci|build|style)(\(.*?\))?!?:/i;
@@ -24,10 +24,12 @@ const shippingRef = async (repo: string): Promise<string> => {
 };
 
 // The commit that's live, so an answer worked out for it can be said again.
-export const shippedAt = async (repo: string): Promise<string> => shippingHeadOf(repo) ?? (await git(repo, ["rev-parse", await shippingRef(repo)]))?.trim() ?? "";
+// Read from git's own files where they can be: a folder with no git in it never starts one.
+export const shippedAt = async (repo: string): Promise<string> => (inGit(repo) ? (shippingHeadOf(repo) ?? headOf(repo) ?? (await git(repo, ["rev-parse", await shippingRef(repo)]))?.trim() ?? "") : "");
 
 // Null when git can't be read here: that's different from nothing having changed.
 export const changesIn = async (repo: string, since: string): Promise<Change[] | null> => {
+  if (!inGit(repo)) return null;
   const ref = await shippingRef(repo);
   const out = await git(repo, ["log", ref, "--no-merges", `--since=${since}T00:00:00`, "--date=short-local", "--format=%x1e%h%x1f%cd%x1f%s", "--name-only"]);
   // A repo with no commits yet has no history to miss: that's nothing done, not unreadable.

@@ -4,8 +4,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createClient, newId, partsOfAddress, Refused, type Client } from "@protocol/client.ts";
-import { canonical, digestOf, makeKey } from "@protocol/sign.ts";
-import type { Address, Can, Group, Look, Plan, Receipt, Seen, Statement, Thing } from "@protocol/types.ts";
+import { canonical, digestOf, makeKey, signWant } from "@protocol/sign.ts";
+import type { Address, Can, Group, Look, Plan, Receipt, Seen, Statement, Thing, Want } from "@protocol/types.ts";
 
 export const DOOR = "/tract/v0";
 
@@ -130,7 +130,9 @@ const learn = (s: Seen) => {
 const put = (c: Cell, next: Partial<Looked>) => {
   c.at = { ...c.at, ...next };
   for (const f of c.subs) f();
+  for (const f of anyone) f();
 };
+const anyone = new Set<() => void>();
 // The server holds a watch 25 seconds: nothing heard for longer than this means nobody is listening.
 const QUIET = 35_000;
 // One dropped connection that's back at once isn't worth a word.
@@ -145,6 +147,11 @@ const good = (c: Cell, s: Seen | null) => {
   put(c, { ...(s?.thing ? { seen: s } : {}), error: null, old: null, tick: c.at.tick + 1 });
   if (c.subs.size) lateIn(c, QUIET);
 };
+// Resolves once what the screen opens on has been answered (early, below).
+let gate: Promise<void> = Promise.resolve();
+const HELD = 3;
+const AGAIN = 4000;
+let holding = 0;
 const follow = (q: Look, c: Cell) => {
   if (c.stop) return;
   const stop = new AbortController();
@@ -154,6 +161,8 @@ const follow = (q: Look, c: Cell) => {
   // Seen a while ago and not heard about since: said to be old unless an answer comes right away.
   if (c.at.seen) lateIn(c, Date.now() - c.right > QUIET ? GRACE : QUIET);
   const run = async () => {
+    await gate;
+    if (stop.signal.aborted) return;
     let failed = false;
     const see = (s: Seen) => good(c, s);
     const down = (e: Error | null) => {
@@ -168,13 +177,32 @@ const follow = (q: Look, c: Cell) => {
       if (!failed && c.at.seen) lateIn(c, GRACE);
       failed = true;
     };
-    // Enrolling can fail too, and is tried again the same way.
-    for (let slow = 500; !stop.signal.aborted; slow = Math.min(slow * 2, 15_000)) {
+    // Enrolling can fail too, and is tried again the same way. A browser gives one server six
+    // connections and a held look keeps one, so only a few are held: the rest look again shortly, and
+    // nothing that's asked for once ever waits behind them.
+    let version: string | undefined;
+    for (let slow = 500; !stop.signal.aborted; ) {
       try {
-        return await (await client()).watch(q, see, stop.signal, down);
+        const k = await client();
+        if (holding < HELD) {
+          holding++;
+          try {
+            return await k.watch(q, see, stop.signal, down);
+          } finally {
+            holding--;
+          }
+        }
+        const s = await k.look({ ...q, ...(version ? { unless: version } : {}) }, stop.signal);
+        down(null);
+        if (s.thing) see(s);
+        version = s.version;
+        slow = 500;
+        await new Promise((r) => setTimeout(r, AGAIN));
       } catch (e) {
+        if (stop.signal.aborted) return;
         down(e as Error);
         await new Promise((r) => setTimeout(r, slow));
+        slow = Math.min(slow * 2, 15_000);
       }
     }
   };
@@ -228,6 +256,16 @@ export const useLook = (q: Look | null): Looked & { retry: () => void } => {
   return useMemo(() => ({ ...at, retry }), [at, retry]);
 };
 
+// Whether anything on screen is old, whichever look it came from, and asking for all of it again.
+const watchAll = (f: () => void) => (anyone.add(f), () => void anyone.delete(f));
+const anyOld = () => [...following.keys()].some((c) => c.at.old !== null);
+const retryAll = () =>
+  following.forEach((q, c) => {
+    unfollow(c);
+    follow(q, c);
+  });
+export const useStale = () => ({ stale: useSyncExternalStore(watchAll, anyOld), retry: retryAll });
+
 // Looks once and keeps the answer; a fresh one isn't asked for twice.
 const FRESH = 8000;
 const once = (q: Look, anew = false): Promise<void> => {
@@ -235,7 +273,8 @@ const once = (q: Look, anew = false): Promise<void> => {
   if (!anew && c.at.seen && Date.now() - c.right < FRESH) return Promise.resolve();
   // One already on its way was asked before whatever just changed: its answer may not have it.
   if (anew && c.asked) return (c.next ??= c.asked.then(() => ((c.next = null), once(q, true))));
-  c.asked ??= client()
+  c.asked ??= gate
+    .then(client)
     .then((k) => k.look(q))
     .then(
       (s) => good(c, s),
@@ -456,3 +495,25 @@ export const askFor = async (a: Ask): Promise<Outcome> => {
 
 // Yes or no to what was on screen, and nothing else: the digest is the one that was read.
 export const answer = async (at: Address, digest: string, yes: boolean): Promise<Receipt> => (await client()).answer({ space: partsOfAddress(at).space, at, digest }, yes);
+
+// What a person just did shows at once: everything on screen is looked at again, not left to the next turn.
+export const seeAgain = () => following.forEach((q) => void once(q, true));
+
+// A person's own ask, signed by their key: it's their yes, so what they asked for starts at once
+// (src/protocol/sign.ts). Only for something they pressed or typed themselves.
+export const sayMine = async (w: Omit<Want, "signed" | "id" | "is">): Promise<Receipt> => {
+  const c = await client();
+  const want = { id: newId(), is: "want" as const, ...w };
+  const [r] = await c.say({ ...want, signed: await signWant((await whoami()).private, want) });
+  if (!r) throw new Refused("Tract gave no receipt.", 502);
+  seeAgain();
+  return r;
+};
+
+// What the screen is about to draw, asked for before anything else: the server answers in turn, so
+// asked late it waits behind everything around it.
+// Everything else holds until it's in, and never longer than a moment.
+export const early = (q: Look): void => {
+  const first = once(q).catch(() => undefined);
+  gate = Promise.race([first, new Promise<void>((r) => setTimeout(r, 600))]);
+};

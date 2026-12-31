@@ -7,17 +7,19 @@ import { addDays, shortDay } from "../core/dates.ts";
 import { agentWork } from "../core/decide.ts";
 import { askOn, changeWords, firstDays, plainChange, type Answer, type Happened, type OnDay, type ShiftSeen, type Told } from "../core/record.ts";
 import { money } from "../core/ideas.ts";
+import { readThinking } from "./ideas.ts";
 import { sortOf } from "../core/signals.ts";
-import type { GateItem } from "../core/types.ts";
+import type { Asset, GateItem } from "../core/types.ts";
 import { addressOf } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
 import { oneLine, plainText } from "../protocol/words.ts";
 import { webLink } from "../core/ref.ts";
 import type { Address, Can, Link, Look, Plan, Series, State, Thing, Tone, Value } from "../protocol/types.ts";
 import { actOf, canDo } from "./acts.ts";
-import { answersCopy, approvalsFor, finish, type Approval } from "./approvals.ts";
+import { answersCopy, approvalsFor, finish, whoFor, type Approval } from "./approvals.ts";
 import { prefill } from "./coveracts.ts";
 import { CAPABILITIES } from "./capabilities.ts";
+import { AUTHORITY, RECEIPT } from "./authority.ts";
 import { CARDS } from "./cards.ts";
 import { CHECKS, PEOPLE as PERSONS } from "./peoplekinds.ts";
 import { EVIDENCE, exploring, GOALS, IDEAS } from "./ideakinds.ts";
@@ -25,8 +27,15 @@ import { SIGNALS } from "./signals.ts";
 import { ITEMS, SOURCES } from "./brought.ts";
 import { LIVES } from "./live.ts";
 import { FLOWS, STEPS } from "./flows.ts";
-import { NEXT, WORKED } from "./growth.ts";
+import { WORKED } from "./growth.ts";
+import { FORKS } from "./forks.ts";
+import { PLAYS } from "./carry.ts";
+import { LINEUP, SYSTEM } from "./system.ts";
+import { AROUND, BET, HYPOTHESIS, QUESTION, SYSTEM_STEP } from "./intent.ts";
+import { nextKind } from "./next.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
+import { namedBranches } from "./named.ts";
+import { APPROACHES, MONEY, OFFERS } from "./panekinds.ts";
 import { ACCESS } from "./access.ts";
 import { standsKind } from "./stands.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
@@ -63,6 +72,8 @@ export interface Kind {
   light?: (d: Draft) => Draft;
   // Listed only when it's asked for by its kind, not beside everything else.
   asked?: true;
+  // Read across every business at once, when what it says can't be added up one business at a time.
+  across?(cs: Ctx[], q?: Pick<Look, "where">): Promise<Draft[]>;
   // Only when one can be read that isn't in the list.
   get?(c: Ctx, id: string): Promise<Draft | null>;
   // Kinds shown in one of these, when it's looked at on its own.
@@ -97,6 +108,17 @@ const breakId = (s: ShiftSeen) => `${s.day} ${s.source} ${s.metric}`;
 const breakTone = (s: Pick<ShiftSeen, "before" | "after">): Tone => (s.after < s.before ? "bad" : "good");
 export const breakName = (s: ShiftSeen): string => `${sourceWord(s.source)} ${s.metric} ${changeWords(s.before, s.after)} on ${shortDay(s.day)}`;
 export const breakSays = (s: ShiftSeen): string => `${breakName(s)}: about ${many(s.before)} a day before, about ${many(s.after)} in the first ${firstDays(s) === 1 ? "day" : `${firstDays(s)} days`}.`;
+// The numbers a break was seen in, a day at a time, with whose they are and how far they've been read, and
+// where each part that moved is on the web. Nothing here is a reason: it's what there is to look at.
+const rowsBehind = (h: Happened, s: ShiftSeen): string[] => {
+  const line = h.lines.find((l) => l.source === s.source && l.metric === s.metric);
+  const days = line?.days.filter((d) => d.day >= addDays(s.day, -7) && d.day <= addDays(s.day, 6)) ?? [];
+  const web = /^[^\s/]+\.[^\s/]+$/.test(s.site);
+  return [
+    ...(days.length ? [`Day by day, ${s.metric} from ${sourceWord(s.source)} for ${s.site}, the last day read ${shortDay((line?.days.at(-1) as { day: string }).day)}:\n${days.map((d) => `${shortDay(d.day)} · ${d.value === null ? "not read" : many(d.value)}${d.day === s.day ? "  (the day it changed)" : ""}`).join("\n")}`] : []),
+    ...(s.where.length ? [`By part of the site, a day before and after:\n${s.where.map((w) => `${web && w.about.startsWith("/") ? `https://${s.site}${w.about}` : partName(w.about)} · ${many(w.before)} to ${many(w.after)}`).join("\n")}`] : []),
+  ];
+};
 const breakThing = (c: Ctx, h: Happened, s: ShiftSeen): Draft => {
   const same = s.elsewhere.filter((e) => (s.after < s.before ? e.times <= 0.6 : e.times >= 1.6));
   const flat = s.elsewhere.filter((e) => e.times > 0.6 && e.times < 1.6);
@@ -113,6 +135,7 @@ const breakThing = (c: Ctx, h: Happened, s: ShiftSeen): Draft => {
       ...(c.from.reads !== null || !s.elsewhere.length ? [] : same.length ? [`${same.map((e) => e.site).join(" and ")} did the same, so it may not be about this product.`] : flat.length ? [`${flat.map((e) => e.site).join(" and ")} didn't, so it isn't something that hit everyone.`] : []),
       ...(s.near[0] ? [`Just before it: ${s.near.slice(0, 3).map((x) => `${clip(plainChange(x.says), 90)} (${shortDay(x.day)})`).join("; ")}. Being close in time doesn't make it the cause.`] : []),
       ...(repair ? [`Done about it: ${clip(plainChange(repair.says), 120)} (${shortDay(repair.day)}).${askOn(repair.day) > h.today ? ` Whether that helped can be told from ${shortDay(askOn(repair.day))}.` : ""}`] : []),
+      ...rowsBehind(h, s),
     ],
     values: [
       { id: "before", label: "Before", value: s.before, unit: `${s.metric} a day`, over: { from: addDays(s.day, -14), to: addDays(s.day, -1), how: "median" } },
@@ -308,12 +331,19 @@ const settleOf = async (c: Ctx, t: GateItem, run: RunPort): Promise<Settle | nul
     if (!a || a.items.length) return null;
     const words = a.suggested && !a.suggested.stale ? { ...(a.suggested.shown ?? a.suggested), took: true } : a.approved ? null : { ...a.shown, took: false };
     if (!words) return null;
+    // A yes that would be refused isn't offered: what's missing is said on the item instead.
+    if (!words.took && (await blockedOn(c, a.id)).length) return null;
+    const one = a.replies.length || a.to ? `This covers this one ${a.kind === "email" ? "email" : "reply"}, to ${await whoFor(c, a)}.` : "";
     return {
       act: words.took ? "use" : "approve",
       undo: "Change the words: that takes the yes back.",
-      shows: `${words.title}\n\n${words.body}${a.to ? `\n\nTo: ${a.to}` : ""}`,
+      shows: [one, words.title, words.body].filter((x) => x.trim()).join("\n\n"),
       yes: async () => {
-        if (words.took) return await gtm.assets.decide(product, a.id, true), "These are the words now. Sending them is still yours.";
+        if (words.took) {
+          await gtm.assets.decide(product, a.id, true);
+          const left = await blockedOn(c, a.id);
+          return left.length ? `These are the words now. Not approved yet: ${left.join("; ")}.` : "These are the words now. Approving them is the next yes; sending stays yours.";
+        }
         await gtm.assets.approve(product, a.id, a.hash, undefined, a.reads);
         return "Approved. Sending it is still yours.";
       },
@@ -322,6 +352,21 @@ const settleOf = async (c: Ctx, t: GateItem, run: RunPort): Promise<Settle | nul
   }
   return null;
 };
+// What holds a piece of copy back from being approved, in the check's own words.
+const blockedOn = async (c: Ctx, asset: string): Promise<string[]> => {
+  const a = (await c.gtm.assets.list(c.product)).find((x) => x.id === asset);
+  return a && !a.approved ? (await c.gtm.assets.verdict(c.product, a)).blocking.map((b) => b.value) : [];
+};
+
+// A draft is told apart by who it's to and how it starts, never by the id it's filed under.
+const draftName = async (c: Ctx, a: Asset): Promise<string> => {
+  if (a.shown.title.trim()) return a.shown.title.trim();
+  const first = clip(a.shown.body.trim().split("\n")[0] ?? "", 80);
+  if (!a.to && !a.replies.length) return first || "Nothing written yet";
+  const who = await whoFor(c, a);
+  return clip(`To ${who.split(/ (?:at|on) /)[0] ?? who}${first ? `: ${first}` : ""}`, 110);
+};
+
 export interface RunPort {
   runner(): Parameters<Gtm["changes"]["start"]>[1];
 }
@@ -329,12 +374,23 @@ export interface RunPort {
 // Items that name a person or quote one, and copy, which says who it goes to, stay with their own business (src/mcp/scope.ts).
 const PEOPLE = new Set<GateItem["kind"]>(["find", "asked", "person", "copy"]);
 const TONES: Partial<Record<GateItem["kind"], Tone>> = { alert: "bad" };
+const tiesOf = (c: Ctx, t: GateItem): string[] => {
+  const at = (kind: string, id: string | number) => addressOf(c.product, kind, String(id));
+  const r = t.ref;
+  return [
+    ...(r?.asset ? [at("copy", r.asset)] : []),
+    ...(r?.entity !== undefined ? [at("person", r.entity)] : []),
+    ...[...(r?.signal !== undefined ? [r.signal] : []), ...(r?.signals ?? [])].map((n) => at("signal", `find-${n}`)),
+  ];
+};
 const waitingThing = async (c: Ctx, t: GateItem, run: RunPort, approvals: Approval[]): Promise<{ thing: Draft; settle: Settle | null }> => {
   // Whatever had no yes or no of its own gets one, or what finishes it (./approvals.ts).
   const own = approvals.find((a) => a.item === t);
   const { settle, can } = own ? { settle: own.settle, can: [] } : await finish(c, t, run, await settleOf(c, t, run), approvals, (x) => settleOf(c, x, run));
   const at = addressOf(c.product, "waiting", t.id);
-  const lines = [...(t.diff ?? []).map((d) => `${d.label}: ${d.was ? `“${d.was}” becomes ` : ""}“${d.now}”`), ...(t.code ?? []).map((x) => `${x.path}, line ${x.from}:\n${x.lines.join("\n")}`)];
+  const held = t.ref?.asset && !settle ? await blockedOn(c, t.ref.asset) : [];
+  if (held.some((h) => h.includes("write the prediction first"))) can.push(canDo("predict"));
+  const lines = [...held.map((h) => `Not ready to approve: ${h}.`), ...(t.diff ?? []).map((d) => `${d.label}: ${d.was ? `“${d.was}” becomes ` : ""}“${d.now}”`), ...(t.code ?? []).map((x) => `${x.path}, line ${x.from}:\n${x.lines.join("\n")}`)];
   const shows = plainText([t.title, t.sub, ...lines, settle?.shows].filter(Boolean).join("\n\n"));
   const plan: Plan | null = settle ? { want: at, by: { name: "Tract", is: "source" }, act: settle.act, on: at, input: {}, shows, undo: settle.undo } : null;
   return {
@@ -348,6 +404,8 @@ const waitingThing = async (c: Ctx, t: GateItem, run: RunPort, approvals: Approv
       ...(lines.length || settle?.shows ? { more: [...lines, ...(settle?.shows ? [settle.shows] : [])] } : {}),
       ...(plan ? { waits: { plan, digest: await digestOf(plan) } } : {}),
       ...(can.length ? { can } : {}),
+      // What it's about, so picking one narrows the other panes to it and not to nothing (./ties.ts).
+      data: { ties: tiesOf(c, t) },
       ...(t.id === TO_ANSWER ? { links: (await waitingHere(c)).items.filter((x) => unanswered(x).length).map((x) => ({ as: "one of these", to: addressOf(c.product, "waiting", x.id), name: x.title })) } : {}),
       ...(t.ref?.url ? { open: { label: "Open the pull request", url: t.ref.url } } : {}),
     },
@@ -383,7 +441,12 @@ export const oneYes = (items: GateItem[]): GateItem[] => {
   const now = ids.slice(0, MOST_REPLIES);
   const about = open.flatMap((t) => (t.ref?.signals && t.ref.theme ? [`${t.ref.theme.replace(/[-_]+/g, " ").trim()} (${unanswered(t).length})`] : []));
   const sub = [about.length ? `About ${about.slice(0, 4).join(", ")}${about.length > 4 ? ` and ${about.length - 4} more` : ""}.` : "", ids.length > now.length ? `This does the first ${now.length}.` : ""].filter(Boolean).join(" ");
-  const one: GateItem = { id: TO_ANSWER, kind: "find", title: ids.length === 1 ? "1 more person said something you could answer" : `${ids.length} people said something you could answer`, sub, ref: { signals: now } };
+  const onFile = new Set(open.flatMap((t) => t.ref?.listed ?? []));
+  const listed = ids.filter((id) => onFile.has(id));
+  const asked = ids.length - listed.length;
+  const spoke = asked === 1 ? "1 more person said something you could answer" : `${asked} people said something you could answer`;
+  const title = !listed.length ? spoke : !asked ? `${listed.length} on file you could write to` : `${spoke}, and ${listed.length} more ${listed.length === 1 ? "is" : "are"} on file`;
+  const one: GateItem = { id: TO_ANSWER, kind: "find", title, sub, ref: { signals: now, ...(listed.length ? { listed: now.filter((id) => onFile.has(id)) } : {}) } };
   // A group with some replies drafted stays too: those wait for their own yes.
   return items.flatMap((t) => [...(t === open[0] ? [one] : []), ...(unanswered(t).length && !t.ref?.asset ? [] : [t])]);
 };
@@ -416,6 +479,7 @@ const WANT: Record<Settled["state"] | "waiting", State> = {
 const GONE: State = { id: "gone", label: "Yes, but what does it is gone", tone: "quiet" };
 // Where a yes given ahead is read is where it's ended, with nothing to type.
 const stopping = (k: Kept, became: Settled | undefined): Can[] => {
+  if (k.s.is === "want" && k.s.act === "authorize" && became?.state === "done") return [{ ...canDo("revoke"), input: { type: "object", properties: { authority: { type: "integer", enum: [k.seq], default: k.seq } }, required: ["authority"], additionalProperties: false } }];
   if (k.s.is !== "want" || k.s.act !== "allow" || became?.state !== "done") return [];
   const act = k.s.input?.act;
   if (typeof act !== "string") return [];
@@ -480,9 +544,39 @@ const said = async (c: Ctx, is?: Kept["s"]["is"][], open = false): Promise<Draft
   return Promise.all(ks.map((k) => saidThing(c, k, granted, settled)));
 };
 
+// What waits, each with the item it came from, for whoever shapes moves out of it (./next.ts).
+export const waitingFacts = async (c: Ctx, run: RunPort): Promise<{ t: GateItem; thing: Draft }[]> => {
+  const { items, approvals } = await waitingHere(c);
+  return Promise.all(oneYes(items).map(async (t) => ({ t, thing: (await waitingThing(c, t, run, approvals)).thing })));
+};
+export const asksWaiting = async (c: Ctx): Promise<Draft[]> => (await said(c, ["want"], true)).filter((w) => w.state?.id === "waiting");
+// An ask is told in a list by its first line, which names addresses, or names nothing: say what it's on.
+const HAS_NAME = /\b([a-z0-9-]+)\/(goal|idea|version)\/[\w-]+(?<![-_])/g;
+const byName = async (c: Ctx, wants: Draft[]): Promise<Draft[]> => {
+  const reads = new Map<string, ReturnType<typeof readThinking>>();
+  const of = async (at: string): Promise<string> => {
+    const space = at.split("/")[0] ?? "";
+    if (!allows(c.from.reads, space)) return "";
+    if (!reads.has(space)) reads.set(space, readThinking(c.gtm, space));
+    const t = await reads.get(space);
+    return t?.goals.find((g) => g.at === at)?.says ?? t?.ideas.find((i) => i.at === at || i.tried === at)?.name ?? "";
+  };
+  return Promise.all(wants.map(async (w) => {
+    let name = w.name;
+    for (const [at] of name.matchAll(HAS_NAME)) {
+      const said = await of(at);
+      if (said) name = name.replace(at, `“${said}”`);
+    }
+    const on = w.asks?.on;
+    const target = on && !w.name.includes(on) ? await of(on) : "";
+    if (target && !name.includes(target)) name = `${target}: ${name}`;
+    const ties = on ? { data: { ...w.data, ties: [on] } } : {};
+    return name === w.name ? { ...w, ...ties } : { ...w, ...ties, name: clip(name, 140) };
+  }));
+};
 const waitingAll = async (c: Ctx, run: RunPort): Promise<Draft[]> => {
   const [{ items, approvals }, wants] = await Promise.all([waitingHere(c), said(c, ["want"], true)]);
-  return [...(await toPost(c)), ...wants.filter((w) => w.state?.id === "waiting"), ...(await Promise.all(oneYes(items).map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
+  return [...(await toPost(c)), ...(await byName(c, wants.filter((w) => w.state?.id === "waiting"))), ...(await Promise.all(oneYes(items).map(async (t) => (await waitingThing(c, t, run, approvals)).thing)))];
 };
 export const createKinds = (run: RunPort): Kind[] => [
   { id: "waiting", one: "Waiting on you", many: "Waiting on you", says: "What only a person can say yes or no to.", list: (c) => waitingAll(c, run), get: async (c, id) => (await waitingItem(c, id, run))?.thing ?? null },
@@ -494,7 +588,16 @@ export const createKinds = (run: RunPort): Kind[] => [
   WAKES,
   STEPS,
   WORKED,
-  NEXT,
+  nextKind(run),
+  FORKS, PLAYS,
+  APPROACHES, MONEY, OFFERS,
+  SYSTEM,
+  LINEUP,
+  SYSTEM_STEP,
+  QUESTION,
+  HYPOTHESIS,
+  BET,
+  AROUND,
   { id: "break", one: "Break", many: "Where it broke", says: "A day a number left what it had been doing, and stayed there.", list: async (c) => { const h = await c.happened(); return h.shifts.map((s) => breakThing(c, h, s)); } },
   {
     id: "change", one: "Change", many: "What was done", says: "Something done to the product, and what came of it. The answer is worked out from the numbers each time; nobody can write one.",
@@ -509,13 +612,13 @@ export const createKinds = (run: RunPort): Kind[] => [
   WORK_KIND,
   {
     id: "version", one: "Version", many: "Versions being tried", says: "Main, and each bet on a different buyer, promise, price or product.",
-    list: async (c) => (await c.gtm.branches(c.product)).map((b): Draft => ({
+    list: async (c) => (await namedBranches(c.gtm, c.product)).map((b): Draft => ({
       at: addressOf(c.product, "version", b.id), kind: "version", name: b.name, says: b.verdict.says || "No prediction yet.",
       state: { id: b.status, label: b.main ? "Main" : b.verdict.tone === "ahead" ? "Ahead" : b.verdict.tone === "behind" ? "Behind" : "Being tried", tone: b.verdict.tone === "ahead" ? "good" : b.verdict.tone === "behind" ? "bad" : "quiet" },
       ...(b.prediction ? { more: [`Predicts: ${b.prediction.says}. Passes at ${b.prediction.pass || "a number nobody has set"}${b.prediction.by ? ` by ${shortDay(b.prediction.by)}` : ""}.`] } : {}),
       values: [{ id: "people", label: "People on it", value: b.people }, { id: "count", label: "Counted so far", value: b.n }],
       ...(b.since ? { day: b.since } : {}),
-      can: [canDo("work"), canDo("predict"), canDo("draft"), canDo("rename"), ...(b.prediction ? [canDo("count"), canDo("call")] : []), ...(b.mergeable ? [prefill("merge", { name: b.name })] : []), ...(b.main ? [] : [canDo("drop-version")])],
+      can: [canDo("work"), canDo("predict"), canDo("draft"), canDo("rename"), ...(b.prediction ? [canDo("count"), canDo("call")] : []), ...(b.main || b.merged ? [] : [canDo("take-in")]), ...(b.main ? [] : [canDo("drop-version")])],
     })),
   },
   {
@@ -524,7 +627,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   },
   {
     id: "copy", one: "Piece of copy", many: "Words that go out", says: "Copy that speaks for the product. Tract never sends it.",
-    list: async (c) => allows(c.from.people, c.product) ? (await c.gtm.assets.list(c.product)).map((a): Draft => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: a.shown.title || a.id, says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), prefill("draft", { id: a.id, kind: a.kind }, { title: a.shown.title, body: a.body }), ...(a.approved ? [canDo("publish")] : []), ...(a.items.some((i) => i.state === "approved") ? [prefill("mark-sent", {}, {}, { item: a.items.filter((i) => i.state === "approved").map((i) => i.key) })] : []), canDo("rule"), canDo("drop-copy")] })) : [],
+    list: async (c) => allows(c.from.people, c.product) ? Promise.all((await c.gtm.assets.list(c.product)).map(async (a): Promise<Draft> => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: await draftName(c, a), says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), prefill("draft", { id: a.id, kind: a.kind }, { title: a.shown.title, body: a.body }), ...(a.approved ? [canDo("publish")] : []), ...(a.items.some((i) => i.state === "approved") ? [prefill("mark-sent", {}, {}, { item: a.items.filter((i) => i.state === "approved").map((i) => i.key) })] : []), canDo("rule"), canDo("drop-copy")] }))) : [],
   },
   {
     id: "lesson", one: "Lesson", many: "Learned elsewhere", says: "What was concluded about the other products here, the ones closest to this one first. A view, never a fact, and it may not hold here.",
@@ -539,6 +642,8 @@ export const createKinds = (run: RunPort): Kind[] => [
   SOURCES,
   ITEMS,
   CAPABILITIES,
+  AUTHORITY,
+  RECEIPT,
   ACCESS,
   { id: "said", one: "Statement", many: "What was said", says: "Everything anyone said through the protocol, newest first, as they said it.", list: (c) => said(c) },
   standsKind({ waiting: (c) => waitingAll(c, run), said: (c) => said(c) }),

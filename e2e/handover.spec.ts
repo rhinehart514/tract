@@ -51,7 +51,7 @@ test("a person hands a goal over with its limits, and says yes to them in words"
   await expect(page.getByText("run an ad (Ads, which spends money)")).toBeVisible();
   await page.screenshot({ path: "test-results/handover-after.png", fullPage: true });
   await yes.click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Handed over");
+  await expect(page.getByRole("main").getByText("Handed over").first()).toBeVisible();
 });
 
 test("inside the limits nothing waits, past them it does, and the page keeps count", async ({ page }) => {
@@ -69,8 +69,10 @@ test("inside the limits nothing waits, past them it does, and the page keeps cou
 
 test("it's taken back, and at once agents have to ask again", async ({ page }) => {
   await open(page);
+  await expect(page.getByRole("main").getByText("Handed over").first()).toBeVisible();
   await page.getByRole("button", { name: "Take it back" }).click();
   await page.getByRole("form", { name: "Take it back" }).getByRole("button", { name: "Take it back" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Handed over");
+  await expect(page.getByRole("form", { name: "Take it back" })).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("Handed over")).toHaveCount(0);
   expect((await ad(1))?.was).toBe("waiting");
 });

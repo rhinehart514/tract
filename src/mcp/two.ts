@@ -22,7 +22,7 @@ import { peopleGroups, peopleScope } from "./scope.ts";
 const HOW = `Tract holds what a product is, what was done to it, and what came of it. Two tools.
 
 To pick up where things were, look at your product with kind "stands": what's sold, what waits, the rules, money, people, and what was lately said and done, all in full in one answer. Open single things only for what it leaves out.
-look reads a place. Leave \`at\` out for everything, "acme" for a product, or any address in square brackets from an earlier answer. \`kind\` lists all of one kind (waiting, signal, flow, wake, break, change, page, work, version, fact, copy, said); text, where and order narrow it. Look before you start, and before repeating something: it says whether past work did anything. Those answers are worked out from the numbers, and nobody can write one.
+look reads a place. Leave \`at\` out for everything, "acme" for a product, or any address in square brackets from an earlier answer. \`kind\` lists all of one kind (waiting, signal, flow, wake, break, change, page, work, version, fact, copy, said); text, where and order narrow it. Look before you start, and before repeating something: it says whether past work did anything. Those answers are worked out from the numbers, and nobody can write one. \`kind\` "next" is what is worth doing now; \`at\` "acme/intent/<what someone is after>" is what Tract would put together for it.
 
 say adds statements, each with an id you make up (the same id again is never kept twice). Leave \`space\` out for your own product:
 - did: something finished that git doesn't show (a post, a price), with the day and the pages it was about.
@@ -30,6 +30,9 @@ say adds statements, each with an id you make up (the same id again is never kep
 - think: your view about one address, or about the product when you leave \`about\` out. Shown as yours, never as fact.
 - want: an act from \`can\` in a look, with its input (look at ~ with kind "act" for every one). Most wait for the person's yes; tell them where. Only a person can answer. If you keep asking for the same thing, ask once for \`allow\` with a limit. Working on a goal the person handed over, put its address in \`for\`: inside its limits nothing waits.
 - unsay: take back one of your own.
+Objectives are kind "goal": each has a measure, day, money, who's on it and what it waits for. Make one with want \`set-goal\`; take the next free one with \`pick-up\` on the product, so no two agents do the same; \`hand-off\` with a note when you stop. Many at once is want \`each\` in one call, and look takes \`group\` or \`count\` instead of reading them all.
+Approaches are ways of doing something that run beside others: kind "idea", and kind "forks" for how far each got. Start one with want \`idea\` on the business, a goal or another approach, then \`pause-fork\`, \`resume-fork\`, \`keep-running\`, \`stop-fork\`, \`take-in\` (all or chosen parts), \`combine\`, or \`reuse\` to bring one from another business. Not every task needs one.
+Outside actions run through connected tools (kind "capability", want \`do-with\`). Asking for each one is slow: want \`authorize\` once, with the tools, limits and last day, and after the person's yes what fits runs by itself. Kind "authority" says what's left, "receipt" what was done. If someone asks not to be contacted, want \`leave-alone\` at once.
 What happens by itself: a signal is something that happened (file one with saw and \`event\`), a flow says what should follow it, and a wake is a turn in one waiting for an agent. Look at kind "wake", want \`take\` on one, do it, then \`hand-back\`.
 To set one up, want \`draw\` a flow as Mermaid text (~/act/draw teaches the boxes); only the person turns it on.
 Work a person asked for that nobody has started is yours to take too: look at kind "work", want \`take-work\` on one, report with \`step\` as you go, and \`hand-in\`.
@@ -41,8 +44,17 @@ const receiptWords = (r: Receipt): string => {
       return `Kept [${r.at}]${r.says ? ` ${r.says}` : ""}`;
     case "had":
       return `Already here [${r.at}]`;
-    case "done":
-      return `${r.says} [${r.at}]`;
+    case "done": {
+      // Many at once: what was done is counted in `says`, so only what didn't go through is told row by row.
+      // The same reason is told once, with how many it's for and the first few of them.
+      const short = new Map<string, string[]>();
+      for (const x of r.rows ?? [])
+        if (x.was === "refused" || x.was === "waiting") {
+          const why = `${x.was === "refused" ? "Refused" : "Waits for their yes"}: ${x.says ?? ""}`;
+          short.set(why, [...(short.get(why) ?? []), x.on ?? x.at ?? ""]);
+        }
+      return [`${r.says} [${r.at}]`, ...[...short].slice(0, 12).map(([why, on]) => `  ${why} (${on.length}: ${on.filter(Boolean).slice(0, 3).join(", ")}${on.length > 3 ? ", ..." : ""})`)].join("\n");
+    }
     case "waiting":
       return `Waiting for the person's yes [${r.at}]${r.says ? ` (${r.says})` : ""}: ${r.plan.shows}`;
     case "stale":
@@ -133,7 +145,9 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
       const seen = await env.look(q, await from());
       // It may have waited a while for this.
       await reached?.still();
-      return answer(tell(seen, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
+      // An intent's words say all of it: its data is for whoever draws it, and would double what's read here.
+      const said = seen.thing?.kind === "intent" || seen.thing?.kind === "possible" ? { ...seen, thing: Object.fromEntries(Object.entries(seen.thing).filter(([k]) => k !== "data")) as typeof seen.thing } : seen;
+      return answer(tell(said, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
     } catch (e) {
       return answer((e as Error).message, true);
     }

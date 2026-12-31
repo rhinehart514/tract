@@ -1,4 +1,4 @@
-// The person's moves that only the old board had: merging a version, standing behind a fact or taking
+// The person's moves that only the old board had: standing behind a fact or taking
 // it out, resuming a community, a rule about words, calling and counting a version's bet, building what
 // people asked for, and marking one of a batch as sent. Each waits for a signed yes, every time.
 
@@ -35,6 +35,9 @@ export const pageOn = async (d: Doing): Promise<string> => {
   if (p.kind === "version" && p.id) return p.id;
   const t = await waitingOn(d);
   if (t && (t.kind === "bet" || t.kind === "call" || t.kind === "count")) return branchOf(t) ?? (await d.gtm.truth.pages(d.space)).page;
+  // Drafts held for want of a prediction: the version they belong to.
+  const held = t?.ref?.asset ? (await d.gtm.assets.list(d.space)).find((a) => a.id === t.ref?.asset)?.gtm : null;
+  if (held) return held;
   throw new GtmError("Say which version, in `on`.", 400, "invalid");
 };
 
@@ -80,7 +83,6 @@ const RULE_WORDS = (kind: string, value: string): string => {
 };
 
 const Says = z.strictObject({ says: z.string().min(1).max(2000).describe("The fact's words, as they stand") });
-const MergeIn = z.strictObject({ name: z.string().min(1).max(80).describe("The version's name, as it stands"), why: z.string().trim().max(300).default("") });
 const RuleIn = z.strictObject({ kind: z.enum(RULE_KINDS), value: z.string().trim().min(1).max(300).describe("The words. For a swap: old -> new"), scope: z.string().regex(/^(global|channel:[a-z0-9-]+|audience:[a-z0-9-]+)$/).default("global") });
 const CallIn = z.strictObject({ stage: z.enum(["scaling", "holding", "killed"]).describe("scaling: keep and grow it. holding: keep it. killed: stop."), why: z.string().trim().min(1).max(300) });
 const CountIn = z.strictObject({ n: z.number().int().min(0).max(1_000_000).describe("How many so far"), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay, "not a real day") });
@@ -93,30 +95,7 @@ const paused = async (d: Doing, community: unknown) => {
   if (!p) throw new GtmError(`${String(community)} isn't paused.`, 404, "not_paused");
   return p;
 };
-const mergeable = async (i: Record<string, unknown>, d: Doing) => {
-  const b = await versionNamed(d, await pageOn(d));
-  if (b.name !== i.name) throw new GtmError(`That version is called “${b.name}”.`, 409, "changed");
-  if (!b.mergeable) throw new GtmError(b.main ? "Main can't be merged into itself." : b.merged ? `“${b.name}” is already merged.` : `Nobody has paid on “${b.name}” yet. A version merges on a payment.`, 422, "not_mergeable");
-  return b;
-};
-
 export const COVER_ACTS: Record<string, Act> = {
-  merge: {
-    label: "Merge it into main",
-    covers: ["post branches/:page/merge"],
-    input: MergeIn,
-    where: "a version",
-    ahead: false,
-    then: "Its promise, price, offer line and first group of buyers become the product's.",
-    undo: "The product file's git history has it as it was.",
-    shows: (i) => ((m) => `Merge “${m.name}” into main: its promise, price, offer line and first group of buyers become the product's.${m.why ? `\n\nWhy: ${m.why}` : ""}`)(MergeIn.parse(i)),
-    check: async (i, d) => { await mergeable(i, d); },
-    async run(i, d) {
-      const b = await mergeable(i, d);
-      await d.gtm.mergeBranch(d.space, b.id, MergeIn.parse(i).why);
-      return `“${b.name}” is part of main now.`;
-    },
-  },
   "confirm-fact": {
     label: "Say it's true",
     covers: ["post claims/:claim/confirm"],

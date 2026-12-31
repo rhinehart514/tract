@@ -1,0 +1,20 @@
+/* The laboratory's few drawing rules. Measured is solid ink, a guess is hatched, what isn't known is an
+   open dashed outline, and what an aim would take is the one accent colour. Colours come from styles.css. */
+.lab-measured { background: var(--foreground); }
+.lab-guess { background: repeating-linear-gradient(-45deg, color-mix(in oklch, var(--foreground) 55%, transparent) 0 1.5px, transparent 1.5px 5px); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--foreground) 45%, transparent); }
+.lab-unknown { border: 1px dashed var(--frame-line); background: transparent; }
+.lab-need { border: 1.5px dashed var(--selection); background: color-mix(in oklch, var(--selection) 6%, transparent); }
+
+.lab-zoom-in { animation: lab-zoom-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.lab-zoom-out { animation: lab-zoom-out 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.lab-rise { animation: lab-rise 180ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.lab-touched { animation: lab-touched 1.6s ease-in-out 3; }
+.lab-live { animation: lab-live 1.8s ease-in-out infinite; }
+@keyframes lab-zoom-in { from { opacity: 0; transform: scale(0.975); } }
+@keyframes lab-zoom-out { from { opacity: 0; transform: scale(1.025); } }
+@keyframes lab-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes lab-touched { 50% { box-shadow: 0 0 0 3px color-mix(in oklch, var(--claude) 55%, transparent); } }
+@keyframes lab-live { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .lab-zoom-in, .lab-zoom-out, .lab-rise, .lab-touched, .lab-live { animation: none; }
+}

@@ -41,10 +41,11 @@ test("an agent proposes what the product becomes, and only the person's yes puts
   expect(session()).not.toContain(BECOMES);
 
   await page.goto("/#/waiting");
-  const row = page.getByRole("region", { name: /^Waiting on you/ }).getByRole("listitem").filter({ hasText: "what your product is becoming" });
-  await row.getByRole("button", { name: /^Answer/ }).click();
+  const activity = page.getByRole("dialog", { name: "Activity" });
+  const row = activity.getByRole("listitem").filter({ hasText: "what your product is becoming" }).last();
+  await row.getByRole("button", { expanded: false }).click();
   await expect(row.getByText(BECOMES).first()).toBeVisible();
-  await row.getByRole("button", { name: "Yes" }).click();
+  await row.getByRole("button", { name: "Yes", exact: true }).click();
 
   await expect.poll(() => readFileSync(FILE, "utf8").includes(BECOMES), { timeout: 10_000 }).toBe(true);
   expect(session()).toContain(BECOMES);

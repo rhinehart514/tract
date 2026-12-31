@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tract: It arranges itself around the job</title>
+<meta name="claude:search" content="A working Tract prototype where the screen composes itself from live parts around the job at hand, and shows where everything will move before it moves. A person's own hand and words always win over the arrangement, across four or forty made-up businesses, on desktop and phone.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#111214;--mute:#5b6069;--faint:#71767e;--line:#e3e5e9;--canvas:#eceef1;--surf:#f6f7f9;--muted:#f0f1f4;--sel:#3d7bf7;--up:#1f7a4d;--down:#c23b32;--guess:#a66a0a;--claude:#b4532f;--codex:#4b55b8;--card:0 0 0 1px rgba(17,18,20,.055),0 1px 2px rgba(17,18,20,.05),0 8px 24px -12px rgba(17,18,20,.12)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--canvas);color:var(--ink);font:14px/1.45 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+#frame{display:flex;height:100%;height:100dvh;overflow:clip}
+#app{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;overflow:clip}
+/* top */
+header{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px}
+.brand{font-weight:600;letter-spacing:-.02em;font-size:15px;padding:6px 4px}
+#trail{display:flex;gap:2px;align-items:center;min-width:0;overflow:hidden}
+#trail button{padding:5px 10px;border-radius:99px;color:var(--mute);white-space:nowrap}
+#trail button:hover{background:#fff}
+#trail button[aria-current]{background:#fff;color:var(--ink);box-shadow:var(--card)}
+#trail i{color:var(--faint);font-style:normal;font-size:12px}
+.grow{flex:1}
+.pill{padding:6px 12px;border-radius:99px;background:#fff;box-shadow:var(--card);white-space:nowrap;display:inline-flex;gap:8px;align-items:center}
+.pill:disabled{display:none}
+.pill[aria-pressed=true]{background:var(--ink);color:#fff}
+.note{font-size:12px;color:var(--faint);white-space:nowrap}
+#offer button{background:var(--ink);color:#fff}
+/* stage */
+#stage{flex:1;position:relative;margin:0 16px;min-height:0}
+#world{position:absolute;inset:0}
+.part{position:absolute;left:0;top:0;background:#fff;border-radius:18px;box-shadow:var(--card);display:flex;flex-direction:column;overflow:hidden;container-type:inline-size;transition:transform .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),height .55s cubic-bezier(.2,.8,.2,1),opacity .3s}
+.part.drag{transition:none;z-index:40;box-shadow:0 24px 60px -12px rgba(17,18,20,.3),0 0 0 2px var(--sel)}
+.part.gone{opacity:0;pointer-events:none}
+.part.target{box-shadow:0 0 0 2px var(--sel)}
+.part.agentheld{box-shadow:0 0 0 2px var(--claude)}
+.ph{display:flex;align-items:center;gap:8px;padding:12px 12px 4px 18px;flex:none;cursor:grab;user-select:none;touch-action:none}
+.ph h2{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph .sub{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ph .dot{width:6px;height:6px;border-radius:99px;background:var(--sel);flex:none}
+.more{width:28px;height:24px;border-radius:8px;color:var(--faint);flex:none;line-height:1}
+.more:hover{background:var(--muted);color:var(--ink)}
+.pb{flex:1;min-height:0;overflow:auto;padding:8px 18px 18px;scrollbar-width:thin}
+.why{margin:0 12px 2px;padding:3px 10px;border-radius:8px;background:#eaf1ff;color:#1d4fb8;font-size:12.5px;flex:none}
+.part:has(.why) .aline{padding:0}.part:has(.why) .pb{padding-top:4px;padding-bottom:10px}
+.tight .btn{padding:3px 10px;min-height:26px;font-size:13px}.tight .row{margin-top:6px!important;gap:6px}
+.rz{position:absolute;right:2px;bottom:2px;width:18px;height:18px;cursor:nwse-resize;touch-action:none;opacity:0}
+.rz:after{content:"";position:absolute;right:5px;bottom:5px;width:7px;height:7px;border-right:2px solid var(--faint);border-bottom:2px solid var(--faint);border-radius:0 0 4px 0}
+.part:hover .rz{opacity:1}
+/* ghosts: where things will go */
+#stage.peek .part{opacity:.55}
+#ghosts .cap{position:absolute;left:50%;top:-6px;transform:translate(-50%,-100%);background:var(--sel);color:#fff;border-radius:99px;padding:4px 14px;font-weight:500;white-space:nowrap}
+#ghosts{position:absolute;inset:0;pointer-events:none;z-index:50;overflow:visible}
+#ghosts .g{position:absolute;border:1.5px dashed var(--sel);border-radius:18px;background:rgba(61,123,247,.05);animation:fade .2s}
+#ghosts .g span{position:absolute;left:12px;top:10px;background:var(--sel);color:#fff;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:500;white-space:nowrap}
+#ghosts svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#ghosts path{stroke:var(--sel);stroke-width:1.5;fill:none}
+@keyframes fade{from{opacity:0}}
+/* shelf */
+footer{height:60px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px}
+#shelf{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;padding:6px 2px;scrollbar-width:none}
+.chip[hidden]{display:none}
+.chip{flex:none;padding:6px 12px;border-radius:12px;background:rgba(255,255,255,.65);box-shadow:0 0 0 1px rgba(17,18,20,.06);white-space:nowrap;cursor:grab;touch-action:pan-x}
+.chip:hover{background:#fff}
+.chip small{color:var(--mute);margin-left:8px;font-size:12px}
+#say{display:flex;gap:4px;background:#fff;border-radius:99px;box-shadow:var(--card);padding:4px;width:300px;flex:none}
+#say input{border:0;outline:0;background:none;padding:4px 12px;flex:1;min-width:0}
+#say:focus-within{box-shadow:0 0 0 2px var(--sel)}
+#say button{border-radius:99px;padding:4px 12px;background:var(--muted)}
+#toast{position:absolute;left:50%;bottom:68px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:99px;padding:8px 8px 8px 18px;display:none;gap:12px;align-items:center;z-index:60;white-space:nowrap;max-width:calc(100% - 24px);box-shadow:0 12px 32px -8px rgba(0,0,0,.3)}
+#toast span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#toast button{background:rgba(255,255,255,.16);color:#fff;border-radius:99px;padding:3px 12px;flex:none}
+#menu{position:fixed;z-index:80;background:#fff;border-radius:14px;box-shadow:0 0 0 1px var(--line),0 16px 40px -8px rgba(0,0,0,.2);padding:6px;min-width:210px;display:none}
+#menu button{display:block;width:100%;text-align:left;padding:7px 10px;border-radius:8px}
+#menu button:hover,#menu button:focus-visible{background:var(--muted)}
+#menu small{color:var(--mute);margin-left:8px}
+#menu p{padding:6px 10px 8px;color:var(--mute);font-size:13px;max-width:240px}
+.cursor{position:absolute;z-index:55;pointer-events:none;transition:left .7s cubic-bezier(.3,.7,.2,1),top .7s cubic-bezier(.3,.7,.2,1)}
+.cursor:before{content:"";position:absolute;left:-2px;top:-2px;border:7px solid transparent;border-left-color:var(--claude);border-top-color:var(--claude)}
+.cursor span{position:absolute;left:12px;top:12px;background:var(--claude);color:#fff;padding:2px 8px;font-size:12px;white-space:nowrap;border-radius:3px}
+/* shared bits */
+.btn{border-radius:99px;padding:6px 14px;background:var(--muted);white-space:nowrap;min-height:32px}
+.btn:hover{background:#e6e8ec}
+.btn.go{background:var(--ink);color:#fff}
+.btn.sm{padding:3px 10px;min-height:26px;font-size:13px}
+.link{padding:0;text-align:left;color:var(--ink);font-weight:500}
+.link:hover{text-decoration:underline;text-underline-offset:3px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute)}.faint{color:var(--faint)}.sm{font-size:12px}.up{color:var(--up)}.down{color:var(--down)}
+.big{font-size:32px;font-weight:500;letter-spacing:-.03em;line-height:1.1}
+.say{font-size:18px;line-height:1.35;letter-spacing:-.012em;text-wrap:balance}
+.mono{font-family:"Geist Mono",monospace;font-size:12.5px}
+/* proven is solid, claim is hollow, guess is broken */
+.mk{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;vertical-align:-0.5px}
+.mk.proven{background:var(--ink)}
+.mk.claim{border:2px solid var(--ink);border-radius:99px}
+.mk.guess{border:1.5px dashed var(--guess);border-radius:99px;width:11px;height:11px}
+.guessn{border-bottom:1.5px dashed var(--guess);color:var(--guess)}
+.bars{display:flex;align-items:flex-end;gap:2px;height:34px}
+.bars i{flex:1;background:var(--ink);border-radius:2px;min-height:2px;opacity:.82}
+.bars i.z{background:var(--line)}
+/* the night */
+.night{display:flex;flex-direction:column;min-height:100%}
+.nh{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding:0 0 14px}
+.nh .big{font-size:34px}
+.legend{display:flex;gap:14px;margin-left:auto;color:var(--mute);font-size:12px;align-items:center}
+.legend span{display:flex;gap:6px;align-items:center}
+.nr{display:grid;grid-template-columns:164px 132px 1fr 112px;gap:20px;align-items:stretch;flex:1;min-height:84px}
+.nr.axis{flex:0 0 auto;min-height:0;color:var(--faint);font-size:12px}
+.nr>.who{display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+.who .money{font-size:24px;font-weight:500;letter-spacing:-.025em;line-height:1.15}
+.nr>.hist{display:flex;flex-direction:column;justify-content:center}
+.tl{position:relative;border-radius:10px;background:#f4f5f7 repeating-linear-gradient(90deg,transparent 0 calc(19.05% - 1px),#e7e9ed calc(19.05% - 1px) 19.05%);background-position:3.17% 0;margin:4px 0}
+.span{position:absolute;bottom:6px;height:3px;border-radius:2px;background:var(--claude);min-width:6px}
+.span.x{background:var(--codex)}.span.wait{background:repeating-linear-gradient(90deg,var(--claude) 0 5px,transparent 5px 9px)}
+.span small{position:absolute;left:0;bottom:6px;font-size:11px;color:var(--claude);white-space:nowrap}
+.axis .tl{background:none;height:18px;margin:0}
+.axis .tl span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.ev{position:absolute;top:8px;bottom:20px;display:flex;gap:8px;text-align:left;align-items:flex-start;overflow:hidden;padding:2px;border-radius:6px}
+.ev .mk{margin-top:4px}
+.ev b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:400;font-size:13px;line-height:1.35}
+.ev small{color:var(--faint);font-size:11px;display:block}
+.ev.r{flex-direction:row-reverse;text-align:right}
+.ev:hover b{text-decoration:underline}
+.needs-col{display:flex;flex-wrap:wrap;gap:4px;align-content:center;justify-content:flex-start;text-align:left}
+.sq{width:16px;height:16px;border-radius:5px;background:var(--sel);color:#fff;font-size:10px;display:grid;place-items:center}
+.sq.money{width:auto;padding:0 5px;background:var(--down)}
+.sq.first{background:#fff;border:2px solid var(--sel)}
+.tag{display:inline-flex;gap:5px;align-items:center;border-radius:3px;padding:1px 7px;color:#fff;font-size:11.5px;white-space:nowrap;cursor:grab;touch-action:none;margin-top:3px}
+.tag.c{background:var(--claude)}.tag.x{background:var(--codex)}.tag.off{background:var(--faint)}
+.night.dense .nr{flex:0 0 auto;min-height:60px}.night.dense .nr.axis{min-height:0}.night.dense .ev{top:6px;bottom:2px}.night.dense .nh{padding-bottom:8px}.night.dense .nh .big{font-size:28px}.night.dense .who .money{font-size:18px}.night.dense .bars{height:24px}.night.dense .nr>.who .sm,.night.dense .nr>.who .tag{display:none}.night.dense .ev small{display:none}.night.dense .ev b{-webkit-line-clamp:2}
+.compact.wide{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:0 16px}.compact.wide .biz-l{display:block;padding:0;align-self:start}.compact.wide .needs-col{margin-top:4px}.compact.wide .biz-l .tag{display:none}
+.quiet{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:2px;margin-top:8px}
+.quiet button{text-align:left;padding:3px 8px;border-radius:8px;background:var(--surf);display:flex;justify-content:space-between;gap:6px;font-size:12px;white-space:nowrap;overflow:hidden}
+.quiet button:hover{background:var(--muted)}
+.compact .biz-l{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:9px 0;align-items:center;width:100%;text-align:left}
+/* decisions */
+.piles{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;min-height:100%}
+.col{display:flex;flex-direction:column;gap:12px}
+.pile{border-radius:14px;background:var(--surf);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pile.cur{box-shadow:0 0 0 2px var(--sel);background:#fff}
+.pile.money{box-shadow:0 0 0 1.5px var(--down);background:#fff}
+.pile.money.cur{box-shadow:0 0 0 2.5px var(--down)}
+.pile.done{background:none;box-shadow:0 0 0 1px var(--line);color:var(--mute);flex-direction:row;align-items:center;justify-content:space-between;padding:8px 14px}
+.kind{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mute)}
+.kind b{color:var(--ink);font-weight:600}
+.quote{font-size:19px;line-height:1.32;letter-spacing:-.015em}
+.names{display:flex;flex-wrap:wrap;gap:4px}
+.name{padding:2px 10px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px var(--line);font-size:13px}
+.name[aria-pressed=false]{color:var(--faint);text-decoration:line-through}
+.person{display:flex;justify-content:space-between;align-items:center;min-height:36px;background:#fff;border-radius:10px;padding:5px 5px 5px 12px;box-shadow:0 0 0 1px var(--line)}
+.hold{position:relative;overflow:hidden;background:#fff;box-shadow:inset 0 0 0 1.5px var(--down);color:var(--down);font-weight:500;user-select:none;touch-action:none;border-radius:99px;padding:8px 16px}
+.hold i{position:absolute;inset:0;background:var(--down);transform:scaleX(0);transform-origin:left;opacity:.2}
+.hold.on i{transform:scaleX(1);transition:transform 1s linear}
+/* agents */
+.agent{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:12px 14px;border-radius:14px;background:var(--surf);margin-bottom:8px}
+.agent .cost{font-size:22px;font-weight:500;letter-spacing:-.02em;text-align:right;line-height:1.1}
+.aline{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;padding:4px 0}
+.aline .tag{margin:0}.aline .what{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.aline b{font-weight:500}
+.aline i{grid-column:1/-1;height:3px;background:var(--line);border-radius:2px}.aline u{display:block;height:100%;background:var(--ink);border-radius:2px}
+.steps{display:flex;gap:3px;grid-column:1/-1}
+.steps i{flex:1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.steps i b{display:block;height:100%;background:var(--ink)}
+.agent .ctl{grid-column:1/-1}
+.agent input{border:0;background:#fff;border-radius:99px;padding:4px 12px;box-shadow:0 0 0 1px var(--line);flex:1;min-width:120px;min-height:28px}
+/* model */
+.model{display:grid;grid-template-columns:1fr 1fr;gap:28px;height:100%}
+.inp{display:block;margin-bottom:9px}
+.inp .l{display:flex;justify-content:space-between;gap:8px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:none;cursor:ew-resize}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--ink) var(--p,50%),var(--line) 0)}
+input[type=range].g::-webkit-slider-runnable-track{background:repeating-linear-gradient(90deg,var(--guess) 0 5px,transparent 5px 9px) left/var(--p,50%) 100% no-repeat,linear-gradient(var(--line),var(--line))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:7px;height:19px;margin-top:-8px;border-radius:3px;background:var(--ink);box-shadow:0 0 0 3px #fff}
+input[type=range].g::-webkit-slider-thumb{background:#fff;border:1.5px solid var(--guess)}
+input[type=range]::-moz-range-track{height:3px;background:var(--line)}input[type=range]::-moz-range-thumb{width:5px;height:17px;border-radius:3px;background:var(--ink);border:0}
+.proj{display:flex;align-items:flex-end;gap:4px;flex:1;min-height:90px;position:relative;margin:8px 0 4px}
+.proj i{flex:1;background:var(--ink);border-radius:4px 4px 2px 2px;transition:height .15s}
+.proj i.hit{background:var(--up)}
+.proj .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--faint)}
+.proj .goal span{position:absolute;left:0;bottom:2px;font-size:12px;color:var(--mute)}
+@container (max-width:560px){.model{grid-template-columns:1fr;gap:8px;height:auto}.piles{grid-template-columns:1fr}.proj{height:110px;flex:none}}
+@container (max-width:620px){.nr{grid-template-columns:120px 1fr;gap:8px}}
+/* people as dots */
+.dots{display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start;max-width:420px}
+.dots i{width:15px;height:15px;border-radius:99px;box-shadow:inset 0 0 0 1.5px #c5c9d0}
+.dots i.f{background:var(--ink);box-shadow:none}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+@container (max-width:520px){.vs{grid-template-columns:1fr}}
+.vs>div{display:flex;flex-direction:column;gap:10px}
+.flow{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap}
+.flow>div{flex:1;min-width:120px;background:var(--surf);border-radius:12px;padding:10px 12px}
+.flow .big{font-size:26px}
+.items button.it{display:grid;grid-template-columns:12px 1fr auto;gap:10px;text-align:left;width:100%;padding:10px 8px;border-radius:10px;align-items:start}
+.items .it .mk{margin-top:4px}
+.items .it[aria-pressed=true]{background:var(--muted)}
+.receipt{border-radius:14px;padding:18px;margin-top:12px}
+.receipt.proven{background:#fff;box-shadow:0 0 0 2px var(--ink)}
+.receipt.claim{box-shadow:0 0 0 1.5px var(--faint)}
+.receipt.guess{border:1.5px dashed var(--guess);background:repeating-linear-gradient(135deg,transparent 0 9px,rgba(166,106,10,.05) 9px 18px)}
+.price{font-size:38px;font-weight:500;letter-spacing:-.035em;line-height:1}
+.ver{display:flex;flex-direction:column;gap:18px;min-height:100%}
+.ver .foot{margin-top:auto}
+.term{background:#15161a;color:#e8e9ec;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px;min-height:100%}
+.term .c{color:#8d93a1}.term .p{color:#e59a7c}
+.term button.line{text-align:left;color:#fff;background:#24262d;border-radius:8px;padding:8px 10px}
+.term form{display:flex;margin-top:auto;gap:6px;border-top:1px solid #2c2e36;padding-top:10px}
+.term input{flex:1;background:none;border:0;color:#fff;outline:0;font:inherit;min-width:0}
+.field{border:0;background:var(--surf);border-radius:14px;padding:14px 16px;width:100%;box-shadow:inset 0 0 0 1px var(--line);font-size:18px}
+.lbl{color:var(--mute);margin:14px 0 6px;display:block}
+.check{display:flex;gap:10px;align-items:center;padding:5px 0}
+.check input{-webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--faint);display:grid;place-items:center;flex:none;cursor:pointer}
+.check input:checked{background:var(--ink);box-shadow:none}
+.check input:checked:after{content:"";width:8px;height:4px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(1px,-1px)}
+.offices{display:grid;grid-template-columns:repeat(6,34px);gap:8px;margin:8px 0 12px}
+.offices i{height:44px;border-radius:6px;border:1.5px solid var(--ink);background:repeating-linear-gradient(#c9ccd2 0 2px,transparent 2px 7px) center/20px 23px no-repeat}
+@container (max-width:300px){.offices{grid-template-columns:repeat(3,34px)}}
+.flyer{flex:1;min-height:220px;display:flex;flex-direction:column;gap:16px;justify-content:space-between;background:var(--surf);border-radius:14px;padding:20px}
+.flyer p{font-size:clamp(24px,11cqw,44px);line-height:1.12;letter-spacing:-.03em;font-weight:500;text-wrap:balance}
+select.btn{border:0;-webkit-appearance:none;appearance:none;padding-right:26px;background:var(--muted) linear-gradient(45deg,transparent 50%,var(--ink) 50%) right 14px center/4px 4px no-repeat;cursor:pointer}
+select.btn,select.btn.sm{padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);background-position:right 14px center,right 10px center;background-size:4px 4px,4px 4px;background-repeat:no-repeat}
+.goalin{border:0;background:none;width:100%;resize:none;font-size:22px;line-height:1.25;letter-spacing:-.015em;field-sizing:content;border-bottom:1.5px dashed var(--line);padding:0 0 4px}
+.goalin:hover{border-color:var(--faint)}
+.stick{position:sticky;bottom:-18px;background:#fff;padding:12px 0 18px;margin-bottom:-18px;box-shadow:0 -12px 12px -8px #fff}
+.ph h2 button{font-weight:600;padding:0}.ph h2 button:hover{text-decoration:underline;text-underline-offset:3px}
+.part:focus{outline:none}
+.part.below .pb{-webkit-mask-image:linear-gradient(#000 calc(100% - 36px),transparent);mask-image:linear-gradient(#000 calc(100% - 36px),transparent)}
+.needs-col small{flex-basis:100%;font-size:11.5px;color:var(--mute);text-align:left}
+.now{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;margin-top:10px;text-align:left}
+.compact.two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.compact.two .tag{display:none}
+.facts{display:flex;align-items:baseline;gap:12px;margin:6px 0 14px;flex-wrap:wrap}.facts b{font-size:clamp(48px,20cqw,92px);font-weight:500;letter-spacing:-.05em;line-height:1}.facts span{color:var(--mute);font-size:16px}
+.will{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:32px}.will div{border:1.5px dashed var(--sel);border-radius:18px;background:rgba(61,123,247,.04);height:130px;padding:10px 12px}.will span{background:var(--sel);color:#fff;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:500;white-space:nowrap}
+@media (hover:none),(max-width:760px){.keys{display:none}}
+/* the helper, outside the product */
+#try{width:212px;flex:none;background:#1b1c20;color:#c9ccd4;padding:14px 12px;font:12.5px/1.4 "Geist Mono",monospace;overflow:auto}
+#try h3{font-size:12px;font-weight:500;color:#fff;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#try ol{list-style:none;counter-reset:t}
+#try li button{display:flex;gap:8px;text-align:left;width:100%;padding:6px 6px;border-radius:6px}
+#try li button:before{counter-increment:t;content:counter(t);color:#70757f;width:14px;flex:none}
+#try li button[aria-current]{background:#30323a;color:#fff}
+#try .seg{display:flex;margin:12px 0;background:#26282e;border-radius:8px;padding:2px}
+#try .seg button{flex:1;padding:5px;border-radius:6px}
+#try .seg button[aria-pressed=true]{background:#fff;color:#000}
+#try p{color:#8a8f99;font-size:11.5px}
+#try.folded{width:30px;padding:10px 4px;cursor:pointer}
+#try.folded>*{display:none}
+#try.folded>.tab{display:block;writing-mode:vertical-rl;width:100%;height:100%;color:#fff}
+#try .tab{display:none}
+@media (max-width:760px){
+ header{height:52px;padding:0 10px;gap:6px}
+ .brand,.note,#trail i,#trail button:not([aria-current]):not(.back),#whyb{display:none}
+ #stage{margin:0;overflow-y:auto;overflow-x:hidden}
+ #world{position:relative;inset:auto;margin:0 10px}
+ footer{height:auto;flex-direction:column;align-items:stretch;gap:4px;padding:2px 10px calc(8px + env(safe-area-inset-bottom))}
+ #say{width:auto}
+ #say input{font-size:16px}
+ .part .pb{overflow:visible;padding:6px 14px 16px}
+ .ph{padding-left:14px;touch-action:auto}
+ .rz{display:none}
+ .btn{min-height:40px}.btn.sm{min-height:34px}
+ .more{width:40px;height:32px}
+ .nh .big{font-size:26px}
+ .flyer{min-height:0}.flyer p{font-size:26px}
+ .legend{margin-left:0}
+ .nr{display:flex;flex-direction:column;gap:6px;min-height:0;padding:12px 0;border-top:1px solid var(--line)}
+ .nr.axis{display:none}
+ .nr>.who{flex-direction:row;justify-content:flex-start;align-items:baseline;gap:10px;flex-wrap:wrap}
+ .span{display:none}
+ .nr>.hist{display:none}
+ .tl{background:none;margin:0;display:flex;flex-direction:column;gap:6px}
+ .ev{position:static;width:auto!important}
+ .ev.r{flex-direction:row;text-align:left}
+ .quiet{grid-template-columns:1fr 1fr}
+ .quiet button{padding:8px}
+ #toast{bottom:calc(122px + env(safe-area-inset-bottom));font-size:13px}
+ #offer{position:absolute;right:10px;bottom:calc(114px + env(safe-area-inset-bottom));z-index:45}
+ #offer:empty{display:none}
+ #say{margin-right:52px}
+ .piles{min-height:0}
+ .will{display:none}
+ .person{min-height:44px}
+ #try{position:fixed;right:0;top:0;bottom:0;z-index:90;width:240px}
+ #try.folded{top:auto;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));height:44px;width:44px;padding:0;border-radius:99px}
+ #try.folded>.tab{writing-mode:horizontal-tb;font-size:11px}
+}
+@media (prefers-reduced-motion:reduce){.part,.cursor{transition:opacity .4s!important}.part.moved{animation:flash 1.2s}}
+@keyframes flash{0%{box-shadow:0 0 0 3px var(--sel)}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<div id="frame">
+<div id="app">
+<header>
+ <button class="brand" data-go="morning">Tract</button>
+ <nav id="trail" aria-label="Where you have been"></nav>
+ <span class="grow"></span>
+ <span id="offer"></span>
+ <span class="note">Made-up businesses</span>
+ <span id="yours"></span>
+ <button class="pill" id="whyb" data-act="why" aria-pressed="false">Why these</button>
+ <button class="pill" id="holdb" data-act="holdlayout" aria-pressed="false">Hold still</button>
+ <button class="pill" id="undob" data-act="undo">Undo</button>
+</header>
+<main id="stage"><div id="world"></div><div id="ghosts" aria-hidden="true"></div></main>
+<div id="toast" role="status"></div>
+<footer>
+ <div id="shelf" aria-label="Parts not on screen"></div>
+ <form id="say"><label class="sr" for="sayin">Say or find</label><input id="sayin" autocomplete="off" placeholder="Say or find"><button>Do</button></form>
+</footer>
+</div>
+<aside id="try"><button class="tab" data-act="fold">Try</button><h3>Try these <button data-act="fold" aria-label="Fold">fold</button></h3><ol></ol><div class="seg"><button data-act="scale" data-v="4" aria-pressed="true">4 businesses</button><button data-act="scale" data-v="40" aria-pressed="false">40</button></div><p>Not part of the product. Each one sets the stage; you do the job.</p></aside>
+</div>
+<div id="menu" role="menu"></div>
+<script>
+"use strict";
+/* ---------- the facts ---------- */
+const BASE=[
+ {id:"bakery",name:"Demo Bakery",does:"Cakes for offices",money30:765,prev30:590,goal:{says:"$5,000 a month without working Sundays",now:765,target:5000,fmt:"$"},daily:[18,0,42,42,0,84,24,0,42,126,42,0,84,42],loops:[["Market stall sign-ups",58,16,"replied",3],["Cake quotes",16,9,"paid",0],["Ask for a friend",9,5,"got there",0]]},
+ {id:"books",name:"Demo Books",does:"Bookkeeping for sole traders",money30:1440,prev30:1440,goal:{says:"20 monthly clients",now:12,target:20},daily:[120,0,0,240,0,120,0,0,240,120,0,0,120,120],loops:[["Tax questions",47,15,"replied",1],["Books tidy-up",15,6,"paid",0],["Stay monthly",12,7,"replied",0,"Too early to call: 16 more each way"]]},
+ {id:"dogs",name:"Demo Dog Walks",does:"Weekday dog walks",money30:288,prev30:192,goal:{says:"Fill Tuesday and Thursday",now:6,target:10},daily:[0,16,16,0,32,16,0,16,48,16,16,32,32,48],loops:[["Flyer scans",65,15,"replied",5],["Trial walk",15,6,"paid",0],["Go weekly",6,3,"paid",0]]},
+ {id:"lessons",name:"Demo Lessons",does:"Piano lessons",money30:760,prev30:1010,goal:{says:"Full by the spring recital",now:19,target:26},daily:[80,80,40,80,0,80,40,80,40,0,40,0,40,0],loops:[["Recital sign-ups",42,5,"replied",0,"31 of 36 stop at “Did they reply?”"],["First lesson",5,3,"paid",0],["Book a term",3,2,"paid",0]]}];
+const EXTRA="Bikes Tutors Plants Soap Jams Prints Frames Honey Bread Shoes Yoga Lawns Windows Chairs Knits Pots Maps Tea Coffee Sauces Cards Rings Lamps Tiles Quilts Boats Pies Flowers Cuts Signs Books2 Kites Socks Wax Pickles Guitars".split(" ").map((n,i)=>({id:"x"+i,name:"Demo "+(n==="Books2"?"Zines":n),does:"Made up",money30:(i*647+310)%2401,extra:true}));
+const NEWS=[
+ {id:"n1",t:"22:15",b:"dogs",by:"Codex",says:"“Ask the dog's name” beat the old first message: 11 of 32 replied, against 4 of 33",proof:"Counted from replies",kind:"proven"},
+ {id:"n2",t:"23:02",b:"bakery",by:"Claude Code",says:"Found 6 offices near the stall that order cake monthly",proof:"6 pages, opened and quoted",kind:"claim"},
+ {id:"n3",t:"01:40",b:"lessons",by:"Claude Code",says:"Replies fell after the sign-up text changed on 18 Dec",proof:"14 days before and after",kind:"proven"},
+ {id:"n4",t:"06:30",b:"bakery",by:"Stripe",says:"$84 paid, 2 cakes, came through “Cake quotes”",proof:"Stripe receipt ch_demo_84",kind:"proven"},
+ {id:"n5",t:"07:12",b:"books",by:"Codex",says:"A $60 “year-end tidy” could bring 4 clients in January",proof:"Nothing yet",kind:"guess"}];
+const PILES=[
+ {id:"reply",b:"dogs",label:"5 replies, same words",says:"Thanks for scanning! What's your dog called?",to:["Sol A.","Kit R.","Bo T.","Ari M.","Jude F."],risk:"Low"},
+ {id:"first",b:"bakery",label:"3 first messages",says:"Hi, lovely to meet you at the stall. What date is the party?",to:["Nia H.","Max A.","Lou O."],risk:"One yes each"},
+ {id:"advice",b:"books",label:"Advice",says:"Yes, you can claim the van. Keep the mileage log from today.",to:["Dee P."],risk:"Read it"},
+ {id:"change",b:"lessons",label:"A change",says:"Put the old recital sign-up line back",to:[],risk:"Undo any time"},
+ {id:"money",b:"bakery",label:"Money",says:"Spend $40 on 200 flyers for the 6 offices",to:[],risk:"Can't be taken back"}];
+const MODEL=[["asked","Offices asked a month",20,5,60,true],["join","Join, of every 100",12,2,40,true],["cakes","Cakes an office a month",3,1,8,true],["price","Price of a cake",42,25,70,false],["leave","Leave each month, of 100",4,0,15,true]];
+const VERS=[["v0","Friday box","$42","a week","One cake every Friday, cancel any time","3 of 6 offices order weekly","claim"],["v1","Birthday list","$38","a cake","Send us the birthdays, cake shows up","2 of 6 mention birthdays","claim"],["v2","First one free","$0","then $42","We bring one Thursday, you decide","Nothing backs this yet","guess"]];
+const FOUND=["Sells 9 candles, $18 to $46","No way to order more than one","Two people asked about weddings in reviews"];
+const SHORT={bakery:"Bakery",books:"Books",dogs:"Dog Walks",lessons:"Lessons"};
+
+/* ---------- state ---------- */
+const fresh=()=>({n:4,wait:{},off:{},model:Object.fromEntries(MODEL.map(m=>[m[0],m[2]])),goal:{spend:200,until:"31 Jan",may:{"find offices":true,"write offers":true,"print flyers":true},handed:false,says:"Get 10 offices ordering monthly"},
+ fork:{on:false,dropped:{},kept:null},rules:[],mine:{},ag:[
+ {id:"a1",name:"Claude Code",b:"bakery",doing:"Writing an office cake offer",step:3,of:5,cost:.42,since:"7:51",status:"run",p:.2},
+ {id:"a2",name:"Codex",b:"dogs",doing:"Moving everyone to the winning first message",step:2,of:3,cost:.18,since:"8:04",status:"run",p:.4},
+ {id:"a3",name:"Claude Code",b:"lessons",doing:"Waiting for your yes",step:4,of:4,cost:.31,since:"1:40",status:"wait",p:0}],
+ said:false,starts:null,away:{}});
+let S=fresh();
+let V={job:"morning",biz:"lessons",item:"n4",cur:"reply",why:false,held:false,trail:[],offer:null,note:null};
+const hist=[];
+const $=s=>document.querySelector(s), world=$("#world"), stage=$("#stage"), ghosts=$("#ghosts");
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const money=n=>"$"+Math.round(n).toLocaleString("en-US");
+const phone=()=>innerWidth<=760;
+const bizzes=()=>[...BASE,...(S.n===40?EXTRA:[]),...(S.starts&&S.starts.done?[{id:"new",name:S.starts.name,does:S.starts.kind==="site"?"Candles":S.starts.kind==="idea"?"Kayaks on weekends":"Not read yet",money30:0,extra:true,fresh:true}]:[])];
+const biz=id=>bizzes().find(b=>b.id===id)||BASE[0];
+
+/* ---------- decisions ---------- */
+const ans=k=>S.wait[k];
+const keysOf=p=>p.to.length?p.to.map(n=>p.id+":"+n):[p.id];
+const openKeys=p=>keysOf(p).filter(k=>!ans(k));
+const openFor=b=>PILES.filter(p=>p.b===b).flatMap(p=>openKeys(p).map(k=>({p,k})));
+const openCount=()=>PILES.reduce((n,p)=>n+openKeys(p).length,0);
+
+/* ---------- model: offices lose some, then gain; money = offices x cakes x price ---------- */
+function run(m){let o=0;const out=[];for(let i=0;i<12;i++){o=o*(1-m.leave/100)+m.asked*m.join/100;out.push({o,$:o*m.cakes*m.price})}return out}
+function solve(k,hi){const t={...S.model};t[k]=hi;if(run(t)[11].$<5000)return null;let lo=0;for(let i=0;i<50;i++){const mid=(lo+hi)/2;t[k]=mid;run(t)[11].$<5000?lo=mid:hi=mid}return Math.ceil(hi*10-1e-6)/10}
+
+/* ---------- undo ---------- */
+const snap=()=>JSON.stringify(S);
+const keep=()=>{try{localStorage.setItem("tract-compose",JSON.stringify({rules:S.rules,mine:S.mine,away:S.away}))}catch(e){}};
+function change(label,fn,quiet){const before=snap();fn();if(snap()===before)return false;hist.push({before,label});keep();if(!quiet)toast(label,true);render();return true}
+function undo(){const h=hist.pop();if(!h)return;const live=Object.fromEntries(S.ag.map(a=>[a.id,a]));const was=JSON.parse(h.before);was.ag=was.ag.map(a=>{const l=live[a.id];return l&&l.status===a.status&&l.b===a.b&&l.doing===a.doing?{...a,step:l.step,p:l.p,cost:l.cost}:a});was.n=S.n;S=was;keep();toast("Undone: "+h.label);render()}
+let tt;function toast(msg,u){const t=$("#toast");t.innerHTML="<span>"+esc(msg)+"</span>"+(u?'<button data-act="undo">Undo</button>':'<button data-act="shut">OK</button>');t.style.display="flex";clearTimeout(tt);tt=setTimeout(()=>t.style.display="none",4200)}
+
+/* ---------- parts: each a live object with one identity ---------- */
+const bars=(d,mark)=>{const m=Math.max(...d,1);return '<div class="bars" role="img" aria-label="Money by day, last 14 days">'+d.map(v=>`<i class="${v?"":"z"}" style="height:${v?v/m*100:6}%"></i>`).join("")+"</div>"};
+const delta=b=>b.prev30==null?"":b.money30===b.prev30?'<span class="mute">same</span>':`<span class="${b.money30>b.prev30?"up":"down"}">${b.money30>b.prev30?"+":"−"}${money(Math.abs(b.money30-b.prev30))}</span>`;
+const tags=b=>S.ag.filter(a=>a.b===b&&a.status!=="done").map(a=>`<span class="tag ${a.status==="stop"?"off":a.name==="Codex"?"x":"c"}" data-agent="${a.id}" tabindex="0" role="button" data-go="watch" aria-label="${a.name} on ${biz(a.b).name}. Drag to another business">${a.name} ${a.status==="stop"?"stopped":a.status==="wait"?"waits":a.step+"/"+a.of}</span>`).join(" ");
+const squares=b=>openFor(b).map(({p})=>`<span class="sq ${p.id==="money"?"money":p.id==="first"?"first":""}">${p.id==="money"?"$40":""}</span>`).join("");
+const waitWords=b=>PILES.filter(p=>p.b===b&&openKeys(p).length).map(p=>{const n=openKeys(p).length;return p.id==="money"?"$40":p.id==="first"?n+" first":p.id==="reply"?n+(n>1?" replies":" reply"):p.id==="advice"?"1 advice":"1 change"}).join(", ");
+const xpos=t=>{let[h,m]=t.split(":").map(Number);let v=h*60+m;if(h>=12)v-=1440;return (v+140)/630*100};
+
+const P={
+night:{title:s=>s.w>=9?"Since you left, 9:40pm":"Businesses",sub:s=>s.w>=9?"":bizzes().length+"",html(s){
+  const all=bizzes();
+  if(s.w<9&&!s.phone||(s.phone&&V.job!=="morning")){const list=S.n===40?all.filter(b=>!b.extra||b.fresh):all;const wide=s.w>=6&&!s.phone&&s.h>3;
+   return `<div class="compact ${wide?"wide":s.h<=3&&!s.phone?"two":""}">`+list.map(b=>{const last=NEWS.filter(e=>e.b===b.id).pop();return `<button class="biz-l" data-go="understand:${b.id}" data-drop="${b.id}"><span><b>${b.name}</b><br><span class="mute">${money(b.money30)} </span>${delta(b)}</span><span class="needs-col">${squares(b.id)}</span><span>${tags(b.id)}</span>${wide&&s.h>=5&&b.daily?`<span style="display:block;margin-top:14px">${bars(b.daily)}</span>${last?`<span class="now"><i class="mk ${last.kind}"></i> ${esc(last.says)}</span>`:""}`:""}</button>`}).join("")+(S.n===40?`<p class="mute sm">36 others are quiet.</p>`:"")+"</div>"}
+  const n=openCount(),rows=all.filter(b=>!b.extra||b.fresh);
+  const total=all.reduce((t,b)=>t+b.money30,0);
+  let h=`<div class="night ${S.n===40&&!s.phone?"dense":""}"><div class="nh"><button class="link big" data-go="decide">${n?n+" wait on you":"Nothing waits on you"}</button><span class="mute say">${money(total)} in 30 days across ${all.length}</span>${s.phone?`<button class="btn sm" data-go="watch">${S.ag.filter(a=>a.status==="run").length} agents working · $${S.ag.reduce((t,a)=>t+a.cost,0).toFixed(2)}</button>`:""}<span class="legend"><span><i class="mk proven"></i>proven</span><span><i class="mk claim"></i>claim</span><span><i class="mk guess"></i>guess</span></span></div>`;
+  h+=`<div class="nr axis"><span>Last 30 days</span><span>Money, 14 days</span><div class="tl">${[["21:40","9:40pm"],["00:00","12am"],["02:00","2am"],["04:00","4am"],["06:00","6am"],["08:10","8:10"]].map(([t,l],i)=>`<span style="left:${xpos(t)}%;${i===0?"transform:none":i===5?"transform:translateX(-100%)":""}">${l}</span>`).join("")}</div><span>Needs you</span></div>`;
+  for(const b of rows){const ev=NEWS.filter(e=>e.b===b.id);
+   h+=`<div class="nr" data-drop="${b.id}"><div class="who"><button class="link" data-go="understand:${b.id}">${b.name}</button><span class="money">${money(b.money30)}</span><span class="sm">${delta(b)}</span>${tags(b.id)}</div><div class="hist">${b.daily?bars(b.daily):'<span class="faint sm">New</span>'}</div><div class="tl">${S.ag.filter(a=>a.b===b.id&&a.status!=="done"&&a.since!=="8:10").map(a=>`<i class="span ${a.name==="Codex"?"x":""} ${a.status==="wait"?"wait":""}" style="left:${xpos(a.since.padStart(5,"0"))}%;right:0">${a.status==="wait"?`<small>waiting on your yes since ${a.since}</small>`:""}</i>`).join("")}${ev.map((e,i)=>{const x=xpos(e.t),right=x>70,nx=ev[i+1]?xpos(ev[i+1].t):null,px=ev[i-1]?xpos(ev[i-1].t):null;const w=right?Math.min(36,px==null?x:(x-px)*.44):nx==null?99-x:nx>70?(nx-x)*.52:nx-x-1.5;return `<button class="ev ${right?"r":""}" style="${right?`right:${100-x-.8}%`:`left:${x-.6}%`};width:${w}%" data-go="check:${e.id}"><i class="mk ${e.kind}" title=""></i><span><b>${esc(e.says)}</b><small>${e.by}, ${e.t}, ${e.kind}</small></span></button>`}).join("")}</div>${openFor(b.id).length?`<button class="needs-col" data-go="decide" aria-label="${openFor(b.id).length} waiting for ${b.name}">${squares(b.id)}<small>${waitWords(b.id)}</small></button>`:'<span></span>'}</div>`}
+  if(S.n===40)h+=`<p class="mute" style="margin-top:12px">36 quiet</p><div class="quiet">${EXTRA.map(b=>`<button data-go="understand:${b.id}" data-drop="${b.id}"><span>${b.name.slice(5)}</span><span class="mute">${money(b.money30)}</span></button>`).join("")}</div>`;
+  return h+"</div>"}},
+
+needs:{title:()=>"Waiting on you",sub:()=>openCount()?openCount()+"":"clear",html(s){
+  const wf=S.rules.some(r=>r.k==="words");
+  if(s.h<=3&&!s.phone){return `<div class="row" style="gap:8px">${PILES.filter(p=>openKeys(p).length).map(p=>`<button class="btn" data-go="decide:${p.id}" style="${p.id==="money"?"box-shadow:inset 0 0 0 1.5px var(--down);background:#fff":""}">${p.id==="money"?"$40 to spend":p.id==="reply"?openKeys(p).length+" replies, same words":p.id==="first"?openKeys(p).length+" first messages":p.id==="advice"?"1 advice":"1 change"}</button>`).join("")||'<span class="mute">All answered.</span>'}</div><p class="say mute" style="margin-top:12px">${openKeys(PILES[0]).length?"“"+PILES[0].says+"”":""}</p>`}
+  const card=p=>{const open=openKeys(p),b=biz(p.b);
+   if(!open.length){const yes=keysOf(p).filter(k=>ans(k)==="yes").length,copy=yes&&["reply","first","advice"].includes(p.id);return `<div class="pile done" data-pile="${p.id}"><span>${p.label}: ${yes?yes+" yes":""}${keysOf(p).length-yes?" "+(keysOf(p).length-yes)+" no":""}</span><span class="row" style="flex-wrap:nowrap">${copy?`<button class="btn sm go" data-act="copy" data-p="${p.id}">Copy to post</button>`:""}<button class="btn sm" data-act="reopen" data-p="${p.id}">Take back</button></span></div>`}
+   const who=p.id==="reply"?`<div class="names">${p.to.map(n=>{const k=p.id+":"+n;return `<button class="name" data-act="skip" data-k="${k}" aria-pressed="${!ans(k)&&!S.off[k]}" ${ans(k)?"disabled":""}>${n}</button>`}).join("")}</div>`:p.id==="advice"?`<div class="mute sm">to ${p.to[0]}</div>`:"";
+   const words=`<p class="quote">${p.id==="reply"||p.id==="first"||p.id==="advice"?"“"+esc(p.says)+"”":esc(p.says)}</p>`;
+   let extra="",act="";
+   const no=`<button class="btn" data-act="no" data-p="${p.id}">No</button>`;
+   if(p.id==="reply"){const n=open.filter(k=>!S.off[k]).length;act=n?`<button class="btn go" data-act="yes" data-p="reply">Yes to ${n===1?"1":"all "+n}</button>${no}`:`<span class="mute">Tap a name to include it.</span>`}
+   else if(p.id==="first")act=p.to.map(n=>{const k=p.id+":"+n;return ans(k)?`<div class="person"><span>${n}</span><span class="mute sm" style="padding-right:8px">${ans(k)==="yes"?"Yes, yours to post":"No"}</span></div>`:`<div class="person"><span>${n}</span><span class="row"><button class="btn sm" data-act="one" data-k="${k}" data-v="no">No</button><button class="btn sm go" data-act="one" data-k="${k}" data-v="yes">Yes to ${n.split(" ")[0]}</button></span></div>`}).join("");
+   else if(p.id==="money")act=`<button class="hold" data-hold="money"><i></i>Hold to spend $40</button>${no}`;
+   else{if(p.id==="change")extra=`<p class="mute">“Reply YES and I'll save your child a spot”</p><button class="link sm" data-go="understand:lessons">9 of 21 replied then, 5 of 42 now</button>`;act=`<button class="btn go" data-act="yes" data-p="${p.id}">Yes</button>${no}`}
+   const head=`<div class="kind"><span><b>${p.label}</b> · ${SHORT[p.b]}</span><span class="${p.id==="money"?"down":""}">${p.risk}</span></div>`;
+   return `<div class="pile ${p.id} ${V.cur===p.id?"cur":""}" data-pile="${p.id}" tabindex="0" aria-label="${p.label}, ${b.name}">${head}${wf?words+who:who+words}${extra}<div class="${p.id==="first"?"col":"row"}" style="gap:6px">${act}</div></div>`};
+  const flip=`<button class="btn sm" data-act="wordsfirst" aria-pressed="${wf}">${wf?"Words come first ✓":"Put the words first"}</button>`;
+  const sorted=ids=>ids.map(i=>PILES.find(p=>p.id===i)).map(card).join("");
+  const done=openCount()?"":'<p class="say" style="margin-bottom:12px">All answered. Nothing was sent: copy the words and post them yourself.</p>';
+  return `${done}<div class="piles"><div class="col">${sorted(["reply","first"])}</div><div class="col">${sorted(["advice","change","money"])}<div class="row">${flip}<span class="faint sm keys">Keys: J K move, Y yes, N no</span></div></div></div>`}},
+
+agents:{title:()=>"Agents",sub:()=>{const r=S.ag.filter(a=>a.status==="run").length;return r+" working · "+"$"+S.ag.reduce((t,a)=>t+a.cost,0).toFixed(2)},html(s){
+  const small=(s.h<=4||s.w<=4)&&!s.phone&&V.job!=="watch";
+  if(small)return S.ag.map(a=>`<div class="aline"><span class="tag ${a.status==="stop"?"off":a.name==="Codex"?"x":"c"}" data-agent="${a.id}" tabindex="0">${a.name}</span><button class="what" data-go="watch">${esc(a.status==="stop"?"Stopped: "+a.doing:a.status==="done"?"Done: "+a.doing:a.doing)}</button><b>$${a.cost.toFixed(2)}</b><i><u style="width:${a.status==="done"||a.status==="wait"?a.step/a.of*100:(a.step-1+a.p)/a.of*100}%"></u></i></div>`).join("");
+  return S.ag.map(a=>`<div class="agent" style="${small?"padding:8px 12px":""}"><div style="min-width:0"><span class="tag ${a.status==="stop"?"off":a.name==="Codex"?"x":"c"}" data-agent="${a.id}" tabindex="0">${a.name}</span> <span class="mute sm">${biz(a.b).name}</span><div>${esc(a.status==="stop"?"Stopped: "+a.doing:a.status==="done"?"Done: "+a.doing:a.doing)}</div></div><div class="cost" style="${small?"font-size:15px":""}">$${a.cost.toFixed(2)}<div class="sm faint" style="letter-spacing:0">since ${a.since}</div></div><div class="steps" aria-label="Step ${a.step} of ${a.of}">${Array.from({length:a.of},(_, i)=>`<i><b style="width:${i<a.step-1||(a.status==="done"||a.status==="wait")&&i<a.step?100:i===a.step-1?Math.round(a.p*100):0}%"></b></i>`).join("")}</div>${small?"":`<div class="ctl row"><span class="mute sm">Step ${a.step} of ${a.of}</span>${a.status==="run"?`<button class="btn sm" data-act="stop" data-a="${a.id}">Stop</button>`:a.status==="stop"?`<button class="btn sm go" data-act="resume" data-a="${a.id}">Resume</button>`:a.status==="wait"?`<button class="btn sm go" data-go="decide:change">See what it asks</button>`:""}<label class="sr" for="mv-${a.id}">Move to</label><select class="btn sm" id="mv-${a.id}" data-change="move" data-a="${a.id}">${BASE.map(b=>`<option value="${b.id}" ${a.b===b.id?"selected":""}>${SHORT[b.id]}</option>`).join("")}</select><form class="row" data-form="steer" data-a="${a.id}" style="flex:1;flex-wrap:nowrap"><input name="v" aria-label="New aim for ${a.name}" placeholder="Do this instead" autocomplete="off"><button class="btn sm">Redirect</button></form></div>`}</div>`).join("")+(V.job==="watch"?'<p class="faint sm">Drag an agent’s tag onto a business to move it there.</p>':"")}},
+
+biz:{title:(s,a)=>biz(a).name,sub:(s,a)=>biz(a).does,html(s,a){const b=biz(a);
+  if(b.fresh)return `<div class="big">$0</div><p class="mute">Started a minute ago.</p>`;
+  if(b.extra)return `<div class="big">${money(b.money30)}</div><p class="mute">last 30 days</p><p style="margin-top:12px">Nothing happened overnight. Nothing waits.</p>`;
+  const g=b.goal,f=g.fmt?money:x=>x;
+  if(s.h<=2&&!s.phone)return `<div class="row" style="gap:20px;flex-wrap:nowrap"><span class="big">${money(b.money30)}</span>${delta(b)}<div style="flex:1">${bars(b.daily)}</div></div><p class="mute sm" style="margin-top:8px">${g.says}</p>`;
+  return `<div class="row" style="align-items:baseline"><span class="big">${money(b.money30)}</span>${delta(b)}<span class="mute">30 days, was ${money(b.prev30)}</span></div><div style="margin:14px 0">${bars(b.daily)}</div><p>${g.says}</p><div style="height:6px;border-radius:4px;background:var(--muted);margin:8px 0 4px"><div style="height:100%;width:${g.now/g.target*100}%;background:var(--ink);border-radius:4px"></div></div><div class="row mute sm" style="justify-content:space-between"><span>${f(g.now)} now</span><span>${f(g.target)}</span></div><div style="margin-top:10px">${tags(a)}</div>${openFor(a).length?`<button class="needs-col" style="margin-top:10px;align-items:center" data-go="decide">${squares(a)}<span class="mute sm">&nbsp;waiting</span></button>`:""}${a==="bakery"&&!S.goal.handed?'<div style="margin-top:14px"><button class="btn" data-go="handover">Hand over a goal</button></div>':""}`}},
+
+loops:{title:()=>"What happens by itself",sub:(s,a)=>biz(a).name,html(s,a){const b=biz(a);if(!b.loops)return '<p class="mute">Nothing yet.</p>';
+  return `<div class="flow">${b.loops.map(l=>`<div><b style="font-weight:500">${l[0]}</b><div class="big">${l[1]}<span class="faint"> → </span>${l[2]}</div><div class="mute sm">in, ${l[3]}</div>${l[4]?`<button class="link sm" data-go="decide" style="color:var(--sel)">${openFor(a).length} need you</button>`:""}${l[5]?`<div class="sm ${a==="lessons"?"down":"mute"}">${l[5]}</div>`:""}</div>`).join("")}</div>`}},
+
+why:{title:(s,a)=>a==="lessons"?"Why it fell":a==="dogs"?"Why it rose":"What moved",sub:(s,a)=>biz(a).name,html(s,a){
+  const dots=(f,n)=>`<div class="dots" role="img" aria-label="${f} of ${n} replied">${Array.from({length:n},(_,i)=>`<i class="${i<f?"f":""}"></i>`).join("")}</div>`;
+  if(a==="lessons"){const k=ans("change");return `<div class="row" style="align-items:baseline;margin-bottom:16px"><span class="big">${money(1010)} <span class="faint">→</span> ${money(760)}</span><span class="mute">30 days</span></div><div class="vs"><div><span class="mute sm">Before 18 Dec</span><p class="say">“Reply YES and I'll save your child a spot”</p>${dots(9,21)}<div><span class="big">9</span> <span class="mute">of 21 replied</span></div></div><div><span class="mute sm">Changed 18 Dec by Codex, with your yes</span><p class="say">“Visit our website to learn about recital registration options”</p>${dots(5,42)}<div><span class="big down">5</span> <span class="mute">of 42 replied</span></div></div></div><div class="row" style="margin-top:18px">${k==="yes"?'<span><b>Old line is back.</b> Replies from here will show whether it helped.</span><button class="btn sm" data-act="reopen" data-p="change">Take back</button>':'<button class="btn go" data-act="yes" data-p="change">Put the old line back</button>'}<button class="btn" data-go="check:n3"><i class="mk proven"></i> &nbsp;See the receipt</button></div>`}
+  if(a==="dogs")return `<div class="vs"><div><span class="mute sm">Old first message</span>${dots(4,33)}<div><span class="big">4</span> <span class="mute">of 33 replied</span></div></div><div><span class="mute sm">“Ask the dog's name”</span>${dots(11,32)}<div><span class="big up">11</span> <span class="mute">of 32 replied</span></div></div></div><p style="margin-top:16px"><button class="btn" data-go="check:n1"><i class="mk proven"></i> &nbsp;See the receipt</button></p>`;
+  const b=biz(a),ev=NEWS.filter(e=>e.b===a);return `<div class="items">${ev.map(e=>`<button class="it" data-go="check:${e.id}"><i class="mk ${e.kind}"></i><span>${esc(e.says)}</span><span class="faint sm">${e.t}</span></button>`).join("")||'<p class="mute">Nothing new explains a change.</p>'}</div>`}},
+
+model:{title:()=>"What it takes",sub:()=>"to reach $5,000",html(s){const m=S.model,r=run(m),end=r[11].$,top=Math.max(5600,...r.map(x=>x.$));const nj=solve("join",100),na=solve("asked",400);
+  if(!s.phone&&(s.w<=3||s.h<=3||s.h<=4&&s.w<=5))return `<div style="display:flex;flex-direction:column;height:100%"><div class="row" style="align-items:baseline"><span class="big ${end>=5000?"up":""}">${money(end)}</span><span class="mute sm">a month, at month 12</span></div><div class="proj" style="min-height:24px" role="img" aria-label="Money a month over twelve months">${r.map(x=>`<i class="${x.$>=5000?"hit":""}" style="height:${x.$/top*100}%"></i>`).join("")}</div><button class="link sm" data-go="handover"><i class="mk guess"></i> 4 of its 5 numbers are guesses. Move them</button></div>`;
+  return `<div class="model"><div style="display:flex;flex-direction:column;min-height:0"><div class="row" style="align-items:baseline"><span class="big ${end>=5000?"up":""}">${money(end)}</span><span class="mute">a month, at month 12</span></div><div class="proj" role="img" aria-label="Money a month over twelve months">${r.map(x=>`<i class="${x.$>=5000?"hit":""}" style="height:${x.$/top*100}%"></i>`).join("")}<div class="goal" style="bottom:${5000/top*100}%"><span>$5,000</span></div></div><div class="sm faint row" style="justify-content:space-between"><span>Month 1</span><span>${r[11].o.toFixed(1)} offices at 12</span></div>${end>=5000?'<p class="up" style="margin-top:8px">These numbers reach it. Guesses stay guesses until something counts them.</p>':`<p class="mute sm" style="margin-top:10px">To reach it, one of</p><div class="row">${nj?`<button class="btn sm" data-act="need" data-k="join" data-v="${nj}">join ${nj} of 100</button>`:""}${na?`<button class="btn sm" data-act="need" data-k="asked" data-v="${Math.ceil(na)}">ask ${Math.round(na)} offices</button>`:""}</div>`}</div><div>${MODEL.map(([k,l,,lo,hi,g])=>`<label class="inp"><span class="l"><span>${l}</span><b class="${g?"guessn":""}">${k==="price"?"$":""}${m[k]}</b></span><input type="range" class="${g?"g":""}" style="--p:${(m[k]-lo)/(hi-lo)*100}%" min="${lo}" max="${hi}" step="${k==="join"?.5:1}" value="${m[k]}" data-model="${k}" aria-label="${l}${g?", a guess":""}"></label>`).join("")}<p class="faint sm"><i class="mk guess"></i> Broken lines are guesses. The price is real.</p></div></div>`}},
+
+offer:{title:()=>S.fork.kept?VERS.find(v=>v[0]===S.fork.kept)[1]:"Office cake offer",sub:()=>S.fork.kept?"kept":"draft",html(){
+  if(S.fork.kept){const v=VERS.find(v=>v[0]===S.fork.kept);return `<div class="price">${v[2]} <span class="mute" style="font-size:16px">${v[3]}</span></div><p class="say" style="margin:14px 0">“${v[4]}”</p><p class="mute"><i class="mk ${v[6]}"></i> ${v[5]}</p><p style="margin-top:14px"><button class="btn" data-act="unfork">Try three ways again</button></p>`}
+  const a=S.ag[0],st=a.status==="done"?5:a.step;const lines=["For offices near the stall","A cake a month, or more","$42 a cake","Reply with a date","Nothing goes out without your yes"];
+  return `<div class="price">$42 <span class="mute" style="font-size:16px">a cake</span></div><div style="margin:14px 0">${lines.slice(0,3).map((l,i)=>`<p class="say" style="opacity:${i<st?1:.2};margin-bottom:4px">${l}</p>`).join("")}</div><p class="sm">${a.status==="run"&&a.b==="bakery"?`<span class="tag c">Claude Code</span> <span class="mute">writing, step ${a.step} of 5</span>`:a.status==="done"?'<span class="mute">Written. Yours to change.</span>':""}</p><div class="row" style="margin-top:12px"><button class="btn go" data-act="fork">Try three ways</button></div>`}},
+
+ver:{title:(s,a)=>VERS.find(v=>v[0]===a)[1],sub:()=>"",html(s,a){const v=VERS.find(v=>v[0]===a);const left=VERS.filter(x=>!S.fork.dropped[x[0]]);
+  return `<div class="ver"><div class="flyer"><span class="mute sm">Demo Bakery, as a flyer</span><p>${v[4]}</p><div class="price">${v[2]} <span class="mute" style="font-size:16px">${v[3]}</span></div></div><div><div class="dots" style="margin-bottom:8px">${v[6]==="claim"?Array.from({length:6},(_,i)=>`<i class="${i<+v[5][0]?"f":""}"></i>`).join(""):'<i class="mk guess" style="box-shadow:none"></i>'}</div><p class="${v[6]==="guess"?"":""}">${v[5]}</p><p class="faint sm">${v[6]==="claim"?"A claim, from 6 pages":"A guess"}</p></div><div class="row foot"><button class="btn go" data-act="keep" data-v="${a}">Keep this one</button>${left.length>1?`<button class="btn" data-act="drop" data-v="${a}">Drop</button>`:""}</div></div>`}},
+
+goal:{title:()=>S.goal.handed?"Handed over":"Hand over a goal",sub:()=>"Demo Bakery",html(){const g=S.goal;const dis=g.handed?"disabled":"";
+  return `<textarea class="goalin" rows="2" aria-label="The goal, in your words" data-change="says" ${dis}>${esc(g.says)}</textarea><label class="lbl" for="spend">Most it may spend: <b style="color:var(--ink)">$${g.spend}</b></label><input id="spend" type="range" style="--p:${g.spend/2}%" min="0" max="200" step="10" value="${g.spend}" data-goal="spend" ${dis}><label class="lbl" for="until">Last day</label><select id="until" class="btn" data-change="until" ${dis}>${["15 Jan","31 Jan","14 Feb"].map(d=>`<option ${g.until===d?"selected":""}>${d}</option>`).join("")}</select><span class="lbl">It may</span>${Object.entries(g.may).map(([k,v])=>`<label class="check"><input type="checkbox" data-change="may" data-k="${k}" ${v?"checked":""} ${dis}>${k}</label>`).join("")}<span class="lbl">It may never</span><p class="check"><span style="width:16px;height:2px;background:var(--down)"></span>message a stranger without a yes</p><div class="stick">${g.handed?'<p><b>Claude Code has it.</b> It stops at $'+g.spend+' or '+g.until+'.</p><p style="margin-top:8px"><button class="btn" data-act="takeback">Take it back</button></p>':'<button class="btn go" data-act="hand">Hand it over</button>'}</div>`}},
+
+ledger:{title:()=>"What changed overnight",sub:()=>"and what backs it",html(){return `<div class="items">${NEWS.map(e=>`<button class="it" data-act="item" data-v="${e.id}" aria-pressed="${V.item===e.id}"><i class="mk ${e.kind}"></i><span>${esc(e.says)}<br><span class="faint sm">${SHORT[e.b]} · ${e.by} · ${e.t}</span></span><span class="sm ${e.kind==="guess"?"guessn":"mute"}">${e.kind}</span></button>`).join("")}</div>`}},
+
+receipt:{title:()=>"Receipt",sub:()=>"",html(){const e=NEWS.find(x=>x.id===V.item)||NEWS[3];
+  const dots=(f,n)=>`<div class="dots">${Array.from({length:n},(_,i)=>`<i class="${i<f?"f":""}"></i>`).join("")}</div><p class="sm mute" style="margin:6px 0 12px">${f} of ${n} replied</p>`;
+  const body={n1:`<p class="sm mute">Old first message</p>${dots(4,33)}<p class="sm mute">Ask the dog's name</p>${dots(11,32)}`,
+   n2:`<div class="offices">${"<i></i>".repeat(6)}</div><p>6 offices, a page each, quoted by Claude Code.</p><p class="mute sm">A claim: someone else's page says it. No office has said it to you. The pages aren't in this sample.</p>`,
+   n3:`<p class="sm mute">Before 18 Dec</p>${dots(9,21)}<p class="sm mute">After</p>${dots(5,42)}`,
+   n4:`<div class="price">$84.00</div><p style="margin:10px 0">2 cakes at $42, through “Cake quotes”</p><p class="mono">ch_demo_84</p><p class="mute sm">From Stripe, 06:30</p>`,
+   n5:`<p>Nothing backs this yet. No replies, no pages, no payment.</p><p style="margin-top:12px"><button class="btn go" data-act="checkit">Ask Codex to look</button></p>`}[e.id];
+  return `<div class="row"><i class="mk ${e.kind}"></i><b>${{proven:"Proven",claim:"Claimed",guess:"A guess"}[e.kind]}</b><span class="mute">${e.proof}</span></div><p class="say" style="margin-top:12px">${esc(e.says)}</p><div class="receipt ${e.kind}">${body}</div><p style="margin-top:12px"><button class="link sm" data-go="understand:${e.b}">Go to ${biz(e.b).name}</button></p>`}},
+
+offices:{title:()=>"6 offices",sub:()=>"near the stall",html(){return `<div class="offices">${"<i></i>".repeat(6)}</div><p><i class="mk claim"></i> Order cake monthly</p><button class="link sm" data-go="check:n2">6 pages, opened and quoted</button>`}},
+
+compare:{title:()=>"The 3 offers",sub:()=>"made by your agent",html(){return `<div style="display:flex;flex-direction:column;gap:16px">${VERS.map(v=>`<div style="${S.fork.dropped[v[0]]?"opacity:.35":""}"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-weight:500">${v[1]}</b><span style="font-size:22px;font-weight:500">${v[2]} <span class="mute sm">${v[3]}</span></span></div><p>“${v[4]}”</p><p class="sm mute"><i class="mk ${v[6]}"></i> ${v[5]}</p></div>`).join("")}<button class="btn" data-go="diverge:go">Open them side by side</button></div>`}},
+
+term:{title:()=>"What your agent sees",sub:()=>"Claude Code or T3 Code",html(){const n=openFor("bakery").length;
+  return `<div class="term mono"><div class="c">A coding session, in the bakery's repo</div><div><span class="p">›</span> look at bakery/workspace/offices</div><div>${S.said?4:3} surfaces</div><div class="c">&nbsp;map      6 offices (claim, 6 pages)<br>&nbsp;document offer draft, step ${S.ag[0].step} of 5<br>&nbsp;model    what it takes: ${money(run(S.model)[11].$)} at 12${S.said?"<br>&nbsp;compare  Friday box · Birthday list · First one free":""}<br>&nbsp;waiting  ${n} for the person</div>${S.said?'<div style="margin-top:8px"><span class="p">›</span> say want arrange: add compare of the 3 offers beside the draft</div><div>done, on screen in front of you</div>':'<div class="c" style="margin-top:8px">Run it and watch the screen:</div><button class="line" data-act="agentsay">› say want arrange: add compare of the 3 offers beside the draft</button>'}<div class="c" style="margin-top:8px">There is no say for yes. An agent can't approve, send or spend.</div><form data-form="term"><span class="p">›</span><input name="v" aria-label="Type a say command" placeholder="say want arrange: …" autocomplete="off"></form></div>`}},
+
+start:{title:()=>"Start",sub:()=>"",html(){const st=S.starts;
+  if(st&&st.kind==="unread")return `<p class="mute sm">From your address</p><p class="say" style="font-size:22px;margin:6px 0 14px">${esc(st.name)}</p><p>Added beside your others, empty. This prototype can't read real sites, so nothing is claimed about it.</p><p style="margin-top:16px" class="row"><button class="btn go" data-act="begin" data-v="demo-candles.example">See what reading a site looks like</button><button class="btn" data-go="morning">See it with the rest</button></p>`;
+  if(st)return `<p class="mute sm">${st.kind==="site"?"From your site":"From your words"}</p><p class="say" style="font-size:22px;margin:6px 0 14px">${st.kind==="site"?esc(st.name):"“"+esc(st.text)+"”"}</p><p class="mute">${st.done?(st.kind==="site"?"Read. It's beside your other businesses now.":"Kept in your words. It's beside your others now."):"Reading…"}</p><p style="margin-top:16px" class="row"><button class="btn" data-go="morning">See it with the rest</button><button class="btn" data-act="restart">Start another</button></p>`;
+  return `<div style="max-width:640px;margin:${phone()?"0":"9vh"} auto 0"><p class="big" style="margin-bottom:24px">What do you have?</p><form data-form="start"><input class="field" name="v" aria-label="A site, a repo, or an idea in words" placeholder="A site, a repo, or an idea" autocomplete="off"><div class="row" style="margin-top:12px"><button class="btn go">Start</button></div></form><div class="will" aria-hidden="true"><div><span>What it sells</span></div><div><span>What's missing</span></div><div><span>Who asked</span></div></div><p class="lbl" style="margin-top:28px">Or try one</p><div class="row"><button class="btn" data-act="begin" data-v="demo-candles.example">demo-candles.example</button><button class="btn" data-act="begin" data-v="I want to rent out my kayaks on weekends">I want to rent out my kayaks on weekends</button></div></div>`}},
+
+found:{title:(s,a)=>S.starts&&S.starts.kind==="idea"?["Who","Price","Next"][a]:"On the site",sub:()=>"",html(s,a){const st=S.starts;if(!st)return "";
+  if(st.kind==="idea")return {0:`<p class="say">Who rents kayaks here</p><p class="guessn" style="display:inline-block;margin-top:8px">not known</p>`,1:`<p><input class="field" style="font-size:16px" placeholder="Your price" aria-label="Your price" data-change="ideaprice" value="${esc(st.price||"")}"></p>`,2:`<p class="say" style="margin:0 0 10px">Look for who already rents kayaks nearby.</p>${S.ag.some(x=>x.id==="a9")?'<span class="tag c">Claude Code</span> <span class="mute sm">looking</span>':'<button class="btn go" data-act="lookidea">Let Claude Code look</button>'}`}[a];
+  const pic=[["$18–46","9 candles"],["1","at a time, at most"],["2","people, in reviews"]].map(([n,w])=>`<div class="facts" aria-hidden="true"><b>${n}</b><span>${w}</span></div>`)[a];
+  return `${pic}<p class="say" style="font-size:22px">${FOUND[a]}</p><p class="mute sm" style="margin-top:10px"><i class="mk claim"></i> Read on the page. A claim.</p>${a==1?`<p style="margin-top:12px">${S.ag.some(x=>x.id==="a9")?'<span class="tag c">Claude Code</span> <span class="mute sm">writing a bundle offer</span>':'<button class="btn go" data-act="bundle">Draft a way to order more</button>'}</p>`:""}`}},
+
+rules:{title:()=>"How you like it",sub:()=>"",html(s){const mine=Object.keys(S.mine).length,tight=s.h<=3&&!s.phone;
+  return `<div class="${tight?"tight":""}">${S.rules.length?S.rules.map((r,i)=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(r.t)}</span><button class="btn sm" data-act="unrule" data-i="${i}">Remove</button></div>`).join(""):tight?"":'<p class="mute">Move a part, or say how you want it. It stays that way.</p>'}${mine&&!tight?`<p class="mute sm" style="margin-top:6px">${mine} arrangement${mine>1?"s":""} of your own</p>`:""}<div class="row" style="margin-top:12px"><button class="btn" data-act="agentshape">Let Claude Code rearrange</button><button class="btn" data-act="wordsfirst">${S.rules.some(r=>r.k==="words")?"Names first":"Words first"}</button></div><div class="row" style="margin-top:8px">${V.job==="shape"||V.job==="understand"?["bakery","books","dogs","lessons"].filter(b=>b!==jobBiz(V.job)).slice(0,3).map(b=>`<button class="btn" data-act="useother" data-b="${b}">Use this in ${SHORT[b]}</button>`).join(""):'<button class="btn" data-go="shape:bakery">Arrange a business, then use it in another</button>'}</div></div>`}},
+
+made:{title:()=>"First message, then and now",sub:()=>"made by Codex",html(){return `<div class="vs"><div><span class="mute sm">Old</span><span class="big">4<span class="mute" style="font-size:16px"> of 33</span></span></div><div><span class="mute sm">Ask the dog's name</span><span class="big up">11<span class="mute" style="font-size:16px"> of 32</span></span></div></div><p class="mute sm" style="margin-top:8px">A part an agent supplied. It reads the same replies.</p>`}},
+};
+const split=id=>{const i=id.indexOf(":");return i<0?[id,undefined]:[id.slice(0,i),id.slice(i+1)]};
+
+/* ---------- the composer ---------- */
+const NAMES={morning:"Morning",decide:"Deciding",understand:"Understanding",handover:"Handing over",watch:"Watching",shape:"Your place",diverge:"Three ways",check:"Checking",agent:"Your agent",start:"Starting"};
+const S_=(id,x,y,w,h)=>({id,x,y,w,h});
+function system(job,b){
+ switch(job){
+  case"morning":return [S_("night",0,0,12,6),S_("needs",0,6,7,2),S_("agents",7,6,5,2)];
+  case"decide":return [S_("needs",0,0,9,8),S_("night",9,0,3,5),S_("agents",9,5,3,3)];
+  case"understand":{const x=biz(b);if(x.extra)return [S_("biz:"+b,0,0,5,5),S_("night",5,0,4,8)];
+   return [S_("biz:"+b,0,0,3,5),S_("why:"+b,3,0,9,5),S_("loops:"+b,0,5,8,3),S_("agents",8,5,4,3)]}
+  case"handover":return S.goal.handed?[S_("goal",0,0,4,8),S_("agents",4,0,8,3),S_("model",4,3,8,5)]:[S_("goal",0,0,4,8),S_("model",4,0,8,6),S_("biz:bakery",4,6,8,2)];
+  case"watch":return [S_("agents",0,0,8,8),S_("offer",8,0,4,5),S_("night",8,5,4,3)];
+  case"shape":return b==="bakery"?[S_("biz:bakery",0,0,3,5),S_("model",3,0,6,5),S_("offer",9,0,3,5),S_("loops:bakery",0,5,9,3),S_("rules",9,5,3,3)]:[S_("biz:"+b,0,0,3,5),S_("why:"+b,3,0,6,5),S_("agents",9,0,3,5),S_("loops:"+b,0,5,9,3),S_("rules",9,5,3,3)];
+  case"diverge":{if(!S.fork.on||S.fork.kept)return [S_("offer",0,0,5,8),S_("offices",5,0,3,4),S_("model",5,4,7,4),S_("biz:bakery",8,0,4,4)];const l=VERS.filter(v=>!S.fork.dropped[v[0]]);const w=12/l.length;return l.map((v,i)=>S_("ver:"+v[0],i*w,0,w,8))}
+  case"check":return [S_("ledger",0,0,6,8),S_("receipt",6,0,6,8)];
+  case"agent":return S.said?[S_("term",0,0,4,8),S_("offer",4,0,4,4),S_("offices",4,4,4,4),S_("compare",8,0,4,5),S_("model",8,5,4,3)]:[S_("term",0,0,5,8),S_("offer",5,0,4,4),S_("offices",9,0,3,4),S_("model",5,4,7,4)];
+  case"start":{const st=S.starts;if(st&&st.kind==="unread")return [S_("start",0,0,5,8),S_("night",5,0,7,8)];if(!st||!st.done&&!st.shown)return [S_("start",0,0,12,8)];const n=st.done?3:st.shown;const f=[0,1,2].slice(0,n).map(i=>S_("found:"+i,4+(i%2)*4,i===2?3:0,i===2?8:4,3));return [S_("start",0,0,4,8),...f,...(st.done?[S_("night",4,6,8,2)]:[])]}
+ }
+}
+const keyOf=(job=V.job,b=V.biz)=>job==="shape"||job==="understand"?job+":"+b:job;
+const jobBiz=job=>job==="shape"?V.shapeBiz||"bakery":V.biz;
+/* the job a part is the centre of: opening it arranges the place around that job */
+const HOME={night:"morning",needs:"decide",agents:"watch",goal:"handover",ledger:"check",offer:"diverge",term:"agent",biz:"understand"};
+const homeOf=id=>{const [k,a]=split(id);const j=HOME[k];if(!j)return null;const g=k==="biz"?j+":"+a:j;return j===V.job&&(k!=="biz"||a===V.biz)?null:g};
+function compose(job=V.job,b=V.biz){
+ if(job==="shape")b=V.shapeBiz||"bakery";
+ const key=keyOf(job,b);let l=system(job,b).map(s=>({...s}));
+ const mine=S.mine[key];
+ if(mine){l=mine.map(s=>({...s}))}
+ /* standing rules, applied over whatever was composed */
+ for(const r of S.rules){
+  if(r.k==="hide"&&l.length>1){const i=l.findIndex(s=>split(s.id)[0]===r.p);if(i>=0){const g=l.splice(i,1)[0];fill(l,g)}}
+  if(r.k==="always"&&job!=="start"&&!l.some(s=>split(s.id)[0]===r.p)){const big=[...l].sort((a,c)=>c.w*c.h-a.w*a.h)[0];const id=["biz","loops","why"].includes(r.p)?r.p+":"+b:r.p;if(big.w>=6){const w=Math.min(4,big.w-3);big.w-=w;l.push(S_(id,big.x+big.w,big.y,w,big.h))}else{const h=Math.floor(big.h/2);big.h-=h;l.push(S_(id,big.x,big.y+big.h,big.w,h))}}
+ }
+ if(job!=="start"){const away=S.away[key]||[];for(const id of away){const i=l.findIndex(s=>s.id===id);if(i>=0&&l.length>1){const g=l.splice(i,1)[0];fill(l,g)}}}
+ return l}
+/* when a part leaves, a neighbour that shares a whole edge takes the room */
+function fill(l,g){
+ const tries=[["x",s=>s.x+s.w===g.x,"y","h"],["x",s=>g.x+g.w===s.x,"y","h"],["y",s=>s.y+s.h===g.y,"x","w"],["y",s=>g.y+g.h===s.y,"x","w"]];
+ for(const [ax,touch,o,len] of tries){const n=l.filter(s=>touch(s)&&s[o]>=g[o]&&s[o]+s[len]<=g[o]+g[len]);if(n.length&&n.reduce((t,s)=>t+s[len],0)===g[len]){for(const s of n){if(ax==="x"){if(s.x>g.x)s.x=g.x;s.w+=g.w}else{if(s.y>g.y)s.y=g.y;s.h+=g.h}}return}}
+}
+function whyHere(id){const [k,a]=split(id);const n=openCount();const r=S.rules.find(r=>r.p===k&&r.k==="always");if(r)return "You asked for it everywhere.";
+ const m=(S.mine[keyOf(V.job,jobBiz(V.job))]||[]).find(s=>s.id===id);if(m&&m.by)return m.by==="agent"?"Claude Code moved it here.":"You put it here.";
+ return {night:V.job==="morning"?"It's morning and you were away: what changed, by business.":"So you can see the others while you're in here.",needs:`${n} things need a person.`,agents:"Agents are spending money right now.",biz:"The business you opened.",why:"Its number moved. This is the change behind it.",loops:"Where people go on their own.",model:"The goal depends on these numbers.",offer:V.job==="watch"?"An agent is writing it now.":"The thing being decided on.",ver:"One of your three, side by side.",goal:"You are setting limits.",ledger:"Everything claimed overnight.",receipt:"What backs the line you picked.",offices:"The offer is for them.",compare:"Your agent added it with one say.",term:"The same parts, as text.",start:"Nothing exists yet.",found:"Read a moment ago.",rules:"What you've told the place.",made:"Codex made it to show its result."}[k]||""}
+
+/* ---------- drawing the stage ---------- */
+const nodes=new Map();let slots=[],busy=false;
+function rect(s){const W=world.clientWidth,H=stage.clientHeight,g=12,cw=(W-11*g)/12,ch=(H-4-7*g)/8;return {x:Math.round(s.x*(cw+g)),y:Math.round(2+s.y*(ch+g)),w:Math.round(s.w*(cw+g)-g),h:Math.round(s.h*(ch+g)-g)}}
+function morph(a,b){const ac=a.childNodes,bc=[...b.childNodes];for(let i=0;i<bc.length;i++){const n=bc[i],o=ac[i];if(!o){a.appendChild(n);continue}
+  if(o.nodeName!==n.nodeName||o.nodeType===1&&o.dataset&&(o.dataset.pile!==n.dataset.pile||o.dataset.a!==n.dataset.a)){a.replaceChild(n,o);continue}
+  if(o.nodeType===3){if(o.data!==n.data)o.data=n.data;continue}
+  for(const at of [...o.attributes])if(!n.hasAttribute(at.name))o.removeAttribute(at.name);
+  for(const at of [...n.attributes])if(o.getAttribute(at.name)!==at.value)o.setAttribute(at.name,at.value);
+  if(o.nodeName==="INPUT"){if(o.type==="checkbox")o.checked=n.hasAttribute("checked");else if(o!==document.activeElement&&n.hasAttribute("value"))o.value=n.getAttribute("value")}
+  else{morph(o,n);if(o.nodeName==="SELECT"){const s=o.querySelector("option[selected]");if(s)o.value=s.value}}}
+ while(ac.length>bc.length)a.removeChild(a.lastChild)}
+function draw(id,s){
+ const [k,a]=split(id),p=P[k];let el=nodes.get(id);
+ if(!el){el=document.createElement("section");el.className="part gone";el.dataset.id=id;el.innerHTML='<div class="ph"></div><div class="whyslot"></div><div class="pb"></div><div class="rz" aria-hidden="true"></div>';world.appendChild(el);nodes.set(id,el);el.fresh=true}
+ const size={w:s.w,h:s.h,phone:phone()};const title=p.title(size,a);el.setAttribute("aria-label",title);
+ const mine=S.mine[keyOf(V.job,jobBiz(V.job))];
+ const home=homeOf(id);el.tabIndex=-1;
+ const head=`<h2>${home?`<button data-go="${home}">${esc(title)}</button>`:esc(title)}</h2>${mine?'<span class="dot" title=""></span>':""}<span class="sub">${esc(p.sub(size,a))}</span><button class="more" data-act="menu" data-id="${id}" aria-label="Arrange ${esc(title)}">•••</button>`;
+ const body=p.html(size,a);
+ for(const [sel,html] of [[".ph",head],[".whyslot",V.why?`<div class="why">${esc(whyHere(id))}</div>`:""],[".pb",body]]){const t=el.querySelector(sel);if(t.last!==html){const tmp=document.createElement("div");tmp.innerHTML=html;morph(t,tmp);t.last=html}}
+ return el}
+const chipRect=id=>{const c=$(`#shelf [data-chip="${CSS.escape(id)}"]:not([hidden])`)||$('#shelf [data-act=moreparts]')||$("#shelf");const r=c.getBoundingClientRect(),w=world.getBoundingClientRect();return {x:Math.min(r.left-w.left,w.width-200),y:r.top-w.top,w:Math.min(r.width,200),h:r.height}};
+function place(el,r){el.style.transform=`translate(${r.x}px,${r.y}px)`;el.style.width=r.w+"px";el.style.height=r.h+"px";el.r=r}
+let fromRect=null;
+function render(){
+ if(busy)return;
+ if(V.held&&V.frozen&&V.frozen.job===V.job)slots=V.frozen.l.map(x=>({...x}));else{slots=compose();V.frozen=V.held?{job:V.job,l:slots.map(x=>({...x}))}:null}const on=new Set(slots.map(s=>s.id));
+ header();shelf(on);
+ if(phone()){slots.sort((a,b)=>V.job==="morning"?0:a.y-b.y||a.x-b.x)}
+ const els=slots.map(s=>draw(s.id,s));
+ let targets;
+ if(phone()){const W=world.clientWidth;let y=4;targets=els.map((el,i)=>{const prev=[el.style.transition,el.style.width,el.style.height];el.style.transition="none";el.style.width=W+"px";el.style.height="auto";const h=el.offsetHeight;el.style.width=prev[1];el.style.height=prev[2];el.offsetHeight;el.style.transition=prev[0];const r={x:0,y,w:W,h};y+=h+10;return r});world.style.height=y+"px"}
+ else{world.style.height="";targets=slots.map(rect)}
+ els.forEach((el,i)=>{const r=targets[i],was=el.r;
+  if(el.fresh||el.classList.contains("gone")){el.style.transition="none";place(el,fromRect||chipRect(el.dataset.id));el.offsetHeight;el.style.transition="";el.fresh=false;el.classList.remove("gone");el.inert=false;el.style.visibility=""}
+  if(was&&(Math.abs(was.x-r.x)+Math.abs(was.y-r.y)>4)){el.classList.remove("moved");el.offsetWidth;el.classList.add("moved")}
+  if(!el.classList.contains("drag"))place(el,r);
+  world.appendChild===0});
+ fromRect=null;
+ for(const [id,el] of nodes)if(!on.has(id)&&!el.classList.contains("gone")){el.classList.add("gone");el.inert=true;place(el,chipRect(id));setTimeout(()=>{if(el.classList.contains("gone"))el.style.visibility="hidden"},600)}
+ for(const el of els){const pb=el.querySelector(".pb");el.classList.toggle("below",!phone()&&el.r&&pb.scrollHeight>el.r.h-(pb.offsetTop||44)+4&&pb.scrollTop+el.r.h-(pb.offsetTop||44)<pb.scrollHeight-4)}
+ /* reading and tab order follow the eye */
+ const order=slots.map((s,i)=>[s,els[i]]).sort((a,b)=>a[0].y-b[0].y||a[0].x-b[0].x).map(x=>x[1]);
+ const cur=[...world.children].filter(c=>!c.classList.contains("gone")&&c.classList.contains("part"));
+ if(order.some((e,i)=>cur[i]!==e)&&!world.contains(document.activeElement))order.forEach(e=>world.appendChild(e));
+}
+function header(){
+ const t=V.trail.slice(-3);
+ const label=(j,b)=>j==="understand"?biz(b).name:j==="shape"?"Arranging "+SHORT[b]:NAMES[j];
+ const html=t.map((x,i)=>`<button class="${i===t.length-1?"back":""}" data-go="${x[0]}:${x[1]}">${label(x[0],x[1])}</button><i>›</i>`).join("")+`<button aria-current="page" data-go="${V.job}">${label(V.job,jobBiz(V.job))}</button>`;
+ const tr=$("#trail");if(tr.last!==html){tr.innerHTML=html;tr.last=html}
+ $("#holdb").setAttribute("aria-pressed",V.held);$("#holdb").textContent=V.held?"Held":"Hold still";
+ $("#whyb").setAttribute("aria-pressed",V.why);
+ $("#undob").disabled=!hist.length;
+ const key=keyOf(V.job,jobBiz(V.job));
+ const y=S.mine[key]||(S.away[key]||[]).length?'<button class="pill" data-act="giveback">Your layout, kept · reset</button>':"";
+ if($("#yours").last!==y){$("#yours").innerHTML=y;$("#yours").last=y}
+ const o=V.offer?`<button class="pill" data-go="${V.offer.go}">${V.offer.t}</button>`:"";
+ if($("#offer").last!==o){$("#offer").innerHTML=o;$("#offer").last=o}
+ document.querySelectorAll("#try li button").forEach(x=>x.toggleAttribute("aria-current",x.dataset.v===V.tried));
+ document.querySelectorAll("#try .seg button").forEach(x=>x.setAttribute("aria-pressed",+x.dataset.v===S.n));
+}
+function shelf(on){
+ const b=V.job==="shape"?V.shapeBiz||"bakery":V.biz;
+ const all=["night","needs","agents","biz:"+b,"goal","rules","term","offer","model","ledger"];if(S.said)all.push("compare");if(S.ag[1].status==="done")all.push("made");
+ for(const [id,el] of nodes)if(!all.includes(id)&&!/^(start|found|receipt)/.test(id))all.push(id);
+ const stat={night:()=>bizzes().length+" businesses",needs:()=>openCount()+"",agents:()=>S.ag.filter(a=>a.status==="run").length+" working",model:()=>money(run(S.model)[11].$),offer:()=>S.fork.kept?"kept":"draft",goal:()=>S.goal.handed?"handed over":"",ver:a=>S.fork.dropped[a]?"dropped":"",biz:a=>money(biz(a).money30)};
+ const html=all.filter(id=>!on.has(id)).map(id=>{const [k,a]=split(id);const s=stat[k]?stat[k](a):"";const home=homeOf(id);const label=k==="rules"?"Arrange this":k==="term"?"Agent's view":k==="biz"?biz(a).name:P[k].title({w:3,h:3},a);return `<button class="chip" data-chip="${id}" data-act="bring" ${home?`data-go="${home}"`:""}>${esc(label)}${s?`<small>${s}</small>`:""}</button>`}).join("");
+ const sh=$("#shelf"),width=sh.clientWidth;if(sh.last!==html||sh.lastW!==width){sh.innerHTML=html;sh.last=html;sh.lastW=width;fitShelf(sh)}
+}
+/* chips that don't fit wait behind one "+n", never half off the edge */
+function fitShelf(sh){const chips=[...sh.children];if(sh.scrollWidth<=sh.clientWidth+1)return;
+ const more=document.createElement("button");more.className="chip";more.dataset.act="moreparts";more.textContent="+0";sh.appendChild(more);let n=0;
+ for(let i=chips.length-1;i>=0&&sh.scrollWidth>sh.clientWidth+1;i--){chips[i].hidden=true;more.textContent="+"+ ++n;more.setAttribute("aria-label",n+" more parts")}}
+
+/* ---------- moving between jobs ---------- */
+function parseGo(g){const [j,a]=split(g);return {job:j,a}}
+function go(g,opts={}){
+ const {job,a}=parseGo(g);clearGhost();closeMenu();
+ const prev=[V.job,V.biz];
+ if(job==="understand"&&a)V.biz=a;
+ if(job==="shape"){V.shapeBiz=a||V.shapeBiz||"bakery";V.biz=V.shapeBiz}
+ if(job==="check"&&a)V.item=a;
+ if(job==="decide"&&a)V.cur=a;
+ if(job==="diverge"&&a==="go"&&!S.fork.on){S.fork.on=true}
+ if(V.offer&&V.offer.go===g)V.offer=null;
+ if(job!==V.job||prev[1]!==V.biz){if(!opts.back){V.trail=V.trail.filter(x=>!(x[0]===job&&x[1]===V.biz));V.trail.push(prev)}V.job=job}
+ if(!V.held){}
+ try{if(location.hash!=="#"+V.job)history.replaceState(null,"","#"+V.job)}catch(e){}
+ render();stage.scrollTop=0;
+}
+/* holding still: a click still changes what's picked, but nothing moves */
+/* by keyboard, focus follows to what you asked for */
+function landFocus(){if(document.activeElement&&document.activeElement!==document.body&&!document.activeElement.closest("[inert]"))return;const el=slots[0]&&nodes.get(slots[0].id);el&&el.focus()}
+function request(g,el){const q=parseGo(g);if(V.held&&(q.job!==V.job||(q.job==="understand"&&q.a&&q.a!==V.biz))){if(!(V.offer&&V.offer.go===g&&el&&el.closest("#offer"))){V.offer={go:g,t:"Move to "+NAMES[q.job].toLowerCase()};render();ghost(g);return toast("Held still. The outlines show where things would go.")}V.held=false;V.frozen=null}
+ const {job,a}=parseGo(g);
+ if(V.job===job&&job==="check"&&a){V.item=a;render();return}
+ go(g)}
+
+/* ---------- see the move before it happens ---------- */
+let gt,gfor;
+function ghost(g){
+ if(phone())return;const {job,a}=parseGo(g);const b=job==="understand"||job==="shape"?a||V.biz:V.biz;
+ if(job===V.job&&b===V.biz)return;
+ const next=compose(job,b);let h="",svg="";
+ for(const s of next){const r=rect(s),el=nodes.get(s.id),[k,x]=split(s.id);const name=k==="biz"?biz(x).name:P[k].title({w:s.w,h:s.h},x);
+  h+=`<div class="g" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><span>${esc(name)}</span></div>`;
+  if(!el||el.classList.contains("gone")){const o=chipRect(s.id),x1=o.x+o.w/2,y1=o.y,x2=r.x+r.w/2,y2=r.y+r.h/2;svg+=`<path stroke-dasharray="3 5" d="M${x1} ${y1} Q${x1} ${(y1+y2)/2} ${x2} ${y2}"/><circle cx="${x2}" cy="${y2}" r="4" fill="#3d7bf7"/>`}
+  else{const o=el.r,x1=o.x+o.w/2,y1=o.y+o.h/2,x2=r.x+r.w/2,y2=r.y+r.h/2;if(Math.hypot(x2-x1,y2-y1)>30)svg+=`<path d="M${x1} ${y1} Q${(x1+x2)/2} ${Math.min(y1,y2)-40} ${x2} ${y2}"/><circle cx="${x2}" cy="${y2}" r="4" fill="#3d7bf7"/><circle cx="${x1}" cy="${y1}" r="4" fill="#fff" stroke="#3d7bf7" stroke-width="1.5"/>`}}
+ ghosts.innerHTML=h+`<svg>${svg}</svg><div class="cap">Click, and it arranges like this</div>`;stage.classList.add('peek');gfor=g}
+function clearGhost(){clearTimeout(gt);ghosts.innerHTML="";stage.classList.remove("peek");gfor=null}
+document.addEventListener("pointerover",e=>{if(e.pointerType==="touch")return;const t=e.target.closest("[data-go]");if(!t){if(gfor&&!drag)clearGhost();clearTimeout(gt);return}const g=t.dataset.go;if(g===gfor)return;clearGhost();gt=setTimeout(()=>ghost(g),900)});
+document.addEventListener("wheel",()=>clearGhost(),{passive:true});
+document.addEventListener("focusin",e=>{const t=e.target.closest&&e.target.closest("[data-go]");clearGhost();if(t&&t.matches(":focus-visible"))gt=setTimeout(()=>ghost(t.dataset.go),500)});
+
+/* ---------- reshaping ---------- */
+const hereKey=()=>keyOf(V.job,jobBiz(V.job));
+let agentActing=false;
+function keepMine(l){V.frozen=null;const prev=S.mine[hereKey()]||system(V.job,jobBiz(V.job));S.mine[hereKey()]=l.map(({id,x,y,w,h})=>{const p=prev.find(s=>s.id===id);return {id,x,y,w,h,by:!p||p.x!==x||p.y!==y||p.w!==w||p.h!==h?(agentActing?"agent":"you"):p.by}})}
+const titleOf=id=>{const [k,a]=split(id);return k==="biz"?biz(a).name:P[k].title({w:3,h:3},a)};
+function swap(a,b){change("Moved "+titleOf(a),()=>{const l=compose(),A=l.find(s=>s.id===a),B=l.find(s=>s.id===b);if(!A||!B)return;[A.id,B.id]=[B.id,A.id];keepMine(l)})}
+function resize(id,dw,dh){if(!compose().some(s=>s.id===id))return dw+dh>0?bring(id):toast(titleOf(id)+" isn't on screen.");const done=change((dw+dh>0?"Bigger: ":"Smaller: ")+titleOf(id),()=>{let l=compose();const before=JSON.stringify(l);
+  for(const [d,ax,len] of [[dw,"x","w"],[dh,"y","h"]]){if(!d)continue;const t=l.find(s=>s.id===id);const max=ax==="x"?12:8;
+   let line=t[ax]+t[len],dir=d,edge=1;if(line===max&&t[ax]>0){line=t[ax];dir=-d;edge=0}
+   const trial=l.map(s=>({...s}));let ok=true,touched=0;
+   for(const s of trial){if(s[ax]+s[len]===line){s[len]+=dir;touched++}else if(s[ax]===line){s[ax]+=dir;s[len]-=dir;touched++}if(s[len]<2||s[ax]<0||s[ax]+s[len]>max)ok=false}
+   if(ok&&touched)l=trial}
+  if(JSON.stringify(l)!==before)keepMine(l)})
+ /* no edge can give: trade places with the biggest part, or the smallest */
+ if(!done){const l=compose(),area=s=>s.w*s.h,me=l.find(s=>s.id===id),other=[...l].sort((a,c)=>(area(c)-area(a))*(dw+dh>0?1:-1))[0];if(other&&(dw+dh>0?area(other)>area(me):area(other)<area(me)))swap(id,other.id);else toast(titleOf(id)+" is already as "+(dw+dh>0?"big":"small")+" as it gets here.")}}
+function putAway(id){if(!compose().some(s=>s.id===id))return toast(titleOf(id)+" isn't on screen.");if(compose().length<2)return toast("It's the only one here.");V.frozen=null;change("Put away "+titleOf(id),()=>{const k=hereKey();if(S.mine[k]){const l=S.mine[k],i=l.findIndex(s=>s.id===id);if(i>=0){const g=l.splice(i,1)[0];fill(l,g)}}else(S.away[k]=S.away[k]||[]).push(id)})}
+function bring(id,onto){
+ V.frozen=null;change("Added "+titleOf(id),()=>{const k=hereKey();if((S.away[k]||[]).includes(id)){S.away[k]=S.away[k].filter(x=>x!==id)}
+  const l=compose();if(l.some(s=>s.id===id))return;
+  const t=l.find(s=>s.id===onto)||[...l].sort((a,b)=>b.w*b.h-a.w*a.h)[0];
+  if(t.w>=6){const w=Math.max(3,Math.floor(t.w/3));t.w-=w;l.push(S_(id,t.x+t.w,t.y,w,t.h))}else{const h=Math.floor(t.h/2);t.h-=h;l.push(S_(id,t.x,t.y+t.h,t.w,h))}
+  keepMine(l)})}
+function rule(k,p,t){S.rules=S.rules.filter(r=>!(r.p===p&&(r.k===k||(k==="hide"&&r.k==="always")||(k==="always"&&r.k==="hide"))));S.rules.push({k,p,t})}
+function wordsFirst(on){change(on?"Words come first now":"Names come first now",()=>{S.rules=S.rules.filter(r=>r.k!=="words");if(on)S.rules.push({k:"words",p:"needs",t:"Show me the words first"})})}
+
+let menuFrom;
+function openMenu(btn,id){const m=$("#menu"),r=btn.getBoundingClientRect(),[k]=split(id);menuFrom=btn;
+ const item=(l,a,d="")=>`<button role="menuitem" data-act="${a}" data-id="${id}" ${d}>${l}</button>`;
+ m.innerHTML=`<p>${esc(whyHere(id))}</p>`+(phone()?item("Move up","mup")+item("Move down","mdown"):item("Move to the next spot","mdown")+item("Bigger","bigger")+item("Smaller","smaller"))+item("Always show it","always")+item("Never show it","never")+item("Put away","away")+(k==="needs"?item("Words first, or names","wordsfirst"):"");
+ m.style.display="block";m.style.left=Math.max(8,Math.min(innerWidth-m.offsetWidth-8,r.right-m.offsetWidth))+"px";m.style.top=Math.min(innerHeight-m.offsetHeight-8,r.bottom+4)+"px";m.querySelector("button").focus()}
+function closeMenu(){const m=$("#menu");if(m.style.display==="block"){m.style.display="none";if(m.contains(document.activeElement)&&menuFrom)menuFrom.focus()}}
+function shift(id,d){const l=[...compose()].sort((a,b)=>a.y-b.y||a.x-b.x);const i=l.findIndex(s=>s.id===id),j=(i+d+l.length)%l.length;if(i<0||i===j)return;
+ if(phone()){change("Moved "+titleOf(id),()=>{const ids=l.map(s=>s.id);[ids[i],ids[j]]=[ids[j],ids[i]];S.mine[hereKey()]=ids.map((v,n)=>({id:v,x:l[n].x,y:l[n].y,w:l[n].w,h:l[n].h}))})}else swap(id,l[j].id)}
+
+/* an agent reshapes the place in front of you, one visible move at a time, as one undo */
+async function agentMoves(steps,label){
+ const before=snap();const c=document.createElement("div");c.className="cursor";c.innerHTML="<span>Claude Code</span>";c.style.left="60%";c.style.top="90%";stage.appendChild(c);
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ for(const [id,fn] of steps){const el=nodes.get(id);if(!el||el.classList.contains("gone")&&fn.name!=="add")continue;const r=el.r;c.style.left=(world.offsetLeft+r.x+40)+"px";c.style.top=(r.y+30-stage.scrollTop)+"px";await wait(750);el.classList.add("agentheld");await wait(200);agentActing=true;fn();agentActing=false;render();await wait(650);el.classList.remove("agentheld")}
+ c.remove();if(snap()!==before){hist.push({before,label});toast("Claude Code "+label,true);render()}}
+
+/* ---------- words: a change, never a conversation ---------- */
+const ALIAS=[["why",/why it (fell|rose)|why (card|part|tile|panel)|what moved|\bthe why\b|\b(bigger|smaller|show|hide|close) why\b|\bwhy (bigger|smaller)\b/],["model",/what it (would )?takes?|model|calculator|slider|numbers|projection|the math/],["offer",/offer|draft/],["needs",/waiting|needs|decisions?|approvals?|yes(es)?\b|inbox/],["agents",/agents?|workers?|who.s working|runs?\b/],["loops",/loops?|by itself|funnel|flows?/],["night",/businesses|overnight|night|timeline|everyone|portfolio/],["rules",/rules|how i like/],["ledger",/ledger|claims/],["offices",/offices/],["biz",/business(?!es)|bakery card|summary|money card/],["compare",/compare|comparison/]];
+const partsIn=t=>ALIAS.map(([p,re])=>{const m=t.match(re);return m?{p,i:m.index}:null}).filter(Boolean).sort((a,b)=>a.i-b.i).map(x=>x.p);
+function idFor(p){const l=compose();const on=l.find(s=>split(s.id)[0]===p);if(on)return on.id;return ["biz","loops","why"].includes(p)?p+":"+(V.job==="shape"?V.shapeBiz||"bakery":V.biz):p}
+const pn=p=>titleOf(idFor(p));
+const VERB=/\b(make|show|hide|add|put|move|close|remove|bring|open|give|drop|never|always|hold|freeze|shrink|grow|enlarge|expand|pin|undo|reset|let|have|use|keep)\b/;
+function sayAll(raw){
+ const bits=raw.split(/\s*(?:[;,.]\s+|\band then\b|\bthen\b|\balso\b|\band\b)\s*/i).map(x=>x.trim()).filter(Boolean);
+ const parts=[];for(const b of bits){if(parts.length&&!VERB.test(b.toLowerCase()))parts[parts.length-1]+=" and "+b;else parts.push(b)}
+ if(parts.length<2)return interpret(raw);
+ const n=hist.length,before=snap();let ok=true,about=null;
+ /* "it" means the part the sentence was just about */
+ for(let p of parts){const named=partsIn(p.toLowerCase())[0];if(about)p=p.replace(/\b(beside|next to|by|near|alongside|make|show|hide) (it|them)\b/i,"$1 "+about).replace(/^(shrink|enlarge|grow|expand|close|pin) (it|them)\b/i,"$1 "+about);if(named)about=p.toLowerCase().match(ALIAS.find(a=>a[0]===named)[1])[0];ok=interpret(p)&&ok}
+ if(hist.length>n+1){hist.splice(n,hist.length-n,{before,label:raw});keep();render();toast("Done: "+raw,true)}
+ return ok}
+function interpret(raw){
+ const t=raw.toLowerCase().replace(/[’]/g,"'").trim();if(!t)return true;
+ const site=t.match(/\b(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|shop|app|example)\b(?:\/\S*)?/);
+ if(site){S.starts=null;go("start");begin(site[0]);return true}
+ if(/(what|how).{0,30}agents? (sees?|views?|reads?)|agent'?s?'? (side|view|screen)|(see|show).{0,20}(as|like) an agent|coding session/.test(t))return request("agent"),true;
+ if(/(let|have|ask|get).{0,20}(agent|claude|codex).{0,30}(arrange|rearrange|layout|lay|tidy|sort|change|redo|move)|(agent|claude|codex),? (please )?(re)?arrange/.test(t))return ACT.agentshape(),true;
+ const to=t.match(/use (?:this|it|the (?:layout|arrangement)).{0,20}?(bakery|books|dog|lessons)/);
+ if(to){const id={dog:"dogs"}[to[1]]||to[1];if(V.job==="shape"||V.job==="understand")return ACT.useother({dataset:{b:id}}),true;toast("Open a business first, then use its layout in another.");return false}
+ if(/^(keep|save) (this|it|the (layout|arrangement))/.test(t))return toast("Already kept. It stays until you press reset."),true;
+ if(/arrange (this|it|the (screen|place))|how (i|you) like it|make (this|it) (mine|yours)/.test(t))return bring("rules"),true;
+ const found=partsIn(t);
+ const has=re=>re.test(t);
+ if(has(/^(undo|take that back|go back a step|revert|put it back)/))return undo(),true;
+ if(has(/(name|who|people).{0,16}(first|top|before)/)&&!has(/words first/))return wordsFirst(false),true;
+ if(has(/(words?|wording|text|message|copy|what (it|they|i)('ll| will)? ?(say|says|send)).{0,24}(first|top|up front|before|above)|(lead|start|open) with (the )?(words?|text|message|wording)|(first|before).{0,20}(show|read).{0,10}(words|text|message)|let me read it first|show me what (it|they) says? first/))return wordsFirst(true),true;
+ if(has(/(reset|start over|back to (normal|yours|how it was|default)|undo my (layout|changes)|you arrange|arrange it (yourself|again)|tidy)/))return giveback(),true;
+ if(has(/(unhold|stop holding|let (it|things) move|unfreeze|move again)/))return V.held=false,V.frozen=null,render(),toast("Arranging again."),true;
+ if(has(/(hold|freeze|lock|don't move|stop moving|stay (put|still))/))return V.held=true,render(),toast("Held. Nothing moves on its own."),true;
+ const dest=[[/why.*(lesson|piano)|lesson.*(fall|fell|drop|down)/,"understand:lessons"],[/(what|anything).*(need|waiting).*me|^(decide|decisions|approvals|what's waiting|clear (the )?(queue|inbox))/,"decide"],[/morning|what (changed|happened)|overnight|^home$/,"morning"],[/(three|3) (ways|versions)|fork|diverge|variations/,"diverge:go"],[/proof|prove|receipt|evidence|is (it|that) (true|real)|backs?\b/,"check"],[/hand (over|off)|give .*goal|set a goal/,"handover"],[/(who|what).*(working|doing)|watch (the )?agents/,"watch"],[/^(new business|start( something)?|i want to |i have an? )/,"start"]];
+ const bz=BASE.find(b=>has(new RegExp("\\b("+b.id+"|"+b.name.toLowerCase()+"|"+SHORT[b.id].toLowerCase().split(" ")[0]+"(s|es)?)\\b")));
+ if(found.length){
+  const p=found[0];
+  if(found.length>1&&has(/next to|beside|alongside|with|by the|near/)){const a=idFor(p),b=idFor(found[1]);return change(`Put ${titleOf(a)} beside ${titleOf(b)}`,()=>{let l=compose().filter(s=>s.id!==a);const orig=compose();if(orig.some(s=>s.id===a)){const g=orig.find(s=>s.id===a);fill(l,g)}let B=l.find(s=>s.id===b);if(!B){const big=[...l].sort((x,y)=>y.w*y.h-x.w*x.h)[0],h=Math.ceil(big.h/2);big.h-=h;B=S_(b,big.x,big.y+big.h,big.w,h);l.push(B)}const w=Math.floor(B.w/2);if(w>=2){B.w-=w;l.push(S_(a,B.x+B.w,B.y,w,B.h))}else{const h=Math.floor(B.h/2);B.h-=h;l.push(S_(a,B.x,B.y+B.h,B.w,h))}keepMine(l);for(const k in S.away)S.away[k]=S.away[k].filter(x=>x!==a)}),true}
+  if(has(/(never|don't ever).*(show|see)|stop showing/))return change("Never show "+pn(p),()=>rule("hide",p,"Never show "+pn(p))),true;
+  if(has(/always|every ?where|on every|pin /))return change("Always show "+pn(p),()=>rule("always",p,"Always show "+pn(p))),true;
+  if(has(/hide|remove|put (it |the .*)?away|get rid|close|lose|drop|don't (need|want)|take .* (off|away)|without|no more/))return putAway(idFor(p)),true;
+  if(has(/bigger|larger|more (room|space)|expand|grow|wider|taller|enlarge|huge|zoom/))return resize(idFor(p),3,has(/taller|bigger|larger|expand|huge/)?1:0),true;
+  if(has(/smaller|less (room|space)|shrink|narrower|compact|tiny/))return resize(idFor(p),-2,has(/smaller|shrink|tiny/)?-1:0),true;
+  if(has(/show|add|bring|open|give me|see|want|need|where/)){const id=idFor(p);if(compose().some(s=>s.id===id)){const el=nodes.get(id);el.classList.add("target");setTimeout(()=>el.classList.remove("target"),1400);stage.scrollTop=el.r.y;toast(titleOf(id)+" is here");return true}return bring(id),true}
+ }
+ for(const [re,g] of dest)if(has(re))return request(g),true;
+ if(bz)return request("understand:"+bz.id),true;
+ const x=bizzes().find(b=>b.name.toLowerCase().includes(t));if(x)return go("understand:"+x.id),true;
+ toast("Try “make the offer bigger”, “words first”, “hide agents”, or a business name.");return false}
+function giveback(){const k=hereKey();if(!change("Back to the arrangement for "+NAMES[V.job].toLowerCase(),()=>{delete S.mine[k];delete S.away[k]}))toast("It's already as composed.")}
+
+/* ---------- starting something ---------- */
+function begin(v){v=v.trim();if(!v)return toast("A site, a repo, or a sentence is enough.");
+ let site=/^[^\s]+\.[a-z]{2,}|github\.com|^https?:/i.test(v)&&!/\s/.test(v);
+ if(site)v=v.replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/$/,"");
+ if(site&&v!=="demo-candles.example"){change("Added "+v,()=>{S.starts={kind:"unread",name:v,text:v,done:true,shown:0}},true);return}
+ change("Started "+(site?v:"from your idea"),()=>{S.starts={kind:site?"site":"idea",name:site?v:"Your idea",text:v,done:false,shown:0}},true);
+ const me=S.starts.text;const tick=()=>{if(!S.starts||S.starts.text!==me||S.starts.done)return;S.starts.shown++;if(S.starts.shown>=3)S.starts.done=true;else setTimeout(tick,900);render()};setTimeout(tick,900)}
+
+/* ---------- acts ---------- */
+const nm=k=>k.split(":")[1]||"";
+const ACT={
+ undo,shut:()=>$("#toast").style.display="none",
+ why:()=>{V.why=!V.why;render()},
+ holdlayout:()=>{V.held=!V.held;render();toast(V.held?"Held. Agents and news won't move anything.":"Arranging again.")},
+ fold:()=>{const t=$("#try");t.classList.toggle("folded");setTimeout(render,30)},
+ scale:t=>{S.n=+t.dataset.v;go("morning")},
+ menu:t=>openMenu(t,t.dataset.id),
+ mup:t=>shift(t.dataset.id,-1),mdown:t=>shift(t.dataset.id,1),
+ bigger:t=>resize(t.dataset.id,2,1),smaller:t=>resize(t.dataset.id,-2,-1),
+ always:t=>{const [k]=split(t.dataset.id);change("Always show "+titleOf(t.dataset.id),()=>rule("always",k,"Always show "+titleOf(t.dataset.id)))},
+ never:t=>{const [k]=split(t.dataset.id);change("Never show "+titleOf(t.dataset.id),()=>rule("hide",k,"Never show "+titleOf(t.dataset.id)))},
+ away:t=>putAway(t.dataset.id),
+ giveback,unrule:t=>change("Removed a rule",()=>S.rules.splice(+t.dataset.i,1)),
+ wordsfirst:()=>wordsFirst(!S.rules.some(r=>r.k==="words")),
+ moreparts:t=>{const m=$("#menu"),r=t.getBoundingClientRect();menuFrom=t;m.innerHTML=[...document.querySelectorAll("#shelf [data-chip][hidden]")].map(c=>c.outerHTML.replace(' hidden=""',"").replace('class="chip"','role="menuitem"')).join("");m.style.display="block";m.style.left=Math.max(8,Math.min(innerWidth-m.offsetWidth-8,r.right-m.offsetWidth))+"px";m.style.top=Math.max(8,r.top-m.offsetHeight-6)+"px";m.querySelector("button").focus()},
+ copy:t=>{const p=PILES.find(x=>x.id===t.dataset.p),who=keysOf(p).filter(k=>ans(k)==="yes").map(k=>nm(k)||p.to[0]).join(", ");navigator.clipboard&&navigator.clipboard.writeText(p.says).catch(()=>{});toast("Copied. Yours to post to "+who+".")},
+ bring:t=>{const id=t.dataset.chip;const [k,a]=split(id);if(k==="ver"&&S.fork.dropped[a])return change("Brought back "+titleOf(id),()=>{delete S.fork.dropped[a]});bring(id)},
+ yes:t=>{const p=PILES.find(x=>x.id===t.dataset.p);const ks=openKeys(p).filter(k=>!S.off[k]);change(p.id==="change"?"Old line goes back":`Yes to ${ks.length}: ready for you to post`,()=>{ks.forEach(k=>S.wait[k]="yes");if(p.id==="change")S.ag[2]={...S.ag[2],status:"done",doing:"Old line is back"};nextPile()})},
+ no:t=>{const p=PILES.find(x=>x.id===t.dataset.p);change("No to "+p.label.toLowerCase(),()=>{openKeys(p).forEach(k=>S.wait[k]="no");nextPile()})},
+ one:t=>change(`${t.dataset.v==="yes"?"Yes":"No"} to ${nm(t.dataset.k)}`,()=>{S.wait[t.dataset.k]=t.dataset.v;nextPile()}),
+ skip:t=>{const k=t.dataset.k;change((S.off[k]?"Included ":"Left out ")+nm(k),()=>{S.off[k]?delete S.off[k]:S.off[k]=true})},
+ reopen:t=>{const p=PILES.find(x=>x.id===t.dataset.p);change("Took back "+p.label.toLowerCase(),()=>{keysOf(p).forEach(k=>delete S.wait[k]);if(p.id==="change")S.ag[2]={...S.ag[2],status:"wait",doing:"Waiting for your yes"}})},
+ stop:t=>{const a=S.ag.find(x=>x.id===t.dataset.a);change("Stopped "+a.name+" on "+biz(a.b).name,()=>a.status="stop")},
+ resume:t=>{const a=S.ag.find(x=>x.id===t.dataset.a);change("Resumed "+a.name,()=>a.status="run")},
+ need:t=>change("Set to what reaches $5,000",()=>S.model[t.dataset.k]=+t.dataset.v),
+ fork:()=>{const el=nodes.get("offer");fromRect=el&&el.r;change("Forked the offer three ways",()=>{S.fork={on:true,dropped:{},kept:null};delete S.mine.diverge});go("diverge")},
+ unfork:()=>{change("Forked again",()=>{S.fork={on:true,dropped:{},kept:null}})},
+ drop:t=>change("Dropped "+VERS.find(v=>v[0]===t.dataset.v)[1],()=>S.fork.dropped[t.dataset.v]=true),
+ keep:t=>{const el=nodes.get("ver:"+t.dataset.v);fromRect=el&&el.r;change("Kept "+VERS.find(v=>v[0]===t.dataset.v)[1],()=>{S.fork.kept=t.dataset.v;VERS.forEach(v=>{if(v[0]!==t.dataset.v)S.fork.dropped[v[0]]=true})})},
+ hand:()=>change("Handed over: up to $"+S.goal.spend+", until "+S.goal.until,()=>{S.goal.handed=true;S.ag.push({id:"a4",name:"Claude Code",b:"bakery",doing:S.goal.says,step:1,of:4,cost:0,since:"8:10",status:"run",p:0})}),
+ takeback:()=>change("Took the goal back",()=>{S.goal.handed=false;S.ag=S.ag.filter(a=>a.id!=="a4")}),
+ item:t=>{V.item=t.dataset.v;render();if(phone()){const el=nodes.get("receipt");if(el)stage.scrollTo({top:el.r.y,behavior:"smooth"})}},
+ checkit:()=>change("Codex is looking. Still a guess until something counts.",()=>{if(!S.ag.some(a=>a.id==="a8"))S.ag.push({id:"a8",name:"Codex",b:"books",doing:"Looking for proof of the year-end tidy",step:1,of:3,cost:0,since:"8:10",status:"run",p:0})}),
+ agentsay:()=>{change("Claude Code added a comparison",()=>{S.said=true;delete S.mine.agent})},
+ agentshape:()=>{const l=()=>compose();if(V.job!=="shape"){const p=l().filter(s=>s.id!=="rules").sort((a,c)=>c.w*c.h-a.w*a.h);if(p.length<2)return toast("There's only one thing here to move.");const sw=(i,j)=>()=>{const x=l(),a=x.find(s=>s.id===p[i].id),c=x.find(s=>s.id===p[j].id);if(a&&c){[a.id,c.id]=[c.id,a.id];keepMine(x)}};
+   return agentMoves(p.length>2?[[p[1].id,sw(1,2)],[p[0].id,sw(0,1)]]:[[p[0].id,sw(0,1)]],"rearranged this screen")}
+  const b=V.shapeBiz||"bakery";agentMoves([["rules",()=>{}],[b==="bakery"?"model":"why:"+b,()=>{const x=l(),a=x.find(s=>s.id===(b==="bakery"?"model":"why:"+b)),c=x.find(s=>s.id==="biz:"+b);if(a&&c){[a.id,c.id]=[c.id,a.id];keepMine(x)}}],["loops:"+b,()=>{const x=l(),a=x.find(s=>s.id==="loops:"+b),c=x.find(s=>s.id===(b==="bakery"?"offer":"agents"));if(a&&c){[a.id,c.id]=[c.id,a.id];keepMine(x)}}]],"rearranged your place")},
+ useother:t=>{const to=t.dataset.b,from=jobBiz(V.job);const l=compose();change("Used this arrangement in "+biz(to).name,()=>{const next=l.map(s=>{const [k]=split(s.id);let id=s.id;if(k==="biz"||k==="loops"||k==="why")id=k+":"+to;else if(k==="model")id="why:"+to;else if(k==="offer")id="agents";return {...s,id}});for(let i=next.length-1;i>0;i--)if(next.findIndex(z=>z.id===next[i].id)<i){const g=next.splice(i,1)[0];fill(next,g)}S.mine["shape:"+to]=next});go("shape:"+to)},
+ bundle:()=>change("Claude Code is drafting",()=>S.ag.push({id:"a9",name:"Claude Code",b:"bakery",doing:"Drafting a way to order more than one candle",step:1,of:3,cost:0,since:"8:10",status:"run",p:0})),
+ lookidea:()=>change("Claude Code is looking",()=>S.ag.push({id:"a9",name:"Claude Code",b:"bakery",doing:"Looking for who rents kayaks nearby",step:1,of:3,cost:0,since:"8:10",status:"run",p:0})),
+ begin:t=>begin(t.dataset.v),restart:()=>change("Cleared",()=>S.starts=null,true),
+ tryit:t=>tryJob(t.dataset.v)};
+function nextPile(){const o=["reply","first","advice","change","money"];const p=PILES.find(x=>x.id===V.cur);if(!openKeys(p).length){const n=o.find(id=>openKeys(PILES.find(x=>x.id===id)).length);if(n)V.cur=n}}
+
+/* ---------- the helper ---------- */
+const TRIES=[["start","Start from nothing"],["back","Catch up after the night"],["why","Find why Lessons fell"],["hand","Hand over a goal"],["watch","Watch and steer agents"],["decide","Clear what waits"],["shape","Make the place yours"],["fork","Try the offer three ways"],["check","Check a claimed result"],["agent","See the agent's side"]];
+$("#try ol").innerHTML=TRIES.map(([k,l])=>`<li><button data-act="tryit" data-v="${k}">${l}</button></li>`).join("");
+function tryJob(k){
+ V.tried=k;V.trail=[];V.held=false;V.offer=null;V.why=false;
+ const n=S.n;
+ if(k==="start"){S.starts=null;go("start")}
+ if(k==="back")go("morning");
+ if(k==="why"){V.job="morning";render();go("morning")}
+ if(k==="hand"){if(S.goal.handed){S.goal.handed=false;S.ag=S.ag.filter(a=>a.id!=="a4")}go("handover")}
+ if(k==="watch")go("watch");
+ if(k==="decide"){S.wait={};S.off={};V.cur="reply";S.ag[2]=fresh().ag[2];go("decide")}
+ if(k==="shape"){delete S.mine["shape:bakery"];delete S.away["shape:bakery"];go("shape:bakery")}
+ if(k==="fork"){S.fork={on:false,dropped:{},kept:null};go("diverge")}
+ if(k==="check"){V.item="n2";go("morning")}
+ if(k==="agent"){S.said=false;go("agent")}
+ V.trail=[];render();
+ if(phone())$("#try").classList.add("folded");
+}
+
+/* ---------- input ---------- */
+let drag=null,suppress=false,answered={t:0,x:0,y:0};
+document.addEventListener("click",e=>{
+ const yn=e.target.closest("[data-act=yes],[data-act=one]");
+ if(yn&&e.detail){const near=Math.hypot(e.clientX-answered.x,e.clientY-answered.y)<90;if((yn.dataset.act==="yes"||yn.dataset.v==="yes")&&near&&Date.now()-answered.t<600)return toast("The buttons just moved. Nothing was answered: press again.")}
+ if(e.detail&&e.target.closest("[data-act=yes],[data-act=one],[data-act=no]"))answered={t:Date.now(),x:e.clientX,y:e.clientY};
+ clearGhost();
+ if(suppress){suppress=false;e.preventDefault();return}
+ const m=$("#menu");
+ if(!e.target.closest("#menu")&&!e.target.closest("[data-act=menu]"))closeMenu();
+ const a=e.target.closest("[data-act]"),g=e.target.closest("[data-go]");
+ if(e.target.closest("#try.folded"))return ACT.fold();
+ if(a&&(!g||a.contains(g)===false&&g.contains(a))){ACT[a.dataset.act](a);if(e.target.closest("#menu"))closeMenu();return}
+ if(g){const inMenu=g.closest("#menu");request(g.dataset.go,g);if(inMenu)closeMenu();if(!e.detail)landFocus();return}
+ const pile=e.target.closest("[data-pile]");if(pile&&V.cur!==pile.dataset.pile){V.cur=pile.dataset.pile;render()}
+});
+document.addEventListener("input",e=>{const t=e.target;
+ if(t.dataset.model){if(!t.snapped){t.snapped=snap()}S.model[t.dataset.model]=+t.value;render()}
+ if(t.dataset.goal){if(!t.snapped)t.snapped=snap();S.goal.spend=+t.value;render()}});
+document.addEventListener("change",e=>{const t=e.target;
+ if(t.snapped){hist.push({before:t.snapped,label:t.dataset.model?"Changed "+MODEL.find(m=>m[0]===t.dataset.model)[1].toLowerCase():"Changed the spend limit"});t.snapped=null;render();return}
+ const c=t.dataset.change;if(!c)return;
+ if(c==="move"){const a=S.ag.find(x=>x.id===t.dataset.a);moveAgent(a,t.value)}
+ if(c==="until")change("Last day "+t.value,()=>S.goal.until=t.value);
+ if(c==="says")change("Goal reworded",()=>S.goal.says=t.value.trim()||fresh().goal.says);
+ if(c==="may")change((t.checked?"May ":"May not ")+t.dataset.k,()=>S.goal.may[t.dataset.k]=t.checked);
+ if(c==="ideaprice")change("Price noted",()=>S.starts.price=t.value)});
+function moveAgent(a,b){if(a.b===b)return;change(a.name+" moved to "+biz(b).name,()=>{a.b=b;a.doing="Same job, now for "+biz(b).name;a.status="run";a.step=1;a.p=0})}
+document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;const v=(f.querySelector("input")||{}).value||"";
+ if(f.id==="say"){if(sayAll(v)){f.reset()}return}
+ if(f.dataset.form==="start")return begin(v);
+ if(f.dataset.form==="steer"){if(!v.trim())return;const a=S.ag.find(x=>x.id===f.dataset.a);f.reset();document.activeElement.blur();change(a.name+" redirected",()=>{a.doing=v.trim();a.status="run";a.step=1;a.p=0})}
+ if(f.dataset.form==="term"){const s=v.trim();if(!s)return;f.reset();document.activeElement.blur();
+  if(/\b(yes|approve|send|spend|confirm)\b/i.test(s))return toast("An agent can't say yes. That's yours.");
+  if(/compare|3 offers|three offers/i.test(s))return ACT.agentsay();
+  interpret(s.replace(/^say\s+(want\s+arrange:?\s*)?/i,""))}});
+/* hold to spend */
+let holdT;
+function holdStart(el){if(holdT)return;busy=true;el.classList.add("on");holdT=setTimeout(()=>{holdT=null;busy=false;el.classList.remove("on");change("$40 approved for 200 flyers",()=>{S.wait.money="yes";nextPile()})},1000)}
+function holdEnd(){if(!holdT)return;clearTimeout(holdT);holdT=null;busy=false;document.querySelectorAll(".hold.on").forEach(x=>x.classList.remove("on"));toast("Keep holding to spend. Nothing spent.");render()}
+document.addEventListener("keydown",e=>{
+ const h=e.target.closest&&e.target.closest("[data-hold]");
+ if(h&&(e.key===" "||e.key==="Enter")){e.preventDefault();if(!e.repeat)holdStart(h);return}
+ const mi=e.target.closest&&e.target.closest("#menu");
+ if(mi&&(e.key==="ArrowDown"||e.key==="ArrowUp")){e.preventDefault();const all=[...mi.querySelectorAll("button")];return all[(all.indexOf(e.target)+(e.key==="ArrowDown"?1:-1)+all.length)%all.length].focus()}
+ if(mi&&e.key==="Tab")return closeMenu();
+ if(e.key==="Escape"){if($("#menu").style.display==="block")return closeMenu();clearGhost();if(e.target.matches("input"))return e.target.blur();const p=V.trail.pop();if(p){go(p[0]+":"+p[1],{back:true})}else go("morning",{back:true});return}
+ if(e.target.matches("input,select,textarea"))return;
+ if((e.metaKey||e.ctrlKey)&&e.key==="z"){e.preventDefault();return undo()}
+ if(e.metaKey||e.ctrlKey||e.altKey)return;
+ const tag=e.target.closest&&e.target.closest("[data-agent]");
+ if(tag&&e.key==="Enter")return go("watch");
+ const part=e.target.closest&&e.target.closest(".more");
+ if(part&&e.key.startsWith("Arrow")){e.preventDefault();const id=part.dataset.id,d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(e.shiftKey)resize(id,...d);else shift(id,d[0]+d[1]);const el=nodes.get(id);setTimeout(()=>el.querySelector(".more").focus(),20);return}
+ if(e.key==="/"){e.preventDefault();return $("#sayin").focus()}
+ if(e.key==="z")return undo();
+ if(e.key==="w")return ACT.why();
+ if(e.key==="h")return ACT.holdlayout();
+ if(V.job==="decide"){const open=["reply","first","advice","change","money"].filter(i=>openKeys(PILES.find(p=>p.id===i)).length);if(!open.length)return;let i=Math.max(0,open.indexOf(V.cur));
+  if(e.key==="j"||e.key==="k"){V.cur=open[(i+(e.key==="j"?1:-1)+open.length)%open.length];render();const el=document.querySelector(`[data-pile="${V.cur}"]`);el&&el.focus();return}
+  const p=PILES.find(x=>x.id===open[i]);
+  if(e.repeat)return;
+  if(e.key==="y"){if(p.id==="money"){const b=document.querySelector("[data-hold]");b.focus();return toast("Money: hold Space or Enter on the button.")}if(p.id==="first"){const k=openKeys(p)[0];return ACT.one({dataset:{k,v:"yes"}})}return ACT.yes({dataset:{p:p.id}})}
+  if(e.key==="n"){if(p.id==="first"){return ACT.one({dataset:{k:openKeys(p)[0],v:"no"}})}return ACT.no({dataset:{p:p.id}})}}
+});
+document.addEventListener("keyup",e=>{if(e.key===" "||e.key==="Enter")holdEnd()});
+/* drag: parts, chips and agents */
+document.addEventListener("pointerdown",e=>{
+ const hold=e.target.closest("[data-hold]");if(hold){e.preventDefault();hold.focus();return holdStart(hold)}
+ clearGhost();
+ if(e.button!==0)return;
+ const ag=e.target.closest("[data-agent]");if(ag){drag={type:"agent",id:ag.dataset.agent,x:e.clientX,y:e.clientY};return}
+ const rz=e.target.closest(".rz");if(rz){const id=rz.closest(".part").dataset.id;e.preventDefault();drag={type:"size",id,x:e.clientX,y:e.clientY};return}
+ const chip=e.target.closest("[data-chip]");if(chip&&!phone()){drag={type:"chip",id:chip.dataset.chip,x:e.clientX,y:e.clientY};return}
+ const ph=e.target.closest(".ph");if(ph&&!e.target.closest("button")&&!phone()){const el=ph.closest(".part");drag={type:"part",id:el.dataset.id,el,x:e.clientX,y:e.clientY,r:el.r}}
+});
+const under=(x,y,not)=>[...document.elementsFromPoint(x,y)].map(n=>n.closest(".part")).find(p=>p&&p.dataset.id!==not&&!p.classList.contains("gone"));
+document.addEventListener("pointermove",e=>{
+ if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.on&&Math.hypot(dx,dy)<6)return;
+ if(!drag.on){drag.on=true;busy=true;if(drag.type==="part")drag.el.classList.add("drag");if(drag.type==="agent"||drag.type==="chip"){const f=document.createElement("div");f.className=drag.type==="agent"?"tag c":"chip";f.textContent=drag.type==="agent"?S.ag.find(a=>a.id===drag.id).name:titleOf(drag.id);f.style.cssText="position:fixed;z-index:90;pointer-events:none;box-shadow:0 8px 20px rgba(0,0,0,.2);"+(drag.type==="chip"?"background:#fff":"");document.body.appendChild(f);drag.f=f}}
+ document.querySelectorAll(".target").forEach(n=>n.classList.remove("target"));
+ if(drag.f){drag.f.style.left=e.clientX+8+"px";drag.f.style.top=e.clientY+8+"px"}
+ if(drag.type==="part"){drag.el.style.transform=`translate(${drag.r.x+dx}px,${drag.r.y+dy}px)`;const u=under(e.clientX,e.clientY,drag.id);if(u)u.classList.add("target");ghosts.innerHTML=u?`<div class="g" style="left:${u.r.x}px;top:${u.r.y}px;width:${u.r.w}px;height:${u.r.h}px"></div><div class="g" style="left:${drag.r.x}px;top:${drag.r.y}px;width:${drag.r.w}px;height:${drag.r.h}px"><span>${esc(titleOf(u.dataset.id))} comes here</span></div>`:""}
+ if(drag.type==="chip"){const u=under(e.clientX,e.clientY);if(u)u.classList.add("target")}
+ if(drag.type==="agent"){const d=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.dataset&&n.dataset.drop)||null;drag.drop=d&&d.dataset.drop;drag.f.textContent=S.ag.find(a=>a.id===drag.id).name+(drag.drop?" → "+biz(drag.drop).name:"")}
+ if(drag.type==="size"){const el=nodes.get(drag.id);const cw=world.clientWidth/12,ch=stage.clientHeight/8;drag.dw=Math.round(dx/cw);drag.dh=Math.round(dy/ch);el.classList.add("drag");el.style.width=Math.max(160,el.r.w+dx)+"px";el.style.height=Math.max(100,el.r.h+dy)+"px"}
+});
+document.addEventListener("pointerup",e=>{holdEnd();if(!drag)return;const d=drag;drag=null;if(!d.on)return;busy=false;suppress=true;setTimeout(()=>suppress=false,60);
+ document.querySelectorAll(".target").forEach(n=>n.classList.remove("target"));ghosts.innerHTML="";d.f&&d.f.remove();
+ if(d.type==="part"){d.el.classList.remove("drag");const u=under(e.clientX,e.clientY,d.id);const s=$("#shelf").getBoundingClientRect();if(e.clientY>s.top-10)putAway(d.id);else if(u)swap(d.id,u.dataset.id);render()}
+ if(d.type==="chip"){const u=under(e.clientX,e.clientY);if(u)bring(d.id,u.dataset.id)}
+ if(d.type==="agent"&&d.drop&&d.drop.length&&!d.drop.startsWith("x"))moveAgent(S.ag.find(a=>a.id===d.id),d.drop);
+ if(d.type==="size"){const el=nodes.get(d.id);el.classList.remove("drag");if(d.dw||d.dh)resize(d.id,d.dw,d.dh);render()}
+});
+document.addEventListener("pointercancel",()=>{holdEnd();if(drag){drag.f&&drag.f.remove();drag.el&&drag.el.classList.remove("drag");drag=null;busy=false;render()}});
+window.addEventListener("resize",()=>render());
+window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(NAMES[h]&&h!==V.job)go(h)});
+
+/* ---------- agents keep working; the place offers, it never jumps ---------- */
+setInterval(()=>{let ch=false;for(const a of S.ag){if(a.status!=="run")continue;ch=true;a.p+=1/14;if(a.p>=1){a.cost+=.01;if(a.step<a.of){a.step++;a.p=0}else{a.status="done";a.p=1;V.offer=a.id==="a2"?{go:"understand:dogs",t:"Codex finished. Show it"}:{go:"watch",t:a.name+" finished. Show it"}}}else if(Math.random()<.12)a.cost+=.01}
+ if(ch&&!drag&&!holdT){const ae=document.activeElement;if(ae&&ae.matches("select"))return;render()}},1000);
+
+if(phone())$("#try").classList.add("folded");
+try{Object.assign(S,JSON.parse(localStorage.getItem("tract-compose"))||{})}catch(e){}
+const h0=(location.hash||"").slice(1);if(NAMES[h0])V.job=h0;
+render();document.fonts&&document.fonts.ready.then(render);
+</script>
+</body>
+</html>

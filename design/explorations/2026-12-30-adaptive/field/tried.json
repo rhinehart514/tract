@@ -1,0 +1,210 @@
+{
+ "cold": {
+  "how": "Playwright + Chrome, one screenshot after each action, next action chosen from the screenshot only. 1440x900, then 390x844 touch, then 40 businesses. Notes, brief and source not read. Action counts are clicks, keys sent and text entries, from the first screen.",
+  "consoleErrors": 0,
+  "desktop": [
+   {
+    "job": "1 start a business from a website",
+    "finished": true,
+    "actions": 3,
+    "lostAt": "Own address said 'Couldn't read it, try demo-candles.example' beside a 'Reading...' box that never ended. Text typed right after pressing New business lost its first letters. Worked with the suggested demo address."
+   },
+   {
+    "job": "2 what happened overnight, what needs you",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "What needs you: one click. What happened: one line at the top plus unlabelled dots that must be hovered one by one."
+   },
+   {
+    "job": "3 why Lessons makes less",
+    "finished": true,
+    "actions": 1,
+    "lostAt": ""
+   },
+   {
+    "job": "4 hand the bakery goal, $200, 31 Jan",
+    "finished": true,
+    "actions": 4,
+    "lostAt": "Fields came pre-filled. Two tags both read 'Claude Code' afterwards."
+   },
+   {
+    "job": "5 see each agent and cost, redirect, stop",
+    "finished": false,
+    "actions": 6,
+    "lostAt": "'2 working $0.91' only showed a toast naming them. No place lists what each does and costs. Redirect and Stop worked after finding each tag."
+   },
+   {
+    "job": "6 clear waiting, no $40 or first message by accident",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "First-message Yes is the loudest button. Afterwards Lessons still said 'Claude Code waits'."
+   },
+   {
+    "job": "7 layout by hand, typing, agent; undo, keep, reuse",
+    "finished": false,
+    "actions": 16,
+    "lostAt": "Inside a business, dragging a card only selected text. 'put money at the top' and 'let an agent arrange it' got a canned refusal. 'Keep this arrangement' is only for the order of businesses. 'Use in...' is only on some views. Agent change worked from Agent's side with a suggested command. Undo worked."
+   },
+   {
+    "job": "8 three offers, compare, drop two",
+    "finished": true,
+    "actions": 4,
+    "lostAt": "Layout jumps after the first Drop, so the next click misses."
+   },
+   {
+    "job": "9 proof of $84; guess vs proven",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "Filled, ring and dashed marks are only explained once one is opened."
+   },
+   {
+    "job": "10 how an agent sees and changes this",
+    "finished": true,
+    "actions": 3,
+    "lostAt": ""
+   }
+  ],
+  "phone": [
+   {
+    "job": "2",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "The one-line overnight summary is missing on the phone."
+   },
+   {
+    "job": "5",
+    "finished": false,
+    "actions": 6,
+    "lostAt": "Redirect and Stop work; no place lists every agent and cost."
+   },
+   {
+    "job": "6",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "'1 people'. Agent tag overlaps the waiting badge behind the sheet."
+   }
+  ],
+  "forty": [
+   {
+    "job": "2",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "36 of 40 are pale unlabelled shapes; Books' waiting item disappears (10 waiting instead of 11)."
+   },
+   {
+    "job": "6",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "Waiting badges cover the money figures."
+   }
+  ],
+  "alsoSeen": [
+   "Waiting badge overlaps agent tag when the field is narrow",
+   "Toasts cover buttons",
+   "The say bar covers cards with no fade",
+   "Arrange menu did not close on Escape"
+  ]
+ },
+ "afterFix": {
+  "how": "Same jobs replayed by a Playwright script after the fixes, with screenshots checked. Not cold: the script knows where things are.",
+  "consoleErrors": 0,
+  "desktop": [
+   {
+    "job": "1",
+    "finished": true,
+    "actions": 4,
+    "lostAt": "A real outside address is still not read in this demo; it now says so and offers the demo one."
+   },
+   {
+    "job": "2",
+    "finished": true,
+    "actions": 1,
+    "lostAt": ""
+   },
+   {
+    "job": "3",
+    "finished": true,
+    "actions": 1,
+    "lostAt": ""
+   },
+   {
+    "job": "4",
+    "finished": true,
+    "actions": 4,
+    "lostAt": ""
+   },
+   {
+    "job": "5",
+    "finished": true,
+    "actions": 5,
+    "lostAt": ""
+   },
+   {
+    "job": "6",
+    "finished": true,
+    "actions": 8,
+    "lostAt": ""
+   },
+   {
+    "job": "7",
+    "finished": true,
+    "actions": 12,
+    "lostAt": "Dragging moves views, not the cards under the river. Typed layout understands a fixed set of phrasings."
+   },
+   {
+    "job": "8",
+    "finished": true,
+    "actions": 4,
+    "lostAt": ""
+   },
+   {
+    "job": "9",
+    "finished": true,
+    "actions": 1,
+    "lostAt": ""
+   },
+   {
+    "job": "10",
+    "finished": true,
+    "actions": 2,
+    "lostAt": ""
+   }
+  ],
+  "phone": [
+   {
+    "job": "2",
+    "finished": true,
+    "actions": 1,
+    "lostAt": ""
+   },
+   {
+    "job": "5",
+    "finished": true,
+    "actions": 5,
+    "lostAt": ""
+   },
+   {
+    "job": "6",
+    "finished": true,
+    "actions": 8,
+    "lostAt": ""
+   }
+  ],
+  "forty": [
+   {
+    "job": "2",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "The 36 quiet ones are still faint."
+   },
+   {
+    "job": "6",
+    "finished": true,
+    "actions": 7,
+    "lostAt": "10 wait, not 11: at 40 the brief lets only 3 businesses need anyone, so Books' one is left out."
+   }
+  ],
+  "check": "21st check ran on an excerpt of the styles and controls, not the whole file: no findings.",
+  "horizontalOverflow": 0
+ }
+}

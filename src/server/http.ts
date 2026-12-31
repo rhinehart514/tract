@@ -177,6 +177,9 @@ const emptyJson: MiddlewareHandler = async (c, next) => {
 
 // `store`: the store /api/events listens to; null (tests) watches the products' .tract files only.
 // `door`: the launch key and port the guard checks (src/server/guard.ts). Tests leave it open.
+// The person at the app, for working out its opening read before they ask.
+const APP_OPENING = { key: "app", who: { name: "You", is: "person" as const }, publicKey: "", reads: null, speaks: null, people: null };
+
 export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: WorkspaceStore | null = null, door: Guard = { key: null, port: null }) => {
   const writes = serial();
   const live = createLive({ products: () => gtm.truth.list(), store, starting: (dir) => runner?.starting(dir) ?? null });
@@ -784,7 +787,9 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
     .post("/api/signals/:id/reopen", async (c) => c.json(await gtm.signal.reopen(id(c.req.param("id")))));
 
   // The protocol's own door (src/env/door.ts). It has its own keys, so the guard above isn't on it.
-  const env = createEnv(gtm, { runner: () => runner, turn: writes });
+  const env = createEnv(gtm, { runner: () => runner, turn: writes, quick: true });
+  // The opening read, worked out before anyone asks.
+  if (door.port) env.look({ kind: "next" }, APP_OPENING).catch(() => undefined);
   app.route(DOOR, createDoor(env, gtm.statements, remoteMcp(gtm, env)));
 
   // The built web app. Hashed files under /assets never change, so they cache for a year;

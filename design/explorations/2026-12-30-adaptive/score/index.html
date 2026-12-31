@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tract: Time you can edit</title>
+<meta name="claude:search" content="Tract as a timeline you can edit: every business is a track, what happened is solid on the left of now, and what is planned or guessed is drawn less certain on the right. Nothing crosses the now line without a person's yes, and the future can be dragged, forked and handed to agents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#fbfbfa;--white:#fff;--ink:#0d0e10;--ink2:#54575e;--ink3:#8b8f97;--line:#e6e6e3;--wash:#f1f1ee;--night:#f0f0ed;--now:#f2480f;--head:216px;--f:"Geist",ui-sans-serif,system-ui,sans-serif;--m:"Geist Mono",ui-monospace,Menlo,monospace;--e:cubic-bezier(.22,.8,.2,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--paper);color:var(--ink);font:13px/1.35 var(--f);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--now);outline-offset:2px}
+#app{height:100%;display:flex;flex-direction:column}
+/* top */
+#top{display:flex;gap:24px;padding:16px 24px 12px;min-height:92px;position:relative}
+#brand{width:calc(var(--head) - 48px);flex:none;align-self:flex-start}
+#brand b{font-size:15px;font-weight:600;letter-spacing:-.02em;display:block}
+#brand span{color:var(--ink3);font:500 11px var(--m)}
+#headline{flex:1;min-width:0}
+#headline h1{font-size:27px;line-height:1.16;font-weight:500;letter-spacing:-.032em;text-wrap:balance}
+#headline h1 button{font:inherit;letter-spacing:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px;text-decoration-color:#0d0e1045;line-height:1.05}
+#headline h1 button:hover{text-decoration-color:currentColor}
+#headline h1 button.hot{color:var(--now);text-decoration-color:#f2480f66}
+#headline p{color:var(--ink3);margin-bottom:8px;font-size:12px;height:20px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+#headline p .ib{height:22px;color:var(--ink)}
+#headline p .does{margin:0 6px}
+#new{margin-top:8px;height:26px;display:block}
+#tools .new-s,#headline .seg.grp{display:none}
+#headline h1 span{white-space:nowrap}
+#tools{display:flex;gap:8px;align-items:center;position:absolute;right:24px;top:10px}
+.seg{display:flex;background:var(--wash);border-radius:8px;padding:2px}
+.seg button{padding:4px 10px;border-radius:6px;font-size:12px;color:var(--ink2);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--white);color:var(--ink);box-shadow:0 1px 2px #0001,0 0 0 1px #0000000d}
+.ib{height:28px;min-width:28px;padding:0 9px;border-radius:7px;background:var(--wash);font-size:12px;white-space:nowrap}
+.ib:disabled{opacity:.35;cursor:default}
+/* main */
+#main{flex:1;min-height:0;display:flex;position:relative}
+#score{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+#ruler{height:44px;position:relative;flex:none;border-bottom:1px solid var(--ink);touch-action:none;cursor:ew-resize;user-select:none}
+#scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;position:relative;scrollbar-width:thin}
+#stage{position:relative;width:100%}
+.m{position:absolute;transition:left .55s var(--e),top .55s var(--e),width .55s var(--e),height .55s var(--e),opacity .25s;min-width:0}
+.dragging .m,.instant .m{transition:opacity .2s}
+.m.ghost{opacity:.07;pointer-events:none}
+/* zones */
+.zone-night{background:var(--night)}
+.nowline{background:var(--now);width:2px!important;z-index:2;pointer-events:none}
+.scrubline{background:var(--ink);width:2px!important;z-index:7;pointer-events:none}
+.tick{font:500 10.5px var(--m);color:var(--ink3);white-space:nowrap;pointer-events:none}
+.tick.b{color:var(--ink);font-weight:600}
+.tag{background:var(--now);color:#fff;border-radius:5px;padding:2px 7px;font:600 12px var(--m);white-space:nowrap;z-index:8;pointer-events:none}
+.tag.ink{background:var(--ink)}
+.zname{font-size:11.5px;color:var(--ink2);white-space:nowrap;pointer-events:none}
+.sep{border-top:1px solid var(--line);pointer-events:none}
+.mask{background:var(--paper);z-index:3}
+.m.c-claim.lb,.m.c-proven.lb{z-index:4}
+.note,.row,.big{z-index:4}
+.stretch{cursor:col-resize;touch-action:none;width:12px!important;z-index:5}
+.stretch::after{content:"";position:absolute;left:4px;top:8px;width:4px;height:12px;border-left:1px solid var(--ink3);border-right:1px solid var(--ink3)}
+/* track head */
+.thead{text-align:left;padding:0 12px 0 24px;overflow:hidden;z-index:3}
+.thead .n{display:block;font-size:14px;font-weight:600;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thead .v{display:block;font:500 24px/1.15 var(--m);letter-spacing:-.05em;margin-top:6px}
+.thead .s{display:block;color:var(--ink3);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thead.slim{display:flex;align-items:center;gap:8px}
+.thead.slim .n{font-size:11.5px;font-weight:500;flex:1}
+.thead.slim .v{font-size:11px;margin:0;color:var(--ink2)}
+/* money */
+.bar{background:var(--ink);border-radius:2px 2px 0 0;padding:0;z-index:1}
+.bar.zero{background:var(--ink3);border-radius:2px;opacity:.45}
+.bar.weekend{}
+.spark{pointer-events:none}
+/* certainty: the one visual language */
+.c-proven{background:var(--ink);color:#fff;border:1.5px solid var(--ink)}
+.c-claim{background:var(--white);border:1.5px solid var(--ink);color:var(--ink)}
+.c-guess{background:repeating-linear-gradient(135deg,#0000 0 4px,#0d0e1017 4px 5px),var(--paper);border:1.5px dotted var(--ink3);color:var(--ink2)}
+.c-yes{background:var(--white);border:1.5px dashed var(--now);color:var(--ink)}
+.chip{border-radius:7px;padding:3px 8px;text-align:left;font-size:11.5px;line-height:1.3;overflow:hidden;z-index:4}
+.chip i{font:500 10px var(--m);font-style:normal;opacity:.65;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chip.one span{-webkit-line-clamp:1}
+.pin{width:2px!important;background:var(--ink);z-index:2;pointer-events:none}
+.pin.g{background:none;border-left:2px dotted var(--ink3)}
+/* waiting at the gate */
+.wait{border-radius:8px;text-align:left;padding:6px 9px;z-index:7;cursor:pointer;overflow:hidden;box-shadow:0 1px 0 #f2480f22;touch-action:pan-y}
+.wait b{display:block;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wait span{display:block;font-size:11px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wait.stack{box-shadow:4px 4px 0 -1px var(--paper),4px 4px 0 0 var(--now)}
+.wait.drag{transition:none;z-index:20;box-shadow:0 10px 30px #0003}
+.said{background:var(--ink);color:#fff;border-radius:6px;padding:3px 8px;font-size:11px;text-align:left;white-space:nowrap;overflow:hidden;z-index:4}
+/* agents */
+.agent{border-radius:4px;background:var(--wash);border:1px solid var(--ink);z-index:4;padding:0;overflow:visible;text-align:left}
+.agent .fill{position:absolute;inset:0 auto 0 0;background:var(--ink);opacity:.18;transition:width 1s linear}
+.agent.run .fill{background-image:repeating-linear-gradient(90deg,#0d0e10 0 2px,#0000 2px 6px);animation:march 1s linear infinite;opacity:.45}
+.agent.stopped{border-style:dashed;background:var(--paper);border-color:var(--ink3)}
+@keyframes march{to{background-position:12px 0}}
+.head{z-index:8;white-space:nowrap;font-size:11.5px;text-align:right;background:var(--white);border:1px solid var(--ink);border-radius:6px 0 0 6px;padding:2px 8px;border-right-width:3px;overflow:hidden;text-overflow:ellipsis}
+.head b{font-weight:600}.head em{font:500 10.5px var(--m);font-style:normal;color:var(--ink2)}
+.head.stopped{border-style:dashed;color:var(--ink3)}
+.plan{border:1.5px dashed var(--ink3);border-radius:4px;z-index:2;pointer-events:none}
+/* goals */
+.goal{border:1.5px solid var(--ink);border-right:0;border-radius:6px 0 0 6px;text-align:left;padding:0 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;background:var(--white);z-index:3;line-height:21px}
+.goal.open{border-style:dashed;border-color:var(--ink3);color:var(--ink2);background:var(--paper)}
+.handle{background:var(--ink);border-radius:5px;z-index:9;cursor:ew-resize;touch-action:none;color:#fff;font:600 10.5px var(--m);white-space:nowrap;padding:0 7px;line-height:24px;text-align:center}
+.handle.open{background:var(--paper);color:var(--ink);border:1.5px dashed var(--ink);line-height:21px}
+.area{border:1.5px solid var(--ink);border-bottom-width:1.5px;background:repeating-linear-gradient(135deg,#0000 0 6px,#0d0e1010 6px 7px);z-index:2;pointer-events:none}
+.areafill{background:var(--ink);z-index:2;pointer-events:none;min-height:0}
+.vh{cursor:ns-resize;touch-action:none;z-index:9;background:var(--ink);color:#fff;border-radius:5px;font:600 10.5px var(--m);line-height:22px;text-align:center;white-space:nowrap;padding:0 8px}
+.note{font-size:11px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.note.dk{color:var(--ink)}
+.why{font-size:19px;font-weight:600;letter-spacing:-.02em;white-space:nowrap;z-index:4}
+.halo{background:var(--paper);padding:0 4px;border-radius:3px}
+.row span{overflow:hidden;text-overflow:ellipsis}
+.card.gone{border:1.5px dashed var(--line);background:none;color:var(--ink3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.card.gone h4{text-decoration:line-through;font-weight:500}
+.big{font:500 22px var(--m);letter-spacing:-.04em;white-space:nowrap;pointer-events:none}
+.flag{width:2px!important;background:var(--now);opacity:.55;pointer-events:none;z-index:2}
+.flagb{z-index:6;background:var(--paper);border:1.5px solid var(--ink);border-radius:5px;font:600 10.5px var(--m);padding:1px 6px;white-space:nowrap}
+.step{z-index:4;border-top:3px solid var(--ink);background:#0d0e100d;pointer-events:none}
+.pbtn{border-radius:8px;background:var(--ink);color:#fff;font-weight:500;padding:0 12px;white-space:nowrap;z-index:5;font-size:12px}
+.pbtn.q{background:var(--white);color:var(--ink);border:1px solid var(--ink)}
+/* lanes */
+.lhead{z-index:6;display:flex;align-items:flex-start;gap:2px;padding:6px 8px 0 14px}
+.lhead .grip{cursor:grab;touch-action:none;text-align:left;flex:1;font-weight:600;font-size:12px;padding:3px 2px;white-space:nowrap;overflow:hidden}
+.lhead button.k{color:var(--ink3);width:22px;height:22px;border-radius:5px;font-size:12px;flex:none}
+.lhead button.k:hover{background:var(--wash);color:var(--ink)}
+@media (hover:hover){.lhead button.k{opacity:.35}.lhead:hover button.k,.lhead:focus-within button.k{opacity:1}}
+@media (hover:none){.lhead button.k{width:28px;height:28px}}
+.lsize{height:9px!important;cursor:ns-resize;touch-action:none;z-index:7}
+.lsize:hover,.lsize:focus-visible{background:#0d0e1012}
+.row{display:flex;align-items:center;gap:8px;font-size:11.5px;white-space:nowrap;overflow:hidden;pointer-events:none}
+.sq{display:inline-block;width:9px;height:9px;border-radius:2px;flex:none}
+.card{border-radius:10px;padding:10px 12px;text-align:left;z-index:4;overflow:hidden;background:var(--white);border:1.5px solid var(--ink)}
+.card h4{font-size:13px;font-weight:600;letter-spacing:-.01em}
+.card .p{font:500 17px var(--m);letter-spacing:-.04em;margin:2px 0}
+.card p{color:var(--ink2);font-size:11.5px}
+.card .m12{margin-top:6px;color:var(--ink);font:600 12px var(--m)}
+.card.weak{border-style:dotted;border-color:var(--ink3)}
+.dots{display:flex;gap:3px;margin-top:6px;align-items:center;font-size:11px;color:var(--ink2);white-space:nowrap}
+.dots i{width:10px;height:10px;border-radius:2px;border:1.5px solid var(--ink)}
+.dots i.f{background:var(--ink)}
+svg.curves{position:absolute;left:0;top:0;pointer-events:none;z-index:3;overflow:visible}
+svg.curves path{transition:d .55s var(--e)}
+.dragging svg.curves path{transition:none}
+.dot{width:18px!important;height:18px!important;border-radius:50%;background:var(--paper);border:2.5px solid var(--ink);cursor:ns-resize;touch-action:none;z-index:9}
+.sl{z-index:5;display:flex;flex-direction:column;justify-content:center;font-size:11px}
+.sl label{display:flex;justify-content:space-between;gap:6px;white-space:nowrap;overflow:hidden}
+.sl label>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sl label b{font:600 12px var(--m)}
+.sl small{color:var(--ink3);font-size:10px}
+input[type=range]{width:100%;height:18px;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--ink)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--ink);border:2px solid var(--ink)}
+input[type=range].guess::-webkit-slider-runnable-track{background:repeating-linear-gradient(90deg,var(--ink3) 0 3px,#0000 3px 6px)}
+input[type=range].guess::-webkit-slider-thumb{background:var(--paper);border:2px dotted var(--ink)}
+input[type=range]::-moz-range-track{height:2px;background:var(--ink)}
+input[type=range]::-moz-range-thumb{width:8px;height:8px;border-radius:50%;background:var(--ink);border:2px solid var(--ink)}
+input[type=range].guess::-moz-range-thumb{background:var(--paper);border:2px dotted var(--ink)}
+table.t{font-size:11.5px;border-collapse:collapse;background:var(--paper)}
+table.t td,table.t th{text-align:right;padding:2px 28px 2px 0;font-weight:500;white-space:nowrap}
+table.t th{color:var(--ink3);font-weight:400}table.t td:first-child,table.t th:first-child{text-align:left}
+.tbl{z-index:4;overflow:auto;background:var(--paper)}
+.glow{box-shadow:0 0 0 3px var(--now)!important}
+.cursor{z-index:30;pointer-events:none;transition:left .7s var(--e),top .7s var(--e),opacity .3s}
+.cursor span{background:var(--ink);color:#fff;font-size:11px;padding:2px 7px;border-radius:0 6px 6px 6px;white-space:nowrap;display:inline-block}
+/* bottom bar */
+#say{container-type:inline-size;flex:none;display:flex;gap:10px;align-items:center;padding:10px 84px 12px 24px;border-top:1px solid var(--line);position:relative}
+#say form{width:min(520px,100%);display:flex;gap:6px;background:var(--white);border:1px solid #d6d6d2;border-radius:10px;padding:4px 4px 4px 12px}
+#say input{flex:1;border:0;background:none;outline:0;min-width:0}
+#say form:focus-within{border-color:var(--ink)}
+.go{background:var(--ink);color:#fff;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:500;white-space:nowrap}
+.go:disabled{opacity:.3}
+.go.alt{background:var(--wash);color:var(--ink)}
+#key{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--ink2);font-size:11px;white-space:nowrap}
+#key i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;border-width:1.5px}
+#made{color:var(--ink3);font-size:11px;white-space:nowrap}
+#say>.ib{flex:none}
+@container (max-width:1240px){#made{display:none}}
+@container (max-width:1040px){#key{display:none}}
+#toast{position:absolute;bottom:14px;right:88px;background:var(--paper);border:1.5px solid var(--ink);border-radius:8px;padding:3px 4px 3px 12px;display:flex;gap:12px;align-items:center;min-height:32px;z-index:40;font-size:12.5px;max-width:min(520px,calc(100% - 110px))}
+#toast button{background:var(--ink);color:#fff;border-radius:5px;padding:3px 10px;font-size:12px;font-weight:500}
+#score:has(#toast:not([hidden])) :is(#key,#made){visibility:hidden}
+#toast[hidden],#panel[hidden]{display:none}
+/* panel */
+#panel{width:380px;flex:none;border-left:1px solid var(--ink);background:var(--white);display:flex;flex-direction:column;min-height:0;z-index:25}
+#panel>header{display:flex;align-items:center;gap:8px;padding:12px 14px 8px 20px}
+#panel h2{font-size:16px;font-weight:600;letter-spacing:-.02em;flex:1}
+#pbody{overflow:auto;padding:4px 20px 20px;flex:1}
+#pbody .q{font-size:19px;line-height:1.32;letter-spacing:-.02em;font-weight:500;margin:6px 0 10px}
+#pbody .mut{color:var(--ink2);font-size:12px}
+.g{padding:14px 0 16px;border-top:1px solid var(--line)}
+.g:first-child{border-top:0;padding-top:2px}
+.g h3{font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.g h3 span{font-weight:400;color:var(--ink3)}
+.names{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px}
+.names button{border:1.5px solid var(--ink);border-radius:6px;padding:2px 8px;font-size:12px}
+.names button[aria-pressed=false]{border-style:dashed;color:var(--ink3);border-color:var(--ink3);text-decoration:line-through}
+.acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.acts .go{padding:8px 14px;font-size:13px}
+.hold{position:relative;overflow:hidden;background:var(--white);border:2px solid var(--now);border-radius:8px;padding:8px 14px;font-weight:600;touch-action:none;user-select:none}
+.hold i{position:absolute;inset:0 auto 0 0;width:0;background:var(--now);opacity:.3}
+.hold.on i{width:100%;transition:width 1.1s linear}
+.slip{border:1.5px solid var(--ink);border-radius:12px;padding:16px;margin:10px 0}
+.slip.c-proven{background:var(--ink);color:#fff}
+.slip.c-proven .mut{color:#fff9!important}
+.slip.c-claim{background:var(--white)}
+.slip.c-guess{background:repeating-linear-gradient(135deg,#0000 0 6px,#0d0e100d 6px 7px);border:1.5px dotted var(--ink3);color:var(--ink)}
+.slip .k{font:600 11px var(--m)}
+.pages{display:flex;gap:6px;margin-top:10px}
+.pages i{width:34px;height:44px;border:1.5px solid var(--ink);border-radius:3px;background:repeating-linear-gradient(#0000 0 6px,#0d0e1033 6px 7px);background-clip:content-box;padding:5px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:12.5px;margin:10px 0}
+dt{color:var(--ink3)}
+.field{width:100%;border:1px solid #d6d6d2;border-radius:8px;padding:9px 11px;outline:0;background:var(--white)}
+.field:focus{border-color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{border:1px solid #d6d6d2;border-radius:7px;padding:5px 9px;font-size:12px;text-align:left}
+.chips button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chips .never{border-style:dashed;cursor:default;color:var(--ink2)}
+.term{background:var(--ink);color:#e8e8e5;border-radius:10px;padding:14px;font:400 11.5px/1.6 var(--m);white-space:pre-wrap;word-break:break-word;min-height:260px}
+.term b{color:#fff;font-weight:600}.term i{color:#9a9da4;font-style:normal}
+/* try */
+#try{position:fixed;right:10px;bottom:12px;z-index:60;font:12px var(--m);display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+#try>button{background:var(--paper);border:1px dashed var(--ink3);color:var(--ink2);border-radius:8px;padding:5px 10px}
+body.panel #try{right:390px}
+#try div.box{background:var(--white);border:1px dashed var(--ink3);box-shadow:0 8px 30px #0002;border-radius:10px;padding:10px;width:264px;max-height:70vh;overflow:auto}
+#try ol{list-style:none}
+#try li button{display:block;text-align:left;width:100%;padding:5px 4px;border-radius:5px;line-height:1.3}
+#try li button:hover{background:#0d0e1012}
+#try .sw{display:flex;gap:6px;margin:8px 0 2px;align-items:center}
+#try .sw button{border:1px solid #0d0e10;border-radius:5px;padding:2px 9px}
+#try .sw button[aria-pressed=true]{background:#0d0e10;color:#fff}
+#sr{position:absolute;left:-999px}
+@media (max-width:760px){
+ :root{--head:0px}
+ #top{flex-wrap:wrap;padding:10px 14px 8px;gap:8px;min-height:0}
+ #brand{width:auto;order:0;flex:1}
+ #brand span{margin-left:8px}
+ #brand b{display:inline}
+ #tools{order:1}
+ #tools .seg.grp,#new{display:none}
+ #tools .new-s{display:block}
+ #headline .seg.grp{display:flex}
+ #headline{flex:none;width:100%;order:2}
+ #headline h1{font-size:19px}
+ #headline p{height:auto;min-height:26px;margin-bottom:6px;gap:4px}
+ #headline p:not(.nav),#headline p .does,#headline p .since{display:none}
+ #headline p .ib{height:26px;padding:0 7px}
+ #say{padding:8px 76px calc(8px + env(safe-area-inset-bottom)) 10px;gap:6px}
+ #say form{flex:1}
+ #say input{font-size:16px}
+ #key,#made,.wide{display:none}
+ #panel{position:absolute;left:0;right:0;bottom:0;width:auto;height:74%;border-left:0;border-top:1.5px solid var(--ink);border-radius:16px 16px 0 0;box-shadow:0 -12px 40px #0002}
+ .field{font-size:16px}
+ #try{right:8px;bottom:calc(12px + env(safe-area-inset-bottom))}
+ #pbody{padding-bottom:70px!important}
+ #toast{left:8px;right:8px;top:2px;bottom:auto;max-width:none;justify-content:space-between}
+ body.panel #try{display:none}
+ .thead{padding:0 12px}
+ .thead .v{font-size:14px;margin:0}
+ .thead.ph{display:flex;align-items:baseline;gap:8px}
+ .thead.ph .s{font-size:11px;flex:1;text-align:right}
+ .chip{padding:3px 6px;font-size:10.5px}
+ .goal{padding:0 4px;font-size:10.5px}
+ .lhead{padding:4px 10px 0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+ <header id="top">
+  <div id="brand"><b>Tract</b><span id="clock"></span><button class="ib" id="new" data-a="start" title="Start something new (N)">+ New business</button></div>
+  <div id="headline"></div>
+  <div id="tools"></div>
+ </header>
+ <div id="main">
+  <section id="score" aria-label="Timeline">
+   <div id="ruler"></div>
+   <div id="scroll"><div id="stage"></div></div>
+   <div id="say">
+    <form id="sayform"><input id="sayin" aria-label="Say what you want" placeholder="Say what you want" autocomplete="off"><button class="go" type="submit">Do</button></form>
+    <button class="ib" data-a="agentside" title="See what an agent sees (A)" aria-label="Agent’s side">Agent<span class="wide">’s side</span></button>
+    <div id="key"></div><span id="made">Made-up businesses</span>
+   </div>
+   <div id="toast" role="status" hidden></div>
+  </section>
+  <aside id="panel" hidden></aside>
+ </div>
+</div>
+<div id="try"></div>
+<script>
+"use strict";
+/* ───── facts (world.json) ───── */
+const W={
+ businesses:[
+  {id:"bakery",name:"Demo Bakery",does:"Cakes for offices",money30:765,prev30:590,goal:{says:"$5,000 a month without working Sundays",now:765,target:5000,money:true},daily:[18,0,42,42,0,84,24,0,42,126,42,0,84,42],loops:[["Market stall sign-ups",58,16,"replied"],["Cake quotes",16,9,"paid"],["Ask for a friend",9,5,"got there"]]},
+  {id:"books",name:"Demo Books",does:"Bookkeeping for sole traders",money30:1440,prev30:1440,goal:{says:"20 monthly clients",now:12,target:20},daily:[120,0,0,240,0,120,0,0,240,120,0,0,120,120],loops:[["Tax questions",47,15,"replied"],["Books tidy-up",15,6,"paid"],["Stay monthly",12,7,"replied","Too early to call: 16 more each way"]]},
+  {id:"dogs",name:"Demo Dog Walks",does:"Weekday dog walks",money30:288,prev30:192,goal:{says:"Fill Tuesday and Thursday",now:6,target:10},daily:[0,16,16,0,32,16,0,16,48,16,16,32,32,48],loops:[["Flyer scans",65,15,"replied"],["Trial walk",15,6,"paid"],["Go weekly",6,3,"paid"]]},
+  {id:"lessons",name:"Demo Lessons",does:"Piano lessons",money30:760,prev30:1010,goal:{says:"Full by the spring recital",now:19,target:26},daily:[80,80,40,80,0,80,40,80,40,0,40,0,40,0],loops:[["Recital sign-ups",42,5,"replied","31 of 36 stop at “Did they reply?”"],["First lesson",5,3,"paid"],["Book a term",3,2,"paid"]]}],
+ night:[
+  {id:"n1",at:[29,22,15],biz:"dogs",by:"Codex",says:"“Ask the dog’s name” beat the old first message: 11 of 32 replied, against 4 of 33",short:"Dog’s name won, 11 of 32",tiny:"11/32",proof:"Counted from replies",kind:"proven"},
+  {id:"n2",at:[29,23,2],biz:"bakery",by:"Claude Code",says:"Found 6 offices near the stall that order cake monthly",short:"6 offices order cake monthly",tiny:"6 offices",proof:"6 pages, opened and quoted",kind:"claim"},
+  {id:"n3",at:[30,1,40],biz:"lessons",by:"Claude Code",says:"Replies fell after the sign-up text changed on 18 Dec",short:"Replies fell after 18 Dec",tiny:"replies fell",proof:"14 days before and after",kind:"proven"},
+  {id:"n4",at:[30,6,30],biz:"bakery",by:"Stripe",says:"$84 paid, 2 cakes, came through “Cake quotes”",short:"$84 paid, 2 cakes",tiny:"$84",proof:"Stripe receipt ch_demo_84",kind:"proven"},
+  {id:"n5",at:[30,7,12],biz:"books",by:"Codex",says:"A $60 “year-end tidy” could bring 4 clients in January",short:"$60 tidy could bring 4",tiny:"4 clients?",proof:"None yet",kind:"guess"}],
+ waiting:[
+  {id:"w1",biz:"dogs",kind:"reply",title:"5 replies, same words",says:"Thanks for scanning! What’s your dog called?",to:["Sol A.","Kit R.","Bo T.","Ari M.","Jude F."],risk:"Low. Same words to each."},
+  {id:"w10",biz:"lessons",kind:"change",title:"Put the old line back",says:"Reply YES and I’ll save your child a spot",risk:"You can undo this any time."},
+  {id:"w9",biz:"books",kind:"advice",title:"Advice to Dee P.",says:"Yes, you can claim the van. Keep the mileage log from today.",to:["Dee P."],risk:"Advice. Read it."},
+  {id:"w6",biz:"bakery",kind:"first",title:"First message",says:"Hi, lovely to meet you at the stall. What date is the party?",to:["Nia H."]},
+  {id:"w7",biz:"bakery",kind:"first",title:"First message",says:"Hi, lovely to meet you at the stall. What date is the party?",to:["Max A."]},
+  {id:"w8",biz:"bakery",kind:"first",title:"First message",says:"Hi, lovely to meet you at the stall. What date is the party?",to:["Lou O."]},
+  {id:"w11",biz:"bakery",kind:"money",title:"Spend $40",says:"Spend $40 on 200 flyers for the 6 offices",amount:40,risk:"Can’t be taken back."}],
+ agents:[
+  {id:"a1",name:"Claude Code",biz:"bakery",doing:"Writing an office cake offer",step:3,of:5,cost:.42,since:[30,7,51],run:true},
+  {id:"a2",name:"Codex",biz:"dogs",doing:"Moving everyone to the winning first message",step:2,of:3,cost:.18,since:[30,8,4],run:true},
+  {id:"a3",name:"Claude Code",biz:"lessons",doing:"Waiting for your yes",step:4,of:4,cost:.31,since:[30,1,40],run:false}],
+ inputs:[["ask","Offices asked a month",20,5,60,true],["join","Join, of every 100",12,2,40,true],["cakes","Cakes an office a month",3,1,8,true],["price","Price of a cake",42,25,70,false],["leave","Leave each month, of every 100",4,0,15,true]],
+ versions:[{id:"v1",name:"Friday box",price:"$42 a week",says:"One cake every Friday, cancel any time",backed:3,of:6,why:"3 of 6 offices order weekly",p:42,c:52/12},
+  {id:"v2",name:"Birthday list",price:"$38 a cake",says:"Send us the birthdays, cake shows up",backed:2,of:6,why:"2 of 6 mention birthdays",p:38,c:3},
+  {id:"v3",name:"First one free",price:"$0, then $42",says:"We bring one Thursday, you decide",backed:0,of:6,why:"Nothing yet",p:42,c:3}]
+};
+/* 36 more, made up, repeating the four shapes */
+const EXTRA=["Bikes","Tutors","Plants","Candles Co","Signs","Gardens","Frames","Bread","Cleaning","Portraits","Coffee","Alterations","Repairs","Sitting","Swim","Honey","Prints","Moves","Knits","Juice Bar","Soap","Yoga","Pottery","Catering","Lawns","Keys","Florals","Barber","Guitar","Jam","Windows","Tailor","Snow","Paint","Cards","Ferns"];
+const more=EXTRA.map((n,i)=>{const s=W.businesses[i%4];const m=i%11===7?0:((i*367+211)%2400);const sum=s.daily.reduce((a,b)=>a+b,0);return {id:"x"+i,name:"Demo "+n,does:s.does,money30:m,prev30:(m*(85+(i*13)%30)/100)|0,daily:s.daily.map((_,j)=>Math.round(s.daily[(j+i)%14]*(m*14/30)/sum)),loops:s.loops,goal:null,extra:true}});
+const D=(d,h=0,mi=0,mo=11,y=2026)=>Date.UTC(y,mo,d,h,mi), DAY=864e5;
+const NOW=D(30,8,10), SEEN=D(29,21,40), START=D(16), END={month:D(31,0,0,0,2027),quarter:D(31,0,0,2,2027),year:D(30,0,0,11,2027)};
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const day=t=>{const d=new Date(t);return d.getUTCDate()+" "+MON[d.getUTCMonth()]};
+const clock=t=>{const d=new Date(t);return d.getUTCHours()+":"+String(d.getUTCMinutes()).padStart(2,"0")};
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const usd=n=>"$"+Math.round(n).toLocaleString("en-US");
+const nightAt=e=>D(...e.at);
+
+/* ───── the data everything reads ───── */
+const LANE={money:["Money",108],happened:["Happened",96],agents:["Agents",58],offices:["Offices",56],offer:["Offer",88],compare:["Compare",196],takes:["What it takes",232],replies:["Replies",132],goal:["Goal",118]};
+const VIEWS={money:["bars","table"],replies:["bars","table"],happened:["marks","table"],takes:["curve","table"],compare:["cards","table"],offices:["squares","table"],offer:[],agents:[],goal:[]};
+const lanesFor=id=>(id==="bakery"?["money","happened","agents","offices","offer","takes","replies","goal"]:id==="lessons"?["replies","money","happened","agents","goal"]:["money","happened","agents","replies","goal"]).map(t=>({id:t,h:LANE[t][1],as:(VIEWS[t]||[])[0]}));
+const fresh=()=>({zoom:[.27,.31],horizon:"quarter",group:"biz",open:null,onlyNeeds:false,lanes:{},tall:{},order:null,
+ done:{},off:{},ends:{},goals:{},inputs:Object.fromEntries(W.inputs.map(i=>[i[0],i[2]])),forked:false,vs:{v1:{on:true,join:12},v2:{on:true,join:12},v3:{on:true,join:12}},kept:null,added:[],agents:{},put:{}});
+let S=fresh(), past=[], ahead=[];
+let UI={n:4,panel:null,view:null,sel:null,playing:0,tryOpen:false,hit:null};
+let agents=W.agents.map(a=>({...a,prog:.35,base:a.cost,bs:a.step}));
+const sealed={};
+function commit(label,fn,quiet){past.push(JSON.stringify(S));if(past.length>200)past.shift();ahead=[];fn();render();if(!quiet)toast(label,true)}
+function begin(){past.push(JSON.stringify(S));ahead=[]}
+function step(from,to,word){if(!from.length){toast("Nothing to "+word.toLowerCase());return}to.push(JSON.stringify(S));S=JSON.parse(from.pop());Object.assign(S.done,sealed);render();toast(word+"ne",false)}
+const undo=()=>step(past,ahead,"Undo"), redo=()=>step(ahead,past,"Redo");
+
+const bizAll=()=>[...S.added,...W.businesses,...(UI.n===40?more:[])];
+const biz=id=>bizAll().find(b=>b.id===id);
+const waiting=()=>W.waiting.filter(w=>!S.done[w.id]);
+const waitCount=w=>w.kind==="reply"?w.to.filter(n=>!S.off[n]).length:1;
+const waitN=()=>waiting().reduce((a,w)=>a+(w.kind==="reply"?w.to.length:1),0);
+const needs=id=>waiting().some(w=>w.biz===id);
+const laneList=id=>S.lanes[id]||lanesFor(id);
+const agentState=a=>({...a,...(S.agents[a.id]||{})});
+/* the model, straight from its formula */
+function months(i){const out=[];let o=0;for(let m=1;m<=12;m++){o=o*(1-i.leave/100)+i.ask*i.join/100;out.push(o*i.cakes*i.price)}return out}
+const at12=i=>months(i)[11];
+function solve(key,lo,hi,i,target=5000){if(at12({...i,[key]:hi})<target)return null;for(let k=0;k<40;k++){const m=(lo+hi)/2;at12({...i,[key]:m})<target?lo=m:hi=m}return hi}
+const vin=v=>({...S.inputs,price:v.p,cakes:v.id==="v1"?v.c:S.inputs.cakes,join:S.vs[v.id].join});
+const goalOf=id=>S.goals[id];
+const endOf=id=>S.goals[id]?.end??S.ends[id]??null;
+
+/* ───── geometry: three stretches of time and the gate at now ───── */
+let G={};
+function geometry(){
+ const phone=innerWidth<=760, w=$("#scroll").clientWidth, head=phone?0:216, tw=w-head;
+ const atGate=waiting().length>0&&!UI.view;
+ const gate=atGate?(phone?104:Math.min(184,tw*.19)):(phone?10:18);
+ const rest=tw-gate, z=phone?[.24,.40]:S.zoom;
+ const a=rest*z[0], b=rest*z[1];
+ G={phone,w,head,tw,gate,a,b,c:rest-a-b,end:END[S.horizon]};
+ G.x0=head; G.xs=head+a; G.xn=head+a+b; G.xf=G.xn+gate; G.x1=w;
+}
+const X=t=>t<=SEEN?G.x0+(t-START)/(SEEN-START)*G.a:t<=NOW?G.xs+(t-SEEN)/(NOW-SEEN)*G.b:G.xf+(Math.min(t,G.end)-NOW)/(G.end-NOW)*(G.c-(G.phone?8:24));
+const T=x=>x<=G.xs?START+(x-G.x0)/G.a*(SEEN-START):x<=G.xn?SEEN+(x-G.xs)/G.b*(NOW-SEEN):NOW+Math.max(0,x-G.xf)/(G.c-(G.phone?8:24))*(G.end-NOW);
+const viewT=()=>UI.view??NOW;
+const after=t=>t>viewT()?" ghost":"";
+
+/* ───── keyed drawing: every mark keeps its element, so change is seen as motion ───── */
+const els=new Map();
+let marks=[], paths=[];
+function M(k,cls,x,y,w,h,html="",o={}){marks.push({k,cls,x,y,w,h,html,o})}
+function P(k,d,o={}){paths.push({k,d,o})}
+function paint(stage){
+ const seen=new Set();
+ let svg=stage.querySelector("svg.curves");
+ if(!svg){svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("class","curves");svg.setAttribute("width","1");svg.setAttribute("height","1");svg.setAttribute("aria-hidden","true");stage.appendChild(svg)}
+ for(const s of marks){
+  seen.add(s.k);
+  const tag=s.o.tag||(s.o.a||s.o.drag?"button":"div");
+  let e=els.get(s.k);
+  if(e&&(e.tagName.toLowerCase()!==tag)){e.remove();e=null}
+  if(!e){e=document.createElement(tag);if(tag==="button")e.type="button";els.set(s.k,e);stage.appendChild(e)}
+  const cls="m "+s.cls;if(e._c!==cls){e.className=cls;e._c=cls}
+  const st=e.style;st.left=s.x+"px";st.top=s.y+"px";st.width=Math.max(0,s.w)+"px";st.height=Math.max(0,s.h)+"px";
+  if(e._h!==s.html){e.innerHTML=s.html;e._h=s.html}
+  e.dataset.k=s.k;
+  if(tag==="button")e.tabIndex=(s.k.startsWith("bar-")&&!s.k.endsWith("-13"))||(s.k.startsWith("ag-")&&els.has("agh-"+s.k.slice(3)))?-1:0;
+  for(const n of ["a","id","drag"]) s.o[n]!=null?e.dataset[n]=s.o[n]:delete e.dataset[n];
+  if(s.o.label){e.setAttribute("aria-label",s.o.label);e.title=s.o.label}else{e.removeAttribute("aria-label");e.removeAttribute("title")}
+  if(s.o.style)for(const [p,v] of Object.entries(s.o.style))st[p]=v;
+ }
+ const pseen=new Set();
+ for(const p of paths){pseen.add(p.k);let e=svg.querySelector(`[data-p="${p.k}"]`);
+  if(!e){e=document.createElementNS("http://www.w3.org/2000/svg","path");e.dataset.p=p.k;svg.appendChild(e)}
+  e.style.d=`path("${p.d}")`;e.setAttribute("d",p.d);
+  e.setAttribute("fill",p.o.fill||"none");e.setAttribute("stroke",p.o.stroke||"#0d0e10");e.setAttribute("stroke-width",p.o.w??2);e.setAttribute("stroke-dasharray",p.o.dash||"");e.setAttribute("opacity",p.o.op??1)}
+ for(const e of [...svg.children])if(!pseen.has(e.dataset.p))e.remove();
+ for(const [k,e] of els)if(!seen.has(k)&&e.parentNode===stage){e.remove();els.delete(k)}
+}
+
+/* ───── drawing pieces ───── */
+const evCls=k=>"c-"+k;
+function moneyBars(b,y,h,opt={}){
+ const max=opt.max||240, dw=(G.a)/((SEEN-START)/DAY);
+ b.daily.forEach((v,i)=>{const t=D(16+i), x=X(t)+(G.phone?.5:1.5), bh=v?Math.max(3,v/max*h):3;
+  M(`bar-${b.id}-${i}`,"bar"+(v?"":" zero")+after(t+DAY/2),x,y+h-bh,Math.max(2,dw-(G.phone?1:3)),bh,"",{a:"day",id:b.id+":"+i,label:`${b.name}, ${day(t)}: ${usd(v)}`,style:{}})});
+}
+function eventChip(e,y,h,x,w,small){
+ const t=nightAt(e);
+ M("ev-"+e.id,`chip ${evCls(e.kind)}${small?" one":""}${after(t)}${UI.sel===e.id?" glow":""}`,x,y,w,h,
+  small&&G.phone?`<span>${esc(e.tiny)}</span>`:small?`<span>${esc(e.short)}</span>`:`<i>${clock(t)} · ${e.by}</i><span>${esc(G.tw<900?e.short:e.says.length>60?e.short:e.says)}</span>`,
+  {a:"receipt",id:e.id,label:`${e.kind==="proven"?"Proven":e.kind==="claim"?"Claimed":"Guess"}: ${e.says}. ${clock(t)}, ${e.by}. Open the receipt`});
+}
+function nightEvents(list,y,h,small){
+ const cw=Math.min(G.b*(G.phone?.56:.52),small?150:178), rows=[[],[]];
+ const placed=list.sort((p,q)=>nightAt(p)-nightAt(q)).map(e=>{let x=Math.min(X(nightAt(e)),G.xn-cw-6);
+  const n=rows[0].some(q=>Math.abs(q-x)<cw+4)?1:0;rows[n].push(x);return {e,x,n}});
+ const used=placed.some(p=>p.n)?2:1, hh=Math.max(17,Math.min(G.phone?22:52,(h-4*(used-1))/used));
+ placed.forEach(({e,x,n})=>{const t=nightAt(e);
+  if(Math.abs(X(t)-x)<1)M("pin-"+e.id,"pin"+(e.kind==="guess"?" g":"")+after(t),X(t),y+n*(hh+4)-2,2,hh+4);
+  eventChip(e,y+n*(hh+4),hh,x,cw,small||hh<44)});
+}
+function waitMark(w,x,y,wd,h){
+ const cnt=waitCount(w);
+ const t=w.kind==="reply"?`${cnt} ${cnt===1?"reply":"replies"}`:w.kind==="first"?esc(w.to[0]):w.kind==="money"?"Spend $40":w.kind==="change"?"Old line back":"Dee P.";
+ const sub=w.kind==="money"?"200 flyers":w.kind==="first"?"First message":w.kind==="change"?"You can undo":w.says;
+ M("w-"+w.id,`wait c-yes${w.kind==="reply"?" stack":""}${UI.view!=null?" ghost":""}`,x,y,wd,h,h<40?`<b>${t}${G.phone?"":" · "+esc(sub)}</b>`:`<b>${t}</b><span>${esc(sub)}</span>`,
+  {a:"decide",id:w.id,drag:"wait:"+w.id,label:`Needs your yes: ${w.title}. ${w.says}`});
+}
+function gateStack(id,y,h){
+ const list=waiting().filter(w=>w.biz===id); if(!list.length)return;
+ const x=G.xn+8, wd=G.gate-18;
+ if(list.length===1){waitMark(list[0],x,y+Math.max(0,(h-44)/2),wd,Math.min(44,h));return}
+ const hh=Math.min(36,(h-(list.length-1)*3)/list.length);
+ if(hh<17){M("wmore-"+id,"wait c-yes",x,y,wd,Math.min(h,40),`<b>${list.length} need you</b>`,{a:"decide",id:list[0].id,label:`${list.length} need your yes`});return}
+ list.forEach((w,i)=>waitMark(w,x,y+i*(hh+3),wd,hh));
+}
+function saidMarks(id,y){
+ const d=Object.entries(S.done).filter(([k])=>W.waiting.find(w=>w.id===k).biz===id); if(!d.length)return;
+ const [k,v]=d.at(-1), w=W.waiting.find(q=>q.id===k), yes=d.filter(q=>!q[1].no).length;
+ const one=`${v.no?"No":"✓ Yes"} · ${esc(w.kind==="first"?w.to[0]:w.kind==="money"?"$40":w.kind==="reply"?w.to.length-(v.skip||0)+" replies":w.kind==="change"?"old line":"Dee P.")}`;
+ const text=d.length===1?one:!yes?`${d.length} no`:`✓ ${yes} yes${d.length>yes?` · ${d.length-yes} no`:""}`, wd=G.phone?56:Math.max(108,Math.min(126,G.b*.4));
+ M("w-"+id,`said${UI.view!=null?" ghost":""}`,G.xn-wd-5,y,wd,20,G.phone?(yes?"✓ Yes":"No"):text,{a:d.length>1?"said":"receipt",id:d.length>1?id:k,label:d.length>1?`Your answers here: ${text}`:`You ${v.no?"said no to":"said yes to"} ${w.title}`});
+}
+function agentMarks(b,y,h,label){
+ agents.filter(a=>a.biz===b.id).forEach(a0=>{const a=agentState(a0), t=D(...a.since), x=Math.min(X(t),G.xn-14);
+  const blocked=!a.run&&a.id==="a3"&&!S.done.w10&&!a.stopped, isRun=a.run&&!a.stopped;
+  M("ag-"+a.id,`agent${isRun?" run":""}${a.stopped?" stopped":""}${after(t)}`,x,y+h-9,G.xn-x,7,`<div class="fill" style="width:${Math.min(100,(a.step-1+a.prog)/a.of*100)}%"></div>`,{a:"agent",id:a.id,label:`${a.name}: ${a.doing}`});
+  if(label){const state=a.stopped?"stopped":blocked?"needs your yes":a.step>=a.of&&!isRun?"done":`${a.step} of ${a.of}`;
+   const wd=G.phone?Math.min(G.b,150):Math.min(G.b-8,label==="full"?330:206);
+   M("agh-"+a.id,`head${a.stopped?" stopped":""}${after(t)}`,G.xn-wd,y+h-32,wd,21,`<b>${a.name.replace(" Code",G.phone?"":" Code")}</b> <em>${state} · $${a.cost.toFixed(2)}</em>${label==="full"?" "+esc(a.doing):""}`,{a:"agent",id:a.id,label:`${a.name}, ${a.doing}, ${state}, $${a.cost.toFixed(2)}. Steer or stop`})}
+ });
+}
+function goalMark(b,y){
+ const g=goalOf(b.id), end=endOf(b.id), says=g?g.says:b.goal?.says; if(!says)return;
+ const x=G.xf, ex=end?Math.max(X(end),x+(G.phone?96:30)):G.xf+(G.c-(G.phone?8:24))*.82;
+ M("goal-"+b.id,"goal"+(end?"":" open"),x,y,ex-x,24,G.phone?(b.goal?(b.goal.money?"$765/5k":b.goal.now+"/"+b.goal.target):"goal"):esc(says),{a:"goal",id:b.id,label:`Goal: ${says}. ${end?"Ends "+day(end):"No end day"}`});
+ M("goalh-"+b.id,"handle"+(end?"":" open"),Math.min(ex-4,G.x1-(G.phone?52:62)),y,G.phone?48:56,24,end?day(end):(G.phone?"↔":"↔ day"),{drag:"end:"+b.id,label:`End day of the goal for ${b.name}: ${end?day(end):"not set"}. Drag, or use left and right arrows`});
+}
+function forecast(b,y,h){
+ if(b.id!=="bakery")return;
+ const m=months(S.inputs), max=Math.max(5000,...m);
+ const pts=m.map((v,i)=>[D(30,0,0,11+i+1),v]).filter(p=>p[0]<=G.end+DAY*2);
+ const d="M"+[[G.xf,y+h],...pts.map(p=>[X(p[0]),y+h-p[1]/max*h])].map(p=>p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" L ");
+ if(!S.forked)P("fc-"+b.id,d,{dash:"2 5",w:2,stroke:"#8b8f97"});
+}
+function forkCurves(y,h,handles){
+ const vs=W.versions.filter(v=>S.vs[v.id].on), series=vs.map(v=>months(vin(v)));
+ const max=Math.max(5600,...series.flat()), n=S.horizon==="year"?12:S.horizon==="quarter"?3:1;
+ const ends=[];
+ vs.forEach((v,i)=>{const m=series[i];
+  const pts=[[G.xf,y+h],...m.slice(0,n).map((val,k)=>[X(Math.min(G.end,D(30,0,0,11+k+1))),y+h-val/max*h])];
+  P("fk-"+v.id,"M"+pts.map(p=>p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" L "),{dash:v.backed?v.backed>2?"":"9 6":"2 5",w:S.kept===v.id?3.5:2.5});
+  ends.push({v,x:pts.at(-1)[0],y:pts.at(-1)[1],val:m[n-1]});
+ });
+ if(!handles)return;
+ let last=-99;
+ ends.sort((p,q)=>p.y-q.y).forEach(e=>{const ly=Math.max(y-4,e.y-18,last+17);last=ly;const x=Math.min(e.x,G.x1-(G.phone?14:30));
+  M("fkh-"+e.v.id,"dot",x-9,e.y-9,18,18,"",{drag:"vjoin:"+e.v.id,label:`${e.v.name}: of every 100 asked, ${S.vs[e.v.id].join} join. Drag up or down, or use arrows`});
+  M("fkl-"+e.v.id,"note dk",x-(G.phone?150:240),ly,G.phone?136:222,15,`<span class="halo">${esc(e.v.name)} ${usd(e.val)}${G.phone?"":" · "+S.vs[e.v.id].join+" of 100 join"}</span>`,{style:{textAlign:"right"}})});
+}
+
+/* ───── overview: one track a business ───── */
+function drawTracks(){
+ const list=bizAll().filter(b=>!S.onlyNeeds||needs(b.id));
+ if(S.order)list.sort((p,q)=>(S.order.indexOf(p.id)+1||99)-(S.order.indexOf(q.id)+1||99));
+ const many=UI.n===40;
+ if(many)list.sort((p,q)=>(q.extra?0:1)+(needs(q.id)?2:0)+(S.added.some(a=>a.id===q.id)?4:0)-((p.extra?0:1)+(needs(p.id)?2:0)+(S.added.some(a=>a.id===p.id)?4:0)));
+ const big=list.filter(b=>!b.extra&&(!many||needs(b.id)||S.added.some(a=>a.id===b.id)));
+ const H=$("#scroll").clientHeight;
+ let bh=many?(G.phone?104:118):Math.max(G.phone?128:132,Math.min(210,(H-8)/Math.max(1,list.length)));
+ let y=0;
+ for(const b of list){
+  const slim=many&&!big.includes(b);
+  if(slim){slimTrack(b,y);y+=20;continue}
+  const h=S.tall[b.id]||Math.max(bh,many?waiting().filter(w=>w.biz===b.id).length*36+24:0);
+  track(b,y,h);y+=h;
+ }
+ M("add","pbtn q",G.phone?12:24,y+12,G.phone?120:130,30,"+ New business",{a:"start",label:"Start something new (N)"});
+ return y+(G.phone?96:56);
+}
+function slimTrack(b,y){
+ M("th-"+b.id,"thead slim",0,y,G.phone?142:G.head,20,`<span class="n">${esc(b.name.replace("Demo ",G.phone?"":"Demo "))}</span>${G.phone?`<span class="v">${usd(b.money30)}</span>`:`<span class="v">${usd(b.money30)}</span>`}`,{a:"open",id:b.id,label:`Open ${b.name}, ${usd(b.money30)} in 30 days`});
+ const x0=G.phone?150:G.x0, k=((G.phone?G.w-10:G.xs)-x0)/G.a; let d="";
+ b.daily.forEach((v,i)=>{const x=x0+(X(D(16+i))-G.x0)*k+3;const hh=v?Math.max(2,Math.min(14,v/240*30)):1;d+=`M${x.toFixed(1)} ${y+17}v${-hh.toFixed(1)}`});
+ P("sl-"+b.id,d,{w:Math.max(2,(G.phone?G.w-160:G.a)/17),op:.8});
+ if(!G.phone)P("sf-"+b.id,`M${G.xf} ${y+12}H${G.x1-(G.phone?8:24)}`,{w:1,dash:"1 6",stroke:"#8b8f97"});
+}
+function track(b,y,h){
+ const ph=G.phone, isNew=S.added.some(a=>a.id===b.id);
+ M("sep-"+b.id,"sep",0,y+h-1,G.w,1);
+ const delta=b.money30-b.prev30;
+ if(ph){
+  M("th-"+b.id,"thead ph",0,y+5,G.w,20,`<span class="n">${esc(b.name)}</span><span class="v">${isNew?"new":usd(b.money30)}</span><span class="s">${isNew?esc(b.does):delta===0?"same as before":(delta>0?"▲ ":"▼ ")+usd(Math.abs(delta))}</span>`,{a:"open",id:b.id,label:`Open ${b.name}`});
+ }else{
+  M("th-"+b.id,"thead",0,y+14,G.head,h-20,`<span class="n">${esc(b.name)}</span><span class="v">${isNew?"—":usd(b.money30)}</span><span class="s">${isNew?esc(b.does):delta===0?"30 days · no change":`30 days · ${delta>0?"▲":"▼"} from ${usd(b.prev30)}`}</span>${h>128&&b.goal?`<span class="s">${b.goal.money?usd(b.goal.now):b.goal.now} of ${b.goal.money?usd(b.goal.target):b.goal.target} to goal</span>`:""}`,{a:"open",id:b.id,label:`Open ${b.name}`});
+ }
+ const top=y+(ph?28:10), inner=h-(ph?34:18);
+ if(isNew){newTrack(b,top,inner);return}
+ moneyBars(b,top,inner-(ph?14:10));
+ if(b.id==="lessons"){const fx=X(D(18));M("flag-l","flag"+after(D(18)),fx,top,2,inner-12);M("flagb-l","flagb"+after(D(18)),fx+4,top,ph?52:96,19,ph?"18 Dec":"18 Dec · text",{a:"open",id:"lessons",label:"The sign-up text changed on 18 December. Open Demo Lessons"})}
+ const ev=W.night.filter(e=>e.biz===b.id);
+ const answered=Object.keys(S.done).some(k=>W.waiting.find(w=>w.id===k).biz===b.id), evh=Math.min(ph?Math.min(46,inner-44):Math.min(108,inner-50),answered?inner-64:1e4);
+ nightEvents([...ev],top+3,evh,ph||inner<110);
+ saidMarks(b.id,top+inner-(ph?54:56));
+ agentMarks(b,top,inner,!ph?"short":null);
+ gateStack(b.id,top,inner);
+ goalMark(b,top);
+ const fy=top+30, fh=inner-44;
+ if(S.forked&&b.id==="bakery")forkCurves(fy,fh,false); else if(!ph||!S.forked)forecast(b,fy,fh);
+ if(b.id==="bakery"&&!S.forked&&!ph&&fh>30){M("fcl","note",G.x1-190,fy+fh-14,166,15,`<span class="halo">guess: ${usd(at12(S.inputs))} by month 12</span>`,{style:{textAlign:"right"}})}
+ const g=goalOf(b.id);
+ if(g){const ex=X(g.end??G.end), lh=Math.min(fh-4,g.spend/300*(fh)), spent=S.done.w11&&!S.done.w11.no&&b.id==="bakery"?40:0;
+  M("area-"+b.id,"area",G.xf,top+inner-lh,ex-G.xf,lh);
+  M("areaf-"+b.id,"areafill",G.xf,top+inner-lh*spent/g.spend,ex-G.xf,lh*spent/g.spend);
+  M("areat-"+b.id,"note dk",G.xf+6,top+inner-lh+3,Math.max(60,ex-G.xf-8),15,`${usd(spent)} of ${usd(g.spend)}`);
+  if(g.on)M("goalag-"+b.id,"note dk",G.xf+2,top+29,G.c-20,15,"● Claude Code has it");}
+}
+function newTrack(b,top,inner){
+ const ph=G.phone;
+ if(b.site){b.found.slice(0,b.shown).forEach((f,i)=>{const hh=ph?21:25, w=Math.min(ph?G.b+30:G.b-12,300);
+   M(`fd-${b.id}-${i}`,"chip one c-claim",G.xn-w-6,top+i*(hh+3),w,hh,`<span>${esc(f)}</span>`,{a:"found",id:b.id+":"+i,label:"Read from the site: "+f})});
+  if(b.shown<3)M("reading-"+b.id,"head",G.xn-170,top+inner-22,170,21,`<b>Claude Code</b> <em>reading ${b.shown+1} of 3</em>`);
+  else{M("nx-"+b.id,"wait c-guess",G.xn+8,top+4,Math.max(G.gate-18,ph?96:150),44,`<b>Next</b><span>Order more than one</span>`,{a:"next",id:b.id,label:"A first thing to do: add a way to order more than one candle"})}
+  M("site-"+b.id,"note",G.x0+10,top+8,G.a-14,15,"demo-candles.example");
+ }else{
+  const price=b.price;
+  for(let t=D(2,0,0,0,2027),i=0;t<G.end&&i<13;t+=7*DAY,i++){const x=X(t),w=Math.max(6,X(t+2*DAY)-x);
+   M(`we-${b.id}-${i}`,"chip c-guess",x,top+4,w,inner-24,"",{a:"price",id:b.id,label:`Weekend of ${day(t)}: nothing booked`});}
+  M("wel-"+b.id,"note dk",G.xf,top+inner-15,G.c,15,price?`Weekends at $${price}: your guess. None booked.`:"Weekends ahead. None booked.");
+  M("idea-"+b.id,"chip one c-guess",Math.max(G.head+8,G.xn-Math.min(300,G.a+G.b-10)-8),top+6,Math.min(300,G.a+G.b-10),26,`<span>${esc(b.idea)}</span>`,{a:"found",id:b.id+":idea",label:"Your idea, in your words"});
+  M("nx-"+b.id,"wait c-guess",G.xn+4,top+40,Math.max(G.gate-10,ph?96:150),40,price?`<b>Next</b><span>Ask 5 you know</span>`:`<b>Set a price</b><span>Yours to say</span>`,{a:price?"next":"price",id:b.id,label:price?"Next: ask five people you know":"Set a price"});
+ }
+}
+
+/* ───── overview regrouped: by who, or by how sure ───── */
+function drawGroups(){
+ const who=S.group==="agent";
+ const rows=who?[["You","your yes"],["Claude Code",""],["Codex",""],["Stripe",""]]:[["Needs your yes",""],["Proven",""],["Claimed",""],["Guessed",""]];
+ const H=$("#scroll").clientHeight, ph=G.phone, h=Math.max(ph?124:130,H/4-4);
+ const names=new Set(bizAll().map(b=>b.id));
+ let y=0;
+ rows.forEach(([n],r)=>{const rh=r===0&&ph?Math.max(h,waiting().length*26+40):h, top=y+(ph?26:14), inner=rh-(ph?32:24);
+  M("gsep-"+r,"sep",0,y+rh-1,G.w,1);
+  const ags=who?agents.filter(a=>a.name===n):[];
+  const sub=who?(n==="You"?`${waitN()} waiting on you`:n==="Stripe"?"1 receipt":`${ags.filter(a=>agentState(a).run&&!agentState(a).stopped).length} working · $${ags.reduce((s,a)=>s+a.cost,0).toFixed(2)}`):"";
+  M("gh-"+r,"thead"+(ph?" ph":""),0,y+(ph?5:14),ph?G.w:G.head,ph?20:60,`<span class="n">${n}</span><span class="s">${sub}</span>`);
+  const ev=W.night.filter(e=>who?e.by===n:(r===1&&e.kind==="proven")||(r===2&&e.kind==="claim")||(r===3&&e.kind==="guess"));
+  nightEvents(ev,top+4,ph?22:52,true);
+  if((who&&n==="You")||(!who&&r===0)){const l=waiting(), x=G.xn+8, wd=G.gate-18, cols=ph?1:2;
+   l.forEach((w,i)=>{const hh=24;
+    if(ph)waitMark(w,x,top+i*(hh+2),wd,hh); else waitMark(w,i<4?x:x+wd+14,top+(i%4)*28,wd,25)})}
+  if(who)ags.forEach((a0,k)=>{const a=agentState(a0),t=D(...a.since),x=X(t),yy=top+(ev.length?60:6)+k*26;
+   M("ag-"+a.id,`agent${a.run&&!a.stopped?" run":""}${a.stopped?" stopped":""}`,x,yy+19,G.xn-x,7,`<div class="fill" style="width:${(a.step-1+a.prog)/a.of*100}%"></div>`,{a:"agent",id:a.id,label:a.doing});
+   const wd=ph?G.xn-12:Math.min(G.b,330);
+   M("agh-"+a.id,"head"+(a.stopped?" stopped":""),G.xn-wd,yy-3,wd,21,`<b>${esc(biz(a.biz).name.replace("Demo ",""))}</b> <em>${a.step} of ${a.of}</em> ${esc(a.doing)}`,{a:"agent",id:a.id,label:`${a.name} on ${biz(a.biz).name}: ${a.doing}`});});
+ if(!who&&r===1){const sum=W.businesses[0].daily.map((_,i)=>W.businesses.reduce((t,b)=>t+b.daily[i],0));
+   moneyBars({id:"all",name:"All four",daily:sum},top+22,inner-22,{max:Math.max(...sum)});
+   M("sum-l","note",ph?80:24,y+(ph?7:34),190,15,"Money counted, all four");}
+  if(!who&&r===2){for(let i=0;i<6;i++)M("off-"+i,"chip c-claim",G.xn-(6-i)*(ph?20:30)-6,top+inner-24,ph?16:24,ph?16:24,"",{a:"receipt",id:"n2",label:`Office ${i+1} of 6, claimed`});}
+  if(!who&&r===3){forecast(biz("bakery"),top,inner-4);M("gfc","note dk",G.x1-(ph?150:240),top+inner-16,ph?142:216,15,`Bakery, month 12: ${usd(at12(S.inputs))}`,{style:{textAlign:"right"}});}
+  y+=rh;
+ });
+ return y;
+}
+
+/* ───── one business, opened into lanes ───── */
+function drawOpen(){
+ const b=biz(S.open), ph=G.phone, lanes=laneList(b.id);
+ const others=bizAll().filter(x=>x.id!==b.id);
+ let y=0;
+ if(b.id==="lessons"){ M("why","why halo",ph?12:24,y+8,G.w-30,30,ph?"Replies 43% → 12%":`Replies fell from 43% to 12% the day the text changed`);y+=ph?40:44 }
+ for(const l of lanes){
+  const least=l.as==="table"?100:l.id==="takes"?(ph?350:200):l.id==="goal"?110:l.id==="compare"?196:l.id==="offer"&&S.forked?200:l.id==="replies"&&b.id==="lessons"?(ph?304:132):0;
+  const h=Math.max(least,l.h+(ph?24:0)), top=y+(ph?26:8), inner=h-(ph?32:16);
+  M(`lsep-${b.id}-${l.id}`,"sep",0,y+h-1,G.w,1);
+  const views=VIEWS[l.id]||[];
+  M(`lh-${b.id}-${l.id}`,"lhead",0,y,ph?G.w:G.head,28,
+   `<button class="grip" data-drag="lane:${l.id}" aria-label="${LANE[l.id][0]} lane. Drag to move, or use up and down arrows">⠿ ${LANE[l.id][0]}</button>`+
+   (views.length?`<button class="k" data-a="view" data-id="${l.id}" aria-label="Show ${LANE[l.id][0]} another way" title="Show another way">⇄</button>`:"")+
+   `<button class="k" data-a="lsize" data-id="${l.id}:-1" aria-label="${LANE[l.id][0]} shorter" title="Shorter">−</button><button class="k" data-a="lsize" data-id="${l.id}:1" aria-label="${LANE[l.id][0]} taller" title="Taller">+</button><button class="k" data-a="lhide" data-id="${l.id}" aria-label="Take away ${LANE[l.id][0]}" title="Take away">×</button>`,{tag:"div"});
+  lane(b,l,top,inner,y,h);
+  M(`lz-${b.id}-${l.id}`,"lsize",0,y+h-5,G.w,9,"",{drag:"lh:"+l.id,label:`Height of ${LANE[l.id][0]}. Drag, or use up and down arrows`});
+  y+=h;
+ }
+ const hidden=lanesFor(b.id).filter(d=>!lanes.some(l=>l.id===d.id)).map(d=>d.id);
+ let bx=ph?12:24; y+=12;
+ hidden.forEach(id=>{M("bring-"+id,"pbtn q",bx,y,108,28,"+ "+LANE[id][0],{a:"bring",id});bx+=114;if(bx>G.w-120){bx=ph?12:24;y+=34}});
+ y+=36;
+ return y+60;
+}
+function lane(b,l,top,inner,y,h){
+ const k=b.id+"-"+l.id, ph=G.phone, x0=G.x0+(ph?0:0);
+ const table=(head,rows)=>M("tb-"+k,"tbl",ph?12:G.x0+8,top,ph?G.w-24:G.tw-30,inner,`<table class="t"><tr>${head.map(c=>`<th>${c}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`,{tag:"div"});
+ const ev=W.night.filter(e=>e.biz===b.id);
+ if(l.as==="table"||l.id==="compare"||(l.id==="replies"&&(ph||b.id!=="lessons")))M("mask-"+k,"mask",0,y+1,G.w,h-2);
+ if(l.id==="money"){
+  if(l.as==="table"){table(["Day","Counted"],b.daily.map((v,i)=>[day(D(16+i)),usd(v)]).reverse());return}
+  moneyBars(b,top+14,inner-16);
+  M("mt-"+k,"note",G.x0+4,top-2,ph?G.w-16:G.a-6,15,`<span class="halo">${usd(b.money30)} in 30 days, was ${usd(b.prev30)}</span>`);
+  forecast(b,top+10,inner-18);
+  if(b.id==="bakery"&&!S.forked&&!ph)M("mg-"+k,"note",G.x1-220,top+inner-18,196,15,`<span class="halo">guess: ${usd(at12(S.inputs))} by month 12</span>`,{style:{textAlign:"right"}});
+  if(b.id==="lessons"){const fx=X(D(18));M("flag-l","flag",fx,top,2,inner)}
+  saidMarks(b.id,top+inner-24);
+ }
+ if(l.id==="happened"){
+  if(l.as==="table"){table(["When","What","How sure"],ev.map(e=>[clock(nightAt(e)),esc(e.short),e.kind]));return}
+  if(!ev.length)M("none-"+k,"note",G.xs+8,top+8,G.b,15,"Nothing since 9:40pm");
+  nightEvents([...ev],top+2,inner-4,inner<44);
+  if(b.id==="lessons"){const fx=X(D(18));M("flag-l2","flag",fx,top-8,2,inner+10);M("ch-l","chip one c-proven",fx+4,top+4,ph?92:Math.min(200,G.a-20),26,`<span>${ph?"Text changed":"Sign-up text changed"}</span>`,{a:"receipt",id:"change",label:"18 December: the sign-up text changed. Open before and after"})}
+ }
+ if(l.id==="agents"){
+  if(!agents.some(a=>a.biz===b.id))M("none-"+k,"note",G.xs+8,top+8,G.b,15,"No agent working here");
+  agentMarks(b,top,inner,ph?"short":"full");gateStack(b.id,top,inner);
+ }
+ if(l.id==="offices"){
+  if(l.as==="table"){table(["Office","Found by","How sure"],[1,2,3,4,5,6].map(i=>["Office "+i,"Claude Code","claimed"]));return}
+  const s=Math.max(10,Math.min(26,inner-4,(G.xn-18)/6-6));for(let i=0;i<6;i++)M("off-"+i,"chip c-claim"+after(nightAt(W.night[1])),G.xn-(6-i)*(s+6)-6,top+4,s,s,"",{a:"receipt",id:"n2",label:`Office ${i+1} of 6, claimed, from a page Claude Code quoted`});
+  if(!ph)M("offl","note dk",G.x0+4,top+10,G.a-6,15,"6 near the stall order monthly");
+ }
+ if(l.id==="offer"){
+  if(!S.forked){const a=agentState(agents[0]);
+   M("draft","chip c-guess",G.xf,top+2,Math.min(ph?G.c-6:240,G.c-12),Math.min(52,inner-2),`<i>Draft · ${a.stopped?"stopped":a.step<a.of?`step ${a.step} of ${a.of}`:"ready"}</i><span>Office cake offer</span>`,{a:"agent",id:"a1",label:"Office cake offer, a draft"});
+   M("forkb","pbtn",Math.max(G.head+10,G.xf-(ph?130:150)),top+12,ph?122:140,32,"Fork 3 ways  ⑂",{a:"fork",label:"Fork this offer three ways (F)"});
+  }else{
+   const H=inner-6, base=top+H;
+   P("br-stem",`M${G.xn} ${base} L ${G.xf} ${base}`,{w:2.5});
+   forkCurves(top+4,H-4,true);
+   M("brs","note dk",G.x0+4,top,G.a+G.b-10,15,"Office cake offer, forked. All guesses.");
+   M("brs2","note",G.x0+4,top+17,G.a+G.b-10,15,ph?"Drag a dot to bend it":"Drag a dot to bend how many join");
+   M("goalfk","note",G.xf,base-5000/Math.max(5600,...W.versions.filter(v=>S.vs[v.id].on).flatMap(v=>months(vin(v))))*(H-4)-15,90,13,"goal $5,000");
+   P("goalfk",`M${G.xf} ${base-5000/Math.max(5600,...W.versions.filter(v=>S.vs[v.id].on).flatMap(v=>months(vin(v))))*(H-4)}H${G.x1-14}`,{w:1,dash:"6 4"});
+   if(!lanesHas(b.id,"compare"))M("cmpb","pbtn",G.x0+4,top+44,ph?80:104,26,"Compare",{a:"bring",id:"compare"});
+  }
+ }
+ if(l.id==="compare"){
+  const vs=W.versions.filter(v=>S.vs[v.id].on), all=W.versions;
+  if(!S.forked){M("cmpn","note",G.xf,top+8,G.c,15,"Nothing forked yet");M("forkb2","pbtn",G.xf,top+32,140,30,"Fork 3 ways  ⑂",{a:"fork"});return}
+  if(l.as==="table"){table(["Version","Price","Backed by","Month 12"],vs.map(v=>[v.name,v.price,v.why,usd(at12(vin(v)))]));return}
+  const x=ph?8:G.x0+4, total=ph?G.w-16:G.tw-24, gap=ph?5:12, cw=(total-gap*(all.length-1))/all.length;
+  all.forEach((v,i)=>{const cx=x+i*(cw+gap);
+   if(!S.vs[v.id].on){M("cmp-"+v.id,"card gone",cx,top,cw,inner-34,`<h4>${v.name}</h4><span>Dropped</span>`,{tag:"div"});M("back-"+v.id,"pbtn q",cx,top+inner-28,cw,28,"Put back",{a:"putback",id:v.id,label:"Put "+v.name+" back"});return}
+   M("cmp-"+v.id,"card"+(v.backed?"":" weak"),cx,top,cw,inner-34,`<h4>${v.name}</h4><div class="p" style="font-size:${ph?12:17}px">${v.price}</div>${ph?"":`<p>${v.says}</p>`}<div class="dots">${Array.from({length:6},(_,j)=>`<i class="${j<v.backed?"f":""}"></i>`).join("")}</div><p style="margin-top:3px">${v.backed?v.why:"Nothing yet"}</p><p class="m12">${usd(at12(vin(v)))} a month${ph?"":" by month 12, a guess"}</p>`,{a:"compare",id:v.id,label:`${v.name}, ${v.price}. ${v.says}. ${v.why}`});
+   if(vs.length>1){M("keep-"+v.id,"pbtn",cx,top+inner-28,cw*.56,28,"Keep",{a:"keep",id:v.id,label:"Keep "+v.name+", drop the others"});M("drop-"+v.id,"pbtn q",cx+cw*.56+4,top+inner-28,cw*.44-4,28,"Drop",{a:"drop",id:v.id,label:"Drop "+v.name})}
+   else M("kept","note dk",cx,top+inner-22,cw,15,"✓ Kept. A draft until you say yes.");
+  });
+ }
+ if(l.id==="takes"){
+  const m=months(S.inputs), v=m[11];
+  if(l.as==="table"){table(["Month","Money (guess)"],m.map((q,i)=>[MON[i]+" 2027",usd(q)]));return}
+  const chartH=ph?inner-176:inner-12, cx0=ph?16:G.xf, cx1=G.x1-(ph?16:30), max=Math.max(5600,...(S.forked?[]:[v*1.1]));
+  const Y=q=>top+chartH-Math.min(q,max)/max*(chartH-8);
+  P("goalline",`M${ph?12:G.x0+10} ${Y(5000)}H${cx1}`,{w:1,dash:"6 4"});
+  M("gl","note dk",ph?12:G.x0+12,Y(5000)-16,200,15,"Goal $5,000 a month");
+  const xm=i=>cx0+(cx1-cx0)*(i)/11;
+  P("model","M"+m.map((q,i)=>`${xm(i).toFixed(1)} ${Y(q).toFixed(1)}`).join(" L "),{w:3,dash:"2 6"});
+  M("mh","dot",xm(11)-9,Y(v)-9,18,18,"",{drag:"model",label:`Month 12: ${usd(v)}. Drag up or down to bend the join rate, or use arrows`});
+  M("mv","big",xm(11)-150,Y(v)+10,140,28,`<span class="halo">${usd(v)}</span>`,{style:{textAlign:"right"}});
+  if(!ph)M("mvl","note",xm(11)-150,Y(v)+38,140,15,"month 12, a guess",{style:{textAlign:"right"}});
+  const need=solve("join",0,100,S.inputs), needA=solve("ask",0,500,S.inputs);
+  M("need","row",ph?12:G.x0+12,ph?top+chartH+4:Y(5000)+8,ph?G.w-20:Math.max(G.a+G.b-20,330),16,v>=5000?"<b>Reaches $5,000.</b>":`Needs <b>${need?need.toFixed(1)+" of 100 to join":"more than joining"}</b> or <b>${needA?Math.ceil(needA)+" offices asked":"more asking"}</b>`);
+  const inH=ph?top+chartH+24:Y(5000)+30, cols=ph?1:2, iw=ph?G.w-24:Math.min(210,(G.a+G.b-30)/2);
+  W.inputs.forEach(([key,name,def,lo,hi,guess],i)=>{const col=ph?0:i%2,row=ph?i:Math.floor(i/2), rh=ph?30:Math.min(46,(top+inner-inH)/3);
+   const val=S.inputs[key];
+   M("in-"+key,"sl",(ph?12:G.x0+12)+col*(iw+16),inH+row*rh,iw,rh,
+    ph?`<label><span style="width:132px;overflow:hidden;text-overflow:ellipsis">${name.replace(", of every 100"," /100")}${guess?" · guess":""}</span><input type="range" class="${guess?"guess":""}" data-in="${key}" min="${lo}" max="${hi}" value="${val}" aria-label="${name}" style="flex:1"><b>${key==="price"?"$":""}${val}</b></label>`
+      :`<label><span>${name}${guess?' <small>guess</small>':""}</span><b>${key==="price"?"$":""}${val}</b></label><input type="range" class="${guess?"guess":""}" data-in="${key}" min="${lo}" max="${hi}" value="${val}" aria-label="${name}">`,{tag:"div"})});
+ }
+ if(l.id==="replies"){
+  if(l.as==="table"){table(["Step","In","Out",""],b.loops.map(q=>[q[0],q[1],q[2]+" "+q[3],q[4]||""]));return}
+  if(b.id==="lessons"){const bx=X(D(18)), base=top+inner-16, H=inner-22;
+   const h1=9/21*H*2, h2=5/42*H*2;
+   if(ph){const b0=top+78, qy=b0+22;
+    M("s-before","step",G.x0,b0-56,bx-G.x0+30,56);M("s-after","step",bx+30,b0-16,G.w-bx-40,16);
+    M("t-before","note dk",bx+36,b0-58,130,15,"9 of 21 replied");M("t-after","note dk",bx+36,b0-33,150,15,"5 of 42 after 18 Dec");
+    M("q-old","chip c-claim",12,qy,G.w-24,48,`<i>Before</i><span>${W.waiting[1].says}</span>`,{a:"receipt",id:"change"});
+    M("q-new","chip c-proven",12,qy+54,G.w-24,60,`<i>Since 18 Dec · Codex, with your yes</i><span>Visit our website to learn about recital registration options</span>`,{a:"receipt",id:"change"});
+    if(!S.done.w10)M("fix","wait c-yes",12,qy+122,G.w-24,44,`<b>Put the old line back</b><span>Needs your yes. 31 of 36 stop at the reply</span>`,{a:"decide",id:"w10"});
+    else M("fix","said",12,qy+122,G.w-24,24,"✓ Old line is back");
+    return}
+   M("s-before","step",G.x0,base-h1,bx-G.x0,h1); M("s-after","step",bx,base-h2,G.xs-bx,h2);
+   M("flag-l3","flag",bx,top-10,2,inner+14);
+   M("t-before","note dk",G.x0+4,base-h1-17,Math.max(60,bx-G.x0),15,"9 of 21",{style:{overflow:"visible"}});
+   M("t-after","note dk",bx+8,base-h2-19,160,15,"5 of 42 replied");
+   M("t-ax","note",G.x0+4,base+2,bx-G.x0-8,15,"before");M("t-ax2","note",bx+8,base+2,120,15,"since 18 Dec");
+   M("q-old","chip c-claim",G.xs+10,top,G.b-20,54,`<i>Before</i><span>${W.waiting[1].says}</span>`,{a:"receipt",id:"change"});
+   M("q-new","chip c-proven",G.xs+10,top+60,G.b-20,ph?54:56,`<i>Since 18 Dec · Codex, with your yes</i><span>Visit our website to learn about recital registration options</span>`,{a:"receipt",id:"change"});
+   if(!S.done.w10)M("fix","wait c-yes",G.xf,top+4,Math.min(ph?G.x1-G.xf-8:220,G.c-10),44,`<b>Put the old line back</b><span>Needs your yes</span>`,{a:"decide",id:"w10"});
+   else M("fix","said",G.xf,top+4,Math.min(ph?G.c-6:220,G.c-10),22,"✓ Old line is back");
+   M("stuck","note",G.xf,top+56,G.c-8,15,ph?"31 of 36 stop at the reply":b.loops[0][4]);
+   return}
+  const n=b.loops.length, rh=Math.min(30,inner/n), max=Math.max(...b.loops.map(q=>q[1])), x=ph?12:G.x0+8, lw=ph?130:Math.min(170,G.a*.6), full=(ph?G.w-24:G.a+G.b-20)-lw-(ph?92:120);
+  b.loops.forEach((q,i)=>{const yy=top+i*rh;
+   M(`lp-${k}-${i}`,"row",x,yy,lw-8,rh-4,`<span>${esc(q[0])}</span>`);
+   M(`lpa-${k}-${i}`,"c-claim lb",x+lw,yy+3,Math.max(4,full*q[1]/max),rh-10,"",{style:{borderRadius:"3px"}});
+   M(`lpb-${k}-${i}`,"c-proven lb",x+lw,yy+3,Math.max(3,full*q[2]/max),rh-10,"",{style:{borderRadius:"3px"}});
+   M(`lpt-${k}-${i}`,"note dk",x+lw+Math.max(4,full*q[1]/max)+8,yy+3,120,15,`${q[2]} of ${q[1]} ${q[3]}`)});
+ }
+ if(l.id==="goal"){
+  const g=goalOf(b.id);
+  goalMark(b,top);
+  if(!g){M("hand","pbtn",ph?12:G.x0+8,top,ph?140:150,32,"Hand over a goal",{a:"goal",id:b.id,label:"Hand over a goal with limits (G)"}); M("gnow","note",ph?12:G.x0+8,top+40,G.a+G.b,15,b.goal?`${b.goal.money?usd(b.goal.now):b.goal.now} of ${b.goal.money?usd(b.goal.target):b.goal.target} now`:"");return}
+  const ex=X(g.end), H=inner-34, lh=Math.max(14,g.spend/300*H), spent=S.done.w11&&!S.done.w11.no?40:0, base=top+inner;
+  M("area-"+b.id,"area",G.xf,base-lh,ex-G.xf,lh); M("areaf-"+b.id,"areafill",G.xf,base-lh*spent/g.spend,ex-G.xf,lh*spent/g.spend);
+  M("areat-"+b.id,"note dk",G.xf+6,base-18-lh*spent/g.spend,200,15,`${usd(spent)} spent`);
+  M("lim","vh",Math.max(G.xf+4,(G.xf+ex)/2-42),base-lh-12,ph?84:96,22,`↕ up to ${usd(g.spend)}`,{drag:"spend:"+b.id,label:`Most it may spend: ${usd(g.spend)}. Drag up or down, or use arrows`});
+  M("gsum","chip c-"+(g.on?"claim":"guess"),ph?12:G.x0+8,top,ph?G.xn-20:Math.min(330,G.a+G.b-20),ph?52:54,`<i>${g.on?"Claude Code has it":"Not handed over yet"}</i><span>${esc(g.says)} · ${usd(g.spend)} · by ${day(g.end)}</span>`,{a:"goal",id:b.id,label:"Change the limits"});
+  M("gbtn","pbtn"+(g.on?" q":""),ph?12:G.x0+8,top+60,ph?120:130,30,g.on?"Limits":"Hand it over",{a:g.on?"goal":"handover",id:b.id});
+ }
+}
+const lanesHas=(b,id)=>laneList(b).some(l=>l.id===id);
+
+/* ───── ruler ───── */
+function drawRuler(){
+ const r=$("#ruler"), ph=G.phone, out=[];
+ const at=(cls,x,y,t,extra="")=>out.push(`<div class="${cls}" style="position:absolute;left:${x}px;top:${y}px;${extra}">${t}</div>`);
+ for(const d of (ph?[18,24]:[16,18,21,24,27]).filter(d=>d!==18||ph||X(D(18))-X(D(16))>50)) at("tick"+(d===18&&S.open==="lessons"?" b":""),X(D(d))+1,27,d+(d===16?" Dec":""));
+ at("tick b",G.xs+3,27,ph?"9:40p":"9:40pm, you left");
+ if(!ph)for(const [t,l] of [[D(30,4),"4am"]])at("tick",X(t),27,l);
+ const ticks={month:[[D(1,0,0,0,2027),"Jan"],[D(15,0,0,0,2027),"15"],[D(31,0,0,0,2027),"31"]],quarter:[[D(1,0,0,0,2027),"Jan"],[D(1,0,0,1,2027),"Feb"],[D(1,0,0,2,2027),"Mar"]],year:[[D(1,0,0,2,2027),"Mar"],[D(1,0,0,5,2027),"Jun"],[D(1,0,0,8,2027),"Sep"],[D(1,0,0,11,2027),"Dec"]]}[S.horizon];
+ for(const [t,l] of ph&&S.horizon==="year"?[ticks[1],ticks[3]]:ticks) at("tick",X(t),27,l);
+ at("zname",G.x0+(ph?8:2),6,ph?"Before":"Two weeks"); at("zname",G.xs+10,6,"Last night");
+ if(!ph)at("zname",Math.max(G.xf+2,G.xn+28),6,"Ahead");
+ if(waiting().length&&UI.view==null)at("zname",G.xn+48,6,`${waitN()} wait${waitN()===1?"s":""}`,"color:var(--now);font-weight:600");
+ at("tag",G.xn-19,4,"8:10");
+ if(UI.view!=null)at("tag ink",Math.max(G.x0,X(UI.view)-30),23,UI.view<SEEN?day(UI.view):clock(UI.view));
+ let h=out.join("");
+ if(!ph)h+=`<div style="position:absolute;left:14px;top:9px;display:flex;gap:6px"><button class="ib" data-a="play">${UI.playing?"❚❚ Pause":"▶ Replay night"}</button>${UI.view!=null?`<button class="ib" data-a="now">Now</button>`:""}</div>`;
+ h+=`<input id="scrub" aria-label="Scrub through time" type="range" min="0" max="1000" value="${Math.round((X(viewT())-G.x0)/(G.xn-G.x0)*1000)}" style="position:absolute;left:${G.x0}px;width:${G.xn-G.x0}px;bottom:-9px;opacity:0;pointer-events:none">`;
+ if(!ph)h+=`<button class="stretch" data-drag="zoom:0" aria-label="Stretch last night. Drag, or use left and right arrows" style="position:absolute;left:${G.xs-6}px;top:0;height:26px"></button>`;
+ if(h!==r._h){const f=document.activeElement?.id==="scrub";r.innerHTML=h;r._h=h;if(f)$("#scrub").focus()}
+ $("#scrub").onfocus=()=>{$("#scrub").style.opacity=1};
+}
+
+/* ───── top ───── */
+function drawTop(){
+ const b=S.open&&biz(S.open), n=waitN();
+ let h;
+ if(b){const d=b.money30-b.prev30;
+  const mine=!b.extra&&!b.site&&!b.idea, ph=innerWidth<=760, kept=S.lanes[b.id];
+  h=`<p class="nav"><button data-a="back" class="ib">← All ${UI.n===40?"40":""}</button><span class="does">${esc(b.does)}</span>${mine?`<button class="ib" data-a="goal" data-id="${b.id}">${ph?"Goal":"Hand over a goal"}</button><button class="ib" data-a="arrange">${ph?"Arrange":"Let an agent arrange"}</button><button class="ib" data-a="reuse" data-id="${b.id}">${ph?"Copy layout":"Use this layout on…"}</button>`:""}${kept?`<span class="since" style="margin-left:6px">Your layout is kept</span><button class="ib" data-a="resetlayout">Reset</button>`:""}</p><h1>${esc(b.name)} ${b.site||b.idea?"is new":`made ${usd(b.money30)}${d===0?", same as before":d>0?`, up ${usd(d)}`:`, down ${usd(-d)}`}`}</h1>`;
+ }else if(UI.view!=null&&!UI.auto){h=`<p>Looking back</p><h1>${UI.view<SEEN?day(UI.view):clock(UI.view)}: ${W.night.filter(e=>nightAt(e)<=UI.view).length} of 5 night findings were in.</h1>`}
+ else{const paid=`<button data-a="receipt" data-id="n4">$84 came in</button>`, won=`<button data-a="receipt" data-id="n1">“Ask the dog’s name” won</button>`, fell=`<button data-a="open" data-id="lessons">lessons replies fell</button>`;
+  h=`<p class="nav"><span class="seg grp" role="group" aria-label="Tracks by">${[["biz","Business"],["agent","Who"],["sure","How sure"]].map(([v,l])=>`<button data-a="group" data-id="${v}" aria-pressed="${S.group===v}">${l}</button>`).join("")}</span><span class="since">Since you left at 9:40 last night${UI.n===40?" · 40 businesses":""}</span></p><h1><span>${paid},</span> <span>${won},</span> <span>${fell}.</span> ${n?`<button class="hot" data-a="decide">${n} need${n===1?"s":""} your yes.</button>`:"Nothing needs you."}</h1>`}
+ const hl=$("#headline");if(hl._h!==h){hl.innerHTML=h;hl._h=h}
+ const seg=(a,cur,list)=>list.map(([v,l])=>`<button data-a="${a}" data-id="${v}" aria-pressed="${cur===v}">${l}</button>`).join("");
+ const t=`${!S.open?`<div class="seg grp" role="group" aria-label="Tracks by">${seg("group",S.group,[["biz","Business"],["agent","Who"],["sure","How sure"]])}</div>`:""}
+  <div class="seg" role="group" aria-label="How far ahead">${seg("horizon",S.horizon,[["month",innerWidth<=760?"1m":"Month"],["quarter",innerWidth<=760?"3m":"Quarter"],["year",innerWidth<=760?"1y":"Year"]])}</div>
+  <button class="ib new-s" data-a="start" aria-label="New business" title="New business">+</button>
+  <button class="ib" data-a="undo" ${past.length?"":"disabled"} aria-label="Undo" title="Undo (⌘Z)">↶</button><button class="ib" data-a="redo" ${ahead.length?"":"disabled"} aria-label="Redo" title="Redo">↷</button>`;
+ const tl=$("#tools");if(tl._h!==t){tl.innerHTML=t;tl._h=t}
+ $("#clock").textContent="Wed 30 Dec";
+ $("#key").innerHTML=[["c-proven","Proven"],["c-claim","Claimed"],["c-guess","Guess"],["c-yes","Needs yes"]].map(([c,l])=>`<span><i class="${c}" style="border-style:${c==="c-yes"?"dashed":c==="c-guess"?"dotted":"solid"}"></i>${l}</span>`).join("");
+}
+
+/* ───── render ───── */
+function render(){
+ document.body.classList.toggle("panel",!!UI.panel);
+ drawTop();
+ renderStage();
+ renderPanel();
+}
+let orderT=0;
+function tabOrder(){
+ if(drag||UI.playing)return;
+ const st=$("#stage"), f=document.activeElement, pos=e=>[parseFloat(e.style.top)||0,parseFloat(e.style.left)||0];
+ /* a row is a track or a lane: read it left to right before the next one */
+ const lines=[...st.querySelectorAll(":scope>.sep")].map(e=>pos(e)[0]).sort((a,b)=>a-b);
+ const row=y=>{const i=lines.findIndex(l=>y<l);return i<0?lines.length:i};
+ const list=[...st.children].filter(e=>e.classList.contains("m"));
+ const want=list.map(e=>{const [y,x]=pos(e);return {e,r:row(y),x,y}}).sort((p,q)=>p.r-q.r||p.x-q.x||p.y-q.y).map(o=>o.e);
+ if(want.every((e,i)=>e===list[i]))return;
+ want.forEach(e=>st.appendChild(e));
+ if(st.contains(f))f.focus({preventScroll:true});
+}
+function renderStage(){
+ const active=document.activeElement, ak=active?.closest?.("#stage [data-k]")?.dataset.k, adrag=active?.dataset?.drag, ain=active?.dataset?.in;
+ geometry();
+ marks=[];paths=[];
+ const H=$("#scroll").clientHeight;
+ M("night","zone-night",G.xs,0,G.b,4000);
+ let tall;
+ if(S.open&&!biz(S.open))S.open=null;
+ tall=S.open?drawOpen():S.group==="biz"?drawTracks():drawGroups();
+ tall=Math.max(tall,H);
+ marks[0].h=tall;
+ M("now","nowline",G.xn-1,0,2,tall);
+ if(UI.view!=null)M("scrubline","scrubline",X(UI.view)-1,0,2,tall);
+ const st=$("#stage");st.style.height=tall+"px";
+ paint(st);
+ drawRuler();
+ clearTimeout(orderT);orderT=setTimeout(tabOrder,650);
+ if(ak&&document.activeElement===document.body){let e=els.get(ak);if(e){const inner=adrag?e.querySelector(`[data-drag="${adrag}"]`):ain?e.querySelector("input"):null;(inner||e).focus({preventScroll:true})}}
+}
+
+/* ───── panel ───── */
+let opener=null;
+function open(type,id){if(!UI.panel)opener=document.activeElement?.closest?.("[data-k]")?.dataset.k;UI.panel={type,id};UI.sel=id;render();const p=$("#panel");(p.querySelector("[data-first]")||p.querySelector("button"))?.focus({preventScroll:true})}
+function close(){UI.panel=null;UI.sel=null;render();els.get(opener)?.focus({preventScroll:true})}
+let termLog=[];
+function renderPanel(){
+ const p=$("#panel"), c=UI.panel;
+ if(!c){p.hidden=true;p._h="";return}
+ let title="",body="";
+ const sure={proven:"Proven",claim:"Claimed",guess:"Guess"};
+ if(c.type==="decide"){
+  const l=waiting();title=l.length?`${waitN()} waiting on you`:"All clear";
+  const grp=(w,i)=>{const b=biz(w.biz), first=i===0;
+   const hd=`<h3>${b.name}<span>${w.risk||""}</span></h3>`;
+   if(w.kind==="reply"){const n=waitCount(w);return `<div class="g" data-w="${w.id}">${hd}<p class="q">“${w.says}”</p><div class="names">${w.to.map(x=>`<button data-a="tog" data-id="${x}" aria-pressed="${!S.off[x]}">${x}</button>`).join("")}</div><div class="acts"><button class="go" data-a="yes" data-id="${w.id}" ${first?"data-first":""} ${n?"":"disabled"}>Yes to ${n===5?"all 5":n}</button><button class="go alt" data-a="no" data-id="${w.id}">No</button></div></div>`}
+   if(w.kind==="change")return `<div class="g">${hd}<p class="mut">Change the recital sign-up line to</p><p class="q">“${w.says}”</p><div class="acts"><button class="go" data-a="yes" data-id="${w.id}" ${first?"data-first":""}>Yes, put it back</button><button class="go alt" data-a="no" data-id="${w.id}">No</button></div></div>`;
+   if(w.kind==="advice")return `<div class="g">${hd}<p class="mut">To Dee P.</p><p class="q">“${w.says}”</p><div class="acts"><button class="go" data-a="yes" data-id="${w.id}" ${first?"data-first":""}>Yes to this advice</button><button class="go alt" data-a="no" data-id="${w.id}">No</button></div></div>`;
+   if(w.kind==="money")return `<div class="g">${hd}<p class="q" style="font:600 34px var(--m);letter-spacing:-.05em">$40</p><p class="mut">200 flyers for the 6 offices</p><div class="acts"><button class="hold" data-hold="${w.id}" ${first?"data-first":""} aria-label="Hold to spend 40 dollars"><i></i>Hold to spend $40</button><button class="go alt" data-a="no" data-id="${w.id}">No</button></div></div>`;
+   return ""};
+  const firsts=l.filter(w=>w.kind==="first");
+  const rest=l.filter(w=>w.kind!=="first"&&w.kind!=="money"), money=l.filter(w=>w.kind==="money");
+  let i=0;body=rest.map(w=>grp(w,i++)).join("");
+  if(firsts.length){body+=`<div class="g"><h3>Demo Bakery<span>First messages. One yes each.</span></h3><p class="q">“${firsts[0].says}”</p>${firsts.map(w=>`<div class="acts" style="justify-content:space-between"><b>${w.to[0]}</b><span style="display:flex;gap:6px"><button class="go" data-a="yes" data-id="${w.id}">Yes</button><button class="go alt" data-a="no" data-id="${w.id}">No</button></span></div>`).join("")}</div>`;i++}
+  body+=money.map(w=>grp(w,i++)).join("");
+  if(!l.length)body=`<p class="q">Nothing waits on you.</p><p class="mut">Each yes is on its track, left of now.</p>`;
+  else body+=`<p class="mut">Y says yes to the top one, except money. Nothing crosses now without you.</p>`;
+ }
+ if(c.type==="receipt"){
+  const e=W.night.find(x=>x.id===c.id), w=W.waiting.find(x=>x.id===c.id);
+  if(e){const b=biz(e.biz);title=b.name;
+   body=`<div class="slip c-${e.kind}"><div class="k">${sure[e.kind]} · ${clock(nightAt(e))} · ${e.by}</div><p class="q">${e.says}</p><div class="mut">${e.kind==="guess"?"Nothing backs this yet.":e.proof}</div>${e.id==="n2"?`<div class="pages" aria-label="6 pages">${"<i></i>".repeat(6)}</div>`:""}${e.id==="n4"?`<dl><dt>Receipt</dt><dd class="k">ch_demo_84</dd><dt>Amount</dt><dd>$84, 2 cakes</dd><dt>Came through</dt><dd>Cake quotes</dd></dl>`:""}${e.id==="n1"?compareBars(11,32,"Ask the dog’s name",4,33,"Old first message"):""}${e.id==="n3"?compareBars(5,42,"Since 18 Dec",9,21,"Before"):""}</div><div class="acts">${e.id==="n3"?`<button class="go" data-a="open" data-id="lessons">See why</button>`:`<button class="go alt" data-a="open" data-id="${e.biz}">Open ${b.name}</button>`}</div>`}
+  else if(w){const d=S.done[w.id];title=biz(w.biz).name;body=`<div class="slip c-proven"><div class="k">Your yes or no · ${d?d.at:""}</div><p class="q">${d?.no?"No":"Yes"}: ${w.says}</p><div class="mut">${w.to?w.to.filter(n=>!S.off[n]).join(", "):""}</div></div><p class="mut">A yes approves it. This page sends and spends nothing.</p>${sealed[w.id]?"":`<div class="acts"><button class="go alt" data-a="unyes" data-id="${w.id}">Take it back</button></div>`}`}
+  else if(c.id==="change"){title="18 December";body=`<div class="slip c-claim"><div class="k">Before · 9 of 21 replied</div><p class="q">“Reply YES and I’ll save your child a spot”</p></div><div class="slip c-proven"><div class="k">After · 5 of 42 replied</div><p class="q">“Visit our website to learn about recital registration options”</p><div class="mut">Changed by Codex, with your yes</div></div><p class="mut">Proven: counted 14 days before and after.</p>${S.done.w10?"<p><b>The old line is back.</b></p>":`<div class="acts"><button class="go" data-a="decide" data-id="w10">Put the old line back…</button></div>`}`}
+ }
+ if(c.type==="said"){title=biz(c.id).name;body=Object.entries(S.done).filter(([k])=>W.waiting.find(w=>w.id===k).biz===c.id).map(([k,d])=>{const w=W.waiting.find(q=>q.id===k);return `<div class="slip c-proven"><div class="k">You, ${d.at}</div><p class="q">${d.no?"No":"Yes"}: ${w.says}</p><div class="mut">${w.to?w.to.filter(n=>!S.off[n]).join(", "):""}</div></div>${sealed[k]?"":`<button class="go alt" data-a="unyes" data-id="${k}">Take it back</button>`}`}).join("")}
+ if(c.type==="day"){const [id,i]=c.id.split(":"),b=biz(id);title=b.name;body=`<div class="slip c-proven"><div class="k">${day(D(16+ +i))}</div><p class="q">${usd(b.daily[+i])}</p><div class="mut">That day’s money, as counted. The single payments aren’t in this demo.</div></div><div class="acts"><button class="go alt" data-a="open" data-id="${id}">Open ${b.name}</button></div>`}
+ if(c.type==="found"){const [id,i]=c.id.split(":"),b=biz(id);title=b.name;body=i==="idea"?`<div class="slip c-guess"><div class="k">Guess · your words</div><p class="q">“${esc(b.idea)}”</p><div class="mut">Nothing backs this yet. No one has been asked and nothing has been paid.</div></div>`:`<div class="slip c-claim"><div class="k">Claimed · read from demo-candles.example</div><p class="q">${b.found[+i]}</p></div>`}
+ if(c.type==="agent"){const a=agentState(agents.find(x=>x.id===c.id)),b=biz(a.biz);title=a.name;
+  body=`<p class="mut">${b.name}</p><p class="q">${esc(a.doing)}</p><dl><dt>Step</dt><dd>${a.step} of ${a.of}</dd><dt>Cost</dt><dd>$${a.cost.toFixed(2)}</dd><dt>Since</dt><dd>${clock(D(...a.since))}</dd><dt>State</dt><dd>${a.stopped?"Stopped by you":a.run?"Working":a.id==="a3"&&!S.done.w10?"Waiting for your yes":"Done"}</dd></dl>
+  <form data-form="redirect" data-id="${a.id}"><input class="field" data-first name="to" aria-label="Redirect it" placeholder="Do this instead"><div class="acts"><button class="go">Redirect</button></div></form>
+  <div class="chips">${[{bakery:"Only offices that order weekly",dogs:"Only move the ones who replied",lessons:"Show both lines side by side"}[a.biz],"Make it shorter","Ask me before the next step"].map(s=>`<button data-a="redirect" data-id="${a.id}|${s}">${s}</button>`).join("")}</div>`}
+ if(c.type==="goal"){const b=biz(c.id), g=goalOf(c.id)||draftGoal(c.id);title="Hand over a goal";
+  const may=["find offices","write offers","print flyers"];
+  body=`<p class="mut">${b.name}</p><input class="field" data-goal="says" data-first aria-label="The goal" value="${esc(g.says)}" placeholder="What should be true?" style="margin-top:8px">
+  <dl style="grid-template-columns:auto 1fr;align-items:center"><dt>Spend up to</dt><dd><input class="field" data-goal="spend" type="number" step="10" min="0" max="300" value="${g.spend}" aria-label="Most to spend, dollars"></dd><dt>Last day</dt><dd><input class="field" data-goal="end" type="date" value="${new Date(g.end).toISOString().slice(0,10)}" aria-label="Last day"></dd></dl>
+  <p class="mut">May</p><div class="chips">${may.map(m=>`<button data-a="may" data-id="${c.id}|${m}" aria-pressed="${g.may.includes(m)}">${m}</button>`).join("")}</div>
+  <p class="mut">Never</p><div class="chips"><button class="never" disabled>message a stranger without a yes</button></div>
+  <p class="mut">You can also drag the end day and the spending line on the timeline.</p>
+  <div class="acts">${g.on?`<button class="go alt" data-a="takeback" data-id="${c.id}">Take it back</button>`:`<button class="go" data-a="handover" data-id="${c.id}">Hand it over</button>`}<button class="go alt" data-a="seegoal" data-id="${c.id}">See it on the timeline</button></div>`}
+ if(c.type==="start"){title="New business";body=`<form data-form="start"><input class="field" name="v" data-first aria-label="A site, a repo, or an idea" placeholder="A site, a repo, or an idea in words"><div class="acts"><button class="go">Start</button></div></form><div class="chips"><button data-a="eg" data-id="demo-candles.example">demo-candles.example</button><button data-a="eg" data-id="I want to rent out my kayaks on weekends">I want to rent out my kayaks on weekends</button></div>`}
+ if(c.type==="price"){title="Your price";body=`<form data-form="price" data-id="${c.id}"><p class="mut">A weekend rental. Your number, drawn as a guess until someone pays it.</p><input class="field" name="v" data-first type="number" min="1" aria-label="Price in dollars" placeholder="Dollars" style="margin-top:8px"><div class="acts"><button class="go">Put it on the weekends</button></div></form>`}
+ if(c.type==="next"){const b=biz(c.id);title="Next";body=b.site?`<div class="slip c-guess"><div class="k">A proposal · needs your yes before anything changes</div><p class="q">Add a way to order more than one candle</p><div class="mut">From what was read: there’s no way to order more than one.</div></div>`:`<div class="slip c-guess"><div class="k">A proposal</div><p class="q">Ask 5 people you know if they’d rent at $${b.price}</p><div class="mut">You send it yourself. A first message is never sent for you.</div></div>`}
+ if(c.type==="reuse"){title="Use this layout on";body=`<div class="chips">${bizAll().filter(b=>!b.extra&&b.id!==c.id&&!b.site&&!b.idea).map((b,i)=>`<button data-a="applylayout" data-id="${c.id}|${b.id}" ${i?"":"data-first"}>${b.name}</button>`).join("")}<button data-a="applylayout" data-id="${c.id}|*">Every business</button></div><p class="mut">Order, height, what’s shown and how. Never its numbers.</p>`}
+ if(c.type==="agentside"){title="Claude Code";
+  body=`<div class="term" role="log" aria-label="Agent session">${termLog.length?termLog.join("\n"):"<i># the same tracks, as an agent reads them</i>"}</div>
+  <form data-form="term" style="margin-top:8px"><input class="field" name="v" data-first aria-label="Type look or say" placeholder="look bakery  ·  say …" style="font-family:var(--m);font-size:12px"></form>
+  <div class="chips"><button data-a="term" data-id="look at bakery/workspace/offices">look at bakery/workspace/offices</button><button data-a="term" data-id="say want arrange: add compare of the 3 offers beside the draft">say want arrange: compare the 3 offers beside the draft</button><button data-a="term" data-id="look waiting">look waiting</button></div>`}
+ const act=c.type==="agent"?(agentState(agents.find(x=>x.id===c.id)).stopped?`<button class="ib" data-a="resume" data-id="${c.id}">Start again</button>`:`<button class="ib" data-a="stop" data-id="${c.id}">Stop</button>`):"";
+ const html=`<header><h2>${title}</h2>${act}<button class="ib" data-a="close" aria-label="Close (Esc)">×</button></header><div id="pbody">${body}</div>`;
+ p.hidden=false;
+ if(p._h!==html){const f=document.activeElement, inside=p.contains(f), key=inside?[f.dataset.a,f.dataset.id,f.getAttribute("name"),f.dataset.goal]:null, sc=$("#pbody")?.scrollTop||0;
+  p.innerHTML=html;p._h=html;$("#pbody").scrollTop=sc;
+  if(key){const el=[...p.querySelectorAll("button,input")].find(e=>e.dataset.a===key[0]&&e.dataset.id===key[1]&&e.getAttribute("name")===key[2]&&e.dataset.goal===key[3])||p.querySelector("[data-first]")||p.querySelector("button");el?.focus({preventScroll:true})}
+  const t=p.querySelector(".term");if(t)$("#pbody").scrollTop=9999;}
+}
+function compareBars(a,an,al,b,bn,bl){const r=(n,d,l,f)=>`<div style="display:flex;justify-content:space-between;margin-top:10px;font-size:12px"><span>${l}</span><b>${n} of ${d}</b></div><div style="height:10px;border-radius:3px;background:#8884;margin-top:3px"><div style="height:100%;width:${n/d*100}%;background:currentColor;border-radius:3px;opacity:${f}"></div></div>`;return r(a,an,al,1)+r(b,bn,bl,.55)}
+
+/* ───── doing things ───── */
+function draftGoal(id){const b=biz(id);return {says:id==="bakery"?"Get 10 offices ordering monthly":b.goal?.says||"",spend:id==="bakery"?200:0,end:S.ends[id]||D(31,0,0,0,2027),may:id==="bakery"?["find offices","write offers","print flyers"]:[],on:false}}
+function ensureGoal(id){if(!S.goals[id])S.goals[id]=draftGoal(id)}
+function answer(id,no){const w=W.waiting.find(x=>x.id===id);if(!w||S.done[id])return;
+ const skip=w.kind==="reply"?w.to.filter(n=>S.off[n]).length:0;
+ const n=w.kind==="reply"?w.to.length-skip:1;
+ /* what can't be taken back stays through undo */
+ const rec={at:"8:1"+Math.min(9,Object.keys(S.done).length),no,skip};
+ commit(no?`No to ${w.title.toLowerCase()}`:w.kind==="money"?"Yes: $40 on flyers. This one can’t be taken back.":w.kind==="reply"?`Yes to ${n} replies`:w.kind==="first"?`Yes to ${w.to[0]}`:w.kind==="change"?"Yes: the old line goes back":"Yes to Dee P.’s answer",()=>{S.done[id]=rec;if(!no&&(w.kind==="money"||w.kind==="first"))sealed[id]=rec});
+}
+function openBiz(id){if(!biz(id))return;UI.view=null;UI.panel=null;commit("Opened "+biz(id).name,()=>{S.open=id},true);$("#scroll").scrollTop=0}
+function lanesEdit(label,id,fn){commit(label,()=>{const l=laneList(id).map(x=>({...x}));S.lanes[id]=fn(l)||l})}
+function bring(bizId,lane,after){lanesEdit("Added "+LANE[lane][0],bizId,l=>{if(!l.some(x=>x.id===lane)){const i=after?l.findIndex(x=>x.id===after):-1;const n={id:lane,h:LANE[lane][1],as:VIEWS[lane][0]};i>=0?l.splice(i+1,0,n):l.push(n)}return l})}
+function reveal(k){requestAnimationFrame(()=>setTimeout(()=>{const e=els.get(k);if(e){const sc=$("#scroll");sc.scrollTo({top:Math.max(0,parseFloat(e.style.top)-40),behavior:"smooth"})}},30))}
+function doFork(){commit("Forked the offer three ways",()=>{S.open="bakery";S.forked=true;S.kept=null;for(const v in S.vs)S.vs[v].on=true;S.horizon="year";const l=laneList("bakery").map(x=>x.id==="offer"?{...x,h:236}:{...x});if(!l.some(x=>x.id==="compare")){const i=l.findIndex(x=>x.id==="offer");l.splice(i+1,0,{id:"compare",h:LANE.compare[1],as:"cards"})}S.lanes.bakery=l});UI.panel=null;render();reveal("lh-bakery-offer")}
+function start(v){
+ v=v.trim();if(!v)return;
+ const site=!/\s/.test(v)&&/[./]/.test(v);
+ if(site&&!/demo-candles/.test(v)){toast("This demo can only read demo-candles.example");return}
+ const id=site?"candles":"new"+(S.added.length+1);
+ const name=site?"Demo Candles":/kayak/i.test(v)?"Kayak weekends":v.split(/\s+/).slice(0,3).join(" ");
+ UI.panel=null;
+ commit("Added "+name,()=>{S.added=S.added.filter(a=>a.id!==id);S.added.unshift(site?{id,name,site:true,shown:0,does:"Read from the site",money30:0,prev30:0,daily:Array(14).fill(0),loops:[],found:["Sells 9 candles, $18 to $46","No way to order more than one","Two people asked about weddings in reviews"]}:{id,name,idea:v,price:null,does:"An idea",money30:0,prev30:0,daily:Array(14).fill(0),loops:[]});S.open=null;S.group="biz"});
+ $("#scroll").scrollTop=0;
+ if(site){let n=0;const tick=()=>{const b=S.added.find(a=>a.id===id);if(!b)return;b.shown=++n;render();if(n<3)setTimeout(tick,1100)};setTimeout(tick,900)}
+}
+
+/* ───── words ───── */
+const LW={money:/money|revenue|sales|cash|takings/,happened:/happen|event|news|overnight findings|findings/,agents:/agents?|workers?/,offices:/offices?|map/,offer:/offer|draft/,compare:/compare|comparison|side by side|versions?/,takes:/takes|model|assumption|forecast|projection|calculator/,replies:/repl(y|ies)|loops?|funnel|sign.?ups?/,goal:/goal|target|limit/};
+function say(text){
+ const s=" "+text.toLowerCase().replace(/[’']/g,"").trim()+" ";if(!s.trim())return "Say something first";
+ const has=r=>r.test(s);
+ if(has(/\bundo\b|take (that|it) back|go back a step|revert/)){undo();return "Undone"}
+ if(has(/\bredo\b/)){redo();return "Redone"}
+ if(has(/\b(agent|claude|codex)\b/)&&has(/\b(tidy|arrange|rearrange|organi[sz]e|reorgani[sz]e|clean|sort|simplify|declutter|neaten|lay ?out|easier to read)/)&&!has(/\bstop\b|who |redirect/))return agentArrange();
+ const named=bizAll().find(b=>s.includes(" "+b.name.toLowerCase()+" ")||(!b.extra&&s.includes(b.name.toLowerCase().replace("demo ","").split(" ")[0]))||(b.extra&&s.includes(b.name.toLowerCase())));
+ const target=named?.id||S.open||(has(/offer|offices|model|takes/)?"bakery":null);
+ const many=shape(s,target,named);if(many)return many;
+ const where=k=>{const m=s.match(LW[k]);return m?m.index:1e9};
+ let lane=Object.keys(LW).filter(k=>k!=="compare"&&LW[k].test(s)).sort((p,q)=>where(p)-where(q))[0];
+ if(has(/compar|side.by.side|next to each other|against each other|all (three|3)|(three|3) (offers|versions)/)){
+  const after=has(/draft|offer/)?"offer":lane;
+  commit("Added Compare beside the offer",()=>{S.open="bakery";S.forked=true;S.horizon="year";const l=laneList("bakery").filter(x=>x.id!=="compare").map(x=>({...x}));if(!l.some(x=>x.id==="offer"))l.push({id:"offer",h:236});l.forEach(x=>{if(x.id==="offer")x.h=Math.max(x.h,236)});l.splice(l.findIndex(x=>x.id===(after==="compare"?"offer":after||"offer"))+1,0,{id:"compare",h:LANE.compare[1],as:has(/table/)?"table":"cards"});S.lanes.bakery=l});reveal("lh-bakery-offer");return "Compare is beside the draft"}
+ if(has(/fork|three ways|3 ways|branch|variations?|try (some|three|other) /)){doFork();return "Forked"}
+ if(has(/(who|by) (is )?(doing|agent|working)|(by|per|for each) (agent|who|worker)|group.*agent|agent tracks|tracks? (per|for) agent/)){commit("Tracks by who",()=>{S.group="agent";S.open=null});return "Tracks by who"}
+ if(has(/how sure|certain|proof|proven|by evidence|guesses (apart|separate|together)/)){commit("Tracks by how sure",()=>{S.group="sure";S.open=null});return "Tracks by how sure"}
+ if(has(/(by|per) business|group.*business|back to (the )?business|normal (view|tracks)/)){commit("Tracks by business",()=>{S.group="biz";S.open=null});return "Tracks by business"}
+ if(has(/only.*(need|wait)|(need|wait)s? (me|my|on me).*only|just what (needs|waits)|hide (the )?quiet|what needs me|filter to (need|wait)/)){commit("Only what needs you",()=>{S.onlyNeeds=true;S.open=null;S.group="biz"});return "Only what needs you"}
+ if(has(/(show|see|back).*(all|every|everything)|everyone|all businesses|zoom out all/)&&!lane){commit("Showing everything",()=>{S.onlyNeeds=false;S.open=null;S.group="biz"});return "Showing everything"}
+ if(has(/\b(year|12 months|twelve months)\b/)){commit("A year ahead",()=>{S.horizon="year"});return "A year ahead"}
+ if(has(/\b(quarter|3 months|three months)\b/)){commit("A quarter ahead",()=>{S.horizon="quarter"});return "A quarter ahead"}
+ if(has(/\b(month ahead|one month|next month|a month)\b/)&&!has(/offices|cakes/)){commit("A month ahead",()=>{S.horizon="month"});return "A month ahead"}
+ if(has(/last night|overnight|while i was (away|gone|asleep)|replay|what did i miss/)){replay();return "Replaying last night"}
+ if(has(/answer|approve|decide|clear (the )?(queue|waiting)|whats waiting|waiting/)){open("decide");return "Here is what waits"}
+ if(has(/new (business|idea|track)|start (a|something)|add a business/)){open("start");return "New track"}
+ if(has(/\bstop\b|pause|halt/)){const a=agents.find(x=>x.biz===target&&agentState(x).run&&!agentState(x).stopped)||agents.find(x=>agentState(x).run&&!agentState(x).stopped);if(a){stopAgent(a.id);return "Stopped "+a.name}return "No agent is working"}
+ if(named){ if(has(/tall|big|larger|taller|expand/)){commit(named.name+" taller",()=>{S.open=null;S.tall[named.id]=280});return "Taller"}
+  if(has(/top|first/)){commit("Moved "+named.name+" to the top",()=>{S.order=[named.id,...bizAll().map(b=>b.id).filter(i=>i!==named.id)];S.open=null});return "Moved"}
+  openBiz(named.id);return "Opened "+named.name}
+ return "I can move, resize, hide, compare, fork, group, stop or open things. Try “put money above goal” in the bakery."
+}
+
+/* Changes to one business's lanes. Each clause has a verb and the lanes it acts on;
+   a clause without a verb carries on the one before ("hide replies and money"). */
+function shape(s,t,named){
+ if(!t||named?.extra||/compar|fork|side by side|last night|overnight|what did i miss/.test(s))return null;
+ const keys=Object.keys(LANE).filter(k=>k!=="compare");
+ const found=text=>keys.filter(k=>LW[k].test(text)).sort((p,q)=>text.search(LW[p])-text.search(LW[q]));
+ let list=laneList(t).map(x=>({...x})); const did=[];
+ const make=k=>({id:k,h:LANE[k][1],as:VIEWS[k][0]}), names=ks=>ks.map(k=>LANE[k][0]).join(" and ");
+ const only=s.match(/(?:\bonly\b|\bjust\b|(?:everything|all) (?:but|except)) (.*)/);
+ if(only&&!/need|wait/.test(s)&&found(only[1]).length){const ks=found(only[1]);list=ks.map(k=>list.find(x=>x.id===k)||make(k));did.push("Only "+names(ks))}
+ else{
+  let verb=null,last=[];
+  for(const c of s.split(/\b(?:and then|then|and also|and|also|plus|but)\b|[,;.]+/)){
+   if(/dont (hide|remove|drop|move|touch|change)|leave .* alone/.test(c))continue;
+   const rel=c.match(/\b(above|over|before|below|under|beneath|after) (?:the |my )?(\w+(?: it takes)?)/);
+   const anchor=rel?found(rel[2])[0]:null;
+   let ks=found(anchor?c.replace(rel[0]," "):c);
+   const v=/hide|remove|\bdrop\b|take (away|out|off)|get rid|\bclose\b|dont (need|show|want)|\blose\b|\bwithout\b|no more/.test(c)?"hide"
+    :/table|as numbers|as rows/.test(c)?"table":/as (a )?(chart|bars|graph|curve|picture|cards)|\bdraw\b/.test(c)?"pic"
+    :/tall|bigg?er|\bbig\b|larger|more room|expand|grow/.test(c)?"grow":/short|small|less room|shrink|compact/.test(c)?"shrink"
+    :anchor||/\btop\b|\bfirst\b|\bbottom\b|\blast\b|\bend\b|move|\bput\b|\bup\b|\bdown\b/.test(c)?"move"
+    :/\badd\b|bring|\bshow\b|\bsee\b|\bneed\b|\bwant\b|back/.test(c)?"show":null;
+   if(!v&&!ks.length)continue;
+   const use=v||verb; if(!ks.length)ks=last; if(!use||!ks.length)continue; verb=use; last=ks;
+   for(const k of ks){
+    let i=list.findIndex(x=>x.id===k); const n=LANE[k][0];
+    if(use==="hide"){if(i>=0){list.splice(i,1);did.push("took away "+n)}continue}
+    if(i<0){list.push(make(k));i=list.length-1;if(use==="show")did.push("added "+n)}
+    if(use==="table"||use==="pic"){if(VIEWS[k]?.length){list[i].as=use==="table"?"table":VIEWS[k][0];did.push(n+(use==="table"?" as a table":" as a picture"))}}
+    else if(use==="grow"||use==="shrink"){list[i].h=Math.max(48,Math.min(460,Math.round(list[i].h*(use==="grow"?1.5:.66))));did.push(n+(use==="grow"?" taller":" shorter"))}
+    else if(use==="move"){const [m]=list.splice(i,1);let j,w;
+     const o=anchor?list.findIndex(x=>x.id===anchor):-1;
+     if(o>=0){const under=/below|under|beneath|after/.test(rel[1]);j=o+(under?1:0);w=(under?" below ":" above ")+LANE[anchor][0]}
+     else if(/bottom|\blast\b|\bend\b/.test(c)){j=list.length;w=" to the bottom"}
+     else if(/\bdown\b/.test(c)){j=Math.min(list.length,i+1);w=" down"}
+     else if(/\bup\b/.test(c)&&!/\btop\b/.test(c)){j=Math.max(0,i-1);w=" up"}
+     else{j=0;w=" to the top"}
+     list.splice(j,0,m);did.push("moved "+n+w)}
+    else if(use==="show"&&!did.includes("added "+n))did.push("showing "+n);
+   }
+  }
+ }
+ if(!did.length)return null;
+ let label=did.join(", ");label=label[0].toUpperCase()+label.slice(1);
+ commit(label,()=>{S.open=t;S.group="biz";S.lanes[t]=list});
+ return label;
+}
+/* an agent reshapes what is in front of you: what needs you goes first */
+function agentArrange(){
+ const t=S.open||"bakery", order=["agents","goal","happened","replies","money","offer","compare","offices","takes"];
+ commit("Claude Code arranged it: what needs you first",()=>{S.open=t;S.group="biz";S.lanes[t]=laneList(t).map(x=>({...x})).sort((p,q)=>order.indexOf(p.id)-order.indexOf(q.id))});
+ $("#scroll").scrollTop=0;agentCursor("agh-"+(agents.find(a=>a.biz===t)||agents[0]).id);
+ return "Claude Code arranged it: what needs you first";
+}
+
+/* ───── the agent's side ───── */
+function look(path){
+ const p=path.toLowerCase();
+ if(/waiting/.test(p))return waiting().map(w=>`<b>${w.biz}/waiting/${w.id}</b>  ${esc(w.says)}${w.to?"  → "+w.to.join(", "):""}`).join("\n")||"nothing waits";
+ const b=bizAll().find(x=>p.includes(x.id)||p.includes(x.name.toLowerCase().replace("demo ","")))||bizAll().find(x=>x.id==="bakery");
+ if(/offices/.test(p)){const has=lanesHas("bakery","compare");return `<b>bakery/workspace/offices</b>\n${has?4:3} surfaces: map of 6 offices, offer draft, what it takes${has?", compare of "+W.versions.filter(v=>S.vs[v.id].on).length+" offers":""}\n<i>offices</i>   6, claimed: 6 pages, opened and quoted\n<i>takes</i>     ${usd(at12(S.inputs))} at month 12, guess`}
+ return `<b>${b.id}</b>  ${esc(b.name)}: ${usd(b.money30)} in 30 days (was ${usd(b.prev30)})\n${b.goal?`goal: ${esc(b.goal.says)}, ${b.goal.now} of ${b.goal.target}\n`:""}on screen: ${laneList(b.id).map(l=>l.id).join(", ")}\nwaiting: ${waiting().filter(w=>w.biz===b.id).length}\n${agents.filter(a=>a.biz===b.id).map(a0=>{const a=agentState(a0);return `${a.name}: ${esc(a.doing)}, ${a.step}/${a.of}, $${a.cost.toFixed(2)}${a.stopped?" (stopped)":""}`}).join("\n")}`;
+}
+function term(cmd){
+ cmd=cmd.trim();if(!cmd)return;
+ termLog.push(`› ${esc(cmd)}`);
+ if(/^look/i.test(cmd))termLog.push(look(cmd),"");
+ else if(/^say/i.test(cmd)){
+  const words=cmd.replace(/^say\s*/i,"").replace(/^want\s*/i,"").replace(/^arrange\s*:?\s*/i,"");
+  if(/yes|approve|send|spend|hand it|confirm/i.test(words)){termLog.push("refused: only a person says yes.","")}
+  else{const narrow=innerWidth<=760;
+   const got=say(words);
+   termLog.push(/^I can/.test(got)?"refused: "+esc(got):"done, on screen in front of you","");
+   if(!/^I can/.test(got)){ if(narrow)UI.panel=null; else UI.panel={type:"agentside"}; agentCursor(); }
+  }
+ }else termLog.push("two verbs: look and say","");
+ render();
+}
+function agentCursor(at){
+ const c=document.createElement("div");c.className="cursor";c.style.cssText="position:fixed;left:"+(innerWidth-120)+"px;top:"+(innerHeight-120)+"px";c.innerHTML="<span>↖ Claude Code</span>";document.body.appendChild(c);
+ setTimeout(()=>{const t=els.get(at)||els.get("cmp-v1")||els.get("lh-bakery-compare")||$("#stage [data-k^=th-]");if(t){const r=t.getBoundingClientRect();c.style.left=Math.max(10,Math.min(innerWidth-120,r.left+30))+"px";c.style.top=Math.max(120,Math.min(innerHeight-80,r.top+20))+"px";t.classList.add("glow");setTimeout(()=>t.classList.remove("glow"),1600)}},450);
+ setTimeout(()=>c.remove(),2600);
+}
+
+/* ───── agents ───── */
+function stopAgent(id){commit("Stopped "+agents.find(a=>a.id===id).name,()=>{S.agents[id]={...(S.agents[id]||{}),stopped:true}})}
+function redirect(id,to){if(!to.trim())return;commit("Redirected",()=>{S.agents[id]={doing:to.trim(),stopped:false,run:true,step:1}});const a=agents.find(x=>x.id===id);a.prog=.05;render()}
+setInterval(()=>{let changed=false;
+ for(const a of agents){const s=agentState(a);if(!s.run||s.stopped)continue;
+  a.prog+=1/28;changed=true;
+  if(a.prog>=1){if(S.agents[a.id]?.step!=null){const o=S.agents[a.id];if(o.step<a.of){o.step++;a.prog=0}else{o.run=false;a.prog=1}}
+   else if(a.step<a.of){a.step++;a.prog=0;a.cost=Math.round(a.base*a.step/a.bs*100)/100}else{a.run=false;a.prog=1}}}
+ if(changed&&!drag&&!UI.playing){renderStage();if(UI.panel?.type==="agent"){const a=agentState(agents.find(x=>x.id===UI.panel.id)),dd=$("#panel").querySelectorAll("dd");if(dd.length){dd[0].textContent=a.step+" of "+a.of;dd[1].textContent="$"+a.cost.toFixed(2)}}}
+},1000);
+
+/* ───── time ───── */
+let raf=0;
+function replay(auto){
+ cancelAnimationFrame(raf);
+ if(matchMedia("(prefers-reduced-motion:reduce)").matches){UI.view=SEEN;render();toast("Drag along the top to step through the night");return}
+ UI.playing=1;UI.auto=auto===true;UI.panel=null;const from=UI.view!=null&&UI.view<NOW-6e5&&UI.view>SEEN?UI.view:SEEN, t0=performance.now(), dur=(auto===true?3600:5600)*(NOW-from)/(NOW-SEEN);
+ let last=0;
+ const f=now=>{const k=Math.min(1,(now-t0)/dur);UI.view=from+(NOW-from)*k;if(k>=1){UI.view=null;UI.playing=0;UI.auto=false;document.body.classList.remove("instant");render();return}if(now-last>45){last=now;document.body.classList.add("instant");render()}raf=requestAnimationFrame(f)};
+ raf=requestAnimationFrame(f);
+}
+function pause(){cancelAnimationFrame(raf);UI.playing=0;UI.auto=false;document.body.classList.remove("instant");render()}
+function scrubTo(x){cancelAnimationFrame(raf);UI.playing=0;UI.auto=false;x=Math.max(G.x0,Math.min(G.xn,x));const t=T(x);UI.view=t>NOW-6e5?null:t;render()}
+
+/* ───── toast ───── */
+let tt=0;
+function toast(msg,canUndo){const e=$("#toast");e.innerHTML=`<span>${esc(msg)}</span>${canUndo?'<button data-a="undo">Undo</button>':""}`;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,4200)}
+
+/* ───── clicks ───── */
+const A={
+ open:id=>openBiz(id), back:()=>{commit("All tracks",()=>{S.open=null},true);UI.panel=null;render()},
+ receipt:id=>open("receipt",id), day:id=>open("day",id), found:id=>open("found",id), price:id=>open("price",id), next:id=>open("next",id),
+ decide:id=>open("decide",id), said:id=>open("said",id), agent:id=>open("agent",id), goal:id=>open("goal",id), start:()=>open("start"), arrange:()=>agentArrange(), resetlayout:()=>commit("Back to the usual layout",()=>{delete S.lanes[S.open]}), reuse:id=>open("reuse",id),
+ agentside:()=>UI.panel?.type==="agentside"?close():open("agentside"), close,
+ yes:id=>answer(id,false), no:id=>answer(id,true),
+ unyes:id=>{commit("Taken back",()=>{delete S.done[id]});close()},
+ tog:n=>commit(S.off[n]?n+" is back in":"Left out "+n,()=>{S.off[n]?delete S.off[n]:S.off[n]=1},true),
+ undo,redo,
+ group:v=>commit("Tracks by "+({biz:"business",agent:"who",sure:"how sure"})[v],()=>{S.group=v}),
+ horizon:v=>commit("Showing a "+v+" ahead",()=>{S.horizon=v},true),
+ play:()=>UI.playing?pause():replay(), now:()=>{UI.view=null;pause()},
+ view:id=>lanesEdit("Changed how it shows",S.open,l=>l.map(x=>{if(x.id!==id)return x;const v=VIEWS[id];return {...x,as:v[(v.indexOf(x.as||v[0])+1)%v.length],h:x.h}})),
+ lsize:v=>{const [id,d]=v.split(":");lanesEdit(`${LANE[id][0]} ${+d>0?"taller":"shorter"}`,S.open,l=>l.map(x=>x.id===id?{...x,h:Math.max(48,Math.min(460,x.h+d*36))}:x))},
+ lhide:id=>lanesEdit("Took away "+LANE[id][0],S.open,l=>l.filter(x=>x.id!==id)),
+ bring:id=>bring(S.open,id,id==="compare"?"offer":null),
+ applylayout:v=>{const [from,to]=v.split("|");const src=laneList(from);const ts=to==="*"?bizAll().filter(b=>!b.extra&&!b.site&&!b.idea&&b.id!==from).map(b=>b.id):[to];UI.panel=null;commit(to==="*"?"Layout used everywhere":"Layout used on "+biz(to).name,()=>{for(const t of ts){const ok=lanesFor(t).map(l=>l.id);const l=src.filter(x=>ok.includes(x.id)).map(x=>({...x}));S.lanes[t]=l}if(to!=="*")S.open=to})},
+ fork:doFork,
+ compare:id=>{if(!lanesHas("bakery","compare"))bring("bakery","compare","offer");reveal("lh-bakery-compare")},
+ keep:id=>commit("Kept "+W.versions.find(v=>v.id===id).name+", dropped the others",()=>{for(const v in S.vs)S.vs[v].on=v===id;S.kept=id}),
+ putback:id=>commit("Put "+W.versions.find(v=>v.id===id).name+" back",()=>{S.vs[id].on=true;S.kept=null}),
+ drop:id=>commit("Dropped "+W.versions.find(v=>v.id===id).name,()=>{S.vs[id].on=false;const l=W.versions.filter(v=>S.vs[v.id].on);if(l.length===1)S.kept=l[0].id}),
+ stop:id=>stopAgent(id), resume:id=>commit("Started again",()=>{S.agents[id]={...(S.agents[id]||{}),stopped:false}}),
+ redirect:v=>{const [id,s]=v.split("|");redirect(id,s)},
+ may:v=>{const [id,m]=v.split("|");commit("Changed what it may do",()=>{ensureGoal(id);const g=S.goals[id];g.may=g.may.includes(m)?g.may.filter(x=>x!==m):[...g.may,m]},true)},
+ handover:id=>{if(!(goalOf(id)||draftGoal(id)).says.trim()){toast("Say the goal first");return}UI.panel=null;commit("Handed to Claude Code. It asks before any message.",()=>{ensureGoal(id);S.goals[id].on=true});if(S.open===id)reveal(`lh-${id}-goal`)},
+ takeback:id=>commit("Taken back",()=>{S.goals[id].on=false}),
+ seegoal:id=>{UI.panel=null;commit("On the timeline",()=>{ensureGoal(id);S.open=id;const l=laneList(id).filter(x=>x.id!=="goal").map(x=>({...x}));l.unshift({id:"goal",h:200});S.lanes[id]=l},true);$("#scroll").scrollTop=0},
+ eg:v=>start(v), term:v=>term(v)
+};
+let swallow=false;
+document.addEventListener("click",e=>{
+ if(swallow){swallow=false;e.preventDefault();return}
+ const el=e.target.closest("[data-a]");if(!el||el.disabled)return;
+ A[el.dataset.a]?.(el.dataset.id);
+});
+document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;
+ if(f.id==="sayform"){const i=$("#sayin"),v=i.value;if(!v.trim())return;i.value="";const before=past.length,msg=say(v);if(past.length===before)toast(msg);else toast(msg,true);return}
+ const v=f.elements[0].value;
+ if(f.dataset.form==="start")start(v);
+ if(f.dataset.form==="redirect")redirect(f.dataset.id,v);
+ if(f.dataset.form==="term"){f.elements[0].value="";term(v)}
+ if(f.dataset.form==="price"&&+v>0){UI.panel=null;commit("Your price is on the weekends",()=>{S.added.find(a=>a.id===f.dataset.id).price=Math.round(+v)})}
+});
+document.addEventListener("change",e=>{const t=e.target;
+ if(t.dataset.goal&&UI.panel){const id=UI.panel.id;commit("Changed the limits",()=>{ensureGoal(id);const g=S.goals[id];if(t.dataset.goal==="says")g.says=t.value;if(t.dataset.goal==="spend")g.spend=Math.max(0,Math.min(300,+t.value||0));if(t.dataset.goal==="end"){const d=Date.parse(t.value);if(d>NOW)g.end=d}},true)}
+ if(t.dataset.in){inStarted=false;render()}
+});
+let inStarted=false;
+document.addEventListener("input",e=>{const t=e.target;
+ if(t.dataset.in){if(!inStarted){begin();inStarted=true}S.inputs[t.dataset.in]=+t.value;document.body.classList.add("dragging");renderStage();drawTop();document.body.classList.remove("dragging")}
+ if(t.id==="scrub")scrubTo(G.x0+t.value/1000*(G.xn-G.x0));
+});
+
+/* ───── dragging ───── */
+let drag=null;
+function applyDrag(kind,id,x,y,st){
+ if(kind==="end"){const t=Math.max(NOW+3*DAY,Math.min(G.end,T(x)));const d=Math.round(t/DAY)*DAY;if(S.goals[id])S.goals[id].end=d;else S.ends[id]=d}
+ if(kind==="spend"){ensureGoal(id);S.goals[id].spend=Math.max(0,Math.min(300,Math.round((st.v+(st.y-y)*(300/Math.max(60,st.H)))/10)*10))}
+ if(kind==="vjoin")S.vs[id].join=Math.max(2,Math.min(40,Math.round(st.v+(st.y-y)/4)));
+ if(kind==="model")S.inputs.join=Math.max(2,Math.min(40,Math.round(st.v+(st.y-y)/4)));
+ if(kind==="lh"){const l=laneList(S.open).map(q=>({...q}));l.find(q=>q.id===id).h=Math.max(48,Math.min(460,st.v+(y-st.y)));S.lanes[S.open]=l}
+ if(kind==="zoom"){const rest=G.tw-G.gate;S.zoom=[Math.max(.12,Math.min(.45,(x-G.x0)/rest)),S.zoom[1]];S.zoom[1]=Math.max(.2,Math.min(.62-S.zoom[0]+.1,st.v+(st.a-S.zoom[0])))}
+ if(kind==="lane"){const l=laneList(S.open).map(q=>({...q}));const i=l.findIndex(q=>q.id===id);const r=$("#stage").getBoundingClientRect(),py=y-r.top;
+  let j=0;for(const q of l){const h=els.get(`lsep-${S.open}-${q.id}`);if(h&&py>parseFloat(h.style.top)-q.h/2)j++}j=Math.min(l.length-1,j);
+  if(j!==i){const [m]=l.splice(i,1);l.splice(j,0,m);S.lanes[S.open]=l}}
+}
+const startVal=(kind,id)=>kind==="spend"?(goalOf(id)||draftGoal(id)).spend:kind==="vjoin"?S.vs[id].join:kind==="model"?S.inputs.join:kind==="lh"?laneList(S.open).find(q=>q.id===id).h:kind==="zoom"?S.zoom[1]:0;
+document.addEventListener("pointerdown",e=>{
+ const hold=e.target.closest("[data-hold]");if(hold){startHold(hold);return}
+ const el=e.target.closest("[data-drag]");
+ if(!el){if(e.target.closest("#ruler")&&!e.target.closest("button")){drag={kind:"scrub",moved:true};scrubTo(e.clientX-$("#ruler").getBoundingClientRect().left)}return}
+ const [kind,id]=el.dataset.drag.split(":");
+ drag={kind,id,el,x:e.clientX,y:e.clientY,v:startVal(kind,id),a:S.zoom[0],H:(S.open?laneList(S.open).find(l=>l.id==="goal")?.h:150)||150,moved:false,pid:e.pointerId,left:parseFloat(el.style.left),top:parseFloat(el.style.top)};
+});
+addEventListener("pointermove",e=>{
+ if(!drag)return;
+ if(drag.kind==="scrub"){scrubTo(e.clientX-$("#ruler").getBoundingClientRect().left);return}
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(!drag.moved){if(Math.hypot(dx,dy)<5)return;drag.moved=true;if(drag.kind!=="wait")begin();document.body.classList.add("dragging")}
+ if(drag.kind==="wait"){drag.el.classList.add("drag");drag.el.style.left=drag.left+dx+"px";drag.el.style.top=drag.top+dy+"px";drag.dx=dx;return}
+ applyDrag(drag.kind,drag.id,e.clientX-$("#stage").getBoundingClientRect().left,e.clientY,drag);
+ renderStage();drawTop();
+});
+function endDrag(){
+ if(!drag)return;const d=drag;drag=null;document.body.classList.remove("dragging");
+ if(!d.moved||d.kind==="scrub"){return}
+ swallow=true;setTimeout(()=>swallow=false,60);
+ if(d.kind==="wait"){d.el.classList.remove("drag");d.el._c="";const w=W.waiting.find(q=>q.id===d.id);
+  if((d.dx||0)<-50){if(w.kind==="money"||w.kind==="first"){renderStage();toast(w.kind==="money"?"Money is never dragged through. Open it and hold.":"A first message gets its own yes. Open it.");open("decide",d.id)}else answer(d.id,false)}
+  else renderStage();return}
+ render();toast(d.kind==="end"?"Moved the end day":d.kind==="spend"?"Changed the spending limit":d.kind==="lane"?"Moved "+LANE[d.id][0]:d.kind==="lh"?"Resized "+LANE[d.id][0]:d.kind==="zoom"?"Stretched time":"Bent the assumption",true);
+}
+addEventListener("pointerup",()=>{endDrag();endHold()});
+addEventListener("pointercancel",()=>{endDrag();endHold()});
+let holdT=0,holdEl=null;
+function startHold(el){if(holdEl)return;holdEl=el;el.classList.add("on");holdT=setTimeout(()=>{const id=el.dataset.hold;endHold();answer(id,false)},1100)}
+function endHold(){clearTimeout(holdT);holdEl?.classList.remove("on");holdEl=null}
+addEventListener("keyup",e=>{if(e.key==="Enter"||e.key===" ")endHold()});
+
+/* ───── keys ───── */
+addEventListener("keydown",e=>{
+ const t=e.target, typing=t.matches("input:not([type=range]),textarea");
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"&&!typing){e.preventDefault();e.shiftKey?redo():undo();return}
+ if(e.key==="Escape"){if(UI.panel){close()}else if(UI.view!=null){UI.view=null;pause()}else if(S.open)A.back();t.blur?.();return}
+ if(t.closest?.("[data-hold]")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();if(!e.repeat)startHold(t.closest("[data-hold]"));return}
+ if(e.repeat&&(e.key==="y"||((e.key==="Enter"||e.key===" ")&&t.closest?.("[data-a=yes],[data-a=no]")))){e.preventDefault();return}
+ if(t.dataset?.a==="day"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();const [id,i]=t.dataset.id.split(":");els.get(`bar-${id}-${Math.max(0,Math.min(13,+i+(e.key==="ArrowRight"?1:-1)))}`)?.focus();return}
+ const d=t.dataset?.drag;
+ if(d&&e.key.startsWith("Arrow")){const [kind,id]=d.split(":");e.preventDefault();
+  const h=e.key==="ArrowRight"?1:e.key==="ArrowLeft"?-1:0, v=e.key==="ArrowUp"?1:e.key==="ArrowDown"?-1:0;
+  if(kind==="end"&&(h||v))commit("Moved the end day",()=>{const cur=endOf(id)||D(31,0,0,0,2027);const n=Math.max(NOW+3*DAY,Math.min(G.end,cur+(h||v)*(e.shiftKey?1:7)*DAY));const r=Math.round(n/DAY)*DAY;S.goals[id]?S.goals[id].end=r:S.ends[id]=r},true);
+  if(kind==="spend")commit("Changed the spending limit",()=>{ensureGoal(id);S.goals[id].spend=Math.max(0,Math.min(300,S.goals[id].spend+(v||h)*10))},true);
+  if(kind==="vjoin")commit("Bent the assumption",()=>{S.vs[id].join=Math.max(2,Math.min(40,S.vs[id].join+(v||h)))},true);
+  if(kind==="model")commit("Bent the assumption",()=>{S.inputs.join=Math.max(2,Math.min(40,S.inputs.join+(v||h)))},true);
+  if(kind==="lh"&&v)lanesEdit("Resized "+LANE[id][0],S.open,l=>l.map(x=>x.id===id?{...x,h:Math.max(48,Math.min(460,x.h-v*24))}:x));
+  if(kind==="lane"&&v)lanesEdit("Moved "+LANE[id][0],S.open,l=>{const i=l.findIndex(x=>x.id===id),j=Math.max(0,Math.min(l.length-1,i-v));const [m]=l.splice(i,1);l.splice(j,0,m)});
+  if(kind==="wait"&&h<0){const w=W.waiting.find(q=>q.id===id);w.kind==="money"||w.kind==="first"?open("decide",id):answer(id,false)}
+  if(kind==="zoom"&&h)commit("Stretched time",()=>{S.zoom=[Math.max(.12,Math.min(.45,S.zoom[0]+h*.03)),Math.max(.2,S.zoom[1]-h*.03)]},true);
+  requestAnimationFrame(()=>{const el=document.querySelector(`[data-drag="${d}"]`);el?.focus({preventScroll:true})});return}
+ if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
+ const k=e.key.toLowerCase();
+ if(k==="/"){e.preventDefault();$("#sayin").focus()}
+ else if(k==="w"){e.preventDefault();open("decide")}
+ else if(k==="y"&&UI.panel?.type==="decide"){e.preventDefault();const l=waiting();const w=l.find(q=>q.kind!=="first"&&q.kind!=="money")||l.find(q=>q.kind==="first");if(w)answer(w.id,false);else if(l.length)toast("Money needs the hold")}
+ else if(k==="n"){e.preventDefault();open("start")}
+ else if(k==="r"){e.preventDefault();replay()}
+ else if(k==="a"){e.preventDefault();A.agentside()}
+ else if(k==="f"){e.preventDefault();doFork()}
+ else if(k==="g"){e.preventDefault();open("goal",S.open||"bakery")}
+ else if(k==="u"){undo()}
+ else if(["1","2","3","4"].includes(k)){const b=bizAll()[+k-1];if(b)openBiz(b.id)}
+});
+
+/* ───── the Try helper (not part of the product) ───── */
+const JOBS=[
+ ["Start something from a site or an idea",()=>{open("start")}],
+ ["You were away all night. What changed, and what needs you?",()=>{replay()}],
+ ["Why did the piano lessons’ number drop?",()=>{}],
+ ["Give the bakery a goal with limits",()=>{openBiz("bakery")}],
+ ["See what the agents are doing. Redirect one, stop one",()=>{}],
+ ["Clear what waits on you",()=>{}],
+ ["Reshape the bakery, undo it, use it elsewhere",()=>{openBiz("bakery")}],
+ ["Try the cake offer three ways, keep one",()=>{openBiz("bakery");reveal("lh-bakery-offer")}],
+ ["Find the receipt for a result. Spot the guess",()=>{}],
+ ["See it as an agent does, and have it change the screen",()=>{open("agentside")}]];
+function drawTry(){
+ $("#try").innerHTML=(UI.tryOpen?`<div class="box"><ol>${JOBS.map((j,i)=>`<li><button data-try="${i}">${i+1}. ${j[0]}</button></li>`).join("")}</ol><div class="sw">Businesses <button data-n="4" aria-pressed="${UI.n===4}">4</button><button data-n="40" aria-pressed="${UI.n===40}">40</button><button data-n="reset">Reset</button></div><div style="margin-top:6px;opacity:.7">Keys: / say, W waiting, N new, R replay, F fork, G goal, A agent, 1–4 open, U undo, Esc back</div></div>`:"")+`<button data-open aria-expanded="${UI.tryOpen}">Try ${UI.tryOpen?"▾":"▴"}</button>`;
+}
+function reset(){cancelAnimationFrame(raf);S=fresh();past=[];ahead=[];UI={...UI,panel:null,view:null,sel:null,playing:0};agents=W.agents.map(a=>({...a,prog:.35,base:a.cost,bs:a.step}));for(const k in sealed)delete sealed[k];termLog=[];document.body.classList.remove("instant");$("#toast").hidden=true}
+$("#try").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;e.stopPropagation();
+ if(b.hasAttribute("data-open")){UI.tryOpen=!UI.tryOpen;drawTry();return}
+ if(b.dataset.n){if(b.dataset.n==="reset")reset();else{UI.n=+b.dataset.n;UI.panel=null;S.open=null}drawTry();render();$("#scroll").scrollTop=0;return}
+ const i=+b.dataset.try;const n=UI.n;reset();UI.n=n;UI.tryOpen=false;drawTry();render();$("#scroll").scrollTop=0;JOBS[i][1]();
+});
+addEventListener("resize",()=>render());
+drawTry();render();
+new ResizeObserver(()=>{if(!drag)renderStage()}).observe($("#scroll"));
+if(!location.hash&&!matchMedia("(prefers-reduced-motion:reduce)").matches)setTimeout(()=>{if(!past.length&&!UI.panel&&!UI.playing)replay(true)},700);
+document.addEventListener("pointerdown",e=>{if(UI.playing&&!e.target.closest("#ruler"))pause(),UI.view=null,render()},true);
+</script>
+</body>
+</html>

@@ -143,13 +143,18 @@ export function Answer({ thing, onSettled, quiet = false, named = false }: { thi
         </p>
       )}
       {/* Not `disabled` while it sends: that would drop the focus of whoever pressed it. */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button data-answer="yes" variant={quiet ? "secondary" : "default"} aria-describedby={id} aria-disabled={busy} className="min-w-20 max-sm:flex-1 aria-disabled:opacity-50 pointer-coarse:min-h-11" onClick={() => void say(true)}>
-          Yes
+          {read.plan.act === "use" ? "Use these words" : "Yes"}
         </Button>
         <Button data-answer="no" aria-describedby={id} aria-disabled={busy} variant={quiet ? "ghost" : "secondary"} className="min-w-20 max-sm:flex-1 aria-disabled:opacity-50 pointer-coarse:min-h-11" onClick={() => void say(false)}>
           No
         </Button>
+        {(read.plan.act === "use" || read.plan.act === "approve") && (
+          <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={() => void navigator.clipboard.writeText(read.plan.shows).then(() => setNote({ says: "Copied.", bad: false }), () => setNote({ says: "Couldn't copy here: select the words instead.", bad: true }))}>
+            Copy
+          </Button>
+        )}
       </div>
     </div>
   );

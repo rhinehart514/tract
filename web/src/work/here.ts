@@ -1,9 +1,9 @@
 // What somebody typed that Tract can do itself, here and now: change a number, take a card away, go
 // somewhere, stop an agent. It's done at once and undone with one press, so nothing this plain waits for
-// an agent. Pure: it says what would change; Workspace.tsx does it. How it reads is held by tests.
+// an agent. Pure: it says what would change; Environment.tsx does it. How it reads is held by tests.
 
 import { amount, type Input } from "../../../src/core/model.ts";
-import type { Op, Surface } from "../../../src/core/workspace.ts";
+import { newIdIn, type Op, type Surface, type Workspace } from "../../../src/core/workspace.ts";
 import type { Address } from "../../../src/protocol/types.ts";
 import { tryOf, tryPatch } from "./surfaces/Model.data.ts";
 
@@ -58,6 +58,22 @@ const named = <T>(all: T[], name: (x: T) => string, said: string, whole = false)
   return (tight === 0 ? near.filter((s) => s.spare === 0) : near).map((s) => s.x);
 };
 const KIND_WORDS: [RegExp, Surface["shows"]][] = [[/^(comparison|table)$/, "compare"], [/^(numbers?|model|calculator)$/, "model"], [/^(notes?|page of notes|doc|document)$/, "document"], [/^(canvas|board|ideas)$/, "canvas"], [/^(agents?|runs?)$/, "run"], [/^(preview|page)$/, "preview"], [/^list$/, "list"], [/^(loop|flow)$/, "loop"], [/^(tool|app)$/, "made"]];
+// What stands with nothing in it yet; the rest needs something to show first.
+const BLANKS: Partial<Record<Surface["shows"], { name: string; more: Partial<Surface> }>> = {
+  canvas: { name: "Ideas laid out", more: { look: { kind: "idea", limit: 60 } } },
+  compare: { name: "Comparison", more: { options: [], rows: [] } },
+  document: { name: "Page of notes", more: { text: "" } },
+  list: { name: "List", more: { look: { kind: "waiting", limit: 50 } } },
+  run: { name: "Agents at work", more: { look: { kind: "work", limit: 30 } } },
+  model: { name: "Numbers to play with", more: { model: { months: 12, inputs: [{ id: "people", name: "People a month", value: 1000 }, { id: "buy", name: "Buy, of every 100", value: 2, min: 0, max: 20, unit: "%" }, { id: "price", name: "Price", value: 20, unit: "$" }], outputs: [{ id: "revenue", name: "Comes in a month", is: "people * buy / 100 * price", unit: "$" }] } } },
+};
+const blankOf = (said: string, h: Pick<Here, "surfaces">): Surface | null => {
+  const shows = KIND_WORDS.find(([w]) => w.test(said))?.[1];
+  const blank = shows ? BLANKS[shows] : undefined;
+  if (!shows || !blank) return null;
+  const bench: Workspace = { id: "", name: "", goal: "", away: false, from: null, n: 0, surfaces: h.surfaces };
+  return { id: newIdIn(bench, blank.name), shows, name: blank.name, ...blank.more };
+};
 export const surfacesIn = (said: string, h: Pick<Here, "surfaces" | "active">): Surface[] => {
   const s = said.trim().toLowerCase().replace(/^(the|my|our)\s+/, "").replace(/\s+(card|surface|section|panel|box)$/, "");
   if (!s) return [];
@@ -130,7 +146,8 @@ export const doIn = (text: string, h: Here): Do[] => {
 
   if (/^(undo( (that|it|this|the last( (change|one|thing))?|my last( change)?))?|(take|put) (that|it) back|go back one|revert( (that|it|this))?|never ?mind( that)?)$/.test(low)) return [{ is: "do", says: "Undo your last change", undo: true }];
 
-  if (/^(what('?s| is| are)?|show me( what('?s| is))?|see( what('?s| is))?|anything|is anything) (.* )?(waiting|needs? (me|my|a yes)|(for me )?to (decide|approve|answer|read))\b/.test(low) || /^(approvals?|decisions|waiting on me)$/.test(low)) {
+  // Only where that's all that was asked: "what's waiting and what's overdue" asks for both.
+  if (!/\b(and|plus)\b|,/.test(low) && (/^(what('?s| is| are)?|show me( what('?s| is))?|see( what('?s| is))?|anything|is anything) (.* )?(waiting|needs? (me|my|a yes)|(for me )?to (decide|approve|answer|read))\b/.test(low) || /^(approvals?|decisions|waiting on me)$/.test(low))) {
     const s = h.surfaces.find((x) => x.look?.kind === "waiting");
     return [{ is: "do", says: "Show what's waiting on you", ...(s ? { show: s.id } : { hash: "#/waiting" }) }];
   }
@@ -183,6 +200,11 @@ export const doIn = (text: string, h: Here): Do[] => {
       return [{ is: "do", says: `Move ${what.name} ${m[2]} ${where.name}`, show: what.id, ops: [{ move: what.id, after: before ? (rest[rest.indexOf(where) - 1]?.id ?? null) : where.id }] }];
     }
   }
+
+  // Something empty to work on, by its kind: a page of notes, a table, numbers to play with.
+  m = /^(?:add|new|make|give me|open)\s+(?:(?:a|an|another|some)\s+)?(?:(?:new|blank|empty)\s+)?(.+)$/.exec(low);
+  const blank = m ? blankOf((m[1] ?? "").replace(/^(comparison table)$/, "comparison"), h) : null;
+  if (blank) return [{ is: "do", says: `Add ${blank.name.toLowerCase()}`, show: blank.id, ops: [{ put: blank }] }];
 
   // A line for a page that's here.
   m = /^(?:add|write|put|note|jot)(?: down)?:?\s+(.+?)\s+(?:to|in|into|on)\s+(.+)$/i.exec(said);

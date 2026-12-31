@@ -272,7 +272,7 @@ const DEFAULT_RULES: TractDoc["rules"] = [
 
 // `hook`: whether commits in this repo are now checked against the facts (false outside git).
 // `says`: what a blank start read from the repo (null for a draft).
-export const startRepo = (dir: string, opts: { slug?: string; name?: string; draft?: Draft } = {}): { dir: string; slug: string; name: string; file: string; hook: boolean; says: RepoSays | null } => {
+export const startRepo = (dir: string, opts: { slug?: string; name?: string; draft?: Draft; about?: string } = {}): { dir: string; slug: string; name: string; file: string; hook: boolean; says: RepoSays | null } => {
   checkStartable(dir);
   const d = opts.draft;
   // A blank start still says what the repo already says about itself.
@@ -296,7 +296,7 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     // file, where agents and `tract context` would read them as the product's words.
     promise: d ? line(d.promise) : (says?.promise ?? ""),
     buyer: d ? line(d.buyer) : "",
-    offer: d ? line(d.offer) : (says?.offer ?? ""),
+    offer: d ? line(d.offer) : opts.about ? line(opts.about) : (says?.offer ?? ""),
     ...(says?.price ? { price: says.price } : {}),
     audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
     bet: { stage: "testing", says: "", primary: "", log: [] },
@@ -311,7 +311,8 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
 // A business with no code yet: a folder of its own, under git like any other, holding only its .tract
 // file and a README with its name. Never one that's there already, and never the id of a product Tract
 // knows: that would take its place. TRACT_FOLDER says where they go; otherwise ~/Tract.
-export const startFolder = (name: string, taken: string[], root = process.env.TRACT_FOLDER ?? join(homedir(), "Tract")): string => {
+// `about`: what it is, in the person's own words.
+export const startFolder = (name: string, taken: string[], about?: string, root = process.env.TRACT_FOLDER ?? join(homedir(), "Tract")): string => {
   const base = slugOf(name).slice(0, 50);
   let slug = base;
   for (let n = 2; taken.includes(slug) || existsSync(join(root, slug)); n++) slug = `${base}-${n}`;
@@ -323,6 +324,6 @@ export const startFolder = (name: string, taken: string[], root = process.env.TR
   } catch {
     // No git here: it's still a folder, and `git init` in it later is all it takes.
   }
-  startRepo(dir, { slug, name: line(name) });
+  startRepo(dir, { slug, name: line(name), ...(about ? { about } : {}) });
   return dir;
 };

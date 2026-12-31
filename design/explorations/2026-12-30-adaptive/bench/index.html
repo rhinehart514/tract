@@ -1,0 +1,1158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tract: A bench you rebuild</title>
+<meta name="claude:search" content="A working prototype where the whole screen is instruments that tile edge to edge, and any one can turn into any view of the same business. A person and their agents split, link, save and rebuild the bench with made-up data.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--seam:#d8d8dc;--pane:#fff;--wash:#f4f4f5;--wash2:#ebebed;--ink:#101012;--mid:#62626a;--faint:#9b9ba3;--line:#e6e6e9;--wait:#c65a00;--waitbg:#fff3e6;--bad:#c0342b;--good:#137a46;--dur:.34s;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font:13.5px/1.45 Geist,system-ui,sans-serif;color:var(--ink);background:var(--seam);-webkit-font-smoothing:antialiased;font-feature-settings:"ss01"}
+button,input,textarea{font:inherit;color:inherit;background:none;border:0;letter-spacing:inherit}
+button{cursor:pointer;text-align:inherit}
+button:disabled{cursor:default;opacity:.4}
+:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+kbd{font:500 10.5px/15px "Geist Mono",monospace;display:inline-block;min-width:17px;height:17px;padding:0 4px;text-align:center;border:1px solid #cfcfd4;border-bottom-width:2px;border-radius:4px;color:var(--mid);background:#fff;vertical-align:1px}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:46px 1fr 36px;gap:2px}
+header,footer{background:var(--pane);display:flex;align-items:center;gap:6px;padding:0 10px 0 14px;min-width:0;white-space:nowrap}
+.mark{font-weight:600;letter-spacing:-.02em;margin-right:10px;font-size:15px}
+.bt{height:28px;padding:0 10px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.bt:hover:not(:disabled){background:var(--wash)}
+.bt.on{background:var(--ink);color:#fff}
+.bt.on:hover{background:#333}
+.bt.soft{background:var(--wash)}.bt.soft:hover:not(:disabled){background:var(--wash2)}
+.bt.line{box-shadow:inset 0 0 0 1px #d4d4d9}
+.benches{display:flex;gap:2px;margin-left:8px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.benches .bt{color:var(--mid)}.benches .bt.cur{color:var(--ink);background:var(--wash2);font-weight:500}
+.sp{flex:1}
+.needs{color:var(--wait);font-weight:500}
+.needs.none{color:var(--mid)}.needs.none i{background:var(--faint)}
+.needs i,.sq{display:inline-block;width:8px;height:8px;background:var(--wait);border-radius:1px}
+.live{width:6px;height:6px;border-radius:50%;background:var(--ink);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.2}}
+#bench{position:relative;min-height:0;min-width:0}
+.pane{container:pane/inline-size;position:absolute;background:var(--pane);display:flex;flex-direction:column;overflow:hidden;transition:left var(--dur) var(--ease),top var(--dur) var(--ease),width var(--dur) var(--ease),height var(--dur) var(--ease)}
+.pane.drag-src{opacity:.45}
+.ph{height:36px;flex:none;display:flex;align-items:center;gap:2px;padding:0 6px 0 8px;cursor:grab;touch-action:none;position:relative}
+.ph .bt{height:26px;padding:0 7px}
+.pane.foc .ph{background:var(--wash)}
+.pane.foc .ph .bt:hover{background:var(--wash2)}
+.pane.foc .ph kbd.n{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ph .what{font-weight:600}
+.ph .who{color:var(--mid)}
+.ph .fol{font-size:12px;color:var(--mid)}
+.ph .fol svg{width:13px;height:13px}
+.ph .fol.linked{color:var(--ink)}
+.ph .who{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;display:block;line-height:26px}
+@container pane (max-width:470px){.ph .fol span,.ph [data-a=vmenu] kbd{display:none}.ph .split_[data-d=col]{display:none}}
+@container pane (max-width:350px){.ph .split_[data-d=row],.ph .fol{display:none}}
+@container pane (max-width:420px){.mk:not([style*=grid-template]){grid-template-columns:1fr auto;padding:7px 0;row-gap:4px}.mk:not([style*=grid-template])>div{grid-column:1/-1;grid-row:2}}
+.ic{width:26px;justify-content:center;padding:0!important;color:var(--mid);flex:none}
+.ic svg{width:14px;height:14px}
+.body{flex:1;min-height:0;overflow:auto;container-type:size;position:relative;overscroll-behavior:contain}
+.pad{padding:22px 28px 28px;min-height:100%}
+h1{font-size:34px;line-height:1.12;font-weight:500;letter-spacing:-.032em;text-wrap:balance}
+h2{font-size:21px;font-weight:500;letter-spacing:-.02em;line-height:1.25;text-wrap:balance}
+h3{font-size:13.5px;font-weight:600}
+.dim{color:var(--mid)}.faint{color:var(--faint)}.bad{color:var(--bad)}.good{color:var(--good)}.wt{color:var(--wait)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@container (max-width:620px){.pad{padding:16px 16px 22px}h1{font-size:26px}h2{font-size:18px}}
+.gut{position:absolute;z-index:5;touch-action:none}
+.gut.row_{width:12px;margin-left:-6px;cursor:col-resize}
+.gut.col_{height:12px;margin-top:-6px;cursor:row-resize}
+.gut:hover::after,.gut.active::after,.gut:focus-visible::after{content:"";position:absolute;background:var(--ink)}
+.gut.row_:hover::after,.gut.row_.active::after,.gut.row_:focus-visible::after{left:5px;width:2px;top:0;bottom:0}
+.gut.col_:hover::after,.gut.col_.active::after,.gut.col_:focus-visible::after{top:5px;height:2px;left:0;right:0}
+#drop{position:absolute;background:rgba(16,16,18,.09);box-shadow:inset 0 0 0 2px var(--ink);z-index:8;pointer-events:none;display:none}
+
+/* proof: proven is solid, a claim is hatched, a guess is dashed */
+.pf{display:inline-block;width:11px;height:11px;border-radius:50%;flex:none;vertical-align:-1px}
+.pf.proven{background:var(--ink)}
+.pf.claim{background:repeating-linear-gradient(45deg,var(--ink) 0 1.5px,#fff 1.5px 3.2px);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.pf.guess{border:1.5px dashed #77777f;background:#fff}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mid);white-space:nowrap}
+
+/* overnight tracks */
+.ov{display:flex;flex-direction:column;min-height:100%}
+.ov .top{padding:26px 28px 18px;display:flex;gap:24px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
+.ov .top h1{font-size:40px;max-width:21em}
+.grid{display:grid;grid-template-columns:210px minmax(200px,1fr) minmax(300px,1.55fr) 132px;column-gap:28px;padding:0 28px}
+.cols{font-size:12px;color:var(--faint);padding-bottom:8px;border-bottom:1px solid var(--ink)}
+.cols .axis{display:flex;justify-content:space-between}
+.tracks{flex:1;display:flex;flex-direction:column}
+.track{flex:1 0 136px;max-height:176px;border-bottom:1px solid var(--line);padding-top:16px;padding-bottom:12px;position:relative;background:var(--pane)}
+.track.pick{background:var(--wash)}
+.track .nm{font-size:15px;font-weight:600;letter-spacing:-.01em;cursor:pointer;display:block;width:fit-content}
+.track .nm:hover{text-decoration:underline;text-underline-offset:3px}
+.track .money{font-size:34px;font-weight:300;letter-spacing:-.04em;line-height:1.1;margin-top:6px}
+.track .delta{font-size:12px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:100%;min-height:60px;max-height:112px;position:relative;cursor:pointer;width:100%}
+.bars i{flex:1;background:var(--ink);min-height:2px;border-radius:1px}
+.bars i.z{background:#d9d9de}
+.bars i.after{background:var(--bad)}
+.bars .chg{position:absolute;top:-6px;bottom:-4px;width:0;border-left:1.5px dashed var(--bad)}
+.night{position:relative;min-height:96px}
+.night .base{position:absolute;left:0;right:0;top:50%;border-top:1px dashed #d5d5da}
+.ev{position:absolute;display:flex;align-items:center;gap:7px;max-width:64%;font-size:12.5px;line-height:1.25;cursor:pointer;white-space:normal}
+.ev.r{flex-direction:row-reverse;text-align:right}
+.ev .pf{width:13px;height:13px;outline:3px solid #fff}
+.ev:hover span:last-child{text-decoration:underline;text-underline-offset:3px}
+.ev small{display:block;color:var(--faint);font-size:11px}
+.agc{position:absolute;right:0;bottom:-2px;display:inline-flex;gap:6px;align-items:center;background:var(--ink);color:#fff;font-size:11.5px;padding:2px 8px 2px 7px;border-radius:0 7px 7px 7px;white-space:nowrap;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.agc.off{background:#fff;color:var(--mid);box-shadow:inset 0 0 0 1px #cfcfd4}
+.agc .live{background:#fff;flex:none}
+.agc b{font-weight:500;opacity:.65}
+.need{display:flex;flex-direction:column;align-items:flex-start;gap:8px;cursor:pointer}
+.need .sqs{display:flex;flex-wrap:wrap;gap:3px;max-width:100px}
+.need .sqs .sq{width:13px;height:13px}
+.sq.hard{background:#fff;box-shadow:inset 0 0 0 2px var(--wait)}
+.sq.done{background:var(--wash2);box-shadow:none}
+.quiet{padding:16px 28px 24px}
+.quiet .qg{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));column-gap:28px;margin-top:8px}
+.q{display:grid;grid-template-columns:1fr 64px 52px;gap:10px;align-items:center;height:28px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer;content-visibility:auto}
+.q:hover{background:var(--wash)}
+.q .bars{min-height:0;height:16px;gap:1px}
+.q span:last-child{text-align:right}
+@container (max-width:860px){
+ .grid{grid-template-columns:1fr 1fr;column-gap:16px;padding:0 16px}
+ .cols{display:none}
+ .ov .top{padding:18px 16px 14px;border-bottom:1px solid var(--ink)}.ov .top h1{font-size:27px}
+ .grid.track{max-height:none;flex:none;row-gap:10px;padding:14px 16px}
+ .track .night{grid-column:1/-1;grid-row:2;min-height:0;display:flex;flex-direction:column;gap:8px}
+ .night .base{display:none}
+ .ev,.ev.r{position:static;flex-direction:row;text-align:left;max-width:100%;transform:none!important}
+ .agc{position:static;align-self:flex-start}
+ .need{grid-column:1/-1;flex-direction:row;align-items:center}
+ .need .sqs{max-width:none}
+ .bars{height:66px}
+ .quiet{padding:14px 16px}
+}
+
+/* generic table-like rows */
+.lr{display:grid;grid-template-columns:minmax(130px,1.2fr) 80px 70px minmax(120px,1fr) 64px;gap:16px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer;width:100%}
+.lr:hover{background:var(--wash)}
+.lr.h{min-height:26px;font-size:12px;color:var(--faint);cursor:default;border-bottom-color:var(--ink)}.lr.h:hover{background:none}
+.lr>*:nth-child(2),.lr>*:nth-child(3){text-align:right}
+@container (max-width:620px){.lr{grid-template-columns:1fr 70px 48px 44px;gap:10px}.lr>.gl{display:none}}
+.meter{display:flex;gap:2px;height:10px}
+.meter i{flex:1;background:var(--wash2)}.meter i.f{background:var(--ink)}
+.meter.g i.f{background:repeating-linear-gradient(45deg,var(--ink) 0 1.5px,#fff 1.5px 3.2px)}
+
+/* why it moved */
+.big{display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+.big .v{font-size:64px;font-weight:300;letter-spacing:-.05em;line-height:1}
+.chart{margin-top:26px;position:relative}
+.chart .bars{height:min(34cqh,240px);min-height:110px;max-height:none;gap:6px;cursor:default}
+.days{display:flex;gap:6px;margin-top:6px;font-size:10.5px;color:var(--faint)}.days span{flex:1;text-align:center}
+.flag{position:absolute;top:-20px;font-size:12px;color:var(--bad);white-space:nowrap;transform:translateX(6px)}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:28px}
+@container (max-width:620px){.ba{grid-template-columns:1fr;gap:20px}.big .v{font-size:48px}}
+.quote{font-size:19px;line-height:1.35;letter-spacing:-.015em;margin:8px 0 12px}
+.dots{display:flex;flex-wrap:wrap;gap:3px;max-width:249px}
+.dots i{width:9px;height:9px;border-radius:50%;background:var(--wash2)}.dots i.f{background:var(--ink)}
+
+/* map */
+.map{padding:18px 24px 24px}
+.flow{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.flow svg{display:block;width:100%;height:auto;overflow:visible}
+.flow svg text{font:12.5px Geist,sans-serif;fill:var(--ink)}
+.flow svg .s{fill:var(--mid);font-size:11.5px}
+
+/* model: a row of faders */
+.mdl{display:flex;flex-direction:column;height:100%;min-height:520px;padding:22px 28px 18px}
+.curve{flex:1;min-height:130px;display:flex;align-items:flex-end;gap:6px;position:relative;margin:14px 0 4px}
+.curve i{flex:1;background:repeating-linear-gradient(45deg,var(--ink) 0 2px,#fff 2px 4.4px);box-shadow:inset 0 2px 0 var(--ink);min-height:2px}
+.goalline{position:absolute;left:0;right:0;border-top:1.5px solid var(--wait)}
+.goalline span{position:absolute;left:0;bottom:3px;font-size:12px;color:var(--wait)}
+.faders{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:14px}
+.fd{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.fd .lab{font-size:12px;line-height:1.25;color:var(--mid);height:30px;display:flex;align-items:flex-end;justify-content:center}
+.fd .val{font-size:22px;font-weight:400;letter-spacing:-.03em}
+.fd .val.guess{color:var(--mid)}
+.slot{position:relative;width:56px;height:min(24cqh,190px);min-height:120px;touch-action:none;cursor:ns-resize}
+.slot .rail{position:absolute;left:27px;top:0;bottom:0;border-left:2px solid var(--ink)}
+.slot.guess .rail{border-left:2px dashed #a9a9b1}
+.slot .cap{position:absolute;left:8px;width:40px;height:16px;margin-bottom:-8px;background:var(--ink);border-radius:3px}
+.slot .cap::after{content:"";position:absolute;left:6px;right:6px;top:7px;border-top:2px solid #fff}
+.slot.guess .cap{background:#fff;border:1.5px dashed var(--ink)}.slot.guess .cap::after{border-color:var(--ink)}
+.slot .need_{position:absolute;left:0;right:0;border-top:2px solid var(--wait);margin-bottom:-1px}
+.needv{font-size:11.5px;color:var(--wait);height:34px;line-height:1.3}
+@container (max-width:520px){.mdl{padding:16px 12px;height:auto;min-height:100%}.faders{gap:2px}.fd .val{font-size:17px}.fd .lab{font-size:10.5px;height:40px}.slot{width:48px}.slot .rail{left:23px}.slot .cap{left:6px;width:36px}.curve{min-height:110px;gap:3px;flex:none;height:150px}}
+
+/* offers */
+.vers{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:0;margin-top:20px;border-top:1px solid var(--ink)}
+.ver{padding:16px 20px 18px 0;display:flex;flex-direction:column;gap:10px;position:relative;animation:grow .4s var(--ease) both}
+.ver+.ver{border-left:1px solid var(--line);padding-left:20px}
+@keyframes grow{from{opacity:0;transform:translateX(-24px)}}
+.ver .price{font-size:30px;font-weight:300;letter-spacing:-.04em;line-height:1.1}
+.ver textarea{width:100%;resize:none;font-size:17px;line-height:1.35;letter-spacing:-.01em;border-radius:6px;padding:6px;margin:0 -6px;min-height:76px;field-sizing:content}
+.ver textarea:hover{background:var(--wash)}
+.six{display:flex;gap:4px}.six i{width:18px;height:18px;border-radius:50%;border:1.5px dashed #a9a9b1}
+.six i.f{border:0;background:repeating-linear-gradient(45deg,var(--ink) 0 1.5px,#fff 1.5px 3.2px);box-shadow:inset 0 0 0 1.5px var(--ink)}
+@container (max-width:620px){.vers{grid-template-columns:1fr}.ver+.ver{border-left:0;border-top:1px solid var(--line);padding-left:0}}
+
+/* decide */
+.grp{margin-top:18px}
+.grp>.row{justify-content:space-between;border-bottom:1px solid var(--ink);padding-bottom:6px}
+.it{display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:center;padding:9px 10px;margin:0 -10px;border-bottom:1px solid var(--line);position:relative}
+.it.cur_{background:var(--wash)}
+.it.was .words{color:var(--faint)}
+.act{display:flex;gap:8px;align-items:center;justify-content:flex-end;min-width:112px;min-height:28px}
+.said{font-size:12.5px;color:var(--mid);white-space:nowrap}
+.it .words{font-size:17px;letter-spacing:-.012em;line-height:1.35}
+.it .to{font-size:12px;color:var(--mid)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:5px;background:var(--wash2);font-size:12.5px}
+.chip.off{background:#fff;box-shadow:inset 0 0 0 1px #d4d4d9;color:var(--faint);text-decoration:line-through}
+.amt{font-size:44px;font-weight:300;letter-spacing:-.05em;line-height:1;color:var(--wait)}
+.hold{position:relative;overflow:hidden;background:var(--ink);color:#fff;height:36px;padding:0 16px;border-radius:7px;user-select:none;-webkit-user-select:none;touch-action:none;white-space:nowrap}
+.hold b{position:absolute;inset:0;background:var(--wait);transform-origin:left;transform:scaleX(0)}
+.hold span{position:relative;font-weight:500}
+.hold.going b{transform:scaleX(1);transition:transform .9s linear}
+@container (max-width:520px){.it{grid-template-columns:1fr}.it .words{font-size:16px}.act{justify-content:flex-start;min-height:36px}}
+
+/* goal: the sentence you agree to is the form */
+.deal{max-width:720px}
+.say_{font-size:26px;line-height:1.55;font-weight:400;letter-spacing:-.022em;margin-top:14px;text-wrap:pretty}
+.say_ textarea{display:block;width:100%;resize:none;field-sizing:content;font-size:40px;line-height:1.12;font-weight:500;letter-spacing:-.035em;margin:6px 0 16px;border-bottom:2px solid var(--ink);padding-bottom:8px;outline:0;text-wrap:balance}
+.say_ textarea:focus{background:var(--wash)}
+.say_ input{font:inherit;letter-spacing:inherit;border-bottom:2px solid var(--ink);background:var(--wash);padding:0 4px;border-radius:4px 4px 0 0}
+.say_ input[type=number]{width:3.3em;font-variant-numeric:tabular-nums}
+.say_ input[type=date]{width:8.6em}
+.say_ .chip{height:34px;font-size:18px;letter-spacing:-.012em;vertical-align:4px;margin-right:2px;cursor:pointer}
+.say_ .never{display:block;color:var(--mid);font-size:17px;margin-top:10px}
+.deal .go{height:40px;padding:0 18px;font-size:15px;margin-top:22px}
+@container (max-width:620px){.say_{font-size:20px}.say_ textarea{font-size:28px}.say_ .chip{font-size:15px;height:36px}.say_ input{min-height:36px}}
+.ten{display:flex;gap:6px;margin-top:14px;max-width:560px}
+.ten i{flex:1;height:56px;border:1.5px dashed #a9a9b1;border-radius:3px}
+.ten i.f{border:0;background:repeating-linear-gradient(45deg,var(--ink) 0 1.5px,#fff 1.5px 4px);box-shadow:inset 0 0 0 1px var(--ink)}
+
+.plan{background:var(--wash);border-radius:8px;padding:14px 16px;margin:2px 0 14px;font-size:14px;line-height:1.55}
+
+/* agents */
+.ag{padding:22px 0 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px}
+.ag+.ag{border-top:1px solid var(--line)}
+.ag .doing{font-size:20px;line-height:1.3;letter-spacing:-.018em}
+.ag .cost{font:300 30px/1.1 "Geist Mono",ui-monospace,monospace;letter-spacing:-.05em;grid-column:2;grid-row:1/3;text-align:right}
+.ag.done .doing{color:var(--mid);font-size:16px}.ag.done .cost{font-size:18px}
+.steps{grid-column:1/-1;display:flex;gap:4px;margin:14px 0 10px}
+.steps i{flex:1;height:6px;border-radius:3px;background:var(--wash2);position:relative;overflow:hidden}
+.steps i.f{background:var(--ink)}
+.steps i b{position:absolute;inset:0 auto 0 0;background:var(--ink);transition:width 1s linear}
+.ag form{grid-column:1/-1}
+.ag input{flex:1;min-width:140px;height:32px;border-bottom:1px solid #c9c9ce;outline-offset:0}
+.ag input:focus{border-bottom-color:var(--ink)}
+
+/* proof */
+.pr{display:grid;grid-template-columns:16px 1fr auto;gap:12px;align-items:start;padding:11px 8px;margin:0 -8px;border-bottom:1px solid var(--line);width:calc(100% + 16px);cursor:pointer}
+.pr:hover{background:var(--wash)}
+.pr .pf{margin-top:4px}
+.open{margin:4px 0 18px 28px;animation:fade .3s}
+@keyframes fade{from{opacity:0;transform:translateY(-4px)}}
+.receipt{width:min(300px,100%);padding:18px 20px 22px;background:var(--wash);font-family:"Geist Mono",monospace;font-size:12px;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),97% 100%,93% calc(100% - 6px),89% 100%,85% calc(100% - 6px),81% 100%,77% calc(100% - 6px),73% 100%,69% calc(100% - 6px),65% 100%,61% calc(100% - 6px),57% 100%,53% calc(100% - 6px),49% 100%,45% calc(100% - 6px),41% 100%,37% calc(100% - 6px),33% 100%,29% calc(100% - 6px),25% 100%,21% calc(100% - 6px),17% 100%,13% calc(100% - 6px),9% 100%,5% calc(100% - 6px),0 100%)}
+.receipt .t{font-size:30px;margin:6px 0;letter-spacing:-.03em}
+.pages{display:flex;gap:6px}.pages i{width:30px;height:40px;background:repeating-linear-gradient(45deg,#a9a9b1 0 1px,#fff 1px 4px);box-shadow:inset 0 0 0 1px var(--ink)}
+.cmp{display:flex;gap:28px;flex-wrap:wrap}.cmp>div{display:flex;flex-direction:column;gap:8px}
+
+/* code session */
+.term{background:#0f0f11;color:#e8e8ea;height:100%;display:flex;flex-direction:column;font:12px/1.65 "Geist Mono",monospace}
+.term .log{flex:1;overflow:auto;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.term .d{color:#8d8d96}.term .me{color:#fff;font-weight:500}
+.term form{display:flex;gap:8px;padding:8px 12px;border-top:1px solid #2a2a2f;align-items:center}
+.term input{flex:1;min-width:0;color:#fff;outline:0}
+.term .sug{display:flex;gap:6px;padding:8px 12px 0;flex-wrap:wrap;border-top:1px solid #2a2a2f}
+.term .sug button{border:1px solid #37373d;border-radius:5px;padding:3px 8px;color:#d6d6da}
+.term .sug button:hover{background:#222226}
+
+/* forty: the loud ones stay full width, small, so the rest are on the same screen */
+.many .tracks{flex:none}.many .track{flex:none;min-height:0;padding-top:8px;padding-bottom:6px}.many .track .money{font-size:22px;margin-top:0}.many .track .nm{font-size:14px}.many .track .bars{min-height:0;height:52px}.many .night{min-height:64px}.many .ev{top:6px!important}.many .ev small{display:none}
+.one{max-width:860px;margin:0 auto}.many .ov .top,.many .top{padding-top:18px;padding-bottom:10px}.ov.many .top h1{font-size:30px}
+.night .mid{position:absolute;top:-16px;bottom:-12px;left:22.2%;border-left:1px solid var(--line)}
+.ev{z-index:1}.ev>span:last-child{background:var(--pane)}.track.pick .ev>span:last-child{background:var(--wash)}
+/* proof sits beside the list when there is room */
+.prw .side{display:none}
+@container (min-width:900px){.prw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:start;max-width:1280px!important}.prw .open{display:none}.prw .side{display:block;position:sticky;top:22px;padding-top:66px;animation:fade .3s}.prw .side .dots{max-width:320px}.prw .side .dots i{width:12px;height:12px}.prw .side .receipt{width:360px;font-size:13px;padding:26px 28px 32px}.prw .side .receipt .t{font-size:52px}.prw .side .pages i{width:62px;height:84px}}
+@container (max-width:860px){.night .mid{display:none}.many .night{min-height:0}}
+
+/* picker */
+.pick_{padding:20px 22px}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin-top:14px}
+.opt{background:#fff;box-shadow:inset 0 0 0 1px var(--line);border-radius:8px;padding:12px 12px 10px;display:flex;flex-direction:column;gap:8px;min-height:104px}
+.opt:hover{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.opt svg{width:100%;height:42px;display:block}
+.opt span{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:500}
+@container (max-height:300px){.opt{min-height:0}.opt svg{display:none}}
+
+/* agent-made banner + starting */
+.by{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;background:var(--ink);color:#fff;font-size:12.5px;flex:none;animation:fade .4s}
+.by .bt{height:24px;color:#fff}.by .bt:hover{background:#333!important}
+.start{display:flex;flex-direction:column;justify-content:center;min-height:100%;max-width:640px;margin:0 auto;padding:28px}
+.start .field{display:flex;gap:8px;margin:22px 0 12px;border-bottom:2px solid var(--ink);padding-bottom:8px}
+.start input{flex:1;font-size:22px;letter-spacing:-.02em;min-width:0;outline:0}
+.found{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);animation:fade .4s;align-items:baseline}
+.bar_{height:12px;background:var(--ink);transform-origin:left;animation:gx .5s var(--ease) both}
+@keyframes gx{from{transform:scaleX(0)}}
+.mk{display:grid;grid-template-columns:minmax(110px,170px) 1fr 70px;gap:14px;align-items:center;min-height:34px;border-bottom:1px solid var(--line);animation:fade .3s both}
+
+/* bottom bar */
+footer{color:var(--mid);font-size:12px;gap:14px;padding-right:176px}
+.keys{display:flex;gap:12px;overflow:hidden;min-width:0;flex:0 1 auto}
+.keys button{display:inline-flex;gap:5px;align-items:center}
+.keys button:hover{color:var(--ink)}
+#say{display:flex;align-items:center;gap:8px;flex:1 0 240px;height:26px;background:var(--wash);border-radius:6px;padding:0 6px}
+#say input{flex:1;min-width:0;outline:0;color:var(--ink)}
+#say:focus-within{box-shadow:inset 0 0 0 1.5px var(--ink);background:#fff}
+#toast{position:fixed;right:300px;top:7px;transform:translateY(-8px);background:var(--ink);color:#fff;padding:7px 8px 7px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:.22s;z-index:40;display:flex;gap:12px;align-items:center;white-space:nowrap;max-width:94vw}
+#toast.on{opacity:1;transform:none;pointer-events:auto}
+#toast button{color:#fff;background:#2b2b2f;border-radius:5px;padding:2px 8px}
+.menu{position:fixed;z-index:30;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.1),0 12px 32px rgba(0,0,0,.16);border-radius:8px;padding:4px;min-width:200px;max-height:60vh;overflow:auto}
+.menu input{width:100%;height:30px;padding:0 10px;border-bottom:1px solid var(--line);outline:0;margin-bottom:4px}
+.menu button[hidden]{display:none}
+.menu button{display:flex;width:100%;justify-content:space-between;gap:18px;padding:6px 10px;border-radius:5px}
+.menu button:hover{background:var(--wash)}
+.menu .h{padding:6px 10px 2px;font-size:12px;color:var(--faint)}
+#map_{display:none}
+
+/* outside the product */
+#try{position:fixed;right:8px;bottom:5px;z-index:50;font:12px "Geist Mono",monospace}
+#try>button{background:#fdf6b2;border:1px dashed #6b6200;border-radius:6px;padding:4px 10px;color:#2b2700;white-space:nowrap}
+#try .p{position:absolute;right:0;bottom:34px;width:310px;background:#fffdea;border:1px dashed #6b6200;border-radius:8px;padding:10px;box-shadow:0 12px 30px rgba(0,0,0,.18);max-height:72vh;overflow:auto;color:#2b2700}
+#try .p button.j{display:block;width:100%;padding:5px 6px;border-radius:4px;line-height:1.35}
+#try .p button.j:hover,#try .p button.j.on{background:#fbf0a0}
+#try .p .h{display:block;color:#6b6200;font-size:11px}
+#try .sw{display:flex;gap:4px;align-items:center;margin-top:8px;border-top:1px dashed #6b6200;padding-top:8px}
+#try .sw button{border:1px solid #6b6200;border-radius:4px;padding:1px 9px}
+#try .sw button.on{background:#2b2700;color:#fdf6b2}
+
+@media (max-width:760px){
+ #app{grid-template-rows:48px 1fr auto}
+ header{padding:0 6px 0 12px;gap:2px}
+ .mark{margin-right:2px}
+ header .benches,header .hide-s,.gut{display:none!important}
+ .bt{height:36px}
+ .pane{left:0!important;top:0!important;width:100%!important;height:100%!important;transition:transform var(--dur) var(--ease),opacity var(--dur)}
+ .pane.hid{visibility:hidden;opacity:0}
+ .pane.half{height:50%!important}.pane.half.lo{top:50%!important;border-top:2px solid var(--ink)}
+ .ph{height:44px;cursor:default;touch-action:auto}.ph .bt{height:36px}.ic{width:36px}
+ .ph .fol span{display:none}.ph .split_{display:none}.ph kbd{display:none}
+ footer{padding:6px 8px calc(6px + env(safe-area-inset-bottom));flex-wrap:wrap;gap:6px}
+ .keys{display:none}
+ #say{flex:1 1 100%;height:40px;font-size:16px}#say kbd{display:none}
+ #map_{display:flex;width:100%;gap:6px;align-items:stretch;padding-right:84px;height:44px}
+ #map_ .tree{flex:1;position:relative;min-width:0}
+ #map_ .tree button{position:absolute;background:var(--wash2);border-radius:3px;font-size:11px;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1px solid #fff}
+ #map_ .tree button.on{background:var(--ink);color:#fff}
+ #map_ .add{width:44px;justify-content:center;background:var(--wash);border-radius:6px;font-size:18px}
+ #try{right:8px}
+ #try>button{padding:11px 12px}
+ #try .p{bottom:48px;width:min(310px,92vw);max-height:64vh}
+ #toast{top:auto;left:8px;right:80px;justify-content:space-between;bottom:calc(53px + env(safe-area-inset-bottom));min-height:46px}
+ #try{bottom:calc(53px + env(safe-area-inset-bottom))!important}
+ .ag input{height:36px;font-size:16px}
+ header [data-a=bizmenu]{min-width:0;flex:0 1 auto;display:block;overflow:hidden;text-overflow:ellipsis;line-height:36px}
+ header .bt{padding:0 8px}
+ .chart .bars{gap:3px}.days{gap:3px}.days span:nth-child(even){visibility:hidden}
+ .agc,.ev{font-size:13px}
+ .chip{height:32px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.hold.going b{transition:transform .9s linear!important}.live{opacity:1}}
+@container (max-height:480px){.ver{gap:6px;padding-top:10px}.ver textarea{min-height:0}.ver .price{font-size:22px}.six i{width:12px;height:12px}.vers{margin-top:10px}.pad{padding-top:14px}
+ .mdl{min-height:0;height:auto;padding-top:12px}.mdl .big .v{font-size:36px}.curve{flex:none;height:56px;min-height:0;margin-top:8px}.faders{margin-top:6px}.slot{height:90px;min-height:90px}.fd .lab{height:auto}.needv{height:auto}}
+</style>
+</head>
+<body>
+<div id="app">
+ <header id="top"></header>
+ <main id="bench"><div id="drop"></div></main>
+ <footer><div id="map_"></div><div class="keys" id="keys"></div><form id="say" autocomplete="off"><kbd>/</kbd><input id="sayin" aria-label="Say what to change" placeholder="Say what to change, or what you want done"></form></footer>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="try"></div>
+<script>
+"use strict";
+/* ================= the world ================= */
+const money=n=>"$"+Math.round(n).toLocaleString("en-US");
+const B={};
+const biz=(id,name,does,m30,p30,goal,daily,loops)=>B[id]={id,name,does,m30,p30,goal,daily,loops:loops.map(([name,i,o,says,note])=>({name,in:i,out:o,says,note}))};
+biz("bakery","Demo Bakery","Cakes for offices",765,590,{says:"$5,000 a month without working Sundays",now:765,target:5000,money:true},[18,0,42,42,0,84,24,0,42,126,42,0,84,42],[["Market stall sign-ups",58,16,"replied"],["Cake quotes",16,9,"paid"],["Ask for a friend",9,5,"got there"]]);
+biz("books","Demo Books","Bookkeeping for sole traders",1440,1440,{says:"20 monthly clients",now:12,target:20},[120,0,0,240,0,120,0,0,240,120,0,0,120,120],[["Tax questions",47,15,"replied"],["Books tidy-up",15,6,"paid"],["Stay monthly",12,7,"replied","Too early to call: 16 more each way"]]);
+biz("dogs","Demo Dog Walks","Weekday dog walks",288,192,{says:"Fill Tuesday and Thursday",now:6,target:10},[0,16,16,0,32,16,0,16,48,16,16,32,32,48],[["Flyer scans",65,15,"replied"],["Trial walk",15,6,"paid"],["Go weekly",6,3,"paid"]]);
+biz("lessons","Demo Lessons","Piano lessons",760,1010,{says:"Full by the spring recital",now:19,target:26},[80,80,40,80,0,80,40,80,40,0,40,0,40,0],[["Recital sign-ups",42,5,"replied","31 of 36 stop at 'Did they reply?'"],["First lesson",5,3,"paid"],["Book a term",3,2,"paid"]]);
+const BASE=["bakery","books","dogs","lessons"];
+const EXTRA="Bikes,Tutors,Plants,Soap,Honey,Prints,Repairs,Yoga,Candles Co,Photos,Lawns,Windows,Catering,Signs,Quilts,Coffee,Jams,Pottery,Movers,Cleaning,Florist,Barber,Tailor,Juice,Framing,Boats,Skates,Bees,Maps,Chairs,Clocks,Bread,Shoes,Kites,Rugs,Lamps".split(",").map((n,i)=>{
+  const id="x"+i,shape=B[BASE[i%4]],m=i%11===7?0:((i*397+113)%2400);
+  const k=m/shape.m30;
+  biz(id,"Demo "+n,shape.does,m,i%3?Math.round(m*.9):m,{...shape.goal,says:shape.goal.says},shape.daily.map((v,j)=>m?Math.round(shape.daily[(j+i)%14]*k):0),shape.loops.map(l=>[l.name,l.in,l.out,l.says]));
+  return id;
+});
+const EVENTS=[
+ {id:"e1",at:"22:15",t:35,biz:"dogs",by:"Codex",short:"“Ask the dog's name” won",sub:"11 of 32 replied, against 4 of 33",says:"“Ask the dog's name” beat the old first message: 11 of 32 replied, against 4 of 33",proof:"Counted from replies",kind:"proven"},
+ {id:"e2",at:"23:02",t:82,biz:"bakery",by:"Claude Code",short:"6 offices order cake monthly",sub:"near the stall",says:"Found 6 offices near the stall that order cake monthly",proof:"6 pages, opened and quoted",kind:"claim"},
+ {id:"e3",at:"01:40",t:240,biz:"lessons",by:"Claude Code",short:"Replies fell after 18 Dec",sub:"the sign-up text changed",says:"Replies fell after the sign-up text changed on 18 Dec",proof:"14 days before and after",kind:"proven"},
+ {id:"e4",at:"06:30",t:530,biz:"bakery",by:"Stripe",short:"$84 paid, 2 cakes",sub:"through Cake quotes",says:"$84 paid, 2 cakes, came through “Cake quotes”",proof:"Stripe receipt ch_demo_84",kind:"proven"},
+ {id:"e5",at:"07:12",t:572,biz:"books",by:"Codex",short:"A $60 year-end tidy?",sub:"could bring 4 clients",says:"A $60 “year-end tidy” could bring 4 clients in January",proof:"None yet",kind:"guess"}];
+const KIND={proven:"Proven",claim:"Claimed",guess:"Guess"};
+const WAIT=[
+ ...["Sol A.","Kit R.","Bo T.","Ari M.","Jude F."].map((to,i)=>({id:"w"+(i+1),biz:"dogs",kind:"reply",says:"Thanks for scanning! What's your dog called?",to})),
+ ...["Nia H.","Max A.","Lou O."].map((to,i)=>({id:"w"+(i+6),biz:"bakery",kind:"first",says:"Hi, lovely to meet you at the stall. What date is the party?",to})),
+ {id:"w9",biz:"books",kind:"advice",says:"Yes, you can claim the van. Keep the mileage log from today.",to:"Dee P."},
+ {id:"w10",biz:"lessons",kind:"change",says:"Put the old recital sign-up line back"},
+ {id:"w11",biz:"bakery",kind:"money",says:"Spend $40 on 200 flyers for the 6 offices",amount:40}];
+const MODEL=[["Offices asked a month",20,5,60,true,v=>""+v],["Join, of every 100",12,2,40,true,v=>""+v],["Cakes an office a month",3,1,8,true,v=>""+v],["Price of a cake",42,25,70,false,v=>"$"+v],["Leave each month, of 100",4,0,15,true,v=>""+v]];
+const simulate=v=>{const[a,j,c,p,l]=v;let o=0;return Array.from({length:12},()=>{o=o*(1-l/100)+a*j/100;return o*c*p;});};
+const needed=(v,i)=>{const at=x=>{const w=[...v];w[i]=x;return simulate(w)[11];};const[,, lo,hi]=MODEL[i];const down=i===4;
+  if(down){if(at(0)<5000)return null;let a=0,b=100;for(let k=0;k<40;k++){const m=(a+b)/2;at(m)>=5000?a=m:b=m;}return a;}
+  let a=0,b=hi*20;if(at(b)<5000)return null;for(let k=0;k<50;k++){const m=(a+b)/2;at(m)>=5000?b=m:a=m;}return b;};
+const FORK=[{name:"Friday box",price:"$42 a week",says:"One cake every Friday, cancel any time",n:3,backed:"3 of 6 offices order weekly"},{name:"Birthday list",price:"$38 a cake",says:"Send us the birthdays, cake shows up",n:2,backed:"2 of 6 mention birthdays"},{name:"First one free",price:"$0, then $42",says:"We bring one Thursday, you decide",n:0,backed:"Nothing yet"}];
+
+/* ================= state: everything a person can change lives in S; undo restores it ================= */
+let nid=1;
+const leaf=(v,o={})=>({id:"p"+(nid++),v,all:!!o.all,pin:o.pin||null,hist:[],by:null,made:o.made||null});
+const split=(dir,a,b,r=.5)=>({id:"s"+(nid++),dir,r,a,b});
+const TEMPLATES=()=>[
+ {name:"Morning",tree:leaf("night",{all:true})},
+ {name:"Decide",tree:split("row",leaf("decide",{all:true}),leaf("proof"),.62)},
+ {name:"Why it moved",tree:split("row",leaf("numbers"),leaf("map"),.56)},
+ {name:"Shape an offer",tree:split("row",leaf("offers"),leaf("model"),.52)}];
+let S={tree:leaf("night",{all:true}),bench:"Morning",biz:"lessons",saved:TEMPLATES(),answers:{},skip:{},offers:{},goal:null,order:[...BASE],added:[],model:MODEL.map(m=>m[1]),agentSet:{},sort:null};
+let AG=[
+ {id:"a1",name:"Claude Code",biz:"bakery",doing:"Writing an office cake offer",step:3,of:5,cost:.42,since:"7:51",state:"run",prog:.3},
+ {id:"a2",name:"Codex",biz:"dogs",doing:"Moving everyone to the winning first message",step:2,of:3,cost:.18,since:"8:04",state:"run",prog:.5},
+ {id:"a3",name:"Claude Code",biz:"lessons",doing:"Waiting for your yes",step:4,of:4,cost:.31,since:"1:40",state:"wait",prog:0}];
+let UI={foc:null,full:null,menu:null,pick:null,open:"e4",cur:0,job:null,tryOpen:false,forty:false,arm:false,start:null,log:[],kept:null};
+const undoStack=[],redoStack=[];
+const snap=()=>JSON.stringify(S);
+const keepMoney=(s)=>{if(S.answers.w11)s.answers.w11=S.answers.w11;return s;};
+function change(label,fn,quiet){const before=snap();fn();if(snap()===before){render();return;}undoStack.push({s:before,label});if(undoStack.length>80)undoStack.shift();redoStack.length=0;say_log(UI.actor||"you",label);render();if(!quiet)toast(label,true);}
+function undo(){const u=undoStack.pop();if(!u)return toast("Nothing to undo");redoStack.push({s:snap(),label:u.label});S=keepMoney(JSON.parse(u.s));UI.full=null;render();toast("Undid: "+u.label+(u.label.includes("$40")?" (the money stays spent)":""));}
+function redo(){const u=redoStack.pop();if(!u)return toast("Nothing to redo");undoStack.push({s:snap(),label:u.label});S=keepMoney(JSON.parse(u.s));render();toast("Again: "+u.label);}
+const say_log=(who,t)=>{UI.log.push({who,t});if(UI.log.length>30)UI.log.shift();};
+
+/* ================= tree ================= */
+const leaves=(n=S.tree,out=[])=>{if(n.dir){leaves(n.a,out);leaves(n.b,out);}else out.push(n);return out;};
+const find=id=>leaves().find(p=>p.id===id);
+const replace=(n,id,fn)=>n.id===id?fn(n):n.dir?{...n,a:replace(n.a,id,fn),b:replace(n.b,id,fn)}:n;
+const remove=(n,id)=>{if(!n.dir)return n;if(n.a.id===id)return n.b;if(n.b.id===id)return n.a;return{...n,a:remove(n.a,id),b:remove(n.b,id)};};
+const focused=()=>find(UI.foc)||leaves()[0];
+const bizOf=p=>p.pin||S.biz;
+const bizIds=()=>[...S.order,...S.added.map(a=>a.id),...(UI.forty?EXTRA:[])];
+const addedBiz=()=>S.added.forEach(a=>B[a.id]=a);
+
+const VIEWS={night:["Overnight","o"],list:["List","l"],map:["Map","m"],numbers:["Money","n"],model:["What it takes","w"],offers:["Offers","f"],decide:["Yes or no","d"],goal:["Goal","g"],agents:["Agents","a"],proof:["Proof","p"],code:["Code session","c"],start:["New business","+"],made:["Built by an agent",""],pick:["Turn into",""]};
+const CAN_ALL=new Set(["night","list","map","numbers","decide","agents","proof","made","pick"]);
+
+function splitPane(id,dir,view,opts={},side="after"){
+  const p=find(id);if(!p)return null;
+  if(leaves().length>=8){toast("Eight panes is the most");return null;}
+  const n=leaf(view||"pick",{all:opts.all??(view?false:p.all),pin:opts.pin??null,made:opts.made});
+  S.tree=replace(S.tree,id,old=>side==="before"?split(dir,n,old,.45):split(dir,old,n,opts.r||.55));
+  n.from=id;n.side=side;n.dirn=dir;UI.foc=n.id;UI.full=null;return n;
+}
+function turn(p,v,opts={}){
+  if(v!=="pick"&&p.v!=="pick")p.hist.push({v:p.v,all:p.all});
+  if(v==="pick"&&p.v!=="pick")p.hist.push({v:p.v,all:p.all});
+  p.v=v;p.by=null;if(opts.made)p.made=opts.made;
+  if(opts.all!==undefined)p.all=opts.all;else if(!CAN_ALL.has(v))p.all=false;
+}
+/* picking a business (or a thing in it): a following pane takes it; with none, this pane turns */
+function pickIn(pid,bid,view,ev,item){
+  const p=find(pid);if(!p)return;
+  if(ev&&(ev.altKey||ev.shiftKey||ev.metaKey)){change("Opened "+B[bid].name+" beside",()=>{S.biz=bid;splitPane(pid,innerWidth>760?"row":"col",view);if(item)UI.open=item;});return;}
+  if(item)UI.open=item;
+  const fol=leaves().filter(q=>q.id!==pid&&!q.pin&&!q.all);
+  if(fol.length&&(!item||fol.some(q=>q.v===view))){S.biz=bid;render();return;}
+  change("Opened "+B[bid].name,()=>{S.biz=bid;p.pin=null;turn(p,view,{all:false});},true);
+}
+
+/* ================= little drawings ================= */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const bars=(b,attrs="",flag=true)=>{const max=Math.max(1,...b.daily);const why=b.id==="lessons"&&flag;
+  return`<div class="bars" ${attrs}>${b.daily.map((v,i)=>`<i class="${v?why&&i>=2?"after":"":"z"}" style="height:${v?Math.max(6,v/max*100):0}%" title="${16+i} Dec: ${money(v)}"></i>`).join("")}${why?`<span class="chg" style="left:${2/14*100}%"></span>`:""}</div>`;};
+const delta=b=>{const d=b.m30-b.p30;return d===0?`<span class="dim">level</span>`:`<span class="${d>0?"good":"bad"}">${d>0?"up":"down"} ${money(Math.abs(d))}</span>`;};
+const waiting=bid=>WAIT.filter(w=>!S.answers[w.id]&&(!bid||w.biz===bid));
+const agentsOn=bid=>AG.filter(a=>!bid||a.biz===bid).map(a=>({...a,...(S.agentSet[a.id]||{})}));
+const cursorTag=a=>`<button class="agc ${a.state==="run"?"":"off"}" data-a="watch" data-b="${a.biz}" data-g="${a.id}">${a.state==="run"?'<span class="live"></span>':""}${a.name} <b>${a.state==="stop"?"stopped":a.state==="done"?"done":a.state==="wait"?"waits for you":`${a.step} of ${a.of}`}</b></button>`;
+const meter=(now,target,cls="")=>{const n=target>40?20:target,f=Math.round(now/target*n);return`<div class="meter ${cls}" title="${now} of ${target}">${Array.from({length:n},(_,i)=>`<i class="${i<f?"f":""}"></i>`).join("")}</div>`;};
+const goalText=b=>b.goal.money?`${money(b.goal.now)} of ${money(b.goal.target)}`:`${b.goal.now} of ${b.goal.target}`;
+const pf=k=>`<span class="pf ${k}" title="${KIND[k]}"></span>`;
+const eventsFor=bid=>[...EVENTS,...(UI.live||[])].filter(e=>!bid||e.biz===bid);
+
+/* ================= views ================= */
+const V={};
+V.night=(p)=>{
+  const ids=p.all?bizIds():[bizOf(p)];
+  const main=ids.filter(i=>!i.startsWith("x")),quiet=ids.filter(i=>i.startsWith("x"));
+  const n=waiting(p.all?null:bizOf(p)).length;
+  const down=ids.map(i=>B[i]).filter(b=>b.m30<b.p30&&!b.id.startsWith("x"));
+  const head=p.all?`${down.length?`${down[0].name} is down ${money(down[0].p30-down[0].m30)}. `:""}${n?`<span class="wt">${n} wait for you.</span>`:"Nothing waits for you."}`:`${B[bizOf(p)].name}: ${n?`<span class="wt">${n} wait for you.</span>`:"nothing waits."}`;
+  const track=id=>{const b=B[id],ev=eventsFor(id),w=waiting(id),all=WAIT.filter(x=>x.biz===id),ag=agentsOn(id).filter(a=>a.state!=="done");
+    return`<div class="track grid ${!p.all||S.biz===id&&leaves().some(q=>!q.all&&!q.pin)?"pick":""}" data-k="t-${id}" data-order="${id}">
+    <div><button class="nm" data-nav data-k="n-${id}" data-a="biz" data-b="${id}" data-drag="track">${b.name}</button><div class="money num">${money(b.m30)}</div><div class="delta">${b.fresh?'<span class="dim">new</span>':delta(b)} <span class="faint">30 days</span></div></div>
+    ${b.fresh?`<div class="faint" style="align-self:center">No money yet</div>`:bars(b,`data-a="biz" data-b="${id}"`)}
+    <div class="night"><div class="mid" title="midnight"></div>${ev.map((e,i)=>{const x=Math.min(100,e.t/630*100),r=x>55,y=ev.length>1&&i%2?44:ev.length>1?2:20;
+      return`<button class="ev ${r?"r":""}" data-nav data-a="ev" data-b="${id}" data-e="${e.id}" style="${r?`right:calc(${100-x}% - 6px)`:`left:calc(${x}% - 6px)`};top:${y}px">${pf(e.kind)}<span>${e.short}<small>${e.at} ${e.sub}</small></span></button>`;}).join("")}
+      ${ag[0]?cursorTag(ag[0]):""}</div>
+    <button class="need" data-nav data-a="needs" data-b="${id}">${all.length?`<span class="sqs">${all.map(x=>`<span class="sq ${S.answers[x.id]?"done":x.kind==="money"||x.kind==="first"?"hard":""}"></span>`).join("")}</span><span class="${w.length?"wt":"faint"}">${w.length?w.length+" to answer":"answered"}</span>`:`<span class="faint">nothing</span>`}</button></div>`;};
+  return`<div class="ov ${quiet.length?"many":""}"><div class="top"><h1>${head}</h1><div class="row" style="gap:16px">${Object.entries(KIND).map(([k,v])=>`<span class="tag">${pf(k)}${v}</span>`).join("")}<span class="tag"><span class="sq hard"></span>needs its own yes</span></div></div>
+  <div class="grid cols"><span>Business</span><span class="row" style="justify-content:space-between"><span>16 Dec</span><span>money a day</span><span>29 Dec</span></span><span class="axis"><span>9:40pm, you left</span><span>midnight</span><span>8:10am, now</span></span><span>For you</span></div>
+  <div class="tracks">${main.map(track).join("")}</div>
+  ${quiet.length?`<div class="quiet"><h3>${quiet.length} more with nothing new</h3><div class="qg">${quiet.map(i=>B[i]).sort((a,b)=>b.m30-a.m30).map(b=>`<button class="q" data-nav data-a="biz" data-b="${b.id}"><span>${b.name}</span>${bars(b,"",false)}<span class="num">${money(b.m30)}</span></button>`).join("")}</div></div>`:""}</div>`;
+};
+V.list=p=>{
+  if(!p.all){const b=B[bizOf(p)];return`<div class="pad"><h2>${b.name}</h2><p class="dim">${b.does}. ${b.goal.says}: ${goalText(b)}.</p>
+    <div style="margin-top:16px">${b.loops.map((l,i)=>`<button class="lr" data-nav data-a="see" data-v="map" data-b="${b.id}"><span>${l.name}</span><span class="num">${l.in} in</span><span class="num">${l.out}</span><span class="gl dim">${l.says}${l.note?`. ${l.note}`:""}</span><span class="wt">${i===0&&waiting(b.id).length?waiting(b.id).length+" wait":""}</span></button>`).join("")}</div></div>`;}
+  let ids=bizIds();if(S.sort==="money")ids=[...ids].sort((a,b)=>B[b].m30-B[a].m30);if(S.sort==="needs")ids=[...ids].sort((a,b)=>waiting(b).length-waiting(a).length);
+  return`<div class="pad"><div class="row" style="justify-content:space-between"><h2>${ids.length} businesses</h2><div class="row"><button class="bt ${S.sort==="money"?"on":"soft"}" data-a="sort" data-s="money">By money</button><button class="bt ${S.sort==="needs"?"on":"soft"}" data-a="sort" data-s="needs">By what waits</button></div></div>
+  <div style="margin-top:14px"><div class="lr h"><span>Business</span><span>30 days</span><span>Change</span><span class="gl">Goal</span><span>Waits</span></div>
+  ${ids.map(i=>{const b=B[i],d=b.m30-b.p30,w=waiting(i).length;return`<button class="lr" data-nav data-k="n-${i}" data-a="biz" data-b="${i}"><span>${b.name}</span><span class="num">${money(b.m30)}</span><span class="num ${d>0?"good":d<0?"bad":"faint"}">${d>0?"+":d<0?"−":""}${d?money(Math.abs(d)):"level"}</span><span class="gl">${meter(b.goal.now,b.goal.target)}</span><span class="wt num">${w||""}</span></button>`;}).join("")}</div></div>`;
+};
+V.numbers=p=>{
+  if(p.all){return`<div class="pad"><h2>Money a day, 16 to 29 Dec</h2>${bizIds().slice(0,UI.forty?40:12).map(i=>`<div class="mk" style="min-height:56px;grid-template-columns:minmax(100px,150px) 1fr 70px"><button data-nav data-a="biz" data-b="${i}">${B[i].name}</button><div style="height:40px">${bars(B[i],'style="min-height:0"')}</div><span class="num" style="text-align:right">${money(B[i].m30)}</span></div>`).join("")}</div>`;}
+  const b=B[bizOf(p)],why=b.id==="lessons";
+  const d=b.m30-b.p30;
+  return`<div class="pad"><h2>${why?"Replies fell after the sign-up text changed":d>0?`${b.name} is up ${money(d)}`:d===0?`${b.name} is level`:`${b.name} is down ${money(-d)}`}</h2>
+  <div class="big" style="margin-top:14px"><span class="v num">${money(b.m30)}</span><span class="dim">in 30 days, ${money(b.p30)} the 30 before</span></div>
+  ${b.fresh?"":`<div class="chart">${why?`<span class="flag" style="left:${2/14*100}%">18 Dec, text changed</span>`:""}${bars(b)}<div class="days">${b.daily.map((_,i)=>`<span>${16+i}</span>`).join("")}</div></div>`}
+  ${why?`<div class="ba"><div><div class="tag">Before 18 Dec</div><div class="quote">“Reply YES and I'll save your child a spot”</div>${dots(9,21)}<p style="margin-top:8px"><b class="num">9 of 21</b> replied</p></div>
+   <div><div class="tag bad">Since 18 Dec</div><div class="quote">“Visit our website to learn about recital registration options”</div>${dots(5,42)}<p style="margin-top:8px"><b class="num">5 of 42</b> replied</p></div></div>
+   <div class="row" style="margin-top:22px;gap:14px">${S.answers.w10==="yes"?`<span class="tag">${pf("proven")}The old line is back, on your yes</span>`:`<button class="bt on" data-nav data-a="ans" data-w="w10" data-v="yes">Put the old line back</button><span class="dim">You can undo it any time</span>`}<button class="bt soft" data-nav data-a="ev" data-b="lessons" data-e="e3">${pf("proven")}Proof</button></div>
+   <p class="faint" style="margin-top:14px">Changed by Codex, with your yes.</p>`
+  :`<div style="margin-top:26px">${b.loops.map(l=>`<div class="mk"><span>${l.name}</span><div style="background:var(--wash)"><div class="bar_" style="width:${l.out/l.in*100}%"></div></div><span class="num" style="text-align:right">${l.out} of ${l.in}</span></div>`).join("")}</div><div class="row" style="margin-top:14px">${eventsFor(b.id).map(e=>`<button class="bt soft" data-nav data-a="ev" data-b="${b.id}" data-e="${e.id}">${pf(e.kind)}${e.short}</button>`).join("")}</div>`}</div>`;
+};
+const dots=(n,of)=>`<div class="dots" aria-label="${n} of ${of}">${Array.from({length:of},(_,i)=>`<i class="${i<n?"f":""}"></i>`).join("")}</div>`;
+function sankey(b,w=720){
+  const mx=Math.max(...b.loops.map(l=>l.in)),H=120,h=n=>Math.max(3,n/mx*H),col=w/3,node=10;let s="";
+  b.loops.forEach((l,i)=>{const x=i*col,hi=h(l.in),ho=h(l.out),bad=b.id==="lessons"&&i===0;
+    s+=`<rect x="${x}" y="24" width="${node}" height="${hi}" fill="#101012"/>`;
+    s+=`<path d="M${x+node} 24 H${x+col*.3} C${x+col*.65} 24 ${x+col*.65} 24 ${x+col} 24 V${24+ho} C${x+col*.65} ${24+ho} ${x+col*.5} ${24+ho} ${x+col*.3} ${24+ho} H${x+node}Z" fill="#101012" opacity=".13"/>`;
+    if(l.in>l.out){const y=Math.min(H+40,24+hi+34);s+=`<path d="M${x+node} ${24+ho} C${x+col*.3} ${24+ho} ${x+col*.42} ${y-14} ${x+col*.44} ${y} L${x+col*.26} ${y} C${x+col*.24} ${24+hi+8} ${x+col*.14} ${24+hi} ${x+node} ${24+hi}Z" fill="${bad?"#c0342b":"#101012"}" opacity="${bad?.24:.06}"/>`;}
+    s+=`<text x="${x}" y="14">${esc(l.name)}  ${l.in}</text><text class="s" x="${x}" y="${H+54}">${l.out} ${l.says}</text>`;
+    if(l.note)s+=`<text class="s" x="${x}" y="${H+70}" ${bad?'style="fill:#c0342b"':""}>${esc(l.note)}</text>`;
+    if(i===2)s+=`<rect x="${w-node}" y="24" width="${node}" height="${ho}" fill="#101012"/><text class="s" x="${w}" y="14" text-anchor="end">${l.out}</text>`;});
+  return`<svg viewBox="0 0 ${w} ${H+78}" role="img" aria-label="How people move through ${esc(b.name)}">${s}</svg>`;
+}
+function ladder(b){const mx=Math.max(...b.loops.map(l=>l.in));return b.loops.map((l,i)=>`<div style="margin-top:14px"><div class="row" style="justify-content:space-between"><span>${l.name}</span><span class="num dim">${l.out} of ${l.in} ${l.says}</span></div><div style="height:22px;background:var(--wash2);width:${Math.max(8,l.in/mx*100)}%;margin-top:4px"><div class="bar_" style="height:22px;width:${l.out/l.in*100}%"></div></div>${l.note?`<p class="${b.id==="lessons"&&!i?"bad":"dim"}" style="font-size:12px;margin-top:3px">${l.note}</p>`:""}</div>`).join("");}
+V.map=(p,el)=>{
+  const ids=p.all?bizIds().filter(i=>!i.startsWith("x")):[bizOf(p)];
+  const narrow=el.w<600;
+  return`<div class="map">${p.all?`<h2>How people move through each one</h2>`:`<h2>${B[ids[0]].name}</h2><p class="dim">How people move through it</p>`}${ids.map(i=>`<div class="flow">${p.all?`<button data-nav data-a="biz" data-b="${i}"><h3>${B[i].name}</h3></button>`:""}<div style="${p.all?"max-width:820px":""}">${narrow?ladder(B[i]):sankey(B[i],Math.max(520,Math.min(860,el.w-48)))}</div>${agentsOn(i).filter(a=>a.state!=="done").slice(0,1).map(a=>`<div style="margin-top:8px">${cursorTag(a).replace('class="agc','style="position:static" class="agc')}</div>`).join("")}</div>`).join("")}${p.all&&UI.forty?`<p class="faint" style="margin-top:16px">36 more move the same three ways. Pick one in a list to see it.</p>`:""}</div>`;
+};
+V.model=p=>{
+  const b=B[bizOf(p)];
+  if(b.id!=="bakery")return`<div class="pad"><h2>No model for ${b.name} yet</h2><p class="dim">${b.goal.says}: ${goalText(b)}</p><div style="max-width:420px;margin:18px 0">${meter(b.goal.now,b.goal.target)}</div><button class="bt soft" data-nav data-a="see" data-v="model" data-b="bakery">See the one for Demo Bakery</button></div>`;
+  return`<div class="mdl" id="mdl-${p.id}">${modelInner()}</div>`;
+};
+function modelInner(){
+  const v=S.model,c=simulate(v),end=c[11],top=Math.max(6200,end*1.08);
+  return`<div class="row" style="justify-content:space-between;align-items:flex-end"><div class="big"><span class="v num ${"m-end"}" style="color:var(--mid)">${money(end)}</span><span class="dim">a month, 12 months from now<br><span class="tag">${pf("guess")}4 of these 5 numbers are guesses</span></span></div></div>
+  <div class="curve m-curve">${curveInner(c,top)}</div><div class="row faint" style="justify-content:space-between;font-size:11.5px"><span>Month 1</span><span>Month 12</span></div>
+  <div class="faders">${MODEL.map(([name,,lo,hi,guess,fmt],i)=>{const nd=needed(v,i),pos=x=>(x-lo)/(hi-lo)*100;return`<div class="fd"><div class="lab">${name}</div><div class="val num ${guess?"guess":""}" data-val="${i}">${fmt(v[i])}</div>
+   <div class="slot ${guess?"guess":""}" role="slider" tabindex="0" data-nav data-fd="${i}" aria-label="${name}" aria-valuemin="${lo}" aria-valuemax="${hi}" aria-valuenow="${v[i]}"><div class="rail"></div><div class="need_" data-need="${i}" style="${nd!=null&&nd<=hi&&nd>=lo?`bottom:${pos(nd)}%`:"display:none"}"></div><div class="cap" style="bottom:${pos(v[i])}%"></div></div>
+   <div class="needv num" data-needv="${i}">${needText(v,i)}</div></div>`;}).join("")}</div>`;
+}
+const curveInner=(c,top)=>`${c.map(x=>`<i style="height:${x/top*100}%"></i>`).join("")}<div class="goalline" style="bottom:${5000/top*100}%"><span>$5,000 goal</span></div>`;
+function needText(v,i){if(simulate(v)[11]>=5000)return i===0?"reaches it":"";const n=needed(v,i),[,,lo,hi,,fmt]=MODEL[i];
+  if(n==null)return"can't do it alone";const r=i===1?Math.ceil(n*10)/10:i===4?Math.floor(n*10)/10:Math.ceil(n*(i===2?100:1))/(i===2?100:1);
+  return(n>hi?"would take ":"reach it at ")+fmt(r);}
+function refreshModels(){document.querySelectorAll(".mdl").forEach(m=>{const v=S.model,c=simulate(v),top=Math.max(6200,c[11]*1.08);m.querySelector(".m-end").textContent=money(c[11]);m.querySelector(".m-curve").innerHTML=curveInner(c,top);
+  MODEL.forEach(([,,lo,hi,,fmt],i)=>{const pos=x=>(x-lo)/(hi-lo)*100;m.querySelector(`[data-val="${i}"]`).textContent=fmt(v[i]);const s=m.querySelector(`[data-fd="${i}"]`);s.setAttribute("aria-valuenow",v[i]);s.querySelector(".cap").style.bottom=pos(v[i])+"%";const n=needed(v,i),ne=s.querySelector(".need_");ne.style.display=n!=null&&n<=hi&&n>=lo?"":"none";if(n!=null)ne.style.bottom=pos(n)+"%";m.querySelector(`[data-needv="${i}"]`).textContent=needText(v,i);});});}
+
+const offerState=id=>S.offers[id]||null;
+const firstLine={bakery:["Office cake offer","One cake for your office, when you need it","$42 a cake"],books:["Year-end tidy","A year-end tidy of your books, done in January","$60"],dogs:["First message","Thanks for scanning! What's your dog called?",""],lessons:["Recital sign-up line","Visit our website to learn about recital registration options",""]};
+V.offers=p=>{
+  const b=B[bizOf(p)],o=offerState(b.id),f=firstLine[b.id]||[b.fresh?"First offer":"Offer",b.draft||"What you sell, in one line",""];
+  if(!o)return`<div class="pad"><h2>${f[0]}</h2><p class="dim">${b.name}</p><div style="border-top:1px solid var(--ink);margin-top:20px;padding-top:18px;max-width:520px">${f[2]?`<div style="font-size:30px;font-weight:300;letter-spacing:-.04em">${f[2]}</div>`:""}<div class="quote">${esc(f[1])}</div><span class="tag">${pf(b.id==="books"?"guess":"claim")}${b.id==="books"?"A guess. Nothing backs it yet":"Draft"}</span></div>
+    <div style="margin-top:22px" class="row">${agentsOn(b.id).some(a=>a.state==="run")?`<div style="width:100%">${agentsOn(b.id).filter(a=>a.state==="run").slice(0,1).map(a=>cursorTag(a).replace('class="agc','style="position:static" class="agc')).join("")}</div>`:""}<button class="bt on" data-nav data-a="fork" data-b="${b.id}">Try it three ways</button></div></div>`;
+  const kept=o.versions.find(v=>v.kept),shown=o.versions.filter(v=>!v.gone);
+  return`<div class="pad"><h2>${kept?`Kept: ${esc(kept.name)}`:shown.length===1?`${f[0]}: one left`:`${f[0]}, ${shown.length} ways`}</h2><p class="dim">${b.name}. ${kept?"The others are a key press away with undo.":shown.length>1?"Drop the ones you don't want, or keep one.":"One left."}</p>
+  <div class="vers" style="--n:${shown.length}">${shown.map(v=>{const i=o.versions.indexOf(v);return`<div class="ver" data-k="v-${b.id}-${i}" style="animation-delay:${o.fresh?i*.08:0}s"><h3>${esc(v.name)}</h3><div class="price">${esc(v.price)}</div><textarea aria-label="Words for ${esc(v.name)}" data-nav data-off="${b.id}:${i}">${esc(v.says)}</textarea>
+   ${b.id==="bakery"?`<div class="six">${Array.from({length:6},(_,k)=>`<i class="${k<v.n?"f":""}"></i>`).join("")}</div>`:""}<span class="tag">${pf(v.n?"claim":"guess")}${v.backed}</span>
+   <div class="row" style="margin-top:auto">${kept?"":`<button class="bt on" data-nav data-a="keep" data-b="${b.id}" data-i="${i}">Keep</button><button class="bt soft" data-nav data-a="dropv" data-b="${b.id}" data-i="${i}" ${shown.length<2?"disabled":""}>Drop</button>`}</div></div>`;}).join("")}</div></div>`;
+};
+
+V.decide=p=>{
+  const bid=p.all?null:bizOf(p),list=WAIT.filter(w=>!bid||w.biz===bid),left=list.filter(w=>!S.answers[w.id]);
+  let ci=0;const row=(w,id=w.id)=>S.answers[w.id]&&id!=="group"?`class="it was" data-done="${id}"`:`class="it ${ci++===UI.cur?"cur_":""}" data-it="${id}"`;
+  const g=(title,right,body)=>`<div class="grp"><div class="row"><h3>${title}</h3>${right}</div>${body}</div>`;
+  const copy=w=>`<button class="bt soft" data-nav data-a="copy" data-w="${w.id}">Copy to post</button>`;
+  const yn=w=>{const a=S.answers[w.id];return`<div class="act">${a?a==="yes"?`<span class="said">Yes</span>${w.to?copy(w):""}`:`<span class="said">You said no</span>`:`<button class="bt on" data-nav data-a="ans" data-w="${w.id}" data-v="yes">Yes</button><button class="bt soft" data-nav data-a="ans" data-w="${w.id}" data-v="no">No</button>`}</div>`;};
+  const nm=w=>p.all?` · ${B[w.biz].name}`:"";
+  const of=k=>list.filter(w=>w.kind===k);
+  const rep=of("reply"),first=of("first"),adv=of("advice"),chg=of("change"),mon=of("money");
+  const open=rep.filter(w=>!S.answers[w.id]),sel=open.filter(w=>!S.skip[w.id]),yes=rep.filter(w=>S.answers[w.id]==="yes"),no=rep.filter(w=>S.answers[w.id]==="no");
+  let h=`<div class="pad one"><h1>${left.length?`${left.length} ${left.length===1?"waits":"wait"} for you`:"Nothing waits"}</h1><p class="faint" style="margin-top:4px">Nothing is sent for you. A yes to a message lets you copy it and post it.</p>`;
+  if(rep.length)h+=g(`Same words to ${rep.length} people`,`<span class="dim">Demo Dog Walks · replies</span>`,`<div ${open.length?row(open[0],"group"):'class="it was"'}><div><div class="words">“${rep[0].says}”</div><div class="row" style="margin-top:8px;gap:5px">${rep.map(w=>`<button class="chip ${S.skip[w.id]||S.answers[w.id]==="no"?"off":""}" data-nav data-a="skip" data-w="${w.id}" ${S.answers[w.id]?"disabled":""} aria-pressed="${!S.skip[w.id]}">${w.to}</button>`).join("")}</div></div><div class="act">${open.length?`<button class="bt on" data-nav data-a="group" ${sel.length?"":"disabled"}>Yes to ${sel.length}</button><button class="bt soft" data-nav data-a="groupno">No</button>`:yes.length?`<span class="said">Yes to ${yes.length}</span>${copy(yes[0])}`:`<span class="said">You said no to ${no.length}</span>`}</div></div>`);
+  if(first.length)h+=g("First messages",`<span class="wt">One yes each</span>`,first.map(w=>`<div ${row(w)}><div><div class="to">To ${w.to}${nm(w)}</div><div class="words">“${w.says}”</div></div>${yn(w)}</div>`).join(""));
+  if(adv.length)h+=g("Advice",`<span class="dim">Read it first</span>`,adv.map(w=>`<div ${row(w)}><div><div class="to">To ${w.to}${nm(w)}</div><div class="words">“${w.says}”</div></div>${yn(w)}</div>`).join(""));
+  if(chg.length)h+=g("A change",`<span class="dim">Undo any time</span>`,chg.map(w=>`<div ${row(w)}><div><div class="to">${B[w.biz].name}</div><div class="words">${w.says}</div><div class="dim">“Reply YES and I'll save your child a spot”</div></div>${yn(w)}</div>`).join(""));
+  if(mon.length)h+=g("Money",`<span class="wt">Can't be taken back</span>`,mon.map(w=>{const a=S.answers[w.id];return`<div ${row(w)} style="padding-top:16px;padding-bottom:16px"><div class="row" style="gap:20px;flex-wrap:nowrap"><span class="amt num" ${a?'style="color:var(--faint)"':""}>$40</span><div><div class="words">200 flyers for the 6 offices</div><div class="to">Demo Bakery</div></div></div><div class="act">${a?`<span class="said">${a==="yes"?"Spent on your yes":"You said no. Nothing spent"}</span>`:`<button class="hold" data-nav data-hold="${w.id}" aria-label="Hold to spend $40"><b></b><span>${UI.arm?"Press Y again to spend $40":"Hold to spend $40"}</span></button><button class="bt soft" data-nav data-a="ans" data-w="${w.id}" data-v="no">No</button>`}</div></div>`;}).join(""));
+  return h+`</div>`;
+};
+
+const PLAN_MAY=["find offices","write offers","print flyers"];
+/* what a goal lets agents do depends on the business it is handed for */
+const mayFor=bid=>bid==="bakery"?PLAN_MAY:["find people","write offers","buy ads"];
+const mayStart=bid=>bid==="bakery"?[...PLAN_MAY]:["find people","write offers"];
+V.goal=p=>{
+  const bid=bizOf(p),b=B[bid],g=S.goal&&S.goal.biz===bid?S.goal:null;
+  if(g){const a=agentsOn(bid).find(a=>a.id==="ag"),spent=S.answers.w11==="yes"?40:0;return`<div class="pad deal"><p class="dim">${b.name}. Handed over, with your yes.</p>
+    <h1 style="margin-top:6px">${esc(g.says)}</h1>
+    ${bid==="bakery"?`<div class="big" style="margin-top:22px"><span class="v num">0</span><span class="dim">of 10 offices order monthly</span></div>
+    <div class="ten">${Array.from({length:10},(_,i)=>`<i class="${i<6?"f":""}" title="${i<6?"found, claimed":"not found yet"}"></i>`).join("")}</div>
+    <p class="tag" style="margin-top:8px">${pf("claim")}6 found, none ordering yet</p>`:`<p class="dim" style="margin-top:14px">Just started. No result yet, and nobody has been messaged.</p>`}
+    <p class="say_" style="font-size:19px">$${spent} of $${g.spend} spent, until ${g.until}. Agents may ${g.may.join(", ")||"only look"}.<span class="never">They never message a stranger without a yes.</span></p>
+    <div class="row" style="margin-top:20px">${a?cursorTag(a).replace('class="agc','style="position:static" class="agc'):""}<button class="bt soft" data-nav data-a="takeback">Take it back</button></div></div>`;}
+  const d=UI.draft&&UI.draft.biz===bid?UI.draft:(UI.draft={biz:bid,says:bid==="bakery"?"Get 10 offices ordering monthly":b.goal.says,spend:200,until:"2027-01-31",may:mayStart(bid)});
+  return`<div class="pad deal"><p class="dim">Hand over a goal · ${b.name}</p><div class="say_">
+   <textarea rows="1" data-nav data-g="says" aria-label="Goal">${esc(d.says)}</textarea>
+   Spend at most $<input type="number" min="0" max="500" step="10" value="${d.spend}" data-nav data-g="spend" aria-label="Spend at most, in dollars">, until <input type="date" data-nav data-g="until" value="${d.until}" min="2026-12-31" aria-label="Last day">.
+   Agents may ${mayFor(bid).map(m=>`<button class="chip ${d.may.includes(m)?"":"off"}" data-nav data-a="may" data-m="${m}" aria-pressed="${d.may.includes(m)}">${m}</button>`).join(" ")}
+   <span class="never">They never message a stranger without a yes.</span></div>
+   <button class="bt on go" data-nav data-a="handover">Yes, hand it over</button></div>`;
+};
+const day=s=>{const d=new Date(s+"T12:00");return d.getDate()+" "+d.toLocaleString("en-US",{month:"short"});};
+
+V.agents=p=>{
+  const bid=p.all?null:bizOf(p),rank={wait:0,run:1,stop:2,done:3},list=agentsOn(bid).sort((a,b)=>rank[a.state]-rank[b.state]),run=list.filter(a=>a.state==="run");
+  return`<div class="pad one"><div class="row" style="justify-content:space-between"><h2>${run.length?`${run.length} working`:"None working"}<span class="dim num"> · ${"$"+list.reduce((n,a)=>n+a.cost,0).toFixed(2)} so far</span></h2><div class="row"><button class="bt soft" data-nav data-a="see" data-v="goal" data-b="${bid||S.biz}">Hand over a goal</button><button class="bt soft" data-nav data-a="side">The agents' side</button></div></div>
+  ${list.map(a=>`<div class="ag ${a.state==="done"?"done":""}"><div class="doing">${esc(a.doing)}</div><span class="cost" data-cost="${a.id}">$${a.cost.toFixed(2)}</span>
+   <div class="row dim" style="gap:6px;margin-top:4px">${a.state==="run"?'<span class="live"></span>':""}<b style="color:var(--ink)">${a.name}</b><button data-a="biz" data-b="${a.biz}">${B[a.biz].name}</button><span>step ${a.step} of ${a.of} · since ${a.since}${a.state==="stop"?" · stopped":a.state==="wait"?' · <span class="wt">waits for you</span>':a.state==="done"?" · done":""}</span></div>
+   <div class="steps">${Array.from({length:a.of},(_,i)=>`<i class="${i<a.step-(a.state==="run"?1:0)?"f":""}">${a.state==="run"&&i===a.step-1?`<b data-prog="${a.id}" style="width:${a.prog*100}%"></b>`:""}</i>`).join("")}</div>
+   <form class="row" data-redirect="${a.id}"><input data-red="${a.id}" data-nav placeholder="${a.state==="done"?"Give it the next thing":"Tell it to do something else"}" aria-label="Tell ${a.name} on ${B[a.biz].name} to do something else"><button class="bt soft" data-nav>Redirect</button>
+   ${a.state==="stop"?`<button type="button" class="bt line" data-nav data-a="resume" data-g="${a.id}">Start again</button>`:a.state==="wait"?`<button type="button" class="bt on" data-nav data-a="needs" data-b="${a.biz}">Answer</button>`:a.state==="run"?`<button type="button" class="bt line" data-nav data-a="stop" data-g="${a.id}">Stop</button>`:""}</form></div>`).join("")||`<p class="dim" style="margin-top:14px">No agent is on this one yet.</p>`}</div>`;
+};
+
+V.proof=p=>{
+  const bid=p.all?null:bizOf(p),list=eventsFor(bid);
+  if(!list.some(e=>e.id===UI.open)&&UI.open!=="none")UI.open=list.length?list[0].id:"none";
+  const detail=e=>{
+    if(e.id==="e4")return`<div class="receipt"><div>Stripe</div><div class="t">$84.00</div><div>2 cakes</div><div>came through “Cake quotes”</div><div style="margin-top:10px">ch_demo_84</div><div class="d">30 Dec 2026, 6:30am</div></div>`;
+    if(e.id==="e1")return`<div class="cmp"><div><span class="dim">Ask the dog's name</span>${dots(11,32)}<b class="num">11 of 32 replied</b></div><div><span class="dim">Old first message</span>${dots(4,33)}<b class="num">4 of 33 replied</b></div></div>`;
+    if(e.id==="e3")return`<div class="cmp"><div><span class="dim">“Reply YES and I'll save your child a spot”</span>${dots(9,21)}<b class="num">9 of 21 replied</b></div><div><span class="dim">“Visit our website to learn about recital registration options”</span>${dots(5,42)}<b class="num">5 of 42 replied</b></div></div>`;
+    if(e.id==="e2")return`<div class="pages">${"<i></i>".repeat(6)}</div><p style="margin-top:8px">6 pages, each opened and quoted. <span class="dim">Their pages say it. No office has ordered from you.</span></p>`;
+    if(e.id==="e5")return`<div style="border:1.5px dashed #a9a9b1;padding:18px 20px;max-width:340px"><b>Nothing backs this yet.</b><p class="dim">It becomes a claim when someone says it, and proven when 4 clients pay.</p></div>`;
+    return`<p>${e.proof}</p>`;};
+  const sel=list.find(e=>e.id===UI.open);
+  return`<div class="pad prw" style="max-width:760px"><div><h2>What backs it</h2><p class="dim">${bid?B[bid].name:"Every business"}</p><div style="margin-top:14px;border-top:1px solid var(--ink)">${list.map(e=>`<button class="pr" data-nav data-a="open" data-e="${e.id}" aria-expanded="${UI.open===e.id}">${pf(e.kind)}<span><span style="font-size:14.5px">${e.says}</span><br><span class="dim" style="font-size:12px">${KIND[e.kind]} · ${e.proof} · ${e.by}, ${e.at}${bid?"":" · "+B[e.biz].name}</span></span><span class="faint">${UI.open===e.id?"−":"+"}</span></button>${UI.open===e.id?`<div class="open">${detail(e)}</div>`:""}`).join("")||`<p class="dim" style="padding:14px 0">Nothing here yet. No claims, no proof.</p>`}</div></div><div class="side">${sel?detail(sel):""}</div></div>`;
+};
+
+function lookText(){
+  const b=S.biz,ls=leaves();
+  return`${ls.length} ${ls.length===1?"surface":"surfaces"} on screen (bench “${S.bench}”, ${B[b].name})\n`+ls.map((p,i)=>`  ${i+1}  ${VIEWS[p.v][0].toLowerCase().padEnd(14)}${p.all?"everything":B[bizOf(p)].name}`).join("\n")+
+  `\n${waiting(b).length} waiting on a person`+(S.offers[b]?`\noffers: ${S.offers[b].versions.filter(v=>!v.gone).map(v=>v.name).join(", ")}`:"");
+}
+V.code=p=>{
+  return`<div class="term"><div class="log" data-scroll="end"><span class="d">Claude Code · connected to Tract · same things, no copy</span>\n\n<span class="me">&gt; look at bakery/workspace/offices</span>\n3 surfaces: map of 6 offices, offer draft, what it takes\n\n<span class="me">&gt; look</span>\n${esc(lookText())}\n\n${UI.log.slice(-7).map(l=>l.who==="you"?`<span class="d">person: ${esc(l.t)}</span>`:l.who==="Claude Code"?`<span class="d">you: ${esc(l.t)}</span>`:l.who==="in"?`<span class="me">&gt; ${esc(l.t)}</span>`:esc(l.t)).join("\n")}</div>
+  <div class="sug"><button data-nav data-a="agsay" data-t="add compare of the 3 offers beside the draft">say want arrange: add the 3 offers beside</button><button data-nav data-a="agsay" data-t="build where people stop">build where people stop</button></div>
+  <form data-codeform="${p.id}"><span class="d">&gt;</span><input data-code="${p.id}" data-nav aria-label="Type as the agent" placeholder="say …" autocomplete="off"></form></div>`;
+};
+
+V.start=p=>{
+  const s=UI.start;
+  if(!s)return`<div class="start"><h1>What do you have?</h1><form class="field" data-startform="${p.id}"><input data-startin="${p.id}" data-nav placeholder="A site, a repo, or an idea" aria-label="A site, a repo, or an idea"><button class="bt on" data-nav>Start</button></form><div class="row"><button class="bt soft" data-nav data-a="fill" data-t="demo-candles.example">demo-candles.example</button><button class="bt soft" data-nav data-a="fill" data-t="I want to rent out my kayaks on weekends">I want to rent out my kayaks on weekends</button></div></div>`;
+  const done=s.n>=s.lines.length;
+  return`<div class="start"><p class="dim">${esc(s.input)}</p><h1>${done?esc(s.name)+" is on your bench":"Reading it"}</h1><div style="margin-top:20px">${s.lines.slice(0,s.n).map(l=>`<div class="found">${pf(l[0])}<span>${l[1]}</span></div>`).join("")}</div>
+  <div style="margin-top:16px">${done?`<div class="plan"><b>${s.step[0]}</b><br>${s.step[1]}</div><div class="row"><button class="bt on" data-nav data-a="see" data-v="offers" data-b="${s.id}">Work on the offer</button><button class="bt soft" data-nav data-a="seeall">See it with the others</button><button class="bt" data-nav data-a="again">Start another</button></div>`:`<span class="agc" style="position:static;display:inline-flex"><span class="live"></span>Claude Code <b>${s.n+1} of ${s.lines.length+1}</b></span>`}</div></div>`;
+};
+function begin(input){
+  const t=input.trim();if(!t)return toast("Type a site, a repo or an idea");
+  const isSite=/^\S+\.\S+$|github\.com|\.example/.test(t);
+  let id="new-"+Date.now().toString(36),name,lines,step,draft;
+  if(/demo-candles/i.test(t)){name="Demo Candles";lines=[["claim","Sells 9 candles, $18 to $46"],["claim","No way to order more than one"],["claim","Two people asked about weddings in reviews"]];step=["First thing to do","Let people order more than one, then answer the two who asked about weddings."];draft="Candles for your wedding, as many as you need";}
+  else if(/kayak/i.test(t)){name="Weekend Kayaks";lines=[["guess","People would rent a kayak for a weekend day"],["guess","You can hand it over and get it back yourself"],["guess","No price yet, and nobody has said yes"]];step=["First thing to do","Ask five people you know if they'd book one this Saturday, and what they'd pay."];draft="Rent a kayak this weekend. Tell me the day.";}
+  else{name=isSite?t.replace(/^(https?:\/\/)?(www\.)?/i,"").split(/[./]/)[0].replace(/-/g," "):t.split(/\s+/).slice(-3).join(" ");name=name.charAt(0).toUpperCase()+name.slice(1);
+    lines=isSite?[["guess","This prototype only has pages for demo-candles.example"],["guess","Nothing has been read from "+esc(t)]]:[["guess",esc(t)],["guess","No price yet, and nobody has said yes"]];step=["First thing to do","Write what you'd sell in one line and ask five people."];draft="What you'd sell, in one line";}
+  UI.start={id,name,input:t,lines,step,n:0};render();
+  const tick=()=>{const s=UI.start;if(!s||s.id!==id)return;s.n++;
+    if(s.n>=s.lines.length){change("Added "+name,()=>{const b={id,name,does:isSite?"From its site":"From an idea",m30:0,p30:0,goal:{says:"First sale",now:0,target:1},daily:Array(14).fill(0),loops:[{name:"First asks",in:1,out:0,says:"nobody yet"}],fresh:true,draft};S.added.push(b);S.biz=id;addedBiz();},true);}
+    else{render();setTimeout(tick,900);}};
+  setTimeout(tick,700);
+}
+
+V.made=p=>{
+  const bid=p.all?null:bizOf(p),kind=p.made||"stop";let title,rows;
+  if(kind==="offices")return officesPane();
+  if(kind==="goals"){title="How far each is from its goal";rows=bizIds().slice(0,12).map(i=>[B[i].name,B[i].goal.now/B[i].goal.target,goalText(B[i])]);}
+  else if(kind==="money"){title="Money in 30 days";const m=Math.max(...bizIds().map(i=>B[i].m30));rows=bizIds().slice(0,40).sort((a,b)=>B[b].m30-B[a].m30).map(i=>[B[i].name,B[i].m30/m,money(B[i].m30)]);}
+  else{title="Where people stop";const ids=bid?[bid]:S.order;rows=ids.flatMap(i=>B[i].loops.map(l=>[bid?l.name:B[i].name+", "+l.name,(l.in-l.out)/l.in,`${l.in-l.out} of ${l.in}`])).sort((a,b)=>b[1]-a[1]);}
+  return`<div class="pad"><h2>${title}</h2><p class="dim">${kind==="stop"?(bid?B[bid].name:"Every business"):"Every business"}. Read fresh from the same numbers.</p><div style="margin-top:14px">${rows.map((r,i)=>`<div class="mk" style="animation-delay:${p.by?i*.14:0}s"><span>${r[0]}</span><div style="background:var(--wash)"><div class="bar_" style="width:${r[1]*100}%;animation-delay:${p.by?i*.14:0}s"></div></div><span class="num" style="text-align:right;font-size:12px">${r[2]}</span></div>`).join("")}</div></div>`;
+};
+
+/* what an agent builds in its own pane while it works on a goal */
+/* the same growing pane for any business, filled only from that business's own loops */
+function goalPane(g,a,st){
+  const b=B[g.biz];
+  const part=(on,title,body)=>`<div style="border-top:1px solid var(--line);padding:14px 0">${on?`<h3 style="margin-bottom:8px">${title}</h3>${body}`:`<h3 class="faint">${title}</h3>`}</div>`;
+  return`<div class="pad"><h2>${esc(g.says)}</h2><p class="dim" style="margin-bottom:14px">${b.name}. ${a.state==="stop"?"Stopped. What it made stays here.":"Claude Code builds this as it works."}</p>
+  ${part(true,"Where people come in now",b.loops.map(l=>`<p>${esc(l.name)} <span class="dim num">${l.in} in, ${l.out} ${esc(l.says)}</span></p>`).join(""))}
+  ${part(st>=2,"Offer",`<span class="tag">${pf("claim")}Draft started. Nothing is published.</span>`)}
+  ${part(st>=3,"Results",`<p class="dim">Nothing yet. Nobody has been messaged.</p>`)}
+  <div class="row" style="justify-content:space-between;border-top:1px solid var(--ink);padding-top:12px"><span>Spent <b class="num">$0</b> of $${g.spend}</span><span class="dim">until ${g.until}</span></div></div>`;
+}
+function officesPane(){
+  const g=S.goal,a=agentsOn().find(x=>x.id==="ag");if(!g||!a)return`<div class="pad"><h2>The goal was taken back</h2><p class="dim">Nothing is being worked on here.</p></div>`;
+  const st=a.state==="done"?5:a.step;if(g.biz!=="bakery")return goalPane(g,a,st);
+  const found=st>1?6:Math.min(6,Math.floor(a.prog*7));
+  const part=(on,title,body)=>`<div style="border-top:1px solid var(--line);padding:14px 0">${on?`<h3 style="margin-bottom:8px">${title}</h3>${body}`:`<h3 class="faint">${title}</h3>`}</div>`;
+  return`<div class="pad"><h2>Offices near the stall</h2><p class="dim" style="margin-bottom:14px">${a.state==="stop"?"Stopped. What it made stays here.":"Claude Code builds this as it works."}</p>
+  ${part(true,"Found",`<div style="display:flex;gap:6px">${Array.from({length:6},(_,i)=>`<i style="width:34px;height:44px;${i<found?"background:repeating-linear-gradient(45deg,var(--ink) 0 1px,#fff 1px 4px);box-shadow:inset 0 0 0 1px var(--ink)":"border:1.5px dashed #a9a9b1"}"></i>`).join("")}</div><p class="tag" style="margin-top:8px">${pf("claim")}6 found overnight, on their own pages</p>`)}
+  ${part(st>=2,"Offer",`<div class="quote" style="margin:0 0 6px">One cake every Friday, cancel any time</div><span class="tag">${pf("claim")}Draft. 3 of 6 offices order weekly</span>`)}
+  ${part(st>=3,"Flyers",S.answers.w11==="yes"?`<p>200 flyers, $40 spent on your yes</p>`:S.answers.w11==="no"?`<p class="dim">You said no to $40.</p>`:`<div class="row"><span class="wt">$40 for 200 flyers waits for you</span><button class="bt soft" data-nav data-a="needs" data-b="bakery">Answer</button></div>`)}
+  ${part(st>=4,"Orders",`<p><b class="num">0</b> of 10 ordering monthly. <span class="dim">Nobody has been messaged.</span></p>`)}
+  <div class="row" style="justify-content:space-between;border-top:1px solid var(--ink);padding-top:12px"><span>Spent <b class="num">$${S.answers.w11==="yes"?40:0}</b> of $${g.spend}</span><span class="dim">until ${g.until}</span></div></div>`;
+}
+
+/* the picker: every choice is drawn from the business it would show */
+function thumb(v,b){
+  const R=(x,y,w,h,f="#101012",o=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" opacity="${o}"/>`,mx=Math.max(1,...b.daily);let s="";
+  if(v==="night")BASE.forEach((i,k)=>{s+=R(0,k*11+4,100,.6,"#c9c9ce");eventsFor(i).forEach(e=>s+=`<circle cx="${e.t/630*96+2}" cy="${k*11+4}" r="3"/>`);});
+  if(v==="list")[0,1,2,3].forEach(k=>{s+=R(0,k*11+2,42,3)+R(56,k*11+2,44*(B[BASE[k]].m30/1440),3,"#b4b4bb");});
+  if(v==="numbers")b.daily.forEach((d,i)=>s+=R(i*7.2,42-d/mx*40-1,5,d/mx*40+1));
+  if(v==="map"){const m=Math.sqrt(b.loops[0].in);b.loops.forEach((l,i)=>{const h=Math.sqrt(l.in)/m*36+2,o=Math.sqrt(l.out)/m*36+2;s+=R(i*34,3,4,h)+`<path d="M${i*34+4} 3H${i*34+34}V${3+o}H${i*34+4}Z" opacity=".15"/>`;});}
+  if(v==="model")[20,30,22,34,12].forEach((h,i)=>s+=R(i*22+6,2,1.5,40,"#b4b4bb")+R(i*22+1,40-h,12,5));
+  if(v==="offers")[0,1,2].forEach(i=>s+=R(i*35,2,30,3)+R(i*35,10,22,9,"#101012",.8)+R(i*35,25,28,2,"#b4b4bb")+R(i*35,31,20,2,"#b4b4bb"));
+  if(v==="decide"){const w=WAIT.filter(x=>x.biz===b.id);const all=b.id&&w.length?w:WAIT;all.slice(0,11).forEach((x,i)=>s+=R(i%6*14,6+Math.floor(i/6)*16,10,10,"#c65a00",S.answers[x.id]?.2:1));}
+  if(v==="goal"){const n=Math.min(10,b.goal.target);for(let i=0;i<n;i++)s+=R(i*(100/n),14,100/n-2,16,i<b.goal.now/b.goal.target*n?"#101012":"#e2e2e6");}
+  if(v==="agents")AG.slice(0,3).forEach((a,k)=>{for(let i=0;i<a.of;i++)s+=R(i*(100/a.of),k*14+3,100/a.of-2,8,i<a.step?"#101012":"#e2e2e6");});
+  if(v==="proof")["proven","claim","guess"].forEach((k,i)=>s+=`<circle cx="${14+i*34}" cy="21" r="11" ${k==="proven"?"":k==="claim"?'fill="#b9b9c0" stroke="#101012" stroke-width="1.5"':'fill="none" stroke="#77777f" stroke-dasharray="3 3" stroke-width="1.5"'}/>`);
+  if(v==="code")s+=R(0,0,100,42,"#101012")+R(8,9,44,2.5,"#fff")+R(8,18,70,2.5,"#8d8d96")+R(8,27,58,2.5,"#8d8d96");
+  return`<svg viewBox="0 0 100 42" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`;
+}
+V.pick=p=>{const b=B[bizOf(p)];return`<div class="pick_"><h2>Show ${p.all?"everything":b.name} as</h2><div class="opts">${["night","list","map","numbers","model","offers","decide","goal","agents","proof","code"].map(v=>`<button class="opt" data-nav data-a="turn" data-v="${v}">${thumb(v,b)}<span>${VIEWS[v][0]}<kbd>${VIEWS[v][1]}</kbd></span></button>`).join("")}</div>
+  <div class="row" style="margin-top:14px"><button class="bt soft" data-nav data-a="turn" data-v="start">New business <kbd>+</kbd></button><button class="bt soft" data-nav data-a="saybuild">Ask an agent to build one</button></div></div>`;};
+
+/* ================= drawing the screen ================= */
+const I={split:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M8 2.5v11"/></svg>',
+ down:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 8h12"/></svg>',
+ full:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg>',
+ x:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+ link:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1"/></svg>',
+ back:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3L5 8l5 5"/></svg>'};
+const benchEl=document.getElementById("bench"),paneEls=new Map(),gutEls=new Map();
+const mobile=()=>innerWidth<=760;
+function rects(n,x,y,w,h,out,guts){
+  if(!n.dir){out[n.id]={x,y,w,h};return;}
+  if(n.dir==="row"){const a=w*n.r;rects(n.a,x,y,a,h,out,guts);rects(n.b,x+a,y,w-a,h,out,guts);guts.push({id:n.id,dir:"row",x:x+a,y,h,x0:x,w});}
+  else{const a=h*n.r;rects(n.a,x,y,w,a,out,guts);rects(n.b,x,y+a,w,h-a,out,guts);guts.push({id:n.id,dir:"col",x,y:y+a,w,y0:y,h});}
+}
+const css=(r)=>({left:`calc(${r.x}% + ${r.x>0?1:0}px)`,top:`calc(${r.y}% + ${r.y>0?1:0}px)`,width:`calc(${r.w}% - ${(r.x>0?1:0)+(r.x+r.w<99.9?1:0)}px)`,height:`calc(${r.h}% - ${(r.y>0?1:0)+(r.y+r.h<99.9?1:0)}px)`});
+function paneHead(p,i,n){
+  const scope=p.all?"Everything":B[bizOf(p)].name;
+  const follows=!p.all&&!p.pin;
+  return`<div class="ph" data-ph="${p.id}">${p.hist.length?`<button class="bt ic" data-a="back" aria-label="Back" title="Back (Backspace)">${I.back}</button>`:""}<kbd class="n">${i+1}</kbd>
+  <button class="bt" data-a="vmenu" aria-label="Turn into another view"><span class="what">${p.v==="made"?"Built":VIEWS[p.v][0]}</span><kbd>v</kbd></button>
+  <button class="bt who" data-a="smenu" aria-label="Which business">${esc(scope)} ▾</button><span class="sp"></span>
+  ${!p.all&&n>1?`<button class="bt fol ${follows?"linked":""}" data-a="follow" aria-pressed="${follows}" title="${follows?"Follows what you pick elsewhere (h)":"Held on this business (h)"}">${I.link}<span>${follows?"Follows":"Held"}</span></button>`:""}
+  <button class="bt ic split_" data-a="split" data-d="row" title="Split beside (s)" aria-label="Split beside">${I.split}</button><button class="bt ic split_" data-a="split" data-d="col" title="Split below (Shift+S)" aria-label="Split below">${I.down}</button>
+  ${n>1?`<button class="bt ic split_" data-a="full" title="Fill the screen (f)" aria-label="Fill the screen">${I.full}</button><button class="bt ic" data-a="close" title="Close (x)" aria-label="Close pane">${I.x}</button>`:""}</div>`;
+}
+function render(){
+  addedBiz();
+  if(!B[S.biz])S.biz="lessons";
+  const ls=leaves();if(!find(UI.foc))UI.foc=ls[0].id;if(UI.full&&!find(UI.full))UI.full=null;
+  const ae=document.activeElement,keep=ae&&ae!==document.body?focusKey(ae):null;
+  const flip=new Map();benchEl.querySelectorAll(".pane [data-k]").forEach(e=>flip.set(e.closest(".pane").dataset.p+e.dataset.k,e.getBoundingClientRect()));
+  const R={},G=[];rects(S.tree,0,0,100,100,R,G);
+  for(const[id,el]of paneEls)if(!R[id]){el.remove();paneEls.delete(id);}
+  const fi=ls.findIndex(p=>p.id===UI.foc);
+  const pair=!!(mobile()&&UI.pair&&ls.length>1);
+  const top=pair?Math.min(fi,ls.length-2):fi;
+  ls.forEach((p,i)=>{
+    let el=paneEls.get(p.id);
+    if(!el){el=document.createElement("section");el.className="pane";el.dataset.p=p.id;el.innerHTML='<div class="hd"></div><div class="ban"></div><div class="body" data-scroll></div>';benchEl.appendChild(el);paneEls.set(p.id,el);
+      const r={...R[p.id]};if(p.from&&R[p.from]){if(p.dirn==="row"){if(p.side!=="before")r.x+=r.w;r.w=0;}else{if(p.side!=="before")r.y+=r.h;r.h=0;}Object.assign(el.style,css(r));el.offsetWidth;}delete p.from;}
+    const full=UI.full===p.id;
+    Object.assign(el.style,css(full?{x:0,y:0,w:100,h:100}:R[p.id]));el.style.zIndex=full?6:"";
+    el.classList.toggle("foc",p.id===UI.foc&&ls.length>1);
+    el.classList.toggle("hid",mobile()&&!(pair?i===top||i===top+1:i===fi));
+    el.classList.toggle("half",pair);el.classList.toggle("lo",pair&&i===top+1);
+    el.setAttribute("aria-label",`${VIEWS[p.v][0]}, ${p.all?"everything":B[bizOf(p)].name}`);
+    el.children[0].innerHTML=paneHead(p,i,ls.length);
+    el.children[1].innerHTML=p.by?`<div class="by"><span class="live" style="background:#fff"></span><span>${p.by} added this</span><span class="sp"></span><button class="bt" data-a="kept">Keep</button><button class="bt" data-a="unmade">Undo</button></div>`:"";
+    const body=el.children[2],sig=p.v+"|"+p.all+"|"+bizOf(p),same=body.dataset.sig===sig,st=body.scrollTop;
+    body.dataset.sig=sig;
+    body.innerHTML=V[p.v](p,{w:mobile()?innerWidth:benchEl.clientWidth*(full?1:R[p.id].w/100)});
+    body.scrollTop=same?st:0;
+    body.querySelectorAll("[data-scroll=end]").forEach(x=>x.scrollTop=x.scrollHeight);
+    if(!same&&!matchMedia("(prefers-reduced-motion: reduce)").matches)body.animate([{opacity:0},{opacity:1}],{duration:260,easing:"ease-out"});
+  });
+  if(!matchMedia("(prefers-reduced-motion: reduce)").matches)benchEl.querySelectorAll(".pane [data-k]").forEach(e=>{const a=flip.get(e.closest(".pane").dataset.p+e.dataset.k);if(!a)return;const b=e.getBoundingClientRect(),dx=a.left-b.left,dy=a.top-b.top;if(Math.abs(dx)+Math.abs(dy)>3&&Math.abs(dx)<1600)e.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:"none"}],{duration:340,easing:"cubic-bezier(.2,.8,.2,1)"});});
+  // seams
+  for(const[id,el]of gutEls)if(!G.some(g=>g.id===id)||UI.full){el.remove();gutEls.delete(id);}
+  if(!UI.full)G.forEach(g=>{let el=gutEls.get(g.id);if(!el){el=document.createElement("div");el.className="gut "+g.dir+"_";el.dataset.gut=g.id;el.tabIndex=0;el.setAttribute("role","separator");el.setAttribute("aria-label","Resize panes, arrow keys");benchEl.appendChild(el);gutEls.set(g.id,el);}
+    Object.assign(el.style,g.dir==="row"?{left:g.x+"%",top:g.y+"%",height:g.h+"%",width:""}:{left:g.x+"%",top:g.y+"%",width:g.w+"%",height:""});el.g=g;});
+  renderChrome();
+  if(keep){const el=document.querySelector(keep);if(el&&el!==document.activeElement)el.focus({preventScroll:true});}
+}
+function focusKey(el){
+  if(el.id)return"#"+el.id;const pane=el.closest(".pane");const pre=pane?`[data-p="${pane.dataset.p}"] `:"";
+  for(const k of["data-fd","data-red","data-code","data-startin","data-off","data-hold","data-gut","data-g","data-k"])if(el.hasAttribute(k))return pre+`[${k}="${el.getAttribute(k)}"]`;
+  if(el.dataset.a)return pre+`[data-a="${el.dataset.a}"]`+["b","w","v","e","i","d","m","t","g","s"].filter(x=>el.dataset[x]!==undefined).map(x=>`[data-${x}="${CSS.escape(el.dataset[x])}"]`).join("");
+  return null;
+}
+const shape=n=>n.dir?n.dir+"("+shape(n.a)+shape(n.b)+")":n.v+(n.all?"*":"")+";";
+function renderChrome(){
+  const n=waiting().length,run=agentsOn().filter(a=>a.state==="run");
+  const m=mobile();
+  document.getElementById("top").innerHTML=`<span class="mark">Tract</span>
+  <button class="bt soft" data-a="bizmenu" title="Every pane that follows shows this business" aria-label="Business for this bench">${esc(B[S.biz].name)} ▾</button>
+  <nav class="benches" aria-label="Benches">${S.saved.map(x=>`<button class="bt ${x.name===S.bench&&shape(x.tree)===shape(S.tree)?"cur":""}" data-a="bench" data-n="${esc(x.name)}">${esc(x.name)}</button>`).join("")}</nav>
+  <button class="bt hide-s" data-a="save" title="Keep this layout (b)">＋ Save</button>${m?`<button class="bt" data-a="benchmenu">Benches</button>`:""}
+  <span class="sp"></span>
+  <button class="bt needs ${n?"":"none"}" data-a="needsall" aria-label="${n} wait for you"><i></i>${n}<span class="hide-s">wait</span></button>
+  <button class="bt" data-a="agentsall" aria-label="${run.length} agents working">${run.length?'<span class="live"></span>':""}${run.length}<span class="hide-s">working</span></button>
+  <button class="bt" data-a="undo" ${undoStack.length?"":"disabled"} title="Undo (z)">Undo <kbd class="hide-s">z</kbd></button>`;
+  const p=focused(),k=[["v","turn into"],["s","split"],...(leaves().length>1?[["x","close"],["f","fill"],["1–"+leaves().length,"pane"]]:[]),...(p.v==="decide"?[["↑↓","move"],["y","yes"],["n","no"]]:[]),["z","undo"],["?","keys"]];
+  document.getElementById("keys").innerHTML=k.map(([a,b])=>`<button data-key="${a}" tabindex="-1"><kbd>${a}</kbd>${b}</button>`).join("");
+  // phone: the bench in miniature
+  const mp=document.getElementById("map_");
+  if(m){const ls=leaves(),wd=100/ls.length;
+    mp.innerHTML=`<div class="tree">${ls.map((p,i)=>`<button style="left:${i*wd}%;top:0;width:${wd}%;height:100%" class="${p.id===UI.foc?"on":""}" aria-current="${p.id===UI.foc}" data-a="mfoc" data-id="${p.id}">${p.v==="made"?"Built":VIEWS[p.v][0]}</button>`).join("")}</div>${ls.length>1?`<button type="button" class="bt add" data-a="pair" aria-pressed="${!!UI.pair}" aria-label="Show two panes">${UI.pair?I.full:I.down}</button>`:""}<button type="button" class="bt add" data-a="split" data-d="col" aria-label="Add a pane">+</button>`;}
+  else mp.innerHTML="";
+  renderTry();
+}
+let toastT;
+function toast(t,canUndo){const el=document.getElementById("toast");el.innerHTML=`<span style="overflow:hidden;text-overflow:ellipsis;min-width:0">${esc(t)}</span>${canUndo?'<button data-a="undo">Undo</button>':""}`;el.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("on"),2600);}
+
+/* ---- menus ---- */
+function closeMenu(back){const m=document.querySelector(".menu");if(!m)return;m.remove();if(back&&m.from?.isConnected)m.from.focus();}
+function menu(anchor,items){closeMenu();const m=document.createElement("div");m.className="menu";m.setAttribute("role","menu");m.from=anchor;
+  items.forEach(it=>{if(typeof it==="string"){const h=document.createElement("div");h.className="h";h.textContent=it;m.appendChild(h);return;}
+    const b=document.createElement("button");b.setAttribute("role","menuitem");b.innerHTML=`<span>${esc(it[0])}</span>${it[1]?`<kbd>${it[1]}</kbd>`:""}`;b.onclick=e=>{e.stopPropagation();closeMenu();it[2](e);};m.appendChild(b);});
+  if(items.length>12&&items.some(x=>x[0]&&/^Demo /.test(x[0]))){const f=document.createElement("input");f.placeholder="Find a business";f.setAttribute("aria-label","Find a business");m.prepend(f);
+    f.oninput=()=>{const q=f.value.toLowerCase();m.querySelectorAll("button").forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(q));m.querySelectorAll(".h").forEach(h=>h.hidden=!!q);};
+    f.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();m.querySelector("button:not([hidden])")?.click();}};}
+  document.body.appendChild(m);const r=anchor.getBoundingClientRect();m.style.left=Math.max(6,Math.min(r.left,innerWidth-m.offsetWidth-6))+"px";const t=r.bottom+4;m.style.top=(t+m.offsetHeight>innerHeight?Math.max(6,r.top-m.offsetHeight-4):t)+"px";(m.querySelector("input")||m.querySelector("button"))?.focus();}
+const bizMenu=(anchor,fn,extra=[])=>menu(anchor,[...extra,...bizIds().map(i=>[B[i].name,"",()=>fn(i)])]);
+const newBiz=()=>change("New business",()=>{UI.start=null;turn(focused(),"start",{all:false});},true);
+
+/* ---- benches ---- */
+const cloneTree=n=>n.dir?{...n,id:"s"+(nid++),a:cloneTree(n.a),b:cloneTree(n.b)}:{...n,id:"p"+(nid++),hist:[],by:null};
+function loadBench(name){const b=S.saved.find(x=>x.name===name);if(!b)return;change("Bench: "+name,()=>{S.tree=cloneTree(b.tree);S.bench=name;UI.full=null;UI.foc=null;},true);}
+function saveBench(name){const base=name||("My bench"+(S.saved.filter(x=>x.name.startsWith("My bench")).length?" "+(S.saved.filter(x=>x.name.startsWith("My bench")).length+1):""));
+  change(`Saved “${base}”. Pick a business to reuse it`,()=>{const t=cloneTree(S.tree);const clear=n=>{if(n.dir){clear(n.a);clear(n.b);}else n.pin=null;};clear(t);const i=S.saved.findIndex(x=>x.name===base);const e={name:base,tree:t};i>=0?S.saved[i]=e:S.saved.push(e);S.bench=base;});}
+function useOn(id){change(`“${S.bench}” on ${B[id].name}`,()=>{S.biz=id;leaves().forEach(p=>{if(!p.all)p.pin=null;else if(p.v!=="night"&&p.v!=="list"&&p.v!=="decide")p.all=false;});});}
+
+/* ---- actions ---- */
+function seeIn(p,v,bid){change(`Opened ${VIEWS[v][0]}`,()=>{if(bid){S.biz=bid;p.pin=null;}turn(p,v,{all:false});},true);}
+function drive(id){const w=id==="group"?WAIT[0]:WAIT.find(x=>x.id===id);if(w&&leaves().some(q=>q.v==="proof"&&!q.all&&!q.pin)){S.biz=w.biz;UI.open="none";const e=eventsFor(w.biz)[0];if(e)UI.open=e.id;}}
+function findView(v){return leaves().find(p=>p.v===v);}
+function answer(id,v){const w=WAIT.find(x=>x.id===id);if(S.answers[id])return;UI.arm=false;
+  /* money that's spent never goes on the undo stack */
+  if(w.kind==="money"&&v==="yes"){S.answers[id]=v;say_log("you","Spent $40 on flyers");render();toast("Spent $40. This one can't be undone");return;}
+  change(w.kind==="money"?(v==="yes"?"Spent $40 on flyers":"No to $40 on flyers"):w.kind==="change"?(v==="yes"?"Old sign-up line put back":"Kept the new sign-up line"):`${v==="yes"?"Yes":"No"} to ${w.to}`,()=>{S.answers[id]=v;});
+  if(id==="w10"&&v==="yes"){S.agentSet.a3={state:"done",doing:"Put the old sign-up line back"};render();}}
+const A={
+ biz:(e,el,p)=>p?pickIn(p.id,el.dataset.b,"numbers",e):null,
+ ev:(e,el,p)=>pickIn(p.id,el.dataset.b,"proof",e,el.dataset.e),
+ needs:(e,el,p)=>pickIn(p.id,el.dataset.b,"decide",e,"w"+el.dataset.b),
+ watch:(e,el,p)=>pickIn(p.id,el.dataset.b,"agents",e,"a"+el.dataset.g),
+ see:(e,el,p)=>seeIn(p,el.dataset.v,el.dataset.b),
+ seeall:(e,el,p)=>change("Back to everything",()=>turn(p,"night",{all:true}),true),
+ again:()=>{UI.start=null;render();},
+ fill:(e,el)=>begin(el.dataset.t),
+ sort:(e,el)=>change("Sorted by "+(el.dataset.s==="money"?"money":"what waits"),()=>{S.sort=S.sort===el.dataset.s?null:el.dataset.s;}),
+ turn:(e,el,p)=>change("Turned a pane into "+VIEWS[el.dataset.v][0],()=>{const v=el.dataset.v;p.v=v;p.by=null;p.all=CAN_ALL.has(v)&&(p.all||v==="night");if(v==="start")UI.start=null;},true),
+ back:(e,el,p)=>change("Went back",()=>{const h=p.hist.pop();if(h){p.v=h.v;p.all=h.all;p.by=null;}},true),
+ split:(e,el,p)=>{p=p||focused();change("Split a pane",()=>splitPane(p.id,mobile()?"col":el.dataset.d,null),true);},
+ close:(e,el,p)=>{if(leaves().length<2)return;change("Closed "+VIEWS[p.v][0],()=>{S.tree=remove(S.tree,p.id);UI.full=null;});},
+ full:(e,el,p)=>{UI.full=UI.full===p.id?null:p.id;UI.foc=p.id;render();},
+ follow:(e,el,p)=>change(p.pin?"Following what you pick":"Held on "+B[bizOf(p)].name,()=>{p.pin=p.pin?null:bizOf(p);}),
+ vmenu:(e,el,p)=>change("Turning a pane",()=>turn(p,"pick"),true),
+ smenu:(e,el,p)=>bizMenu(el,i=>change(`This pane held on ${B[i].name}`,()=>{p.all=false;p.pin=leaves().length>1?i:null;if(leaves().length===1)S.biz=i;}),CAN_ALL.has(p.v)?[["Everything","",()=>change("Showing everything",()=>{p.all=true;p.pin=null;})]]:[]),
+ bizmenu:(e,el)=>bizMenu(el,useOn,[["New business","+",()=>{newBiz();document.querySelector("[data-startin]")?.focus();}],"Use this bench on"]),
+ side:(e,el,p)=>{const c=findView("code");if(c){UI.foc=c.id;render();return;}change("Opened the agents' side",()=>splitPane(p.id,mobile()?"col":"row","code"),true);},
+ bench:(e,el)=>loadBench(el.dataset.n),
+ benchmenu:(e,el)=>menu(el,[...S.saved.map(x=>[x.name,"",()=>loadBench(x.name)]),["Save this bench","",()=>saveBench()]]),
+ save:(e,el)=>{const nav=el.previousElementSibling;const i=document.createElement("input");i.id="benchname";i.placeholder="Name this bench, then Enter";i.setAttribute("aria-label","Bench name");i.style.cssText="height:28px;width:200px;box-shadow:inset 0 0 0 1.5px var(--ink);border-radius:6px;padding:0 9px";el.replaceWith(i);i.focus();
+   i.onkeydown=ev=>{ev.stopPropagation();if(ev.key==="Enter")saveBench(i.value.trim());if(ev.key==="Escape")render();};},
+ needsall:()=>{const d=findView("decide");if(d){UI.foc=d.id;render();return;}const p=focused();change("Opened what waits",()=>turn(p,"decide",{all:true}),true);},
+ agentsall:()=>{const d=findView("agents");if(d){UI.foc=d.id;render();return;}const p=focused();change("Opened agents",()=>turn(p,"agents",{all:true}),true);},
+ undo:()=>undo(),
+ ans:(e,el)=>answer(el.dataset.w,el.dataset.v),
+ skip:(e,el)=>change((S.skip[el.dataset.w]?"Put back ":"Left out ")+WAIT.find(w=>w.id===el.dataset.w).to,()=>{S.skip[el.dataset.w]=!S.skip[el.dataset.w];},true),
+ group:()=>{const ids=WAIT.filter(w=>w.kind==="reply"&&!S.answers[w.id]&&!S.skip[w.id]).map(w=>w.id);if(ids.length)change(`Yes to ${ids.length} replies`,()=>ids.forEach(i=>S.answers[i]="yes"));},
+ groupno:()=>{const ids=WAIT.filter(w=>w.kind==="reply"&&!S.answers[w.id]&&!S.skip[w.id]).map(w=>w.id);change(`No to ${ids.length} replies`,()=>ids.forEach(i=>S.answers[i]="no"));},
+ copy:(e,el)=>{const w=WAIT.find(x=>x.id===el.dataset.w);try{navigator.clipboard.writeText(w.says).catch(()=>{});}catch(_){}toast("Copied. You post it, not Tract.");},
+ fork:(e,el)=>{const id=el.dataset.b;change("Forked the offer three ways",()=>{const f=firstLine[id]||["Offer",B[id].draft||"",""];
+   S.offers[id]={versions:id==="bakery"?FORK.map(v=>({...v})):["As it is","Shorter","As a question"].map((n,i)=>({name:n,price:f[2]||"No price",says:i===0?f[1]:i===1?f[1].split(/[.!?,]/)[0]+".":"Would this help? "+f[1],n:0,backed:"Nothing yet"}))};},true);
+   S.offers[id].fresh=true;render();delete S.offers[id].fresh;},
+ dropv:(e,el)=>change("Dropped "+S.offers[el.dataset.b].versions[el.dataset.i].name,()=>{S.offers[el.dataset.b].versions[el.dataset.i].gone=true;}),
+ keep:(e,el)=>change("Kept "+S.offers[el.dataset.b].versions[el.dataset.i].name,()=>{S.offers[el.dataset.b].versions.forEach((v,i)=>{v.kept=i==el.dataset.i;v.gone=i!=el.dataset.i;});}),
+ may:(e,el)=>{const m=el.dataset.m,d=UI.draft;d.may=d.may.includes(m)?d.may.filter(x=>x!==m):[...d.may,m];render();},
+ handover:()=>{const d={...UI.draft};const p=focused();
+   change("Handed over: "+d.says,()=>{S.goal={biz:d.biz,says:d.says,spend:d.spend,until:day(d.until),may:d.may};delete S.agentSet.ag;},true);
+   AG=AG.filter(a=>a.id!=="ag");AG.push({id:"ag",name:"Claude Code",biz:d.biz,doing:d.may[0]?d.may[0].charAt(0).toUpperCase()+d.may[0].slice(1):"Looking around",step:1,of:4,cost:.02,since:"8:10",state:"run",prog:0});
+   if(!leaves().some(q=>q.v==="made"&&q.made==="offices")){S.biz=d.biz;const n=splitPane(p.id,mobile()?"col":"row","made",{made:"offices",r:.55});if(n)n.by="Claude Code";}render();toast("Handed over",true);},
+ takeback:()=>change("Took the goal back",()=>{S.goal=null;S.agentSet.ag={state:"stop",doing:"Goal taken back"};}),
+ stop:(e,el)=>{const a=AG.find(x=>x.id===el.dataset.g);change(`Stopped ${a.name} on ${B[a.biz].name}`,()=>{S.agentSet[a.id]={...S.agentSet[a.id],state:"stop"};});},
+ resume:(e,el)=>{const a=AG.find(x=>x.id===el.dataset.g);change(`Started ${a.name} again`,()=>{S.agentSet[a.id]={...S.agentSet[a.id],state:"run"};});},
+ open:(e,el)=>{UI.open=UI.open===el.dataset.e?"none":el.dataset.e;render();},
+ agsay:(e,el,p)=>agentSays(el.dataset.t,p),
+ saybuild:()=>{const i=document.getElementById("sayin");i.value="build where people stop";i.focus();},
+ kept:(e,el,p)=>change("Kept the new pane",()=>{p.by=null;}),
+ unmade:(e,el,p)=>change("Removed what the agent added",()=>{if(leaves().length>1)S.tree=remove(S.tree,p.id);else{const h=p.hist.pop();p.v=h?h.v:"night";p.all=h?h.all:true;p.by=null;}}),
+ mfoc:(e,el)=>{UI.foc=el.dataset.id;UI.full=null;render();},
+ pair:()=>{UI.pair=!UI.pair;render();}
+};
+
+/* ================= words: the same changes, said ================= */
+const SYN=[["night",/overnight|morning|what changed|changes|while i|since yesterday|the night/],["model",/what it takes|model|forecast|simulat|assumption|what would it/],["offers",/offer|version|compare|pitch/],["decide",/yes or no|decide|decision|approv|waiting|needs? me|to answer|inbox/],["goal",/\bgoal\b|hand ?over|objective/],["agents",/agents?\b|who.?s working|working/],["proof",/proof|receipt|evidence|backs/],["code",/code session|terminal|agent.?s (side|view)|claude code|t3/],["map",/\bmap\b|flow|funnel|diagram/],["numbers",/money|numbers|revenue|sales|chart|earnings|why it moved/],["list",/\blist\b|table|all (the )?businesses/],["start",/new business|new one|start something/]];
+const viewsIn=t=>SYN.map(([v,r])=>{const m=r.exec(t);return m&&{v,i:m.index};}).filter(Boolean).sort((a,b)=>a.i-b.i);
+const bizIn=t=>bizIds().find(i=>{const n=B[i].name.toLowerCase(),s=n.replace(/^demo /,"");return t.includes(n)||new RegExp("\\b"+s.replace(/s$/,"").replace(/ walk/,"( walk)?")+"s?\\b").test(t);});
+/* a sentence about something to read, something to reach, or a layout: told apart before any view word counts */
+const SITE=/\b(?:https?:\/\/)?(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|uk|ca|au|shop|store|app|dev|example|biz|us|ai)\b(?:\/\S*)?/i;
+const LAYOUT=/^(add|open|show|close|remove|hide|put|move|turn|split|sort|stop|pause|halt|use|switch|save|keep|undo|build|get rid|fill the screen|make (this|it|the|me)|go to)\b/;
+const OUTCOME=/^(goal\b\s*:?\s*)?(get|fill|reach|hit|grow|sell|book|sign up|bring|win|land|double|raise|earn|make \$|find \d)/;
+const MONTHS="jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const polite=r=>r.trim().replace(/^(?:(?:please|can you|could you|i want you to|i want to|i need to|i'd like to|have claude|ask claude to|ask an agent to|hand over|goal)\b[:,]?\s*)+/i,"");
+function goalFrom(raw){
+  let s=polite(raw).replace(/[.!?]+$/,"");let spend=200,until="2027-01-31",m;
+  const SP=/[,;]?\s*(?:and\s+)?(?:(?:spend(?:ing)?|budget(?:ed)?(?: of)?|max(?:imum)?(?: of)?|for no more than|with)(?:\s+(?:at most|up to|no more than|under|a max of|of))?\s*\$\s?([\d,]+)(?:\s+(?:at most|max|tops))?|(?:up to|at most|under|no more than)\s*\$\s?([\d,]+)|\$\s?([\d,]+)\s+(?:max|budget|tops))/i;
+  if(m=SP.exec(s)){spend=+(m[1]||m[2]||m[3]).replace(/,/g,"");s=s.replace(SP,"");}
+  const MO="(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+  const D1=new RegExp("[,;]?\\s*(?:and\\s+)?(?:by|until|before|ending|no later than)\\s+(?:the\\s+)?(?:(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of)?\\s+"+MO+"|"+MO+"\\s+(\\d{1,2})(?:st|nd|rd|th)?|(?:the\\s+)?end of "+MO+")(?:\\s+\\d{4})?","i");
+  if(m=D1.exec(s)){const mo=MONTHS.indexOf((m[2]||m[3]||m[5]).toLowerCase()),day_=+(m[1]||m[4]||new Date(2027,mo+1,0).getDate());until=`${mo===11?2026:2027}-${String(mo+1).padStart(2,"0")}-${String(day_).padStart(2,"0")}`;s=s.replace(D1,"");}
+  let biz=bizIn(s.toLowerCase())||bizIn(raw.toLowerCase());
+  s=s.replace(/[,;]?\s*(?:for|at|on)\s+(?:the\s+|my\s+)?(?:demo\s+)?(?:bakery|books|dog walks?|dogs|lessons)\b/i,"").replace(/\s{2,}/g," ").replace(/[\s,;.?!]+$/,"").trim();
+  if(!biz){const words=s.toLowerCase().match(/[a-z]{5,}/g)||[];biz=S.order.find(i=>words.some(w=>(B[i].does+" "+B[i].goal.says).toLowerCase().includes(w.replace(/s$/,""))))||bizOf(focused());}
+  return{biz,says:s.charAt(0).toUpperCase()+s.slice(1),spend,until,may:mayStart(biz)};
+}
+function movePane(src,anchorId,dir,side){S.tree=remove(S.tree,src.id);S.tree=replace(S.tree,anchorId,old=>side==="before"?split(dir,src,old):split(dir,old,src));src.from=null;UI.foc=src.id;return src;}
+function interpret(raw,who){
+  const said=raw.replace(/^\s*(say\s+)?(want\s+)?(arrange\s*:)?\s*/i,"").replace(/[?!.]+$/,"").trim();
+  const t=said.toLowerCase();
+  if(!t)return{ok:false,msg:"Say what to change"};
+  const f=focused(),b=bizIn(t);
+  const done=(label,fn,mark)=>{let n=null;UI.actor=who||null;change(label,()=>{n=fn();if(who&&n)n.by=who;},!!who);UI.actor=null;return{ok:true,msg:label};};
+  if(/^(undo|take that back|go back|never ?mind|revert)/.test(t)){undo();return{ok:true,msg:"Undone"};}
+  if(/^(why|how come|what happened)\b/.test(t)&&b){return done("Opened why "+B[b].name+" moved",()=>{S.biz=b;f.pin=null;turn(f,"numbers",{all:false});return f;});}
+  /* something of theirs to read */
+  const site=SITE.exec(said),lead=polite(said);
+  if(site&&(t===site[0].toLowerCase()||/\b(business|site|website|shop|store|start|new|add|read|from|my)\b/.test(t))||/^(start|new)\b.*\b(business|company)\b.*\bfrom\b|^idea\s*:/i.test(lead)||/^i want to (rent|sell|start|offer|run|open a)\b/i.test(said)){
+    const what=site?site[0]:said.replace(/^.*?\b(from|idea\s*:)\s*/i,"");
+    change("Reading "+what,()=>{UI.start=null;turn(f,"start",{all:false});},true);begin(what);return{ok:true,msg:"Reading "+what};}
+  /* something to reach: fills in the sentence, the person still says yes */
+  const lt=lead.toLowerCase();
+  if(!LAYOUT.test(lt)&&(OUTCOME.test(lt)||/\$\s?\d/.test(t)&&/\b(by|until|before)\b/.test(t))){
+    const d=goalFrom(said);UI.draft=d;
+    change("Goal filled in. It starts on your yes",()=>{S.biz=d.biz;f.pin=null;if(f.v!=="goal")turn(f,"goal",{all:false});f.all=false;});UI.draft=d;render();return{ok:true,msg:"Goal filled in. It starts on your yes"};}
+  if(/\b(hand|give)\b.*\bgoal\b|^(a )?(new )?goal$/.test(t)&&!/\b(below|under|beside|above|next to)\b/.test(t)){return done("Opened Goal",()=>{if(b)S.biz=b;f.pin=null;turn(f,"goal",{all:false});return f;});}
+  if(/\b(save|keep|remember)\b.*\b(bench|layout|this|it|setup|arrangement)\b|^save\b/.test(t)){const m=t.match(/\b(?:as|called|named)\s+(.+)$/);saveBench(m?m[1].charAt(0).toUpperCase()+m[1].slice(1):"");return{ok:true,msg:"Saved"};}
+  if(/\b(use|apply|try|run|reuse|point|switch)\b.*\b(on|for|to)\b/.test(t)&&b){useOn(b);return{ok:true,msg:"Now on "+B[b].name};}
+  const bench=S.saved.find(x=>t.includes(x.name.toLowerCase()));if(bench&&/(open|load|show|switch|go)/.test(t)){loadBench(bench.name);return{ok:true,msg:"Opened "+bench.name};}
+  if(/\b(stop|pause|halt|cancel)\b/.test(t)&&!/where .*stop/.test(t)){const run=agentsOn().filter(a=>a.state==="run");const all=/\b(all|everything|them|every)\b/.test(t);const a=run.find(a=>b?a.biz===b:t.includes(a.name.toLowerCase()))||(/\b(agent|it|them|everything|all)\b/.test(t)?run[0]:null);
+    if(!a)return{ok:false,msg:"Nothing like that is working right now"};const l=all?run:[a];change(all?"Stopped every agent":`Stopped ${a.name} on ${B[a.biz].name}`,()=>l.forEach(x=>S.agentSet[x.id]={...S.agentSet[x.id],state:"stop"}));return{ok:true,msg:"Stopped"};}
+  if(/\b(sort|order)\b/.test(t)){const by=/wait|need/.test(t)?"needs":"money";return done("Sorted by "+(by==="money"?"money":"what waits"),()=>{S.sort=by;if(f.v!=="list")turn(f,"list",{all:true});return f;});}
+  /* which view is meant, and which one only says where: "money under the map" is money */
+  const found=viewsIn(t);
+  const PREP=/(underneath|under|below|beneath|above|over|beside|next to|alongside|left of|right of)\s+(?:of\s+)?(?:the\s+|my\s+)?$/;
+  const anchor=found.find(x=>PREP.test(t.slice(0,x.i))&&(found.length>1||/\b(put|move|it|this)\b/.test(t)));
+  const v=(found.find(x=>x!==anchor&&(!anchor||x.v!==anchor.v))||{}).v||(anchor&&/\b(it|this)\b/.test(t)?f.v:undefined)||(anchor&&found.length===1?undefined:undefined);
+  if(!/\b(build|make me|create|invent)\b/.test(t)&&/\b(close|remove|hide|drop(?! off)|get rid of|take away|lose|kill)\b/.test(t)){const ls=leaves();const target=(v&&ls.find(p=>p.v===v))||f;if(/everything else|the others|all but|only this/.test(t))return done("Closed the other panes",()=>{S.tree=f;return null;});
+    if(ls.length<2)return{ok:false,msg:"There's only one pane"};return done("Closed "+VIEWS[target.v][0],()=>{S.tree=remove(S.tree,target.id);return null;});}
+  if(/\b(bigger|full ?screen|maximi[sz]e|fill the screen|focus on|enlarge|zoom)\b/.test(t)){const p=(v&&findView(v))||f;UI.full=p.id;UI.foc=p.id;render();return{ok:true,msg:"Filled the screen with "+VIEWS[p.v][0]};}
+  if(/\b(build|make me|create|invent)\b/.test(t)&&!/\b(into|bigger|smaller)\b/.test(t)&&(!v||v==="numbers"||v==="goal"||/where|stop|drop|race|compare|how far/.test(t))){
+    const kind=/goal|how far/.test(t)?"goals":/money|sales|revenue|race/.test(t)?"money":"stop";
+    let n;change("An agent built a new pane",()=>{n=splitPane(f.id,mobile()?"col":"row","made",{made:kind,all:/every|all/.test(t)||kind!=="stop"});if(b)S.biz=b;if(n)n.by=who||"Claude Code";},true);
+    return{ok:true,msg:"Built it beside"};}
+  const where=anchor?PREP.exec(t.slice(0,anchor.i))[1]:t;
+  const dir=/\b(below|under|underneath|bottom|beneath)\b/.test(where)?["col","after"]:/\b(above|over|top)\b/.test(where)?["col","before"]:/\bleft\b/.test(where)?["row","before"]:["row","after"];
+  const word=dir[0]==="row"?(dir[1]==="before"?(anchor?"left of":"on the left"):"beside"):(dir[1]==="before"?"above":"below");
+  const placed=/\b(below|under|underneath|bottom|beneath|above|over|top|left|right|beside|next to|alongside)\b/.test(t);
+  const adds=/\b(add|split|beside|next to|alongside|also|as well|too|another|below|under|above|left|right|side by side|with|move|put)\b/.test(t)||!!who;
+  const turns=/\b(turn|change|switch|make)\b.*\b(into|to)\b|\binstead\b|^(make|turn) (this|it)\b/.test(t);
+  if(v){
+    if(turns||!adds&&!/\b(open|give)\b/.test(t)){return done(`Turned a pane into ${VIEWS[v][0]}`,()=>{if(b)S.biz=b;turn(f,v,{all:/every|all /.test(t)&&CAN_ALL.has(v)||!b&&f.all&&CAN_ALL.has(v)&&v!=="numbers"});if(b)f.pin=null;return f;});}
+    if(v==="offers"&&/\b(3|three|compare)\b/.test(t)&&(b||S.biz)==="bakery"&&!S.offers.bakery)S.offers.bakery={versions:FORK.map(x=>({...x}))};
+    const at=anchor&&leaves().find(p=>p.v===anchor.v&&p.v!==v);
+    const have=leaves().find(p=>p.v===v&&(!b||!p.all&&bizOf(p)===b));
+    if(have){const to=at||(have!==f?f:leaves().find(p=>p!==have));
+      if(to&&(placed&&!who||at))return done(`Moved ${VIEWS[v][0]} ${word}${at?" "+VIEWS[at.v][0]:""}`,()=>movePane(have,to.id,mobile()?"col":dir[0],dir[1]));
+      UI.foc=have.id;render();return{ok:true,msg:VIEWS[v][0]+" is already on screen"};}
+    return done(`Added ${VIEWS[v][0]} ${word}${at?" "+VIEWS[at.v][0]:""}`,()=>{if(b)S.biz=b;const src=at||(/draft/.test(t)&&findView("offers"))||f;
+      return splitPane(src.id,mobile()?"col":dir[0],v,{all:!b&&src.all&&(v==="decide"||v==="night"||v==="list")},dir[1]);});
+  }
+  if(/\bsplit\b/.test(t))return done("Split a pane",()=>splitPane(f.id,dir[0],null));
+  /* a business on its own, not a long sentence that happens to name one */
+  if(b&&!t.replace(B[b].name.toLowerCase(),"").replace(/\b(show|me|go|open|look|see|at|to|the|a|my|demo|this|on|for|switch|use|now|please|bakery|books|dogs?|walks?|lessons)\b/g,"").replace(/[\s,]+/g,"")){useOn(b);return{ok:true,msg:"Now on "+B[b].name};}
+  return{ok:false,msg:"Not sure. Try “money below the map” or “get 10 offices by 31 Jan”"};
+}
+function agentSays(t,codePane){
+  say_log("in","say want arrange: "+t.replace(/^say\s+(want\s+)?(arrange\s*:)?\s*/i,""));
+  if(/^\s*look\b/i.test(t)){UI.log[UI.log.length-1].t=t;say_log("out",lookText());render();return;}
+  const keepFoc=codePane?codePane.id:UI.foc;
+  const other=leaves().find(p=>p.v!=="code"&&p.v!=="pick");if(other)UI.foc=other.id;
+  const r=interpret(t,"Claude Code");
+  say_log("out",r.ok?"done, on screen in front of you":r.msg);
+  if(mobile()){const n=leaves().find(p=>p.by);if(n)UI.foc=n.id;}
+  render();if(r.ok)toast("Claude Code: "+r.msg,true);
+}
+
+/* ================= input ================= */
+document.addEventListener("click",e=>{
+  if(!e.target.closest(".menu")&&!e.target.closest("[data-a$=menu]"))closeMenu();
+  const paneEl=e.target.closest(".pane");const p=paneEl?find(paneEl.dataset.p):null;
+  if(p&&UI.foc!==p.id){UI.foc=p.id;if(!e.target.closest("[data-a],input,textarea,[data-fd],[data-hold]"))render();}
+  const k=e.target.closest("[data-key]");if(k){keyAct(k.dataset.key.charAt(0));return;}
+  const it=e.target.closest("[data-it]");if(it&&p){const i=[...paneEl.querySelectorAll("[data-it]")].indexOf(it);if(i!==UI.cur||S.biz!==WAIT.find(w=>w.id===it.dataset.it)?.biz){UI.cur=i;drive(it.dataset.it);if(!e.target.closest("[data-a],[data-hold]"))render();}}
+  const el=e.target.closest("[data-a]");if(!el||el.disabled)return;
+  const a=A[el.dataset.a];if(a){e.preventDefault();a(e,el,p);}
+});
+document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;const pane=f.closest(".pane"),p=pane&&find(pane.dataset.p);
+  if(f.id==="say"){const i=document.getElementById("sayin"),t=i.value;const r=interpret(t,/^\s*(build|ask|have)/i.test(t)?"Claude Code":null);if(r.ok){i.value="";i.blur();}else toast(r.msg);return;}
+  if(f.dataset.redirect){const i=f.querySelector("input"),t=i.value.trim();if(!t){i.focus();return;}const id=f.dataset.redirect;i.value="";i.blur();change("Redirected: "+t,()=>{S.agentSet[id]={...S.agentSet[id],doing:t.charAt(0).toUpperCase()+t.slice(1),state:"run",step:1,of:3};});const a=AG.find(x=>x.id===id);a.prog=0;return;}
+  if(f.dataset.startform){const t=f.querySelector("input").value;document.activeElement.blur();begin(t);return;}
+  if(f.dataset.codeform){const i=f.querySelector("input"),t=i.value.trim();if(t){i.value="";agentSays(t,p);}}
+});
+document.addEventListener("input",e=>{const t=e.target;
+  if(t.dataset.off){const[b,i]=t.dataset.off.split(":");if(!UI.typing){undoStack.push({s:snap(),label:"Edited the words"});UI.typing=true;}S.offers[b].versions[i].says=t.value;document.querySelectorAll(`[data-off="${t.dataset.off}"]`).forEach(x=>{if(x!==t)x.value=t.value;});}
+  if(t.dataset.g){const d=UI.draft;d[t.dataset.g]=t.dataset.g==="spend"?Math.max(0,+t.value||0):t.value||d[t.dataset.g];}
+});
+document.addEventListener("focusout",e=>{if(e.target.dataset?.off&&UI.typing){UI.typing=false;say_log("you","Edited the words");renderChrome();}});
+document.addEventListener("focusin",e=>{const pane=e.target.closest?.(".pane");if(pane&&UI.foc!==pane.dataset.p){UI.foc=pane.dataset.p;document.querySelectorAll(".pane").forEach(x=>x.classList.toggle("foc",x===pane&&leaves().length>1));renderChrome();}});
+
+/* drag: seams, faders, holding a yes, panes, tracks */
+let drag=null;
+const setFader=(i,x)=>{const[,,lo,hi]=MODEL[i];S.model[i]=Math.max(lo,Math.min(hi,Math.round(x)));refreshModels();};
+document.addEventListener("pointerdown",e=>{
+  if(e.button)return;
+  const g=e.target.closest(".gut");if(g){const node=findNode(S.tree,g.dataset.gut);drag={t:"gut",el:g,id:g.dataset.gut,before:snap(),g:g.g,r:node.r};g.classList.add("active");document.querySelectorAll(".pane").forEach(p=>p.style.transition="none");e.preventDefault();return;}
+  const fd=e.target.closest("[data-fd]");if(fd){const i=+fd.dataset.fd;drag={t:"fd",i,rect:fd.getBoundingClientRect(),before:snap()};fd.focus({preventScroll:true});move(e);e.preventDefault();return;}
+  const h=e.target.closest("[data-hold]");if(h){h.classList.add("going");drag={t:"hold",el:h,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{const id=h.dataset.hold;drag=null;answer(id,"yes");},920)};return;}
+  const ph=e.target.closest(".ph");if(ph&&!mobile()&&leaves().length>1){drag={t:"pane",id:ph.dataset.ph,x:e.clientX,y:e.clientY,on:false};if(!e.target.closest("button"))e.preventDefault();return;}
+  const tr=e.target.closest("[data-drag=track]");if(tr&&!mobile()){drag={t:"track",id:tr.dataset.b,x:e.clientX,y:e.clientY,on:false};}
+});
+const findNode=(n,id)=>n.id===id?n:n.dir?findNode(n.a,id)||findNode(n.b,id):null;
+function move(e){
+  if(!drag)return;const br=benchEl.getBoundingClientRect();
+  if(drag.t==="gut"){const g=drag.g,x=(e.clientX-br.left)/br.width*100,y=(e.clientY-br.top)/br.height*100;findNode(S.tree,drag.id).r=Math.max(.15,Math.min(.85,g.dir==="row"?(x-g.x0)/g.w:(y-g.y0)/g.h));light();}
+  else if(drag.t==="fd"){const[,,lo,hi]=MODEL[drag.i];setFader(drag.i,lo+(1-(e.clientY-drag.rect.top)/drag.rect.height)*(hi-lo));}
+  else if(drag.t==="hold"){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>30)up(e);}
+  else if(drag.t==="pane"){if(!drag.on&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8)return;drag.on=true;paneEls.get(drag.id)?.classList.add("drag-src");
+    const d=document.getElementById("drop"),over=[...paneEls].find(([id,el])=>{const r=el.getBoundingClientRect();return id!==drag.id&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;});
+    drag.to=null;d.style.display="none";if(!over)return;const r=over[1].getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,fy=(e.clientY-r.top)/r.height;
+    const side=fx<.25?"l":fx>.75?"r":fy<.25?"t":fy>.75?"b":"c";drag.to={id:over[0],side};
+    const x=r.left-br.left+(side==="r"?r.width/2:0),y=r.top-br.top+(side==="b"?r.height/2:0);
+    Object.assign(d.style,{display:"block",left:x+"px",top:y+"px",width:(side==="l"||side==="r"?r.width/2:r.width)+"px",height:(side==="t"||side==="b"?r.height/2:r.height)+"px"});}
+  else if(drag.t==="track"){if(!drag.on&&Math.abs(e.clientY-drag.y)<10)return;drag.on=true;const o=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-order]");
+    if(o&&o.dataset.order!==drag.id&&S.order.includes(drag.id)&&S.order.includes(o.dataset.order)){if(!drag.before)drag.before=snap();const a=S.order.indexOf(drag.id),b=S.order.indexOf(o.dataset.order);S.order.splice(a,1);S.order.splice(b,0,drag.id);render();}}
+}
+function light(){const R={},G=[];rects(S.tree,0,0,100,100,R,G);for(const[id,el]of paneEls)Object.assign(el.style,css(R[id]));G.forEach(g=>{const el=gutEls.get(g.id);el.style.left=g.x+"%";el.style.top=g.y+"%";if(g.dir==="row")el.style.height=g.h+"%";else el.style.width=g.w+"%";el.g=g;});}
+function up(e){
+  const d=drag;if(!d)return;drag=null;
+  const push=(label)=>{if(d.before&&d.before!==snap()){undoStack.push({s:d.before,label});redoStack.length=0;say_log("you",label);}};
+  if(d.t==="gut"){d.el.classList.remove("active");document.querySelectorAll(".pane").forEach(p=>p.style.transition="");push("Resized panes");render();}
+  if(d.t==="fd"){push("Changed "+MODEL[d.i][0]);renderChrome();}
+  if(d.t==="hold"){clearTimeout(d.timer);d.el.classList.remove("going");if(e&&e.type==="pointerup")toast("Keep holding to spend $40");}
+  if(d.t==="pane"){if(d.on){const eat=ev=>ev.stopPropagation();window.addEventListener("click",eat,{capture:true,once:true});setTimeout(()=>window.removeEventListener("click",eat,true),50);}document.getElementById("drop").style.display="none";paneEls.get(d.id)?.classList.remove("drag-src");
+    if(d.on&&d.to){change("Moved a pane",()=>{const src=find(d.id);if(d.to.side==="c"){const tgt=find(d.to.id);const sw=n=>n.dir?{...n,a:sw(n.a),b:sw(n.b)}:n.id===src.id?tgt:n.id===tgt.id?src:n;S.tree=sw(S.tree);}
+      else{S.tree=remove(S.tree,src.id);const dir=d.to.side==="l"||d.to.side==="r"?"row":"col",first=d.to.side==="l"||d.to.side==="t";S.tree=replace(S.tree,d.to.id,old=>first?split(dir,src,old):split(dir,old,src));}});}}
+  if(d.t==="track"&&d.on){push("Moved "+B[d.id].name);render();const eat=ev=>ev.stopPropagation();window.addEventListener("click",eat,{capture:true,once:true});setTimeout(()=>window.removeEventListener("click",eat,true),50);}
+}
+document.addEventListener("pointermove",move);document.addEventListener("pointerup",up);document.addEventListener("pointercancel",up);
+/* swipe between panes on a phone */
+let sw=null;
+benchEl.addEventListener("touchstart",e=>{sw=e.target.closest("[data-fd],[data-hold],input,textarea")?null:[e.touches[0].clientX,e.touches[0].clientY];},{passive:true});
+benchEl.addEventListener("touchend",e=>{if(!sw)return;const dx=e.changedTouches[0].clientX-sw[0],dy=e.changedTouches[0].clientY-sw[1];sw=null;if(Math.abs(dx)>70&&Math.abs(dy)<40){const ls=leaves(),i=ls.findIndex(p=>p.id===UI.foc),n=ls[i+(dx<0?1:-1)];if(n){UI.foc=n.id;render();}}},{passive:true});
+
+/* keyboard */
+const paneNav=()=>[...(paneEls.get(focused().id)?.querySelectorAll(".body [data-nav]")||[])].filter(x=>!x.disabled);
+function keyAct(k,e){
+  const p=focused();
+  if(k==="z"){undo();return true;}if(k==="Z"){redo();return true;}
+  if(k==="v"){change("Turning a pane",()=>turn(p,"pick"),true);paneNav()[0]?.focus();return true;}
+  if(k==="s"||k==="S"){change("Split a pane",()=>splitPane(p.id,k==="S"||mobile()?"col":"row",null),true);paneNav()[0]?.focus();return true;}
+  if(k==="x"){A.close(e,null,p);return true;}
+  if(k==="["||k==="]"){const ls=leaves(),o=ls[ls.indexOf(p)+(k==="]"?1:-1)];if(o){change("Moved "+VIEWS[p.v][0],()=>{const sw=n=>n.dir?{...n,a:sw(n.a),b:sw(n.b)}:n.id===p.id?o:n.id===o.id?p:n;S.tree=sw(S.tree);},true);}return true;}
+  if(k==="f"){if(leaves().length>1)A.full(e,null,p);return true;}
+  if(k==="h"){if(!p.all)A.follow(e,null,p);return true;}
+  if(k==="b"){saveBench();return true;}
+  if(k==="+"){change("New business",()=>{UI.start=null;turn(p,"start",{all:false});},true);paneNav()[0]?.focus();return true;}
+  if(k==="/"){document.getElementById("sayin").focus();return true;}
+  if(k==="?"){menu(document.getElementById("keys"),["Anywhere",["Say what to change","/",()=>document.getElementById("sayin").focus()],["Turn this pane into","v",()=>keyAct("v")],["Split beside","s",()=>keyAct("s")],["Split below","S",()=>keyAct("S")],["Close pane","x",()=>keyAct("x")],["Fill the screen","f",()=>keyAct("f")],["Move pane back","[",()=>keyAct("[")],["Move pane on","]",()=>keyAct("]")],["Follow or hold","h",()=>keyAct("h")],["Back","⌫",()=>keyAct("Backspace")],["Keep this bench","b",()=>keyAct("b")],["New business","+",()=>keyAct("+")],["Undo, redo","z Z",()=>keyAct("z")],"In a pane",["Go to pane 1 to 8","1–8",()=>{}],["Move","↑ ↓",()=>{}],["Seams and faders","arrows",()=>{}],["Reorder a business","⇧↑↓",()=>{}],["Open beside","⇧click",()=>{}]]);return true;}
+  if(k>="1"&&k<="8"){const n=leaves()[+k-1];if(n){UI.foc=n.id;if(UI.full)UI.full=n.id;render();paneNav()[0]?.focus({preventScroll:true});}return true;}
+  if(k==="Backspace"&&p.hist.length){A.back(e,null,p);return true;}
+  if(p.v==="pick"){const v=Object.keys(VIEWS).find(v=>VIEWS[v][1]===k);if(v){A.turn(e,{dataset:{v}},p);paneNav()[0]?.focus({preventScroll:true});return true;}}
+  if(p.v==="decide"){
+    const items=[...paneEls.get(p.id).querySelectorAll("[data-it]")];
+    if(k==="j"||k==="k"||k==="ArrowDown"||k==="ArrowUp"){UI.cur=Math.max(0,Math.min(items.length-1,UI.cur+(k==="j"||k==="ArrowDown"?1:-1)));UI.arm=false;document.activeElement?.blur();drive(items[UI.cur]?.dataset.it);render();paneEls.get(p.id).querySelector(".cur_")?.scrollIntoView({block:"nearest"});return true;}
+    if(k==="y"||k==="n"){UI.cur=Math.min(UI.cur,items.length-1);const it=items[UI.cur];if(!it)return true;const id=it.dataset.it;
+      /* a held or double-pressed key never carries a yes on to the next person */
+      if(k==="y"){if(e?.repeat||performance.now()-(UI.yesAt||0)<300)return true;UI.yesAt=performance.now();}
+      if(id==="group")A[k==="y"?"group":"groupno"]();
+      else if(id==="w11"&&k==="y"){if(UI.arm)answer(id,"yes");else{UI.arm=true;render();toast("$40, can't be taken back. Y again to spend it");}}
+      else answer(id,k==="y"?"yes":"no");
+      paneEls.get(p.id).querySelector(".cur_")?.scrollIntoView({block:"nearest"});
+      return true;}
+  }
+  if(k==="ArrowDown"||k==="ArrowUp"||k==="j"||k==="k"){const n=paneNav();if(!n.length)return false;const i=n.indexOf(document.activeElement);n[Math.max(0,Math.min(n.length-1,i<0?0:i+(k==="ArrowDown"||k==="j"?1:-1)))].focus();return true;}
+  return false;
+}
+document.addEventListener("keydown",e=>{
+  const t=e.target,m=document.querySelector(".menu");
+  if(e.key==="Escape"){if(m){closeMenu(true);return;}if(t.matches("input,textarea")){t.blur();return;}if(UI.full){UI.full=null;render();return;}if(focused().v==="pick")A.back(e,null,focused());UI.arm=false;return;}
+  if(m&&(e.key==="ArrowDown"||e.key==="ArrowUp")){const l=[...m.querySelectorAll("button")],i=l.indexOf(document.activeElement);l[(i+(e.key==="ArrowDown"?1:-1)+l.length)%l.length].focus();e.preventDefault();return;}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"&&!t.matches("input[type=text],input:not([type]),textarea")){e.preventDefault();e.shiftKey?redo():undo();return;}
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(t.dataset.fd!==undefined&&/^Arrow|Home|End/.test(e.key)){const i=+t.dataset.fd,[,,lo,hi]=MODEL[i],d=e.key==="ArrowUp"||e.key==="ArrowRight"?1:e.key==="ArrowDown"||e.key==="ArrowLeft"?-1:0;e.preventDefault();const before=snap();setFader(i,e.key==="Home"?lo:e.key==="End"?hi:S.model[i]+d);if(before!==snap()){undoStack.push({s:before,label:"Changed "+MODEL[i][0]});renderChrome();}return;}
+  if(t.dataset.gut&&/^Arrow/.test(e.key)){e.preventDefault();const n=findNode(S.tree,t.dataset.gut);change("Resized panes",()=>{n.r=Math.max(.15,Math.min(.85,n.r+(e.key==="ArrowRight"||e.key==="ArrowDown"?.03:-.03)));},true);return;}
+  if(t.dataset.hold&&(e.key==="Enter"||e.key===" ")){e.preventDefault();if(e.repeat)return;if(UI.arm)answer(t.dataset.hold,"yes");else{UI.arm=true;render();toast("$40, can't be taken back. Press again to spend it");}return;}
+  if(t.matches("input,textarea"))return;
+  if(e.shiftKey&&/^Arrow(Up|Down)$/.test(e.key)&&t.dataset.drag==="track"){e.preventDefault();const i=S.order.indexOf(t.dataset.b),j=i+(e.key==="ArrowUp"?-1:1);if(i>=0&&S.order[j])change("Moved "+B[t.dataset.b].name,()=>{S.order.splice(i,1);S.order.splice(j,0,t.dataset.b);},true);return;}
+  if(keyAct(e.key,e))e.preventDefault();
+});
+
+/* ================= agents move by themselves ================= */
+setInterval(()=>{
+  let structural=false;
+  for(const a of AG){const o=S.agentSet[a.id]||{};const st=o.state||a.state;if(st!=="run")continue;
+    const fast=a.id==="ag"?1:.25;a.prog+=.09*fast;a.cost=+(a.cost+.004*fast).toFixed(3);
+    if(a.prog>=1){a.prog=0;structural=true;const step=o.step||a.step,of=o.of||a.of;
+      if(step>=of){a.state="done";if(S.agentSet[a.id])S.agentSet[a.id].state="done";say_log("out",`${a.name} finished: ${o.doing||a.doing}`);}
+      else{if(o.step)o.step++;else a.step++;
+        if(a.id==="ag"&&!o.doing){a.doing=(a.biz==="bakery"?["Looking","Writing an offer for the 6 offices","Getting flyers ready to print","Waiting to hear back"]:["Looking","Writing an offer","Getting it ready for your yes","Waiting to hear back"])[a.step-1];}}}
+    document.querySelectorAll(`[data-prog="${a.id}"]`).forEach(x=>x.style.width=a.prog*100+"%");
+    document.querySelectorAll(`[data-cost="${a.id}"]`).forEach(x=>x.textContent="$"+a.cost.toFixed(2));}
+  const ae=document.activeElement;
+  const building=AG.some(a=>a.id==="ag"&&a.state==="run")&&leaves().some(q=>q.v==="made"&&q.made==="offices");
+  if((structural||building)&&!drag&&!document.querySelector(".menu")&&!(ae&&ae.matches("input,textarea")))render();
+},1200);
+
+/* ================= the helper, outside the product ================= */
+const JOBS=[
+ ["Start something new","Type a site or an idea.",()=>[leaf("start")]],
+ ["Come back after a night away","What changed, and what needs you?",()=>[leaf("night",{all:true})]],
+ ["Understand why a number moved","Demo Lessons is down. Find the change that did it.",()=>[leaf("night",{all:true})]],
+ ["Hand over a goal with limits","Set the spend, the last day and what it may do.",()=>[leaf("goal"),"bakery"]],
+ ["Watch and steer the agents","Find who is working. Redirect one, stop one.",()=>[leaf("night",{all:true})]],
+ ["Clear what waits on you","Like things together. Money and first messages alone.",()=>[leaf("decide",{all:true})]],
+ ["Reshape the place","Split, drag, or say “add proof below”. Undo. Save. Use it on another.",()=>[leaf("night",{all:true})]],
+ ["Fork an offer three ways","Drop two, keep one.",()=>[leaf("offers"),"bakery"]],
+ ["Check a result's receipt","Open a claimed result to what backs it.",()=>[leaf("night",{all:true})]],
+ ["See the agents' side","Split, turn the new side into Code session, let the agent add something.",()=>[leaf("map"),"bakery"]]];
+let tryHtml="";
+function renderTry(){
+  const el=document.getElementById("try");
+  const h=`${UI.tryOpen?`<div class="p"><div style="margin-bottom:6px">Ten things to try. The data is made up.</div>${JOBS.map((j,i)=>`<button class="j ${UI.job===i?"on":""}" data-job="${i}">${i+1}. ${j[0]}${UI.job===i?`<span class="h">${j[1]}</span>`:""}</button>`).join("")}<div class="sw"><span style="flex:1">Businesses</span><button class="${UI.forty?"":"on"}" data-n="4">4</button><button class="${UI.forty?"on":""}" data-n="40">40</button></div></div>`:""}<button data-tt aria-expanded="${UI.tryOpen}">Try ${UI.tryOpen?"▾":"▴"}${mobile()?"":" · made-up data"}</button>`;
+  if(h!==tryHtml){el.innerHTML=h;tryHtml=h;}
+}
+document.getElementById("try").addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.tt!==undefined){UI.tryOpen=!UI.tryOpen;renderChrome();return;}
+  if(b.dataset.n){UI.forty=b.dataset.n==="40";render();return;}
+  const i=+b.dataset.job,[tree,biz_]=JOBS[i][2]();UI.job=i;if(mobile())UI.tryOpen=false;
+  if(i===0)UI.start=null;
+  change("Set up: "+JOBS[i][0],()=>{S.tree=tree;S.bench="Morning";if(biz_)S.biz=biz_;UI.full=null;UI.foc=tree.id;},true);
+  if(mobile())toast(JOBS[i][1]);
+});
+addEventListener("resize",()=>render());
+render();
+document.fonts?.ready.then(()=>render());
+</script>
+</body>
+</html>

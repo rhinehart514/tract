@@ -19,7 +19,7 @@ export interface Lesson {
 const MOST = 50;
 const COMMON = new Set("about after again also because been before being could does doing each from have here into just like made make more most much need never only other over people product said same should some such than that their them then there these they thing this those through very want were what when where which while will with without work would your".split(" "));
 // "landlords" and "landlord" are one word here.
-const words = (s: string): Set<string> => new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.replace(/(ies|es|s)$/, "")));
+export const words = (s: string): Set<string> => new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.replace(/(ies|es|s)$/, "")));
 
 export const lessonsFor = async (gtm: Gtm, product: string, job = "", reads: string[] | null = null): Promise<Lesson[]> => {
   const known = new Set((await gtm.truth.list()).map((p) => p.id));

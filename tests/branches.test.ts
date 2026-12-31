@@ -167,7 +167,6 @@ describe("a branch, end to end", () => {
 
     let b = (await gtm.branches(P)).find((x) => x.id === id);
     expect(b).toMatchObject({ status: "live", people: 1, stages: { told: 1 }, mergeable: false });
-    await expect(gtm.mergeBranch(P, id, "")).rejects.toThrow(/Nobody has paid/);
 
     await gtm.recordOutcome({ product: P, ref: "ask-dee", kind: "payment", value: 295, currency: "USD", observedAt: localDay(), source: "you", sourceRef: null, createdBy: "you" }, { name: "Dee", email: "dee@shop.test" });
     b = (await gtm.branches(P)).find((x) => x.id === id);

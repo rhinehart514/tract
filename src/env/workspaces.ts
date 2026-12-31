@@ -31,9 +31,11 @@ const QueryIn = z.strictObject({
   space: z.string().min(1).max(120).optional(),
   kind: z.string().min(1).max(40),
   text: z.string().max(200).optional(),
-  where: z.array(z.strictObject({ field: z.string().min(1).max(60), is: z.union([z.string().max(300), z.number()]).optional(), over: z.number().optional(), under: z.number().optional() })).max(8).optional(),
+  where: z.array(z.strictObject({ field: z.string().min(1).max(60), is: z.union([z.string().max(300), z.number()]).optional(), in: z.array(z.union([z.string().max(300), z.number()])).max(100).optional(), not: z.union([z.string().max(300), z.number()]).optional(), over: z.union([z.number(), z.string().max(40)]).optional(), under: z.union([z.number(), z.string().max(40)]).optional() })).max(8).optional(),
   order: z.strictObject({ by: z.string().min(1).max(60), up: z.boolean().optional() }).optional(),
+  group: z.string().min(1).max(60).optional(),
   limit: z.number().int().min(1).max(200).optional(),
+  count: z.boolean().optional().describe("Only how many, and no rows"),
 });
 const ModelIn = z.strictObject({
   months: z.number().int().min(1).max(MOST_MONTHS).default(1),
@@ -66,7 +68,12 @@ export const SurfaceIn = z.strictObject({
   url: z.url({ protocol: /^https?$/ }).max(600).optional(),
   reads: z.array(QueryIn).max(12).optional(),
   keeps: z.record(z.string().max(80), z.unknown()).optional(),
-  as: z.enum(["rows", "cards", "chart"]).optional(),
+  steps: z.array(z.string().max(40)).max(30).optional().describe("Only these steps of a system"),
+  why: z.record(Key, Line).optional().describe("Why each thing shown is here, by address"),
+  selected: z.array(At).max(500).optional().describe("What's pointed at in it"),
+  span: z.string().regex(/^@(month|nextmonth|quarter|nextquarter|year|nextyear|q[1-4])$/).optional().describe("The months to lay out when it's shown over time"),
+  follows: Id.optional().describe("Another pane's id: what's picked there narrows this one to what the record ties to it"),
+  as: z.enum(["rows", "cards", "table", "steps", "chart", "people", "timeline", "bets", "side", "document"]).optional(),
 });
 const OpIn = z.union([
   z.strictObject({ put: SurfaceIn, after: Id.nullable().optional() }),
@@ -88,7 +95,15 @@ const Simulate = z.strictObject({
   how: z.string().trim().max(1800).optional().describe("What to find out. An agent builds the numbers when there are none yet"),
 });
 const Transform = z.strictObject({ to: z.enum(["canvas", "list", "compare", "model", "document", "proof", "made", "preview"]), into: Into, how: z.string().trim().max(1800).optional().describe("Say what it should do, and an agent builds it") });
-const Reuse = z.strictObject({ from: At.describe("The workspace, surface or loop to use here, by address"), name: Name.optional(), into: Into });
+const Reuse = z.strictObject({
+  from: At.describe("The approach, play, workspace, surface or loop to use here, by address"),
+  name: Name.optional(),
+  into: Into,
+  // For an approach or a play: what has to be different here.
+  who: z.string().trim().max(200).optional().describe("Who it's for here, if not the same"),
+  says: z.string().trim().max(400).optional().describe("What it is here, if not the same"),
+  price: z.string().trim().max(80).optional().describe("The price here, if not the same"),
+});
 
 // ---- reading
 
@@ -98,7 +113,7 @@ const slug = (name: string): string => name.toLowerCase().normalize("NFKD").repl
 const first = async (gtm: Gtm, space: string): Promise<Workspace> => firstWorkspace((await gtm.truth.list()).find((p) => p.id === space)?.name ?? space);
 export const readWorkspace = async (gtm: Gtm, space: string, id: string): Promise<(Workspace & Partial<Pick<KeptWorkspace, "by" | "day" | "at">>) | null> => (await gtm.workspaces.read(space, id)) ?? (id === MAIN ? await first(gtm, space) : null);
 
-const checkSurface = (s: Surface): void => {
+export const checkSurface = (s: Surface): void => {
   const fail = (e: string): never => {
     throw new GtmError(`${s.name}: ${e}`, 400, "invalid");
   };
@@ -118,13 +133,28 @@ const checkSurface = (s: Surface): void => {
   if (s.shows === "made" && !s.html) fail("a made surface needs `html`.");
   if (s.shows === "loop" && partsOfAddress(s.at?.[0] ?? "").kind !== "flow") fail("say which flow, in `at`.");
 };
-const stands = (w: { surfaces: Surface[] }): void => {
-  for (const s of w.surfaces) checkSurface(s);
+// What can be looked at, said once the kinds are made (./index.ts).
+export const knownKinds = new Set<string>();
+// Only what's newly asked is held to these: a pane that followed one since taken away is left as it is.
+const stands = (w: { surfaces: Surface[] }, before?: { surfaces: Surface[] }): void => {
+  const all = new Map(w.surfaces.map((s) => [s.id, s]));
+  for (const s of w.surfaces) {
+    checkSurface(s);
+    const had = before?.surfaces.find((x) => x.id === s.id);
+    if (s.look && s.look.kind !== had?.look?.kind && knownKinds.size && !knownKinds.has(s.look.kind)) throw new GtmError(`${s.name}: there's nothing called “${s.look.kind}” to look at.`, 400, "invalid");
+    if (!s.follows || s.follows === had?.follows) continue;
+    if (!all.has(s.follows)) throw new GtmError(`${s.name} can't follow “${s.follows}”: no pane here is called that.`, 400, "invalid");
+    const seen = new Set([s.id]);
+    for (let at: string | undefined = s.follows; at; at = all.get(at)?.follows) {
+      if (seen.has(at)) throw new GtmError(`${s.name} can't follow “${s.follows}”: that would have a pane following itself.`, 400, "invalid");
+      seen.add(at);
+    }
+  }
 };
 // A made surface runs its own page in front of a person, who may read more than whoever wrote it, and
 // keeps things where that writer can read them. So whoever writes the page or says what it reads has to be
 // able to read all of it themselves. `same`: one it's a copy of, or was: nothing new is being asked of it.
-const UNPEOPLED = new Set(["idea", "goal", "evidence", "workspace", "surface", "page", "version", "fact", "lesson"]);
+const UNPEOPLED = new Set(["idea", "goal", "evidence", "workspace", "surface", "page", "version", "fact", "lesson", "approach", "offer"]);
 const pageOf = (s: Surface): string => JSON.stringify([s.shows, s.html, s.reads, s.look, s.at]);
 const mayRead = (d: Doing, s: Surface, same?: Surface): void => {
   if (s.shows !== "made" || d.person || (same && pageOf(s) === pageOf(same))) return;
@@ -135,7 +165,7 @@ const mayRead = (d: Doing, s: Surface, same?: Surface): void => {
   }
 };
 const fits = (d: Doing, copied?: Surface) => (after: { surfaces: Surface[] }, before?: { surfaces: Surface[] }): void => {
-  stands(after);
+  stands(after, before);
   for (const s of after.surfaces) mayRead(d, s, before?.surfaces.find((x) => x.id === s.id) ?? copied);
 };
 // Words too long to send with everything else: whoever draws it asks for that surface alone.
@@ -360,6 +390,8 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       if (x.how) return handOff(d, { verb: "fork", words: x.how, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
       const here = await surfaceOn(d);
       if (here) return `Forked: ${await addSurface(d, x.into, { ...here.s, name: x.name ?? `${here.s.name}, another way`.slice(0, 80) }, here.s.id, here.s)}.`;
+      const several = await (await import("./intent.ts")).ways(d);
+      if (several) return `Several ways at it: ${await addSurface(d, x.into, several)}.`;
       throw new GtmError("Say what should be different, in `how`, and an agent tries it.", 400, "invalid");
     },
   },
@@ -398,12 +430,9 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       if (x.how) return handOff(d, { verb: "transform", words: `Turn it into a ${x.to} surface. ${x.how}`, on: d.on ? [d.on] : [], into: intoOf(d, x.into) });
       const here = await surfaceOn(d);
       if (!here && partsOfAddress(d.on ?? "").kind === "workspace") throw new GtmError("Say which thing in it, in `on`.", 400, "invalid");
-      const things = here ? { ...(here.s.at ? { at: here.s.at } : {}), ...(here.s.look ? { look: here.s.look } : {}) } : d.on ? { at: [d.on] } : {};
-      const name = here?.s.name ?? "From this";
-      if (here && x.to === "document" && here.s.shows === "compare") return `Here: ${await addSurface(d, x.into, { shows: "document", name, text: tableText(here.s) }, here.s.id)}.`;
-      if (!("at" in things) && !("look" in things)) throw new GtmError("Say what it should do, in `how`, and an agent builds it.", 400, "invalid");
-      if (x.to === "document") return `Here: ${await addSurface(d, x.into, { shows: "document", name, text: (things.at ?? []).map((a) => `[[${a}]]`).join("\n\n") || `# ${name}`, ...things }, here?.s.id)}.`;
-      if (x.to === "canvas" || x.to === "list" || x.to === "compare" || (x.to === "proof" && things.at?.length)) return `Here: ${await addSurface(d, x.into, { shows: x.to, name, ...things, ...(x.to === "proof" ? { at: things.at?.slice(0, 1) ?? [] } : {}) }, here?.s.id)}.`;
+      if (here && x.to === "document" && here.s.shows === "compare") return `Here: ${await addSurface(d, x.into, { shows: "document", name: here.s.name, text: tableText(here.s) }, here.s.id)}.`;
+      const made = await (await import("./intent.ts")).turned(d, here?.s ?? null, x.to);
+      if (made) return `Here: ${await addSurface(d, x.into, made, here?.s.id)}.`;
       throw new GtmError("That one has to be built. Say what it should do, in `how`, and an agent does it.", 400, "invalid");
     },
   },
@@ -412,7 +441,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
     input: Reuse,
     where: "a product, with what to bring from another",
     needs: "nothing",
-    then: "A copy of how it's set up comes here. Nothing about anybody comes with it, and nothing starts.",
+    then: "A copy of how it's set up comes here, with what was swapped and what it worked under. Nothing about anybody comes with it, no permission comes with it, and nothing starts.",
     undo: "Put it away.",
     shows: (i) => `Use ${Reuse.parse(i).from} here`,
     async run(i, d) {
@@ -420,6 +449,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
       const from = plainAddress(x.from);
       const p = partsOfAddress(from);
       if (!allows(d.reads, p.space) || !(await d.gtm.truth.list()).some((q) => q.id === p.space)) throw new GtmError(`There's no ${p.space} here.`, 404, "not_found");
+      if (p.kind === "idea" || p.kind === "version" || p.kind === "play") return (await import("./carry.ts")).carryHere(d, from, x);
       if (p.kind === "workspace") {
         const w = await readWorkspace(d.gtm, p.space, p.id);
         if (!w) throw new GtmError("That workspace isn't there.", 404, "not_found");
@@ -440,7 +470,7 @@ export const WORKSPACE_ACTS: Record<string, Act> = {
         const f = (await readFlows(d.gtm, p.space)).find((y) => y.id === p.id);
         throw new GtmError(f ? "A loop is used here with the act “use-here”, which takes its drawing." : "That loop isn't there.", 400, "invalid");
       }
-      throw new GtmError("What can be used elsewhere is a workspace, a surface or a loop.", 400, "invalid");
+      throw new GtmError("What can be used elsewhere is an approach, a play, a workspace, a surface or a loop.", 400, "invalid");
     },
   },
 };
@@ -455,7 +485,7 @@ const freeId = async (d: Doing, base: string): Promise<string> => {
 const carried = (s: Surface, from: string, to: string): Surface => {
   const query = <Q extends { space?: string }>(q: Q): Q => (!q.space || q.space === from ? without(q, "space") : { ...q, space: to });
   const { look, reads, text, html, model } = s;
-  const setUp = without(s, "at", "notes", "lines", "place", "options", "cells", "pick", "keeps", "url", "look", "reads", "text", "html", "model");
+  const setUp = without(s, "at", "selected", "why", "notes", "lines", "place", "options", "cells", "pick", "keeps", "url", "look", "reads", "text", "html", "model");
   return {
     ...setUp,
     ...(look ? { look: query(look) } : s.at?.length ? { look: { kind: partsOfAddress(s.at[0] ?? "").kind || "idea", limit: 30 } } : {}),

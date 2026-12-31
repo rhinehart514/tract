@@ -32,7 +32,7 @@ Each branch has its own **offer** (its promise, price, offer line and who it sel
 
 Since adr 0032 the center is the product: its **mission** (where the person says it's going), its **line** (what it is today and what it's **becoming**), its **areas** (parts a user would name) and a branch's **version** (what the product is there). In the code these are `becoming`.
 
-The market side is git for your market (adr 0023): **main** (what's proven), a **branch** (a bet on one change from main, buyer, promise or price, with a **prediction**: a number by a date), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a payment folds a branch into main). A first message to someone is a **first touch**.
+The market side is git for your market (adr 0023): **main** (what's proven), a **branch** (a bet on one change from main, buyer, promise or price, with a **prediction**: a number by a date), **checks** (a real person's reply, ask, call, signup or payment against a branch), an **ask**, and **merge** (a person takes a branch into main, whole or by parts; no payment is needed). A first message to someone is a **first touch**.
 
 Before there's a product (adr 0038): a **goal** is **what you want**; an **idea** is one way to reach it, **only a guess** until pages back it; **evidence** is **what pages say**, for or against, and counts once Tract finds the words there; trying an idea makes it a version.
 
@@ -40,7 +40,15 @@ A goal agents work on by themselves (adr 0039) is **handed over**, and a person 
 
 A **workspace** (adr 0043) is what's on screen around one thing somebody is trying to do. What's in it is a **surface**: ideas laid out, a comparison, a model, a preview, agents at work, what backs it. A **fork** is a copy that goes its own way, of a workspace, a surface or a loop.
 
+On screen a workspace is an **environment** (adr 0055): surfaces shown as **panes**, side by side. A pane of one kind of thing is narrowed by what is **picked** in another. The environments a person starts from (where things stand, approaches, people, how it works, waiting, authority) are **starting environments**; one that is kept is **theirs**, under "Yours". The word "workspace" and "surface" stay in code.
+
 What's brought in from outside (adr 0044) is a **source**, and each row, reply, request or part of it an **item**; on screen it's called by its own name and counted in its own words (rows, replies, requests, parts). A surface **folds** to its one line and **opens** again; **at a glance** is all of them folded (adr 0045). A page anyone can open is **live**: it's **put live** and **taken down** (adr 0046).
+
+A business's **system** (`src/core/system.ts`, docs/adr/0049) is the steps by which a stranger becomes money and stays, in that business's own words; on screen it's **how it works**. Each **step** has its number or shows that it's **not measured**, never a guess that looks real. The step that holds the rest back is the **constraint** (on screen, **what's holding it back**). An **aim** is what it should come to, in money, customers or people, and working back from it shows what would have to be true; a number nobody has measured is **assumed**, and shown so. Every business's system set side by side is the **lineup** (**side by side**).
+
+An **intent** (`src/core/intent.ts`) is what somebody says they're trying to do; reading it makes an environment (`src/core/intentenv.ts`): surfaces filled from what's on record and the **open questions**, each with what answering it takes. A **claim** (kind `hypothesis`, on screen **what could be true**) has what's for it, against it and unknown. A **bet** is something tried, with what was expected beside what the numbers say came.
+
+An **objective** (kind `goal`) is something to accomplish, with its measure, day, money and who has it; it needs no approach. An **approach** (kind `idea` or a version; `forks` in code) is one way of doing something, which can run beside others, be paused, stopped, **taken in** or **combined**. A **play** is an approach saved with what it has to be allowed to do. **Authority** (on screen too) is what may happen without asking, inside limits, until a day; a **receipt** (**done outside**) is what was done under it.
 
 ## Retired words
 

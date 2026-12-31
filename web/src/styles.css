@@ -14,12 +14,14 @@
   --surface: #f7f8fa;
   --foreground: #111214;
   --muted: #f0f1f4;
-  --muted-foreground: #6b6f76;
+  --muted-foreground: #5a5e65;
   --border: #e3e5e9;
   --ring: #3a3d42;
   --primary: #111214;
   --primary-foreground: #ffffff;
   --selection: #3d7bf7;
+  /* The same blue, dark enough to read as small text. */
+  --selection-ink: #2560d2;
   /* Claude's colour on a flow's tags, so you always know which agent it is. */
   --claude: #b4532e;
   /* Every other agent's: Codex first, then the rest, each keeping its own. */
@@ -51,6 +53,7 @@
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-background: var(--background);
   --color-selection: var(--selection);
+  --color-selection-ink: var(--selection-ink);
   --color-claude: var(--claude);
   --shadow-card: var(--lift-card);
   --color-surface: var(--surface);
@@ -96,3 +99,5 @@
 
 /* A canvas: a faint dot grid says it can be moved around. */
 .canvas-fill { height: 100%; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 16px 16px; }
+/* The laboratory is read, not panned: its grid stays far behind the small text on it. */
+.canvas-quiet, .canvas-quiet .canvas-fill { background-image: radial-gradient(color-mix(in oklch, var(--canvas-dot) 45%, transparent) 1px, transparent 1px); background-size: 24px 24px; }

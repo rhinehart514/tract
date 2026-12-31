@@ -16,4 +16,6 @@ export const VIEWS: Record<Shows, SurfaceView> = {
   proof: lazy(() => import("./Proof").then((m) => ({ default: m.Proof }))),
   loop: lazy(() => import("./Loop").then((m) => ({ default: m.Loop }))),
   made: lazy(() => import("./Made").then((m) => ({ default: m.Made }))),
+  // Until it has its own drawing, a system reads as the list of what it's of.
+  system: lazy(() => import("./List").then((m) => ({ default: m.List }))),
 };

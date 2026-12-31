@@ -2,6 +2,21 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2026-12-31 · the business drawn as one channel, and workspaces from a sentence (Tract) · direction, with limits
+No shot kept: he was shown the running app and pictures of his own private numbers.
+> "The direction is substantially better. Do not converge prematurely on the fork visualization or the single-next-move interface." · "Do not turn simplicity into a restriction on founder agency. Collapse complexity when it is unnecessary. Expose depth when it is useful." · "Do not build another beautiful visualization of agent activity."
+What he reacted to: every business on the same steps from strangers to money, one business worked backwards from an aim, workspaces composed from a sentence, and "Next" moves above the input. All of what he asked for is in [operating-environment.md](../../docs/specs/operating-environment.md).
+
+## 2026-12-30 · businesses as galleries of what agents made (Tract) · reject
+No shot kept: he judged two screenshots that weren't attached to the message.
+> "This is a marketing asset gallery pretending to be a business operating environment ... It's designing around what agents produce, not what founders accomplish." · "I'd reject this direction, not just iterate on its visual design." · "Cofork should feel like a business development laboratory, not a curated newsletter about your businesses."
+What he reacted to: a screen with each business shown as its websites, ads and coming content under "Behind you" and "Coming", bright cards waiting for a yes, a floating revenue number, and a "Say what you want" box over a large empty canvas. He scored it 24.5 of 100: looks 75, business depth 15, adaptive 10, strategy 5. What he asked for instead is in [business-lab.md](../../docs/specs/business-lab.md).
+
+## 2026-12-30 · four adaptive directions (Tract) · reject all four
+![](shots/2026-12-30-four-directions.png)
+> "I want to see not just one page but everything has to be coherent. It has to be extremely easy and simple in the UX. UX has to be intent-driven. It has to be extremely intelligent, almost proactive ... I'm not impressed by any of this. It still feels extremely rigid. It's hard to really understand and also it's just one page."
+What he reacted to: four clickable prototypes (a zoomable field of businesses drawn as rivers of people, tiling panes, an editable timeline, a self-arranging board), each opening on a data overview of every business. The shot is the field, the one recommended to him. All four are in `design/explorations/2026-12-30-adaptive/`.
+
 ## 2026-12-22 · each branch on its own steps (Tract) · direction
 ![](shots/2026-12-22-branch-steps.png)
 > "Yeah, the design, go find packages to be able to do this better. You need to make stuff extremely understandable. I think that having each branch on its own steps makes a lot of sense. Build around B."

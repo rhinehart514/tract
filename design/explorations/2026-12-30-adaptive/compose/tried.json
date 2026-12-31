@@ -1,0 +1,233 @@
+{
+ "cold": {
+  "how": "Playwright + Chrome, one action at a time, next action chosen from the screenshot only. Notes, brief and source unread. Actions are clicks, taps, drags, keys and typed strings from the Morning screen.",
+  "jobs": [
+   {
+    "job": "1 start from a website address",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 7,
+    "lostAt": "Address typed into 'Say or find' was dropped and asked for again. My own address was refused; only the offered sample works (the first press of Start showed nothing I caught)."
+   },
+   {
+    "job": "2 what happened overnight, what needs you",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "Readable at once. Needs-you squares unexplained. Hovering anything clickable washed the whole screen out with ghost outlines and flight lines."
+   },
+   {
+    "job": "3 why Demo Lessons makes less",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "Clear. '31 of 36 stop' does not follow from 42 in, 5 replied."
+   },
+   {
+    "job": "4 hand over the office goal",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 3,
+    "lostAt": "The goal card for the Bakery was squeezed into the Lessons screen; 'Hand it over' was cut off below the card and its title scrolled away."
+   },
+   {
+    "job": "5 watch, redirect, stop agents",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 5,
+    "lostAt": "Clicking the 'Agents' heading does nothing (only rows open it). Businesses card cut off the fourth business."
+   },
+   {
+    "job": "6 clear what waits",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "Clear; $40 could not be approved by Y. 'Ready for you to post' with no place to post."
+   },
+   {
+    "job": "7 layout by hand, typing, agent, undo, keep, reuse",
+    "at": "1440x900",
+    "finished": false,
+    "actions": 9,
+    "lostAt": "Drag and 'make agents bigger' worked. A two-part sentence crashed (TypeError reading 'x') and nothing happened. Found no way in the product to let an agent change it, keep it or use it elsewhere; only the demo helper reached the 'How you like it' card, where those buttons are."
+   },
+   {
+    "job": "8 three offers, compare, drop two",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 4,
+    "lostAt": "Opening the offer from the bottom row replaced the night view with a near-empty Businesses card. Bottom row cut off."
+   },
+   {
+    "job": "9 proof for the $84",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 2,
+    "lostAt": "Clicking the sentence '$84 paid' does nothing; only the tiny square beside it opens the receipt."
+   },
+   {
+    "job": "10 the agent's side",
+    "at": "1440x900",
+    "finished": false,
+    "actions": 4,
+    "lostAt": "Typing 'what does an agent see' answered 'Agents is here'. No door in the product; only the demo helper opens it. Once there it worked, but the added compare card pushed two cards out."
+   },
+   {
+    "job": "2 phone",
+    "at": "390x844 touch",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "Readable. Helper tab sits over the right edge."
+   },
+   {
+    "job": "5 phone",
+    "at": "390x844 touch",
+    "finished": true,
+    "actions": 4,
+    "lostAt": "A long scroll to find agents. 'Codex finished. Show it' pushes the breadcrumbs and Undo off the top bar."
+   },
+   {
+    "job": "6 phone",
+    "at": "390x844 touch",
+    "finished": true,
+    "actions": 10,
+    "lostAt": "Answered rows vanish and the next person's buttons slide under the finger, so a double tap on 'Yes to Nia' can approve the next first message (inferred from the movement, not triggered). Key hints shown on a touch screen. Last card clipped."
+   },
+   {
+    "job": "2 with 40 businesses",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "Reads well. Count switch is only in the demo helper."
+   },
+   {
+    "job": "6 with 40 businesses",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 10,
+    "lostAt": "'Waiting on you' heading does nothing; the big headline is the door."
+   }
+  ],
+  "consoleErrors": [
+   "TypeError: Cannot read properties of undefined (reading 'x') on a typed two-part sentence"
+  ]
+ },
+ "coldCorrection": "Added after the fixes, the cold rows above left as written. Job 9: the sentence was in fact clickable; my click landed while the screen was still resizing after I folded the helper, so the cold path was really 1 action. Job 1's first silent press of Start may be the same kind of timing. 'Ghost outlines' is the move preview, which appears on resting the pointer.",
+ "afterFix": {
+  "how": "Same machine and tester, so NOT cold: scripted by visible controls, end states looked at in screenshots. The helper was folded and not used except to switch to 40.",
+  "jobs": [
+   {
+    "job": "1 start from a website address",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 3,
+    "note": "Typed into 'Say or find', it starts at once. An address that isn't the sample is added empty and says why."
+   },
+   {
+    "job": "2 overnight and needs you",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 0,
+    "note": "Each business's squares now say what they are."
+   },
+   {
+    "job": "3 why Demo Lessons makes less",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 1,
+    "note": ""
+   },
+   {
+    "job": "4 hand over the goal",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 2,
+    "note": "Opens its own arrangement; the goal can be reworded."
+   },
+   {
+    "job": "5 watch, redirect, stop",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 5,
+    "note": "'Agents' heading opens them."
+   },
+   {
+    "job": "6 clear what waits",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 8,
+    "note": "Ends with 'Copy to post'. Held Y and double taps approved nothing extra."
+   },
+   {
+    "job": "7 reshape, undo, keep, reuse",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 9,
+    "note": "Without the helper: drag, typed sentence, 'Arrange this', agent rearranges, undo, kept by itself, 'Use this in Books' from a business's arrangement."
+   },
+   {
+    "job": "8 three offers, drop two",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 4,
+    "note": ""
+   },
+   {
+    "job": "9 proof for the $84",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 1,
+    "note": ""
+   },
+   {
+    "job": "10 the agent's side",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 2,
+    "note": "'Agent's view' on the bottom row, or ask in words."
+   },
+   {
+    "job": "2 phone",
+    "at": "390x844 touch",
+    "finished": true,
+    "actions": 0,
+    "note": ""
+   },
+   {
+    "job": "5 phone",
+    "at": "390x844 touch",
+    "finished": true,
+    "actions": 5,
+    "note": "A button under the headline goes straight to the agents."
+   },
+   {
+    "job": "6 phone",
+    "at": "390x844 touch",
+    "finished": true,
+    "actions": 8,
+    "note": ""
+   },
+   {
+    "job": "2 with 40",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 0,
+    "note": ""
+   },
+   {
+    "job": "6 with 40",
+    "at": "1440x900",
+    "finished": true,
+    "actions": 8,
+    "note": ""
+   }
+  ],
+  "checks": {
+   "consoleErrors": 0,
+   "overflow": "15 arrangements at 4 and 40, with and without 'Why these', desktop and phone: nothing overflowing except 7px inside the phone goal card with 'Why these' data on (it grows, not cut).",
+   "keyboard": "140 Tabs from Morning reached every visible control; Enter and held Enter worked for opening Decide and spending. Other arrangements were not tabbed through.",
+   "design check": "21st check run on key excerpts, not the whole file: one note about a hard-coded colour.",
+   "not checked": "Screen reader, a real phone, frame rate at 40, anyone who hadn't seen it."
+  }
+ }
+}

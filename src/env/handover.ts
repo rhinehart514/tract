@@ -93,14 +93,44 @@ const HOURS_24 = 86_400_000;
 const changeIn = (says: string): number | null => Number(/as change (\d+)\./.exec(says)?.[1] ?? 0) || null;
 
 type Want = Kept & { s: Extract<Kept["s"], { is: "want" }> };
+type Did = Extract<Kept["s"], { is: "did" }>;
 const onOf = (k: Want): Address | undefined => (k.s.on === undefined ? undefined : plainAddress(k.s.on));
 const goalOf = (k: Want): Address | undefined => (k.s.act === ROUND ? onOf(k) : k.s.for === undefined ? undefined : plainAddress(k.s.for));
+
+// What one thing done without asking may still cost, and what it did cost. Also what a standing
+// authority counts its dollars with (./authority.ts).
+export const costOf = async (gtm: Gtm, product: string, k: Want, s: Settled, known?: Did[], mark = s.over): Promise<Item> => {
+  const { act } = k.s;
+  const base = { seq: k.seq, act, by: k.by.name, covered: s.over === mark, at: s.at, state: s.state, says: s.says, over: false, work: null, change: null };
+  const most = act === ROUND ? ROUND_MOST : Object.hasOwn(MAY, act) ? (MAY[act]?.most ?? 0) : null;
+  // A pack's: what it may cost stays held until its maker says what it did cost. Not said, it cost it all.
+  if (most === null) {
+    const may = k.s.spends ?? 0;
+    if (s.state === "started" || s.state === "approved") return { ...base, holds: may, spent: 0 };
+    const dids = known ?? (await gtm.statements.list(product, { is: ["did"] })).flatMap((d) => (d.s.is === "did" && d.s.for ? [d.s] : []));
+    const spent = dids.find((d) => d.for !== undefined && plainAddress(d.for) === saidAt(product, k.seq))?.spent ?? may;
+    return { ...base, holds: 0, spent, over: spent > may };
+  }
+  // Tract's own never started, so it cost nothing.
+  if (s.state === "failed") return { ...base, holds: 0, spent: 0 };
+  const change = act === "code" ? changeIn(s.says) : null;
+  if (change) {
+    const c = await gtm.changes.get(change).catch(() => null);
+    const waits = c?.status === "proposed" || c?.status === "running";
+    return { ...base, change, holds: waits ? most : 0, spent: waits ? 0 : (c?.costUsd ?? (c?.status === "dismissed" && c.request === null ? 0 : most)) };
+  }
+  const work = Number(partsOfAddress(made(s.says, product, "work") ?? "").id) || null;
+  const r = work ? await gtm.requests.get(work).catch(() => null) : null;
+  const waits = r?.status === "open" || r?.status === "running" || s.state === "started";
+  // Whoever ran it couldn't say what it cost: it counts as the most it could have.
+  return { ...base, work, holds: waits ? most : 0, spent: waits ? 0 : (r?.costUsd ?? most) };
+};
 
 // Every goal handed over in a product, as its latest hand-over left it.
 export const readHanded = async (gtm: Gtm, product: string, goals: Pick<GoalRead, "at" | "away">[], today = localDay(), now = Date.now()): Promise<Map<Address, Handed>> => {
   const said = gtm.statements;
   const wants = (await said.list(product, { is: ["want"] })).filter((k): k is Want => k.s.is === "want");
-  const about = wants.filter((k) => k.s.act === "hand-over" || k.s.act === "take-back" || goalOf(k) !== undefined);
+  const about = wants.filter((k) => k.s.act === "hand-over" || k.s.act === "take-back" || k.s.act === "revoke" || goalOf(k) !== undefined);
   const out = new Map<Address, Handed>();
   if (!about.some((k) => k.s.act === "hand-over")) return out;
   const settled = await said.settledBy(about.map((k) => k.seq));
@@ -112,35 +142,11 @@ export const readHanded = async (gtm: Gtm, product: string, goals: Pick<GoalRead
     const h = HandIn.safeParse(last.k.s.input);
     if (!h.success) continue;
     const after = yes.filter((x) => x.s.order > last.s.order);
-    const stopped = g.away !== null || after.some((x) => x.k.s.act === "take-back" && onOf(x.k) === g.at);
+    const stopped = g.away !== null || after.some((x) => (x.k.s.act === "take-back" && onOf(x.k) === g.at) || (x.k.s.act === "revoke" && x.k.s.input?.authority === last.k.seq));
     const mark = goalMark(last.k.seq);
     const mine = after.filter((x) => goalOf(x.k) === g.at && x.k.s.act !== "take-back");
     const items = await Promise.all(
-      mine.filter((x) => x.s.over !== "").map(async ({ k, s }): Promise<Item> => {
-        const { act } = k.s;
-        const base = { seq: k.seq, act, by: k.by.name, covered: s.over === mark, at: s.at, state: s.state, says: s.says, over: false, work: null, change: null };
-        const most = act === ROUND ? ROUND_MOST : Object.hasOwn(MAY, act) ? (MAY[act]?.most ?? 0) : null;
-        // A pack's: what it may cost stays held until its maker says what it did cost. Not said, it cost it all.
-        if (most === null) {
-          const may = k.s.spends ?? 0;
-          if (s.state === "started" || s.state === "approved") return { ...base, holds: may, spent: 0 };
-          const spent = dids.find((d) => d.for !== undefined && plainAddress(d.for) === saidAt(product, k.seq))?.spent ?? may;
-          return { ...base, holds: 0, spent, over: spent > may };
-        }
-        // Tract's own never started, so it cost nothing.
-        if (s.state === "failed") return { ...base, holds: 0, spent: 0 };
-        const change = act === "code" ? changeIn(s.says) : null;
-        if (change) {
-          const c = await gtm.changes.get(change).catch(() => null);
-          const waits = c?.status === "proposed" || c?.status === "running";
-          return { ...base, change, holds: waits ? most : 0, spent: waits ? 0 : (c?.costUsd ?? (c?.status === "dismissed" && c.request === null ? 0 : most)) };
-        }
-        const work = Number(partsOfAddress(made(s.says, product, "work") ?? "").id) || null;
-        const r = work ? await gtm.requests.get(work).catch(() => null) : null;
-        const waits = r?.status === "open" || r?.status === "running" || s.state === "started";
-        // Whoever ran it couldn't say what it cost: it counts as the most it could have.
-        return { ...base, work, holds: waits ? most : 0, spent: waits ? 0 : (r?.costUsd ?? most) };
-      }),
+      mine.filter((x) => x.s.over !== "").map(({ k, s }) => costOf(gtm, product, k, s, dids, mark)),
     );
     const drafts = new Set(mine.flatMap((x) => (x.k.s.act === "draft" && typeof x.k.s.input?.id === "string" ? [x.k.s.input.id] : [])));
     const since = localDay(atMs(last.s.at));
@@ -234,10 +240,10 @@ const goalOn = async (d: Doing): Promise<{ g: GoalRead; h: Handed | null }> => {
   return { g, h: (await readHanded(d.gtm, d.space, [g])).get(g.at) ?? null };
 };
 // What was allowed and hasn't been done is called off, and what's running is stopped.
-export const callOff = async (d: Doing, h: Handed): Promise<number> => {
+export const callOff = async (d: Doing, items: Item[], why = "the goal was taken back"): Promise<number> => {
   let n = 0;
-  for (const i of h.items) {
-    if (i.state === "approved") await d.gtm.statements.became(i.seq, "failed", "Called off: the goal was taken back before this was done.");
+  for (const i of items) {
+    if (i.state === "approved") await d.gtm.statements.became(i.seq, "failed", `Called off: ${why} before this was done.`);
     else if (i.work !== null && i.holds > 0) {
       d.runner?.stop(i.work);
       await d.gtm.requests.cancel(i.work).catch(() => undefined);
@@ -289,7 +295,7 @@ export const HANDOVER_ACTS: Record<string, Act> = {
     },
     async run(_, d) {
       const { h } = await goalOn(d);
-      const n = h ? await callOff(d, h) : 0;
+      const n = h ? await callOff(d, h.items) : 0;
       return `It's yours again.${n ? ` ${n} ${n === 1 ? "thing was" : "things were"} called off.` : ""}`;
     },
   },

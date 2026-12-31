@@ -15,6 +15,17 @@ export interface Saying {
   day: string;
   // The person it's already tied to in the store, when it is.
   entity: number | null;
+  // A person wrote it down themselves, so it needs no page to stand on.
+  vouched?: boolean;
+  // Whether a page has these words and this name on it. Null until somebody has looked.
+  check?: Held | null;
+}
+// "missing": the page is there and the words or the name aren't. "unread": it didn't open. "nowhere": no page was given.
+export interface Held {
+  state: "found" | "missing" | "unread" | "nowhere";
+  why: string;
+  // The page has their name, whatever else is or isn't on it: enough for a business found in a list, which said nothing.
+  named?: boolean;
 }
 export interface Someone {
   entity: number | null;
@@ -54,6 +65,13 @@ export const sameSaying = (a: Pick<Saying, "url" | "words">, b: Pick<Saying, "ur
   if ((a.url && URL.canParse(a.url) ? pageOf(a.url) : a.url) !== (b.url && URL.canParse(b.url) ? pageOf(b.url) : b.url)) return false;
   const [x, y] = [plain(a.words), plain(b.words)];
   return x.includes(y) || y.includes(x);
+};
+
+// What the best thing kept about somebody stands on: one that holds is enough. Null when nobody has looked yet.
+export const heldOf = (p: Pick<Someone, "all">): Held | null => {
+  const checks = p.all.map((s): Held | null => (s.vouched ? { state: "found", why: "" } : (s.check ?? null)));
+  const is = (state: Held["state"]) => checks.find((c) => c?.state === state);
+  return is("found") ?? (checks.includes(null) ? null : (is("unread") ?? is("nowhere") ?? is("missing") ?? null));
 };
 
 // In the order they were first kept.

@@ -123,6 +123,8 @@ const saysOf = (s: Surface, things: Told[], total: number, today: string, tells:
     }
     case "preview":
       return { says: s.says ?? things[0]?.name ?? (s.url ? s.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : "A page, before anyone else sees it."), must, quiet: false };
+    case "system":
+      return { says: s.says ?? things[0]?.says ?? "How it works.", must, quiet: false };
     case "made":
       return { says: s.says ?? "Something to use.", must, quiet: false };
     case "loop":

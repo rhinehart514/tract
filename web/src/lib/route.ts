@@ -1,12 +1,12 @@
-// The app's address. A place is #/ (everything), #/in/<product>[?at=...] (one business or anything in
-// it) or #/waiting (what needs a yes); now/where.ts reads those. Any of them can carry a sheet,
-// /s/settings or /s/start, so Back closes it. Pure functions, so it's testable without a browser.
+// The app's address. A place is #/ (every business) or #/in/<business>[?at=...] (it, or anything in it);
+// now/where.ts reads those. Settings is a sheet over any of them, /s/settings, so Back closes it.
+// Pure functions, so it's testable without a browser.
 
-export type SheetId = "settings" | "start";
+export type SheetId = "settings";
 
-export const SHEET_TITLE: Record<SheetId, string> = { settings: "Settings", start: "Start a product" };
+export const SHEET_TITLE: Record<SheetId, string> = { settings: "Settings" };
 
-const SHEET = /\/s\/(settings|start)$/;
+const SHEET = /\/s\/(settings)$/;
 const split = (hash: string): [string, string] => {
   const q = hash.indexOf("?");
   return q < 0 ? [hash, ""] : [hash.slice(0, q), hash.slice(q)];
@@ -22,9 +22,10 @@ export const withSheet = (hash: string, sheet: SheetId | null): string => {
   return (sheet ? `${base}/s/${sheet}` : base === "#" ? "#/" : base) + query;
 };
 
-// Links to the old board are out in the world (#/p/<product>, #/p/<product>/b/<card>): each goes to
-// its product. Null for any other address.
+// Links to screens that are gone are out in the world: the old board (#/p/<product>, .../b/<card>) goes
+// to its business, and the map and the old start sheet to every business. Null for any other address.
 export const oldLink = (hash: string): string | null => {
   const m = /^#\/p\/([^/?]+)/.exec(hash);
-  return m ? decodeURIComponent(m[1] ?? "") : null;
+  if (m) return decodeURIComponent(m[1] ?? "");
+  return /^#\/map(\?|\/|$)|\/s\/start(\?|$)/.test(hash) ? "" : null;
 };

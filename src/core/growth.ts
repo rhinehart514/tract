@@ -278,11 +278,6 @@ export const shapeOf = (f: Flow): string => {
 export const worthOffering = (t: Window): boolean => t.in >= FEW && t.won >= WINS;
 export const triedAndLost = (t: Window): boolean => t.in >= FEW && t.won === 0;
 
-// ---- the one thing most worth fixing
+// ---- what's worth fixing in a loop (src/core/moves.ts puts it among everything else)
 
-// In the order they're worth fixing: money somebody is waiting on, a test with a winner, people being
-// lost, a loop that has stopped, and something happening that nothing is on.
-export const FIXES = ["money", "winner", "leak", "out", "unwatched"] as const;
-export type FixKind = (typeof FIXES)[number];
-export const firstFix = <T extends { fix: FixKind; weight: number }>(all: T[]): T | null =>
-  [...all].sort((a, b) => FIXES.indexOf(a.fix) - FIXES.indexOf(b.fix) || b.weight - a.weight)[0] ?? null;
+export type FixKind = "money" | "winner" | "leak" | "out" | "unwatched";

@@ -13,7 +13,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { siteOf, wordsIn, type Quoted } from "../core/ideas.ts";
 import { num, str, type Sql } from "../shared/sql.ts";
 import { pageText } from "./previews.ts";
-import { ghCli, readPost } from "./sources.ts";
+import { ghCli, githubWhole, readPost } from "./sources.ts";
 
 const PRIVATE = new BlockList();
 for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4]] as const) PRIVATE.addSubnet(net, bits, "ipv4");
@@ -106,7 +106,7 @@ export const postAt = (url: string): string | null => {
   return post ? `https://${host}${path}` : null;
 };
 const NOT_READ = /couldn't be read|^GitHub threads need/;
-export const thePublicWeb: Pages = { page: readPublic, post: (url) => readPost(url, { fetch: globalThis.fetch, gh: ghCli }) };
+export const thePublicWeb: Pages = { page: readPublic, post: async (url) => (await githubWhole(url, { fetch: globalThis.fetch, gh: ghCli })) ?? readPost(url, { fetch: globalThis.fetch, gh: ghCli }) };
 
 // What's written on a page that draws itself later is still in what was served, between other things.
 const served = (html: string): string => html.replace(/\\u([0-9a-f]{4})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/\\[nrt]/g, " ").replace(/<[^>]+>/g, " ");
@@ -125,14 +125,17 @@ export const lookFor = async (web: Pages, url: string, words: string): Promise<{
     if (post) {
       const text = await web.post(post).catch(() => "couldn't be read");
       if (wordsIn(text, words)) return { state: "found", why: "" };
-      // Its own reader leaves out long threads' ends, so not there isn't the last word.
+      // Its own reader leaves out long threads' ends, and some need an account: the page itself may have it.
+      const html = await web.page(url).catch(() => "");
+      if (wordsIn(pageText(html), words) || wordsIn(served(html), words)) return { state: "found", why: "" };
       if (!NOT_READ.test(text)) return { state: "missing", why: "" };
       return { state: "unread", why: `${siteOf(url)} couldn't be read` };
     }
     const html = await web.page(url);
     const text = pageText(html);
     if (wordsIn(text, words) || wordsIn(served(html), words)) return { state: "found", why: "" };
-    return text.length < EMPTY ? { state: "unread", why: "the page only shows in a browser" } : { state: "missing", why: "" };
+    // Text with no page around it is all there is of it, however short.
+    return text.length < EMPTY && /<[a-z!/][^>]*>/i.test(html) ? { state: "unread", why: "the page only shows in a browser" } : { state: "missing", why: "" };
   } catch (e) {
     return { state: "unread", why: whyOf(e) };
   }

@@ -1,6 +1,7 @@
 // Loops that start loops, and what they say from above (docs/specs/growth-map.md): said exactly once,
 // never for ever, never faked, and never another product's people.
 
+import type { Move } from "../src/core/moves.ts";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -176,8 +177,8 @@ describe("what they say from above", () => {
     expect(value(t, "leak-says")).toBe("30 of 40 stop at “Did they reply?”");
     expect([value(t, "on:q"), value(t, "ended:q"), value(t, "won"), value(t, "won-as")]).toEqual([10, 30, 10, "replied"]);
     const [next] = await look("", "next");
-    expect(next).toMatchObject({ name: "30 of 40 stop at “Did they reply?”", links: [{ as: "on", to: "shop/flow/reply" }] });
-    expect(next?.can?.map((c) => c.act)).toEqual(["describe"]);
+    expect(next).toMatchObject({ name: "30 of 40 stop at “Did they reply?”", links: [{ as: "rests on", to: "shop/flow/reply" }] });
+    expect((next?.data as unknown as Move).press).toMatchObject([{ is: "want", act: "describe", on: "shop/flow/reply" }]);
   });
 
   it("offers the winner of two ways, and keeping it only redraws", async () => {
@@ -189,7 +190,7 @@ describe("what they say from above", () => {
     expect(value(t, "race:p")).toBe("“Short note” wins");
     const can = t?.can?.find((c) => c.act === "take-winner");
     expect(can).toBeDefined();
-    expect((await look("", "next"))[0]?.can?.[0]?.act).toBe("take-winner");
+    expect(((await look("", "next"))[0]?.data as unknown as Move).press).toMatchObject([{ is: "want", act: "take-winner" }]);
     expect(await k.want(k.claude, "take-winner", { box: "p", winner: "b" }, "shop/flow/test")).toMatchObject({ was: "refused" });
     expect(await k.want(k.claude, "take-winner", { box: "p", winner: "a" }, "shop/flow/test")).toMatchObject({ was: "done" });
     const after = await flowNamed("test");

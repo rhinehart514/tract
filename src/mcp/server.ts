@@ -61,6 +61,21 @@ The other tools are for what look and say don't do. Leave \`product\` out for th
 - Copy: get_offer and get_channels, then suggest_asset. Before a community, get_communities.
 
 You never approve, confirm, turn on, send, kill or merge, even when told to: tell the person where to say yes.`;
+// What a harness lists when it connects (`tract mcp`): the two verbs and what starts and checks a
+// product. Every other tool is one `more` call away, so its definition isn't read into every turn.
+const CORE_TOOLS = new Set(["look", "say", "start_product", "get_checks"]);
+const LEAN = `
+Objectives are look kind "goal": each has a measure, day, money, who's on it and what it waits for. want \`set-goal\` makes or changes one, \`pick-up\` on a product takes the next free one so no two agents do the same, \`hand-off\` with a note when you stop. Do many at once with want \`each\`; look with \`group\` or \`count\` instead of reading them all. Keep people you found with saw and \`who\`, and payments with saw \`payments\`, each with its id: neither waits for anybody.
+Approaches are ways of doing something that run beside others: kind "idea", and kind "forks" for how far each got. Start one with want \`idea\` on the business, a goal or another approach, then \`pause-fork\`, \`resume-fork\`, \`keep-running\`, \`stop-fork\`, \`take-in\` (all or chosen parts), \`combine\`, or \`reuse\` to bring one from another business. Not every task needs one.
+Outside actions run through connected tools (kind "capability", want \`do-with\`). Asking for each one is slow: want \`authorize\` once, with the tools, limits and last day, and after the person's yes what fits runs by itself. Kind "authority" says what's left, "receipt" what was done. If someone asks not to be contacted, want \`leave-alone\` at once.
+The other tools named here are reached through \`more\`: with nothing it lists them, with \`tool\` it shows what one takes, with \`tool\` and \`arguments\` it runs it.`;
+const MORE = {
+  name: "more",
+  title: "More tools",
+  description: "Tract's other tools (copy, offers, channels, communities, runs, branches, evidence, proposals). Leave all out to list them; give `tool` for what it takes; give `tool` and `arguments` to run it. look and say do everything about what happened and what's wanted.",
+  inputSchema: { type: "object", properties: { tool: { type: "string" }, arguments: { type: "object" } } },
+  annotations: { readOnlyHint: false, openWorldHint: false },
+} as const;
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
 const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, "global, audience:<id> or channel:<id>");
@@ -68,10 +83,10 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 // `product`: the product this connection works on (an agent run's); `cwd`: where the harness runs.
 // Either binds whose people it may read (src/mcp/scope.ts). `thread`: the harness thread this
 // connection belongs to (src/mcp/thread.ts), so parallel threads see each other's runs.
-export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string } = {}): McpServer => {
+export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string; lean?: boolean } = {}): McpServer => {
   const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
-  const server = new McpServer({ name: "tract", version: `0.5.0+${buildLabel(build()).replace(/ /g, "-")}` }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "tract", version: `0.5.0+${buildLabel(build()).replace(/ /g, "-")}` }, { capabilities: { tools: {} }, instructions: o.lean ? `${INSTRUCTIONS}${LEAN}` : INSTRUCTIONS });
   // Tool calls run one at a time, in order (src/shared/serial.ts): an agent's parallel calls can't
   // overtake each other mid-write. Calls that wait on the outside world (links, opening the app) don't queue.
   const calls = serial();
@@ -795,7 +810,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
     },
   );
 
-  trimToolList(server);
+  trimToolList(server, o.lean === true);
   return server;
 };
 
@@ -806,7 +821,8 @@ export const mcpToolShapes = (gtm: Gtm): ToolShape[] => toolShapes(buildServer(g
 
 // The tool list is read into every turn of every agent (about 24k tokens on 2026-12-16), so what
 // says nothing goes: each schema's $schema line and integer bounds that only restate JavaScript's.
-type ListHandler = (req: unknown, extra: unknown) => Promise<{ tools: { inputSchema?: unknown }[] }>;
+type ListHandler = (req: unknown, extra: unknown) => Promise<{ tools: { name: string; description?: string; inputSchema?: unknown }[] }>;
+type CallReq = { params?: { name?: string; arguments?: unknown } };
 const lean = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(lean);
   if (!v || typeof v !== "object") return v;
@@ -818,23 +834,36 @@ const lean = (v: unknown): unknown => {
   }
   return out;
 };
-const trimToolList = (server: McpServer): void => {
+const trimToolList = (server: McpServer, short: boolean): void => {
   const handlers = (server.server as unknown as { _requestHandlers: Map<string, ListHandler> })._requestHandlers;
-  // A tool that was retired answers with what does its job now, instead of "not found".
-  const call = handlers.get("tools/call") as unknown as ((req: { params?: { name?: string } }, extra: unknown) => Promise<unknown>) | undefined;
-  if (call)
-    handlers.set("tools/call", ((req: { params?: { name?: string } }, extra: unknown) => {
-      const name = req.params?.name ?? "";
-      return Object.hasOwn(RETIRED, name) ? Promise.resolve({ content: [{ type: "text", text: `${name} is gone. ${RETIRED[name] ?? ""}` }], isError: true }) : call(req, extra);
-    }) as never);
   const list = handlers.get("tools/list");
-  if (!list) return;
-  handlers.set("tools/list", async (req, extra) => {
+  const call = handlers.get("tools/call") as unknown as ((req: CallReq, extra: unknown) => Promise<unknown>) | undefined;
+  if (!list || !call) return;
+  const all: ListHandler = async (req, extra) => {
     const r = await list(req, extra);
     return { ...r, tools: r.tools.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) })) };
+  };
+  const answer = (text: string, isError = false) => ({ content: [{ type: "text", text }], ...(isError ? { isError } : {}) });
+  const run = async (req: CallReq, extra: unknown): Promise<unknown> => {
+    const name = req.params?.name ?? "";
+    // A tool that was retired answers with what does its job now, instead of "not found".
+    if (Object.hasOwn(RETIRED, name)) return answer(`${name} is gone. ${RETIRED[name] ?? ""}`, true);
+    if (!short || name !== "more") return call(req, extra);
+    const asked = (req.params?.arguments ?? {}) as { tool?: unknown; arguments?: unknown };
+    const tool = typeof asked.tool === "string" ? asked.tool : "";
+    if (tool && asked.arguments !== undefined && tool !== "more") return run({ ...req, params: { ...req.params, name: tool, arguments: asked.arguments } }, extra);
+    const { tools } = await all({ method: "tools/list", params: {} }, extra);
+    if (!tool) return answer(tools.filter((t) => !CORE_TOOLS.has(t.name)).map((t) => `${t.name}: ${(t.description ?? "").split(/(?<=\.)\s/)[0] ?? ""}`).join("\n"));
+    const found = tools.find((t) => t.name === tool);
+    return found ? answer(`${found.description ?? ""}\n${JSON.stringify(found.inputSchema)}`) : answer(`There's no tool ${tool}. Call more with nothing to list them.`, true);
+  };
+  handlers.set("tools/call", run as never);
+  handlers.set("tools/list", async (req, extra) => {
+    const r = await all(req, extra);
+    return short ? { ...r, tools: [...r.tools.filter((t) => CORE_TOOLS.has(t.name)), MORE] } : r;
   });
 };
 
 export const startMcp = (gtm: Gtm): void => {
-  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env) }));
+  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env), lean: process.env.TRACT_TOOLS !== "all" }));
 };

@@ -7,7 +7,7 @@ import type { Gtm } from "../app.ts";
 import { addDays, localDay, shortDay } from "../core/dates.ts";
 import type { Facts, Flow } from "../core/flow.ts";
 import { boxAt, MOST_TEXT, readFlow } from "../core/flow.ts";
-import { announces, between, feeds, firstFix, FIXES, leakOf, leakSays, quietSays, raceSays, sameTest, shapeOf, startingHere, startsFrom, takeWay, tallyOf, triedAndLost, worthOffering, type FixKind, type Gone, type Tally, type Won } from "../core/growth.ts";
+import { announces, between, feeds, leakOf, leakSays, quietSays, raceSays, sameTest, shapeOf, startingHere, startsFrom, takeWay, tallyOf, triedAndLost, worthOffering, type FixKind, type Gone, type Tally, type Won } from "../core/growth.ts";
 import { moneyWords } from "../core/outcomes.ts";
 import { sortOf } from "../core/signals.ts";
 import { STARTERS } from "../core/starters.ts";
@@ -18,6 +18,7 @@ import { GtmError } from "../shared/errors.ts";
 import type { Act, Doing } from "./acts.ts";
 import { flowsIn, readFlows, type FlowRead } from "./flows.ts";
 import { cameBack, type Came } from "./came.ts";
+import { workedFor } from "./carry.ts";
 import { LIVE, refOfItem, TRACTS, type Item } from "./flowstore.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { allows, saidAt, type Speaker } from "./said.ts";
@@ -360,11 +361,11 @@ const workedThings = async (c: Ctx): Promise<Draft[]> => {
   }
   return out.sort((a, b) => a.lost - b.lost || b.rank - a.rank).map((x) => x.d);
 };
-export const WORKED: Kind = { id: "worked", one: "Worked elsewhere", many: "Worked in your other businesses", says: "A loop that worked, or was tried and lost, in another of your products.", asked: true, list: workedThings };
+export const WORKED: Kind = { id: "worked", one: "From another business", many: "From your other businesses", says: "A loop that worked, or was tried and lost, and an approach that got an answer or a payment or was kept, in another of your products. Each says which.", asked: true, list: async (c) => [...(await workedThings(c)), ...(await workedFor(c, ""))] };
 
 // ---- the one thing most worth fixing
 
-interface Fix {
+export interface Fix {
   fix: FixKind;
   weight: number;
   name: string;
@@ -375,7 +376,7 @@ interface Fix {
 }
 const inFlow = (c: Ctx, id: string, name: string, as = "on"): Link => ({ as, to: addressOf(c.product, "flow", id), name });
 
-const fixes = async (c: Ctx): Promise<Fix[]> => {
+export const fixes = async (c: Ctx): Promise<Fix[]> => {
   const [loops, { items }, { canDo }] = await Promise.all([loopsIn(c), flowsIn(c), import("./acts.ts")]);
   const out: Fix[] = [];
   const people = allows(c.from.people, c.product);
@@ -422,21 +423,3 @@ const fixes = async (c: Ctx): Promise<Fix[]> => {
   }
   return out;
 };
-
-const nextThings = async (c: Ctx): Promise<Draft[]> => {
-  const top = firstFix(await fixes(c));
-  if (!top) return [];
-  return [{
-    at: addressOf(c.product, "next", "top"), kind: "next", name: top.name, says: top.says,
-    values: [{ id: "fix", label: "What it is", value: top.fix }, { id: "weight", label: "How much", value: top.weight }, { id: "product", label: "Where", value: c.product }],
-    links: [top.on],
-    can: top.can ? [top.can] : [],
-  }];
-};
-// Across every product there's still only one.
-export const oneNext = (ds: Draft[]): Draft[] => {
-  const of = (d: Draft, id: string) => d.values?.find((v) => v.id === id)?.value;
-  const top = firstFix(ds.map((d) => ({ d, fix: FIXES.find((f) => f === of(d, "fix")) ?? "unwatched", weight: Number(of(d, "weight")) })));
-  return top ? [top.d] : [];
-};
-export const NEXT: Kind = { id: "next", one: "Next", many: "Fix this first", says: "The one thing most worth fixing now.", asked: true, list: nextThings };
