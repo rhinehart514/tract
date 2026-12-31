@@ -1,10 +1,11 @@
-// Everything's first screen (docs/adr/0042): what needs a yes, cleared one after another with a thumb
-// or a few keys, words copied and posted; what got done on its own; what happened that nobody is on.
+// What's going on across every business, in Activity (docs/specs/business-lab.md): what needs a yes,
+// cleared one after another with a thumb or a few keys, words copied and posted; what got done on its
+// own; what happened that nobody is on.
 // Everything here is filled in through the protocol, by another client, as a person's agents would.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { PORT, RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
@@ -85,9 +86,15 @@ test.beforeAll(async ({ playwright }) => {
   await request.delete("/api/products/tract");
 });
 
-const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
-const waiting = (page: Page) => page.getByRole("region", { name: /^Waiting on you/ });
-const rows = (page: Page) => waiting(page).getByRole("listitem");
+const activity = (page: Page) => page.getByRole("dialog", { name: "Activity" });
+const waiting = (page: Page) => page.getByRole("region", { name: "Waiting on you" });
+const rows = (page: Page) => waiting(page).locator("li[data-row]");
+const rowOf = async (page: Page, words: string) => page.locator(`li[data-row="${(await rows(page).filter({ hasText: words }).getAttribute("data-row")) ?? ""}"]`);
+const open = async (row: Locator) => {
+  await row.locator("> button").click();
+  return row;
+};
+const yours = (page: Page) => page.getByRole("region", { name: "Yours to post" });
 const shot = (page: Page, name: string) => page.screenshot({ path: `${RUN_DIR}home-${name}.png` });
 const clean = async (page: Page) => {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
@@ -97,11 +104,13 @@ const clean = async (page: Page) => {
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 test("a product with nothing set to happen leads to the sentence box", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: "Say what should happen" })).toBeVisible();
+  await page.goto("/#/waiting");
+  await expect(activity(page)).toContainText("Nothing happens by itself yet.");
+  const go = activity(page).getByRole("link", { name: "Say what should happen" });
+  await expect(go).toBeVisible();
   await shot(page, "first");
-  await page.getByRole("button", { name: "Say what should happen" }).click();
-  await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();
+  await go.click();
+  await expect(page.getByRole("textbox", { name: "What should happen" })).toBeVisible();
 });
 
 test("what needs a yes leads, costliest first, and is filled by other clients", async ({ page }) => {
@@ -124,38 +133,39 @@ test("what needs a yes leads, costliest first, and is filled by other clients", 
   await happens("corner", "complaint", "The box arrived crushed", "Mo");
 
   await expect.poll(async () => (await things("", "waiting")).filter((t) => t.waits).length, { timeout: 20_000 }).toBe(8);
-  await page.goto("/");
-  await expect(h1(page)).toContainText("8 need your yes.");
+  await page.goto("/#/waiting");
   await expect(rows(page)).toHaveCount(8);
-  // Words for somebody are on screen whole, with Yes and No in the row.
-  await expect(rows(page).first().getByText(hello("Dana"))).toBeVisible();
-  await expect(rows(page).first().getByRole("button", { name: "Yes" })).toBeVisible();
-  // The rest of what a yes covers is a tap away, in the row, before the yes.
-  await rows(page).first().getByText("Details").click();
-  await expect(rows(page).first()).toContainText("Tract sends nothing.");
-  await expect(rows(page).first()).toContainText("Wrote a first hello.");
-  await expect(rows(page).first().getByRole("link", { name: "example.com" })).toHaveAttribute("href", /example\.com\/thread/);
-  await rows(page).first().getByText("Details").click();
-  // One solid button, on the row that's next.
-  await expect(waiting(page).locator("[data-answer=yes].bg-primary")).toHaveCount(1);
-  await expect(page.getByRole("region", { name: /^Done without you/ })).toContainText("Answered a question on the landlord forum");
-  const happened = page.getByRole("region", { name: /^Happened/ });
+  // No yes is on screen until its row is opened, and then the words are whole.
+  await expect(waiting(page).getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
+  const dana = await open(await rowOf(page, "Dana"));
+  await expect(dana.getByText(hello("Dana"))).toBeVisible();
+  await expect(dana.getByRole("button", { name: "Yes", exact: true })).toBeVisible();
+  await dana.getByText("Details").click();
+  await expect(dana).toContainText("Tract sends nothing.");
+  await expect(dana).toContainText("Wrote a first hello.");
+  await expect(dana.getByRole("link", { name: "example.com" })).toHaveAttribute("href", /example\.com\/thread/);
+  // At most one solid button is on screen.
+  expect(await activity(page).locator("button.bg-primary").count()).toBeLessThanOrEqual(1);
+  await expect(activity(page).getByRole("region", { name: "Done without you" })).toContainText("Answered a question on the landlord forum");
+  const happened = activity(page).getByRole("region", { name: "Happened" });
   await expect(happened).toContainText("And 1 more like it.");
   await expect(happened.getByRole("button", { name: "Draw what happens next" })).toHaveCount(1);
   await expect(happened.getByRole("button", { name: "Have an agent on it" })).toHaveCount(1);
-  await expect(page.getByRole("list", { name: /^Products/ }).getByRole("listitem")).toHaveCount(3);
+  await expect(activity(page).getByRole("region", { name: "On by itself" })).toContainText(/“Welcome” in .* is on until/);
   await shot(page, "desktop");
   await clean(page);
+  await page.goto("/");
+  for (const name of ["Acme", "Corner", "Kiln"]) await expect(page.getByRole("main").getByRole("link", { name: new RegExp(name) }).first()).toBeVisible();
 });
 
 test("a long plan is opened before there's a yes to press", async ({ page }) => {
-  await page.goto("/");
-  const row = rows(page).filter({ hasText: "Write up what every shop said" });
-  await expect(row.getByRole("button", { name: "Yes" })).toHaveCount(0);
+  await page.goto("/#/waiting");
+  const row = await rowOf(page, "Write up what every shop said");
+  await expect(row.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
   await row.focus();
   await page.keyboard.press("y");
   await expect(row.getByText("24. Look at what shop 24 asked for")).toBeVisible();
-  await expect(row.getByRole("group", { name: /What you're saying yes or no to/ })).toBeFocused();
+  await expect(row.getByRole("group", { name: /What you're saying yes or no to/ })).toBeVisible();
   // Opening it answered nothing.
   expect((await things("", "waiting")).filter((t) => t.waits)).toHaveLength(8);
 });
@@ -165,44 +175,38 @@ test("by thumb on a phone: yes, copy and open, posted or not, and what came back
   const ctx = await browser.newContext({ baseURL: BASE, ...phone, permissions: ["clipboard-read", "clipboard-write"] });
   await ctx.route("https://example.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>there</p>" }));
   const page = await ctx.newPage();
-  await page.goto("/");
+  await page.goto("/#/waiting");
   await expect(rows(page)).toHaveCount(8);
   await shot(page, "phone");
   await clean(page);
+  // What's to post, by who it's for.
+  const post = (who: string) => yours(page).locator("[data-at]").filter({ hasText: `for ${who}` });
   for (const who of ["Dana", "Priya", "Marcus"]) {
-    const row = page.locator(`li[data-at="${(await rows(page).filter({ hasText: `for ${who}` }).getAttribute("data-at")) ?? ""}"]`);
-    const press = row.getByRole("button", { name: "Yes" });
+    const row = await open(await rowOf(page, who));
+    const press = row.getByRole("button", { name: "Yes", exact: true });
     expect((await press.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
     await press.tap();
-    const post = row.getByRole("region", { name: "Yours to post" });
-    await expect(post).toContainText(hello(who));
+    await expect(post(who)).toContainText(hello(who));
     if (who === "Dana") await shot(page, "phone-post");
     const popup = ctx.waitForEvent("page");
-    await post.getByRole("button", { name: "Copy and open" }).tap();
+    await post(who).getByRole("button", { name: "Copy and open" }).tap();
     await (await popup).close();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(hello(who));
     // Then whether it went out. Dana's is left for after the reload.
     if (who === "Dana") continue;
-    await post.getByRole("button", { name: "Yes, posted" }).tap();
-    await expect(row).toContainText("Posted.");
-    await expect(row.getByRole("button", { name: "They replied" })).toBeVisible();
+    await post(who).getByRole("button", { name: "Yes, posted" }).tap();
+    await expect(post(who)).toHaveCount(0);
   }
   await shot(page, "phone-posted");
-  const lee = page.locator(`li[data-at="${(await rows(page).filter({ hasText: "for Lee" }).getAttribute("data-at")) ?? ""}"]`);
+  const lee = await open(await rowOf(page, "Lee"));
   await lee.getByRole("button", { name: "No", exact: true }).tap();
-  await expect(lee).toContainText("You said no.");
-  // Answered ones stay where they were, and nothing moved up past them.
-  await expect(rows(page)).toHaveCount(8);
-  // The solid button moves to the next row with a fade: measured once it has.
-  await page.waitForTimeout(300);
-  await shot(page, "phone-cleared");
+  await expect(activity(page)).toContainText("You said no.");
   await clean(page);
-  // After a reload, what's still to post is here first, and who was written to is a tap from heard.
+  // After a reload, what's still to post is here, and who was written to is a tap from heard.
   await page.reload();
-  const dana = waiting(page).getByRole("listitem").filter({ hasText: "for Dana" });
-  await expect(dana.getByRole("region", { name: "Yours to post" })).toContainText(hello("Dana"));
-  await dana.getByRole("button", { name: "Yes, posted" }).tap();
-  const sent = page.getByRole("region", { name: /^Waiting to hear/ });
+  await expect(post("Dana")).toContainText(hello("Dana"));
+  await post("Dana").getByRole("button", { name: "Yes, posted" }).tap();
+  const sent = activity(page).getByRole("region", { name: "Waiting to hear" });
   const priya = sent.getByRole("listitem").filter({ hasText: "Priya" });
   await priya.getByRole("button", { name: "They paid" }).tap();
   await priya.getByRole("textbox").fill("22");
@@ -216,7 +220,7 @@ test("by thumb on a phone: yes, copy and open, posted or not, and what came back
 test("by keyboard: j and k move, y and n answer, Enter never does", async ({ page }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.context().route("https://example.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>there</p>" }));
-  await page.goto("/");
+  await page.goto("/#/waiting");
   await expect(rows(page).first()).toBeVisible();
   await page.keyboard.press("j");
   await expect(rows(page).nth(0)).toBeFocused();
@@ -225,43 +229,52 @@ test("by keyboard: j and k move, y and n answer, Enter never does", async ({ pag
   await page.keyboard.press("k");
   await expect(rows(page).nth(0)).toBeFocused();
   const before = (await things("", "waiting")).filter((t) => t.waits).length;
+  const first = (await rows(page).nth(0).getAttribute("data-row")) ?? "";
   await page.keyboard.press("Enter");
-  await expect(rows(page).nth(0).getByRole("button", { name: "Yes" })).toBeFocused();
+  await expect(rows(page).nth(0).getByRole("button", { name: "Yes", exact: true })).toBeVisible();
   expect((await things("", "waiting")).filter((t) => t.waits)).toHaveLength(before);
   await page.keyboard.press("y");
-  await expect(rows(page).nth(0).getByRole("region", { name: "Yours to post" }).getByRole("button", { name: "Copy and open" })).toBeFocused();
-  await rows(page).nth(0).getByRole("button", { name: "Copy and open" }).click();
+  await expect.poll(async () => (await bot.look({ at: first })).thing?.waits).toBeUndefined();
+  // The words that became theirs to post are dealt with: they didn't go out.
+  await yours(page).getByRole("button", { name: "Copy and open" }).click();
   await page.bringToFront();
-  await rows(page).nth(0).getByRole("button", { name: "Didn't" }).click();
-  await expect(rows(page).nth(1)).toBeFocused();
+  await yours(page).getByRole("button", { name: "Didn't" }).click();
+  await expect(yours(page)).toHaveCount(0);
+  await expect(rows(page).first()).toBeVisible();
+  await rows(page).nth(1).focus();
+  const second = (await rows(page).nth(1).getAttribute("data-row")) ?? "";
+  // The first n on a closed row only opens it.
   await page.keyboard.press("n");
-  await expect(rows(page).nth(1)).toContainText("You said no.");
-  await expect(rows(page).nth(2)).toBeFocused();
+  await expect(page.locator(`li[data-row="${second}"]`).getByRole("button", { name: "No", exact: true })).toBeVisible();
+  expect((await bot.look({ at: second })).thing?.waits).toBeDefined();
+  await page.keyboard.press("n");
+  await expect.poll(async () => (await bot.look({ at: second })).thing?.waits).toBeUndefined();
 });
 
 test("one that changed is read again before anyone can agree to it", async ({ page }) => {
   const pack = (then: string) => ({ judge: false, pack: { id: "ads.example", version: "1", name: "Ads", says: "Runs ads.", acts: [{ id: "ads.example/run", label: "Run the ad", input: { type: "object", properties: {}, additionalProperties: false }, then, undo: null }] } });
   await yes(await bot.say({ id: newId(), space: "~", is: "want", act: "pack", input: pack("It runs for a day.") }).then(([r]) => r as Receipt));
   await say("acme", { is: "want", act: "ads.example/run", on: "acme", input: {} });
-  await page.goto("/");
-  const row = rows(page).filter({ hasText: "Run the ad" });
+  await page.goto("/#/waiting");
+  const row = await open(await rowOf(page, "Run the ad"));
   await expect(row.getByText(/It runs for a day/)).toBeVisible();
   await yes(await bot.say({ id: newId(), space: "~", is: "want", act: "pack", input: pack("It runs for a whole week.") }).then(([r]) => r as Receipt));
-  await expect(row.getByText(/This has changed since you opened it/)).toBeVisible();
-  await row.getByRole("button", { name: "Yes" }).click();
+  await expect(row.getByText(/It runs for a whole week/)).toHaveCount(0);
+  await row.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(row.getByText(/It changed while you were reading/)).toBeVisible();
   await expect(row.getByText(/It runs for a whole week/)).toBeVisible();
   await row.getByRole("button", { name: "No", exact: true }).click();
-  await expect(row).toContainText("You said no.");
+  await expect(activity(page).getByText(/You said no/).first()).toBeVisible();
 });
 
 test("what happened is one press from an agent or a drawing", async ({ page }) => {
-  await page.goto("/");
-  const happened = page.getByRole("region", { name: /^Happened/ });
+  await page.goto("/#/waiting");
+  const happened = activity(page).getByRole("region", { name: "Happened" });
   await happened.getByRole("button", { name: "Draw what happens next" }).click();
   const form = page.getByRole("form", { name: "Draw what happens next" });
-  await expect(form.getByRole("textbox")).toHaveValue("When something like this happens (cancelled), draft what I'd say for me to check");
+  await expect(form.getByRole("textbox").first()).toHaveValue("When something like this happens (cancelled), draft what I'd say for me to check");
   await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
   await happened.getByRole("button", { name: "Have an agent on it" }).click();
   await page.getByRole("form", { name: "Have an agent on it" }).getByRole("button", { name: "Have an agent on it" }).click();
   await expect(happened.getByText("The box arrived crushed")).toHaveCount(0);
@@ -271,9 +284,9 @@ test("with nothing left, it says so and what's running", async ({ page }) => {
   for (const t of (await things("", "waiting")).filter((x) => x.waits)) {
     expect((await you.answer({ space: t.at.split("/")[0] ?? "", at: t.at, digest: t.waits?.digest ?? "" }, false)).was).toBe("done");
   }
-  await page.goto("/");
-  await expect(h1(page)).toContainText("Nothing needs you.");
-  await expect(page.getByRole("main").getByText(/“Welcome” in .* is on until/).first()).toBeVisible();
+  await page.goto("/#/waiting");
+  await expect(activity(page)).toContainText("Nothing needs you.");
+  await expect(activity(page).getByRole("region", { name: "On by itself" }).getByText(/“Welcome” in .* is on until/).first()).toBeVisible();
   await expect(waiting(page)).toHaveCount(0);
   await shot(page, "empty");
   await clean(page);

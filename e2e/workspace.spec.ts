@@ -1,5 +1,5 @@
-// The workspace (docs/adr/0043): a business opens on it, a person changes it by hand and by key, and an
-// agent changes it from outside while they watch.
+// A workspace (docs/specs/business-lab.md): the instruments an intent put together, changed by hand, by
+// key and by words, and by an agent from outside while a person watches.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
@@ -21,10 +21,11 @@ const box = async (page: Page, id: string) => {
   if (!b) throw new Error(`no ${id}`);
   return b;
 };
-const input = (page: Page) => page.getByRole("combobox", { name: "Ask, find or do" });
-// What the input offers. Cards hold lists of their own, so it's asked for by name.
-const meant = (page: Page) => page.getByRole("listbox", { name: "What that could mean" }).getByRole("option").first();
-const open = async (page: Page, hash = "/#/in/acme") => {
+const input = (page: Page) => page.getByRole("textbox", { name: "Say what you're after" });
+// What Enter will do, said over the box.
+const meant = (page: Page) => page.getByRole("region", { name: "Ask or do" });
+const MAIN = "/#/in/acme?at=workspace%2Fmain";
+const open = async (page: Page, hash = MAIN) => {
   await page.goto(hash);
   await expect(card(page, "ideas")).toBeVisible();
 };
@@ -53,123 +54,82 @@ test.beforeAll(async ({ playwright }) => {
   await request.delete("/api/products/tract");
 });
 
-test("before anything has happened, a business offers ways to begin", async ({ page }) => {
+test("a business with nothing on record still offers ways to begin", async ({ page }) => {
   await page.goto("/#/in/acme");
-  await expect(page.getByRole("list", { name: "Start with" }).getByRole("button").first()).toBeVisible();
-  await expect(card(page, "loops")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "On record" }).getByRole("button", { name: "Set a goal" })).toBeVisible();
   // Arranged by somebody, everything in it is there whether or not it holds anything yet.
   await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "numbers" }, { set: { id: "ideas", fold: false } }, { set: { id: "work", w: 6, fold: false } }, { set: { id: "loops", w: 6, fold: false } }] } });
+  await open(page);
   await expect(card(page, "loops")).toBeVisible();
 });
 
-test("a business opens on its workspace, and the rail opens its workspaces", async ({ page }) => {
+test("a workspace shows its instruments under the business's name", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Acme");
   for (const id of ["ideas", "waiting", "work", "loops"]) await expect(card(page, id)).toBeVisible();
-  const rail = page.getByRole("complementary", { name: "Businesses" });
-  await expect(rail.getByRole("link", { name: "Main" })).toHaveAttribute("aria-current", "page");
   await page.waitForTimeout(400);
   await shot(page, "rest");
   await clean(page);
-  await page.keyboard.press("[");
-  await expect(rail).toBeHidden();
-  await page.keyboard.press("[");
-  await expect(rail).toBeVisible();
-  // All of it is still a place of its own, and Back comes home.
-  await rail.getByRole("link", { name: "All of it" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Acme");
-  await page.goBack();
-  await expect(card(page, "ideas")).toBeVisible();
 });
 
 test("a surface is added from the input, and undone", async ({ page }) => {
   await open(page);
-  await expect(card(page, "waiting").getByRole("option").first()).toBeVisible();
   await input(page).fill("add a note");
   await expect(meant(page)).toContainText("Add page of notes");
   await page.keyboard.press("Enter");
-  await expect.poll(() => order()).toContain("notes");
-  await expect(card(page, "notes")).toBeVisible();
+  await expect.poll(() => order()).toContain("page-of-notes");
+  await expect(card(page, "page-of-notes")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(card(page, "notes")).toHaveCount(0);
-  await expect.poll(() => order()).not.toContain("notes");
+  await expect(card(page, "page-of-notes")).toHaveCount(0);
+  await expect.poll(() => order()).not.toContain("page-of-notes");
 });
 
-test("a card is dragged by its head, resized by its edge, and each undone", async ({ page }) => {
+test("a card is dragged by its grip, resized by its edge, and each undone", async ({ page }) => {
+  // Tall enough that where it's from and where it's going are both on screen.
+  await page.setViewportSize({ width: 1440, height: 2400 });
   await open(page);
   await page.waitForTimeout(300);
-  const from = await box(page, "loops");
+  await card(page, "loops").scrollIntoViewIfNeeded();
+  await card(page, "loops").hover();
+  const grip = await card(page, "loops").getByRole("button", { name: /^Move / }).boundingBox();
+  if (!grip) throw new Error("no grip");
   const to = await box(page, "ideas");
-  await page.mouse.move(from.x + 60, from.y + 20);
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
-  await page.mouse.move(to.x + 40, to.y + 60, { steps: 12 });
+  await page.mouse.move(to.x + 40, to.y + 8, { steps: 12 });
   await page.mouse.up();
-  await expect.poll(() => order()).toEqual(["loops", "ideas", "waiting", "work"]);
+  await expect.poll(async () => ((o) => o.indexOf("loops") < o.indexOf("waiting"))(await order())).toBe(true);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => order()).toEqual(["ideas", "waiting", "work", "loops"]);
 
   await page.waitForTimeout(400);
   await page.getByRole("main").evaluate((e) => e.scrollTo(0, e.scrollHeight));
   const before = await box(page, "work");
-  await page.mouse.move(before.x + before.width - 3, before.y + 90);
+  await page.mouse.move(before.x + before.width - 3, before.y + before.height / 2);
   await page.mouse.down();
-  await page.mouse.move(before.x + before.width + 200, before.y + 90, { steps: 8 });
+  await page.mouse.move(before.x + before.width + 700, before.y + before.height / 2, { steps: 8 });
   await page.mouse.up();
   await expect.poll(async () => (await surfaces()).find((s) => s.id === "work")?.w).toBeGreaterThan(6);
-  await expect.poll(async () => (await box(page, "work")).width).toBeGreaterThan(before.width + 100);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await surfaces()).find((s) => s.id === "work")?.w).toBe(6);
 });
 
-test("what has nothing for anyone folds itself under the rest, and opens where it's dropped", async ({ page }) => {
-  const set = (fold: false | null) => bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: ["ideas", "work", "loops"].map((id) => ({ set: { id, fold } })) } });
-  await set(null);
+test("by keys alone: move, pick two and compare", async ({ page }) => {
   await open(page);
-  await expect(card(page, "loops")).toContainText("Nothing runs by itself yet.");
-  await expect(card(page, "waiting").getByRole("option").first()).toBeVisible();
-  await expect.poll(async () => (await box(page, "loops")).height).toBeLessThan(100);
-  await page.waitForTimeout(400);
-  const [from, to] = [await box(page, "loops"), await box(page, "waiting")];
-  await page.mouse.move(from.x + 60, from.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(to.x + 40, to.y + 60, { steps: 12 });
-  await page.mouse.up();
-  await expect(card(page, "loops").getByRole("button", { name: /^Fold / })).toHaveCount(1);
-  await expect.poll(async () => ((o) => o.indexOf("loops") < o.indexOf("waiting"))(await order())).toBe(true);
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(() => order()).toEqual(["ideas", "waiting", "work", "loops"]);
-  await set(false);
-});
-
-test("by keys alone: move, rename, full screen, pick two and compare", async ({ page }) => {
-  await open(page);
-  await card(page, "ideas").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(card(page, "waiting")).toBeFocused();
-  await page.keyboard.press("Alt+ArrowLeft");
+  await card(page, "waiting").getByRole("button", { name: /^Move / }).focus();
+  await page.keyboard.press("ArrowUp");
   await expect.poll(async () => (await order())[0]).toBe("waiting");
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await order())[0]).toBe("ideas");
-  await card(page, "waiting").focus();
-  await page.keyboard.press("f");
-  await expect.poll(async () => (await box(page, "waiting")).width).toBeGreaterThan(700);
-  await page.keyboard.press("Escape");
-  await card(page, "waiting").getByRole("heading", { level: 2 }).dblclick();
-  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Yours to decide");
-  await page.keyboard.press("Enter");
-  await expect.poll(async () => (await surfaces()).find((s) => s.id === "waiting")?.name).toBe("Yours to decide");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
 
-  await card(page, "work").focus();
-  await page.keyboard.press(" ");
-  await page.keyboard.press("ArrowRight");
-  await expect(card(page, "loops")).toBeFocused();
-  await page.keyboard.press("Shift+ ");
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
-  await expect(inspector.getByRole("heading", { name: "2 picked" })).toBeVisible();
+  await card(page, "work").getByRole("heading", { level: 2 }).getByRole("button").focus();
+  await page.keyboard.press("Enter");
+  await card(page, "loops").getByRole("heading", { level: 2 }).getByRole("button").focus();
+  await page.keyboard.press("Shift+Enter");
+  await expect(meant(page)).toContainText("2 picked");
   await shot(page, "picked");
-  await page.keyboard.press("c");
+  await meant(page).getByRole("button", { name: "Compare" }).focus();
+  await page.keyboard.press("Enter");
   await expect.poll(async () => (await surfaces()).some((s) => s.shows === "compare")).toBe(true);
   await expect(page.locator("[data-surface]")).toHaveCount(5);
   await clean(page);
@@ -177,41 +137,38 @@ test("by keys alone: move, rename, full screen, pick two and compare", async ({ 
 
 test("a card is taken away and put back", async ({ page }) => {
   await open(page);
-  await card(page, "loops").focus();
-  await page.keyboard.press("Backspace");
+  await card(page, "loops").getByRole("button", { name: /^Take away / }).focus();
+  await page.keyboard.press("Enter");
   await expect(card(page, "loops")).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+  await expect(meant(page)).toContainText("⌘Z puts it back.");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect(card(page, "loops")).toBeVisible();
 });
 
 test("said plainly, it's done here and undone, with no agent", async ({ page }) => {
   await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ put: { id: "sums", shows: "model", name: "What it takes", model: { months: 12, inputs: [{ id: "shops", name: "Shops asked", value: 20, min: 5, max: 60 }, { id: "price", name: "Price of a box", value: 42, min: 25, max: 70, unit: "$" }], outputs: [{ id: "in", name: "Comes in", is: "shops * price", unit: "$" }] } } }] } });
   await open(page);
-  const price = page.getByRole("textbox", { name: "Price of a box value" });
+  const price = page.getByRole("slider", { name: "Price of a box" });
   await input(page).fill("what if we charged 60");
-  await expect(meant(page)).toHaveText("Price of a box: $42 to $60");
+  await expect(meant(page)).toContainText("Price of a box: $42 to $60");
   await page.keyboard.press("Enter");
-  await expect(price).toHaveValue("$60");
+  await expect(price).toHaveValue("60");
   await expect(card(page, "sums")).toBeInViewport();
   // The slider still has the keyboard after a drag, and undo still undoes.
-  const slider = page.getByRole("slider", { name: "Shops asked" });
-  await slider.scrollIntoViewIfNeeded();
+  const shops = page.getByRole("slider", { name: "Shops asked" });
+  await shops.scrollIntoViewIfNeeded();
   await page.waitForTimeout(600);
-  const b = await slider.boundingBox();
+  const b = await shops.boundingBox();
   if (!b) throw new Error("no slider");
   await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
   await page.mouse.down();
   await page.mouse.move(b.x + b.width * 0.8, b.y + b.height / 2, { steps: 6 });
   await page.mouse.up();
-  const shops = page.getByRole("textbox", { name: "Shops asked value" });
   await expect(shops).not.toHaveValue("20");
   await page.waitForTimeout(400);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(shops).toHaveValue("20");
-  await expect(price).toHaveValue("$60");
-  await card(page, "sums").getByRole("button", { name: "Keep" }).click();
-  await expect(card(page, "sums").getByRole("button", { name: "Keep" })).toHaveCount(0);
-  await expect(price).toHaveValue("$60");
+  await expect(price).toHaveValue("60");
 
   await input(page).fill("delete what it takes");
   await page.keyboard.press("Enter");
@@ -227,17 +184,12 @@ test("an agent builds while a person watches", async ({ page }) => {
   const [r] = await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ put: { id: "pricing", shows: "document", name: "Pricing, three ways", text: "# Pricing\n\nPer box, per month, or per shop." }, after: null }] } });
   expect(r?.was).toBe("done");
   await expect(card(page, "pricing")).toBeVisible();
-  await expect(card(page, "pricing").locator('[data-agent="Claude"]')).toBeVisible();
-  await expect(page.getByRole("list", { name: "Agents here" })).toContainText("Claude");
+  await expect(card(page, "pricing")).toContainText("Claude just changed this");
   await page.waitForTimeout(400);
   await shot(page, "agent");
-  // What changed is kept a press away, not beside everything all the time.
-  await expect(page.getByRole("complementary", { name: "Inspector" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Inspector", exact: true }).click();
-  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("Added “Pricing, three ways”.");
 });
 
-test("a file dropped anywhere becomes rows, and says what it comes to when it's folded", async ({ page }) => {
+test("a file dropped anywhere becomes rows", async ({ page }) => {
   await open(page);
   const data = await page.evaluateHandle(() => {
     const d = new DataTransfer();
@@ -246,16 +198,9 @@ test("a file dropped anywhere becomes rows, and says what it comes to when it's 
   });
   const sheet = page.locator("[data-surface]", { hasText: "customers.csv" });
   for (const type of ["dragenter", "dragover", "drop"]) await card(page, "ideas").dispatchEvent(type, { dataTransfer: data });
-  await expect(sheet.getByRole("option", { name: /Ann/ })).toBeVisible();
-  // Nothing in it has a state, so no column is spent on one.
-  await expect(sheet.getByRole("button", { name: "Sort by State" })).toHaveCount(0);
-  await page.getByRole("button", { name: /^At a glance/ }).click();
-  await expect(sheet).toContainText("2 rows. Spent: $1,500 in all, $750 in the middle.");
-  await expect(sheet.getByRole("option")).toHaveCount(0);
-  await shot(page, "glance");
+  await expect(sheet.getByText("Ann").first()).toBeVisible();
+  await shot(page, "dropped");
   await clean(page);
-  await page.getByRole("button", { name: /^At a glance/ }).click();
-  await expect(sheet.getByRole("option", { name: /Ann/ })).toBeVisible();
   await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "customers-csv" }] } });
 });
 
@@ -303,7 +248,7 @@ test("files as people really have them all come in, and one that can't be read i
   const run = (t: string) => `<w:r><w:t>${t}</w:t></w:r>`;
   const docx = zipOf({ "word/document.xml": `<w:document xmlns:w="w" xmlns:mc="mc"><w:body><w:p>${run("Outside the box.")}<w:r><mc:AlternateContent><mc:Choice><w:txbxContent><w:p>${run("Inside the box.")}</w:p></w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent><w:p>${run("Inside the box.")}</w:p></w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>` });
   const email = `<table>${"<tr><td>One of many lines</td></tr>".repeat(8)}</table><div>Pay by Friday</div><ul><li><p>Bring boots</p></li></ul>`;
-  await page.getByLabel("Files to open here").setInputFiles([
+  await page.getByLabel("Bring a file").setInputFiles([
     { name: "quarter.xlsx", mimeType: "", buffer: xlsx },
     { name: "locked.xlsx", mimeType: "", buffer: Buffer.from("d0cf11e0a1b11ae10000", "hex") },
     { name: "boxes.docx", mimeType: "", buffer: docx },
@@ -322,9 +267,9 @@ test("files as people really have them all come in, and one that can't be read i
 test("a page made here is put live from here, once it has said what that means", async ({ page }) => {
   await open(page);
   await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ put: { id: "offer", shows: "preview", name: "Holiday page", html: "<h1>A dozen for the holidays</h1><a href='https://example.com/order'>Reserve a box</a>" }, after: null }] } });
-  await card(page, "offer").getByRole("heading", { level: 2 }).click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
-  await inspector.getByRole("button", { name: "Put it live" }).click();
+  await card(page, "offer").getByRole("heading", { level: 2 }).getByRole("button").click();
+  await meant(page).getByRole("button", { name: "Do", exact: true }).click();
+  await meant(page).getByRole("button", { name: "Put it live" }).click();
   await expect(page.getByRole("textbox", { name: "Name in its address" })).toHaveValue("acme-holiday-page");
   await shot(page, "go-live");
   await clean(page);
@@ -341,37 +286,30 @@ test("a page made here is put live from here, once it has said what that means",
 test("a change that can't be said waits, and says so", async ({ page }) => {
   await open(page);
   await page.route("**/tract/v0/say", (r) => r.abort());
-  await card(page, "loops").focus();
-  await page.keyboard.press("Alt+ArrowLeft");
-  await expect(page.getByRole("button", { name: "Not saved yet" })).toBeVisible();
+  await card(page, "loops").getByRole("button", { name: /^Move / }).focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("main").getByText(/^Not saved yet/)).toBeVisible();
   const was = await order();
   await shot(page, "offline");
   await page.unroute("**/tract/v0/say");
-  await expect(page.getByRole("button", { name: "Not saved yet" })).toHaveCount(0);
+  await expect(page.getByText(/^Not saved yet/)).toHaveCount(0);
   await expect.poll(() => order()).not.toEqual(was);
 });
 
-test("a sentence makes a workspace, which starts empty", async ({ page }) => {
+test("a sentence makes a workspace of its own", async ({ page }) => {
   await open(page);
-  await input(page).fill("a workspace for reaching schools");
-  await expect(meant(page)).toContainText("New workspace: Reaching schools");
+  await input(page).fill("reach more schools");
+  await expect(meant(page)).toContainText("Puts together");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/workspace%2Freaching-schools/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reaching schools");
-  await expect(page.getByRole("list", { name: "Start with" }).getByRole("button")).toHaveCount(5);
-  await shot(page, "empty");
+  await expect(page).toHaveURL(/workspace%2F(?!main)/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/reach more schools/i);
+  await shot(page, "composed");
   await clean(page);
-  // It's the one opened again from the business.
-  await page.goto("/#/");
-  await page.goto("/#/in/acme");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reaching schools");
-  await page.goto("/#/in/acme?at=workspace%2Fnew");
-  await expect(page.getByRole("combobox", { name: "What's it for?" })).toBeFocused();
 });
 
 test("an error says so and offers another try", async ({ page }) => {
   await page.route("**/tract/v0/look", (r) => r.fulfill({ status: 500, json: { code: "internal", says: "The store is busy." } }));
-  await page.goto("/#/in/acme?at=workspace%2Fmain");
+  await page.goto(MAIN);
   await expect(page.getByText("The store is busy.").first()).toBeVisible();
   await shot(page, "error");
   await page.unroute("**/tract/v0/look");
@@ -381,22 +319,22 @@ test("an error says so and offers another try", async ({ page }) => {
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test("one column, the rail a drawer, the input at the bottom", async ({ page }) => {
-    await open(page, "/#/in/acme?at=workspace%2Fmain");
-    await page.waitForTimeout(400);
-    const [a, b] = [await box(page, "pricing"), await box(page, "ideas")];
-    expect(a.width).toBeGreaterThan(340);
-    expect(b.x).toBe(a.x);
-    expect(b.y).toBeGreaterThan(a.y + a.height - 1);
+  test("one pane at a time, a tab for each, the input at the bottom", async ({ page }) => {
+    await page.goto(MAIN);
+    const tabs = page.getByRole("tablist", { name: "Panes" });
+    const pricing = (await card(page, "pricing").getAttribute("aria-label")) ?? "";
+    await tabs.getByRole("tab", { name: pricing }).tap();
+    await expect(card(page, "pricing")).toBeVisible();
+    await expect(card(page, "ideas")).toBeHidden();
+    expect((await box(page, "pricing")).width).toBeGreaterThan(340);
     await expect(input(page)).toBeInViewport();
     await shot(page, "phone");
     await clean(page);
-    await page.getByRole("button", { name: "Show the rail" }).tap();
-    await expect(page.getByRole("dialog", { name: "Businesses" }).getByRole("link", { name: "Main" })).toBeVisible();
-    await shot(page, "phone-rail");
-    await page.keyboard.press("Escape");
-    await card(page, "ideas").getByRole("heading", { level: 2 }).tap();
-    await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
+    const ideas = (await card(page, "ideas").getAttribute("aria-label")) ?? "";
+    await tabs.getByRole("tab", { name: ideas }).tap();
+    await expect(card(page, "pricing")).toBeHidden();
+    await card(page, "ideas").getByRole("heading", { level: 2 }).getByRole("button").tap();
+    await expect(meant(page).getByRole("button", { name: "Ask", exact: true })).toBeVisible();
     await shot(page, "phone-picked");
   });
 });

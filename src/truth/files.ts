@@ -293,8 +293,10 @@ const DocSchema = z.object({
   // and Claude's changes to it; the open one's are `board` and `history`.
   page: Slug.default(MAIN_PAGE),
   // A page's `offer` stays on its entry whether or not it's open.
-  // `merged`: a person folded this branch into the product's offer (main) after someone paid (adr 0023).
-  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default(""), by: z.string().max(80).optional() }).optional() })).default([]),
+  // `merged`: a person folded this branch into the product's offer (main) (adr 0023, 0053).
+  pages: z.array(z.object({ id: Slug, name: z.string().min(1), board: BoardSchema.optional(), history: HistorySchema.optional(), bet: BetSchema.optional(), offer: OfferOverrideSchema.optional(), merged: z.object({ on: z.string(), why: z.string().default(""), by: z.string().max(80).optional() }).optional(),
+    // What main said when this left it (docs/adr/0053).
+    base: z.object({ buyer: z.string(), promise: z.string(), price: z.string(), offer: z.string() }).partial().optional() })).default([]),
   // Public copy, so every change to it is a diff in git. Agents only ever write `suggested`.
   assets: z
     .record(
@@ -423,43 +425,54 @@ export const promoteDevCopy = (path: string, drop = false): Promotion => {
 
 export const readDoc = (path: string): Tract => parseDoc(docText(path), path);
 
-// One read of a product asks for its file dozens of times, and YAML is slow to parse: a file with a
-// month of agent runs in it took over a second a screen. Each text is parsed once. Callers change what
-// they get, so each gets its own copy. Keyed by the text itself, so it can't be stale.
-const PARSED = new Map<string, unknown>();
-const PARSED_MAX = 32;
-const parseOnce = (text: string): unknown => {
-  const raw = PARSED.has(text) ? PARSED.get(text) : (parse(text) as unknown);
-  // Newest last, so the first one is the longest unused.
-  PARSED.delete(text);
-  PARSED.set(text, raw);
-  if (PARSED.size > PARSED_MAX) for (const oldest of PARSED.keys()) {
-    PARSED.delete(oldest);
-    break;
-  }
-  return structuredClone(raw);
+// One read of a product asks for its file dozens of times, and both YAML and the checks on it are slow:
+// a file with a month of agent runs in it took over a second a screen. Each text is read once, and
+// callers change what they get, so each gets its own copy. Keyed by the text itself, so it can't be stale.
+const READS = new Map<string, { doc: Tract; later: Record<string, unknown> | null }>();
+// Held by size, not by count: a person with fifty businesses reads fifty files in turn, and a cache of
+// thirty-two files then never holds the next one (a screen across them took half a minute).
+const READS_CHARS = 16_000_000;
+let held = 0;
+// Plain data only, which is all a .tract file holds: far quicker than structuredClone.
+const copyOf = <T>(v: T): T => {
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(copyOf) as T;
+  const out: Record<string, unknown> = {};
+  for (const k in v) out[k] = copyOf((v as Record<string, unknown>)[k]);
+  return out as T;
 };
-
-// A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
-// in what it says is wrong.
-export const parseDoc = (text: string, label: string): Tract => {
+const readOnce = (text: string, label: string): { doc: Tract; later: Record<string, unknown> | null } => {
   let raw: unknown;
   try {
-    raw = parseOnce(text);
+    raw = parse(text) as unknown;
   } catch (e) {
     throw new TruthError(`${label} isn't valid YAML: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   }
   const r = DocSchema.safeParse(raw ?? {});
   if (!r.success) throw new TruthError(`${label}: ${r.error.issues.map((i) => `${i.path.join(".") || "file"} ${i.message}`).join("; ")}`);
   withSubjects(r.data);
-  READ.set(r.data, shown(r.data));
   // Fields a newer Tract wrote that this one doesn't know: written back as they were, so an older
   // build (stage0, a teammate's) never drops them (expand and contract, tests/expandcontract.test.ts).
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const extra = Object.entries(raw).filter(([k]) => !(k in DocSchema.shape));
-    if (extra.length) LATER.set(r.data, Object.fromEntries(extra));
+  const extra = raw && typeof raw === "object" && !Array.isArray(raw) ? Object.entries(raw).filter(([k]) => !(k in DocSchema.shape)) : [];
+  return { doc: r.data, later: extra.length ? Object.fromEntries(extra) : null };
+};
+
+// A .tract file's text, read as readDoc reads it: a past version from git (replays), named by `label`
+// in what it says is wrong.
+export const parseDoc = (text: string, label: string): Tract => {
+  const had = READS.get(text) ?? readOnce(text, label);
+  // Newest last, so the first one is the longest unused. The one just read always stays.
+  if (!READS.delete(text)) held += text.length;
+  READS.set(text, had);
+  for (const oldest of READS.keys()) {
+    if (held <= READS_CHARS || oldest === text) break;
+    READS.delete(oldest);
+    held -= oldest.length;
   }
-  return r.data;
+  const doc = copyOf(had.doc);
+  READ.set(doc, shown(doc));
+  if (had.later) LATER.set(doc, copyOf(had.later));
+  return doc;
 };
 const LATER = new WeakMap<object, Record<string, unknown>>();
 
@@ -679,7 +692,7 @@ const docText_ = (doc: TractDoc): string => {
   for (const k of ["pillars", "disqualifiers", "facts", "dropped", "rules"] as const) if (d[k].length) out[k] = d[k];
   if (d.pages.length) {
     out.page = d.page;
-    const offer = (p: Tract["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}) });
+    const offer = (p: Tract["pages"][number]) => ({ ...(ownFields(p.offer).length ? { offer: storedOverride(p.offer ?? {}) } : {}), ...(p.merged ? { merged: p.merged } : {}), ...(p.base ? { base: p.base } : {}) });
     out.pages = d.pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...offer(p) } : { id: p.id, name: p.name, ...offer(p), ...(p.board ? { board: storedBoard(p.board) } : {}), ...(p.history?.length ? { history: p.history } : {}), ...(p.bet ? { bet: p.bet } : {}) }));
   }
   out.board = storedBoard(d.board);

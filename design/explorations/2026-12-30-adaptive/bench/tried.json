@@ -1,0 +1,193 @@
+{
+ "cold": {
+  "how": "Real Chrome via Playwright, 1440x900 and 390x844 touch; each action chosen from the last screenshot, before reading notes, brief or source.",
+  "consoleErrors": 0,
+  "jobs": [
+   {
+    "job": "1 start a business from a website",
+    "finished": true,
+    "actions": 5,
+    "lostAt": "No 'new business' in the business menu; typing the address in the bottom bar opened an empty 'What do you have?' and dropped the address; the business was then named 'Www'."
+   },
+   {
+    "job": "2 what happened overnight, what needs you (1440)",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "Readable on the first screen. A working-agent chip crowds the $84 line once a fifth business exists."
+   },
+   {
+    "job": "3 why Demo Lessons makes less",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "Nothing. The Morning tab stays lit while showing Money."
+   },
+   {
+    "job": "4 hand the bakery goal, $200, 31 Jan",
+    "finished": true,
+    "actions": 7,
+    "lostAt": "Typing the goal in 'Say what to change' only switched to the bakery and opened Agents. No visible way to hand over a goal; found it under 'turn into'."
+   },
+   {
+    "job": "5 agents: cost, redirect, stop (1440)",
+    "finished": true,
+    "actions": 3,
+    "lostAt": "Demo agents finish within seconds, so nothing is left to stop unless you just started one; the working one sits below finished ones."
+   },
+   {
+    "job": "6 clear what waits (1440)",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "Answering in the queue switched the business and the goal pane beside it changed under me. No 'later', so clearing means saying No."
+   },
+   {
+    "job": "7 reshape by hand, typing, agent; undo; keep; reuse",
+    "finished": true,
+    "actions": 14,
+    "lostAt": "Dragging a pane header does nothing. 'put the money under the map' added a second Map. Narrow panes cut off fill and close. Agent added a second copy of a pane already open."
+   },
+   {
+    "job": "8 three versions of office offer, drop two",
+    "finished": true,
+    "actions": 6,
+    "lostAt": "Heading says '1 ways'. Toast covers the model's labels."
+   },
+   {
+    "job": "9 proof for the $84",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "Nothing."
+   },
+   {
+    "job": "10 see the agent's side",
+    "finished": true,
+    "actions": 2,
+    "lostAt": "Only reachable through 'turn into'."
+   },
+   {
+    "job": "phone 2",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "The Try button sits on top of the typing bar."
+   },
+   {
+    "job": "phone 5",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "No working count or cost in the phone header; a chip shows only that business's agent."
+   },
+   {
+    "job": "phone 6",
+    "finished": true,
+    "actions": 9,
+    "lostAt": "Rows slide up under the finger, so three taps on the same spot answer three different first messages; a double tap on Yes would approve a stranger message by accident."
+   },
+   {
+    "job": "40 businesses, job 2",
+    "finished": true,
+    "actions": 1,
+    "lostAt": "Morning stays readable."
+   },
+   {
+    "job": "40 businesses, job 6",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "Queue same as with 4. The business menu shows only 16 of 40, lists Demo Windows twice and has no search."
+   }
+  ]
+ },
+ "after": {
+  "how": "Same jobs in real Chrome at 1440x900, 390x844 touch and 40 businesses, decided from screenshots, after the fixes. Action counts are approximate. Small later edits (goal for other businesses, two label wordings, why-questions) were checked by script and screenshot, not by replaying all jobs.",
+  "consoleErrors": 0,
+  "jobs": [
+   {
+    "job": "1 start a business from a website",
+    "finished": true,
+    "actions": 3,
+    "note": "click the bar, type, Enter. The business is on the bench."
+   },
+   {
+    "job": "2 what happened overnight, what needs you (1440)",
+    "finished": true,
+    "actions": 0,
+    "note": "first screen answers it."
+   },
+   {
+    "job": "3 why Demo Lessons makes less",
+    "finished": true,
+    "actions": 1,
+    "note": "Morning is no longer lit after moving away."
+   },
+   {
+    "job": "4 hand the bakery goal, $200, 31 Jan",
+    "finished": true,
+    "actions": 4,
+    "note": "typed the goal as a sentence; budget, date and business filled in; one yes."
+   },
+   {
+    "job": "5 agents: cost, redirect, stop (1440)",
+    "finished": true,
+    "actions": 5,
+    "note": "redirected one, stopped one, cost on screen."
+   },
+   {
+    "job": "6 clear what waits (1440)",
+    "finished": true,
+    "actions": 8,
+    "note": "rows stay where they are; a second click on the same spot does nothing."
+   },
+   {
+    "job": "7 reshape by hand, typing, agent; undo; keep; reuse",
+    "finished": true,
+    "note": "dragged a pane, typed one under another, undid, saved, used it on a second business. Actions not recounted."
+   },
+   {
+    "job": "8 three versions of office offer, drop two",
+    "finished": true,
+    "actions": 6,
+    "note": "three versions, dropped two, one left."
+   },
+   {
+    "job": "9 proof for the $84",
+    "finished": true,
+    "actions": 1,
+    "note": "receipt with proven, claimed and guess marks."
+   },
+   {
+    "job": "10 see the agent's side",
+    "finished": true,
+    "actions": 3,
+    "note": "Code session by v then c; asking twice does not add a second copy."
+   },
+   {
+    "job": "phone 2",
+    "finished": true,
+    "actions": 0,
+    "note": "working count now in the phone header."
+   },
+   {
+    "job": "phone 5",
+    "finished": true,
+    "actions": 5,
+    "note": "tap the count, redirect, stop."
+   },
+   {
+    "job": "phone 6",
+    "finished": true,
+    "actions": 9,
+    "note": "rows stay put under the finger. Count includes scrolls, approximate."
+   },
+   {
+    "job": "40 businesses, job 2",
+    "finished": true,
+    "actions": 0,
+    "note": "first screen holds 4 busy and 36 quiet."
+   },
+   {
+    "job": "40 businesses, job 6",
+    "finished": true,
+    "note": "menu now has a find field and answering works by key. Actions not recounted."
+   }
+  ]
+ },
+ "coldCorrection": "40 businesses, job 6: the menu did not list Demo Windows twice; the second one was the grid behind the menu. The menu did scroll with no way to search."
+}

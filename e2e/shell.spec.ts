@@ -1,9 +1,6 @@
-// The shell around Now: links to the old board, settings, starting a product with no agent, and a
-// .tract file that's broken or gone.
+// The shell around every screen: links to the old board, settings, and a .tract file that's gone.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { RUN_DIR } from "../playwright.config.ts";
 
@@ -27,6 +24,8 @@ test("links to the old board land on their product", async ({ page }) => {
 
 test("settings opens over where you are, with the day's budget, and Back closes it", async ({ page }) => {
   await page.goto("/#/in/strelva");
+  // Settings is in the menu of places.
+  await page.getByRole("navigation").getByRole("button").first().click();
   await page.getByRole("button", { name: "Settings" }).first().click();
   await expect(page).toHaveURL(/#\/in\/strelva\/s\/settings$/);
   const sheet = page.getByRole("dialog", { name: "Settings" });
@@ -58,17 +57,4 @@ test("a .tract file deleted in a commit comes back from git", async ({ page }) =
   } finally {
     if (!existsSync(FILE)) writeFileSync(FILE, original);
   }
-});
-
-test("without Claude Code, a repo starts blank and opens", async ({ page }) => {
-  const dir = mkdtempSync(join(tmpdir(), "tract-blank-"));
-  execFileSync("git", ["init", "-q"], { cwd: dir });
-  await page.goto("/#/s/start");
-  await page.getByRole("button", { name: /Somewhere else/ }).click();
-  await page.getByPlaceholder(/your-product/).fill(dir);
-  await page.getByRole("button", { name: "Start", exact: true }).click();
-  await page.getByRole("button", { name: "Start blank" }).click();
-  await expect(page).toHaveURL(/#\/in\/tract-blank-[^/]+$/i, { timeout: 8000 });
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(/tract-blank/i);
-  rmSync(dir, { recursive: true, force: true });
 });

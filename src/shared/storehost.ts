@@ -29,6 +29,7 @@ import { announce } from "./build.ts";
 import { importSqlite, type ImportReport } from "./import.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { createPGlite, defaultSqlitePath, defaultStorePath, migrate, PARSERS, StoreError, storeExists, toPg } from "./store.ts";
+import { sharingReads } from "./reads.ts";
 
 const HERE = fileURLToPath(import.meta.url);
 
@@ -559,7 +560,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
   };
   const q = async (m: "all" | "run", sql: string, p: Value[]) => send({ op: "q", sql, p: p.map((v) => (v === undefined ? null : v)), m, ...(txOf() ? { t: txOf() } : {}) });
 
-  return {
+  return sharingReads({
     where: resolve(dir),
     all: async (sql, ...p) => (await q("all", sql, p)).r ?? [],
     one: async (sql, ...p) => (await q("all", sql, p)).r?.[0],
@@ -593,7 +594,7 @@ export const connectStore = async (dir = defaultStorePath(), o: { sqlite?: strin
       socket?.end();
       socket = null;
     },
-  };
+  });
 };
 
 // What the host that owns a folder says about itself: where, since when, and what it moved in.

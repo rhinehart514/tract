@@ -5,6 +5,7 @@
 
 import { perOf, startOf, targetOf } from "../core/bet.ts";
 import type { GtmOffer } from "../core/offers.ts";
+import { PARTS, takingsOf, type Part, type Taking } from "../core/forks.ts";
 import { freeSubjectId } from "../core/subjects.ts";
 import { foldAccents, slugify } from "../core/text.ts";
 import type { PageInfo, Subject } from "../core/types.ts";
@@ -47,7 +48,7 @@ const swap = (d: Tract, id: string): void => {
   if (id === d.page) return;
   // Each GTM keeps its own board, Claude's changes to it, and its own bet.
   // A page's own offer stays on its entry, open or not.
-  const own = (p: Tract["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}) });
+  const own = (p: Tract["pages"][number]) => ({ ...(p.offer ? { offer: p.offer } : {}), ...(p.merged ? { merged: p.merged } : {}), ...(p.base ? { base: p.base } : {}) });
   d.pages = pages.map((p) => (p.id === d.page ? { id: p.id, name: p.name, ...own(p), board: d.board, history: d.history, ...(d.bet ? { bet: d.bet } : {}) } : p.id === id ? { id: p.id, name: p.name, ...own(p) } : p));
   d.board = to.board ?? { nodes: [], edges: [] };
   d.history = to.history ?? [];
@@ -140,8 +141,9 @@ export const startBranch = (file: string, draft: BranchDraft): { page: string; c
     if (draft.promise?.trim()) offer.promise = draft.promise.trim();
     if (draft.price?.trim()) offer.price = draft.price.trim();
     const board = structuredClone(d.board);
-    board.nodes.push({ id: card, kind: "audience", label: subjects.find((s) => s.id === who)?.name ?? "Who to find", status: "idea", by: "claude", find: draft.find.trim().slice(0, 300), ...(who ? { subject: who } : {}) });
-    d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer }];
+    board.nodes.push({ id: card, kind: "audience", label: subjects.find((s) => s.id === who)?.name ?? UNNAMED, status: "idea", by: "claude", find: draft.find.trim().slice(0, 300), ...(who ? { subject: who } : {}) });
+    // What main said when this left it, so taking it back can say where both have changed since.
+    d.pages = [...withPages(d), { id: page, name: draft.name.trim() || "Branch", board, offer, base: mainSays(d) }];
     if (back !== main) swap(d, back);
   });
   return { page, card, changes: version ? "version" : (BRANCH_FIELDS.find((f) => draft[f]?.trim()) ?? "buyer") };
@@ -164,33 +166,71 @@ export const writePrediction = (file: string, id: string, p: { says: string; tes
 export const mergedPages = (file: string): Record<string, { on: string; why: string; by?: string }> =>
   Object.fromEntries(readDoc(file).pages.flatMap((p) => (p.merged ? [[p.id, p.merged] as const] : [])));
 
-// A person merges a branch: its own promise, price, offer line and first group of buyers become the
-// product's (main), and the branch is marked merged so its history stays readable. Main can't be
-// merged into itself, and a branch merges once. Whether someone paid is the caller's check.
-export const mergePage = (file: string, id: string, on: string, why: string, by?: string): void =>
+// ---- taking an approach into the business (docs/adr/0053)
+
+const mainId = (pages: Tract["pages"]): string => (pages.some((x) => x.id === MAIN_PAGE) ? MAIN_PAGE : (pages[0]?.id ?? MAIN_PAGE));
+// A card that only says who to look for becomes a group of this name, which nobody chose.
+const UNNAMED = "Who to find";
+const groupName = (d: Tract, id: string | undefined): string | undefined => {
+  const name = id ? d.subjects.find((s) => s.id === id)?.name : undefined;
+  return name === UNNAMED ? undefined : name;
+};
+// What the business says now, main's own overrides first (resolveGtm).
+const mainSays = (d: Tract): Record<Part, string> => {
+  const pages = withPages(d);
+  const o = pages.find((p) => p.id === mainId(pages))?.offer ?? {};
+  return { buyer: groupName(d, o.audiences?.[0]) ?? d.buyer, promise: o.promise ?? d.promise, price: o.price ?? d.price, offer: o.offer ?? d.offer };
+};
+// A branch's own words for each part; a part it didn't set is left out.
+const branchSays = (d: Tract, p: Tract["pages"][number]): Partial<Record<Part, string>> => {
+  const o = p.offer ?? {};
+  const buyer = groupName(d, o.audiences?.[0]);
+  return { ...(buyer ? { buyer } : {}), ...(o.promise?.trim() ? { promise: o.promise.trim() } : {}), ...(o.price !== undefined ? { price: o.price.trim() } : {}), ...(o.offer?.trim() ? { offer: o.offer.trim() } : {}) };
+};
+// What taking it in would change. `theirs`: an approach that isn't a branch yet brings its own words.
+export const takingsIn = (file: string, id: string | null, theirs?: Partial<Record<Part, string>>): Taking[] => {
+  const d = readDoc(file);
+  const p = id ? withPages(d).find((x) => x.id === id) : undefined;
+  if (id && !p) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
+  // The branch is compared with main as it stands, whatever is open.
+  return takingsOf(mainSays(d), p ? branchSays(d, p) : (theirs ?? {}), p?.base ?? null);
+};
+// Write these parts to main. Main's own overrides of what's taken would still win, so they give way.
+const writeParts = (d: Tract, values: Partial<Record<Part, string>>, group: string | undefined): void => {
+  if (values.promise !== undefined) d.promise = values.promise;
+  if (values.price !== undefined) d.price = values.price;
+  if (values.offer !== undefined) d.offer = values.offer;
+  if (values.buyer !== undefined) d.buyer = values.buyer;
+  const main = mainId(withPages(d));
+  d.pages = withPages(d).map((x) => {
+    if (x.id !== main || !x.offer) return x;
+    const kept = { ...x.offer, ...(values.promise !== undefined ? { promise: undefined } : {}), ...(values.price !== undefined ? { price: undefined } : {}), ...(values.offer !== undefined ? { offer: undefined } : {}), ...(values.buyer !== undefined ? { audiences: group ? [group] : undefined } : {}) };
+    return { ...x, offer: Object.values(kept).some((v) => v !== undefined) ? kept : undefined };
+  });
+};
+// An approach that never became a branch: its words go straight to main.
+export const takeWords = (file: string, values: Partial<Record<Part, string>>): void => void updateDoc(file, (d) => writeParts(d, values, undefined));
+
+// A person takes a branch in. Whole: its own promise, price, offer line and buyers become the
+// product's and the branch is marked merged, its history staying readable. Some parts: only those
+// move, and the branch goes on. Main can't be merged into itself, and a branch merges once. No
+// payment is asked for: what's proven is said, and the call is the person's.
+export const mergePage = (file: string, id: string, on: string, why: string, by?: string, parts?: Part[]): void =>
   void updateDoc(file, (d) => {
     const pages = withPages(d);
     const p = pages.find((x) => x.id === id);
     if (!p) throw new GtmError(`No GTM "${id}" in this file.`, 404, "no_page");
     if (id === MAIN_PAGE || id === pages[0]?.id) throw new GtmError("Main can't be merged into itself.", 422, "main");
     if (p.merged) throw new GtmError(`“${p.name}” was merged on ${p.merged.on}.`, 409, "merged");
-    const o = p.offer ?? {};
-    if (o.promise?.trim()) d.promise = o.promise.trim();
-    if (o.price !== undefined) d.price = o.price.trim();
-    if (o.offer?.trim()) d.offer = o.offer.trim();
-    const first = o.audiences?.[0];
-    const group = first ? d.subjects.find((s) => s.id === first) : undefined;
-    if (group) d.buyer = group.name;
-    // Main's own overrides of what the branch sets would still win over the product's (resolveGtm),
-    // so they give way: main reads the merged offer.
-    const mainId = pages.some((x) => x.id === MAIN_PAGE) ? MAIN_PAGE : pages[0]?.id;
-    const set = { promise: !!o.promise?.trim(), price: o.price !== undefined, offer: !!o.offer?.trim(), audiences: !!o.audiences?.length };
-    d.pages = pages.map((x) => {
-      if (x.id === id) return { ...x, merged: { on, why: why.trim(), ...(by ? { by } : {}) } };
-      if (x.id !== mainId || !x.offer) return x;
-      const kept = { ...x.offer, ...(set.promise ? { promise: undefined } : {}), ...(set.price ? { price: undefined } : {}), ...(set.offer ? { offer: undefined } : {}), ...(set.audiences ? { audiences: o.audiences } : {}) };
-      const left = Object.values(kept).some((v) => v !== undefined);
-      return { ...x, offer: left ? kept : undefined };
+    const theirs = branchSays(d, p);
+    const values: Partial<Record<Part, string>> = {};
+    for (const k of parts ?? PARTS) if (theirs[k] !== undefined) values[k] = theirs[k];
+    writeParts(d, values, p.offer?.audiences?.[0]);
+    d.pages = withPages(d).map((x) => {
+      if (x.id !== id) return x;
+      if (!parts) return { ...x, merged: { on, why: why.trim(), ...(by ? { by } : {}) } };
+      // What was taken is now common to both, so it isn't a disagreement later.
+      return x.base ? { ...x, base: { ...x.base, ...values } } : x;
     });
   });
 

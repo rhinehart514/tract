@@ -11,6 +11,7 @@ import type { Gtm } from "../app.ts";
 import { clipped, commandReads, nameReads, outside, pathAllowed, RUNS_ANYTHING, toolReads } from "../core/capabilities.ts";
 import { shortDay } from "../core/dates.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
+import { oneLine } from "../protocol/words.ts";
 import type { Can, State } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { addressRefusal, callApi, findPrograms, findSkills, isPrivateAddress, mcpCall, mcpTools, MOST_ANSWER, onPath, readSite, readSkill, resolvable, runProgram, searchRegistry, type Checked, type Found, type McpAt, type Tool } from "../signal/capabilities.ts";
@@ -22,7 +23,7 @@ import { allows } from "./said.ts";
 // ---- what can be connected
 
 // One line, so nothing written into a name can pose as a line of the plan a person reads.
-const Line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{Cc}\u2028\u2029]*$/u, "One line, please.");
+const Line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]*$/u, "One line, please.");
 const Word = z.string().min(1).max(500).regex(/^[^\p{Cc}\u2028\u2029]*$/u, "No line breaks.");
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "lowercase-with-dashes").refine((s) => s !== "tract" && !/^(claude|pack)-/.test(s), "That id is Tract's own.");
 const Secret = z.strictObject({
@@ -37,6 +38,15 @@ const base = {
   says: Line(300).optional().describe("What it's for"),
   for: z.array(z.string().min(1).max(100)).min(1).max(200).optional().describe('Which businesses, when asked in "~". Left out, all of them'),
   secret: Secret.optional(),
+  // What a tool's input means (docs/adr/0052), so limits on who is reached and what is said can be checked.
+  maps: z.record(Line(300), z.strictObject({
+    channel: Line(40).toLowerCase().describe('Where it reaches people, like "email" or "sms"'),
+    to: z.array(Line(100)).min(1).max(10).optional().describe('The parts of its input that say who, like "to" or "body.to"'),
+    says: z.array(Line(100)).max(10).optional().describe("The parts that are the words"),
+    other: z.array(Line(100)).max(20).optional().describe("Parts that reach nobody and say nothing"),
+    cost: z.union([z.strictObject({ each: z.number().min(0).max(100_000) }), z.strictObject({ in: Line(100) })]).optional().describe("Dollars a call, or the part that says it"),
+    undo: Line(200).optional(),
+  })).optional().describe("By tool name. A person reads it when connecting"),
 };
 const Url = z.url({ protocol: /^https?$/ }).max(600);
 const Method = z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
@@ -185,7 +195,7 @@ export const toolsOf = (d: Definition, checked: Checked | undefined): Capability
 };
 
 // The call itself. `readOnly`: it's being made with nobody asked, so a server that now says the tool changes things is refused.
-const reach = async (gtm: Gtm, d: Definition, checked: Checked | undefined, tool: string, raw: Record<string, unknown>, readOnly: boolean): Promise<{ ok: boolean; text: string }> => {
+const reach = async (gtm: Gtm, d: Definition, checked: Checked | undefined, tool: string, raw: Record<string, unknown>, readOnly: boolean, left: () => void = () => undefined): Promise<{ ok: boolean; text: string; lost?: boolean }> => {
   const value = secretOf(gtm, d);
   if (d.secret && !value) throw new GtmError(`Its secret “${d.secret.name}” isn't set. A person types it in the app.`, 409, "not_allowed");
   const input = <T>(s: z.ZodType<T>): T => {
@@ -196,7 +206,7 @@ const reach = async (gtm: Gtm, d: Definition, checked: Checked | undefined, tool
   switch (d.kind) {
     case "mcp": {
       if (d.url) await resolvable(urlOf(d.url), named(d.url));
-      return mcpCall(mcpAt(gtm, d, value, checked?.program ?? ""), tool, raw, readOnly ? (t) => toolReads(t.name, t.hints) : () => true);
+      return mcpCall(mcpAt(gtm, d, value, checked?.program ?? ""), tool, raw, (t) => { if (readOnly && !toolReads(t.name, t.hints)) return false; left(); return true; });
     }
     case "api": {
       const a = d.allow.find((x) => `${x.method} ${x.path}` === tool);
@@ -213,8 +223,9 @@ const reach = async (gtm: Gtm, d: Definition, checked: Checked | undefined, tool
         url.searchParams.set(k, v);
       }
       if (i.body !== undefined && (a.method === "GET" || a.method === "HEAD")) throw new GtmError(`A ${a.method} carries no body.`, 400, "invalid");
+      left();
       const r = await callApi({ url, named: named(d.url), method: a.method, headers: headersOf(d, value), body: i.body === undefined ? undefined : JSON.stringify(i.body) });
-      return { ok: r.status < 400, text: `${r.status}\n${r.text}` };
+      return { ok: r.status < 400, lost: r.status >= 500 || r.status === 408, text: `${r.status}\n${r.text}` };
     }
     case "cli": {
       const c = d.commands.find((x) => x.run.join(" ") === tool);
@@ -223,7 +234,10 @@ const reach = async (gtm: Gtm, d: Definition, checked: Checked | undefined, tool
       if (i.values?.length && !c.values) throw new GtmError("Nothing can be added to that command.", 403, "not_allowed");
       const program = checked?.program || onPath(d.program);
       if (!program) throw new GtmError(`There's no program called ${d.program} on this computer.`, 404, "not_found");
-      return runProgram({ program, args: [...c.run, ...(i.values ?? [])], cwd: d.folder ? expandHome(d.folder) : gtm.reach.workDir(), env: envOf(d, value) });
+      left();
+      const ran = await runProgram({ program, args: [...c.run, ...(i.values ?? [])], cwd: d.folder ? expandHome(d.folder) : gtm.reach.workDir(), env: envOf(d, value) });
+      // Stopped part way, by the clock or for saying too much: what it had done by then isn't known.
+      return { ...ran, lost: !ran.ok && ran.text.includes("so it was stopped") };
     }
     case "skill":
       return { ok: true, text: readSkill(expandHome(d.path), input(SkillInput).file) };
@@ -243,6 +257,13 @@ const reach = async (gtm: Gtm, d: Definition, checked: Checked | undefined, tool
 };
 
 // ---- using it
+
+// The other side answered, and what it answered was no: an MCP error it sent back, or nothing listening.
+const answeredNo = (e: unknown): boolean => {
+  const { name, code } = e as { name?: string; code?: unknown };
+  if (code === "ECONNREFUSED" || code === "ENOTFOUND") return true;
+  return name === "McpError" && code !== -32000 && code !== -32001;
+};
 
 const the = async (d: Doing, id: string): Promise<{ c: Connected; checked: Checked | undefined }> => {
   const c = (await connected(d.gtm)).get(id);
@@ -266,17 +287,24 @@ const use = async (d: Doing, raw: Record<string, unknown>, readOnly: boolean): P
   const { c, checked } = await toolFor(d, i, readOnly);
   const clean = (s: string) => clipped(d.gtm.reach.secrets.scrub(s), MOST_ANSWER);
   const from = `“${c.def.name}” (${i.tool})`;
+  // What acts outside is checked as things stand now, and written down before it leaves.
+  const ledger = readOnly ? null : await import("./authority.ts");
+  await ledger?.leaving(d, raw);
   const began = Date.now();
-  let r: { ok: boolean; text: string };
+  let sent = false;
+  let r: { ok: boolean; text: string; lost?: boolean };
   try {
-    r = await reach(d.gtm, c.def, checked, i.tool, i.input, readOnly);
+    r = await reach(d.gtm, c.def, checked, i.tool, i.input, readOnly, () => (sent = true));
   } catch (e) {
-    // What a server or program said when it failed is outside text too, and may quote the secret.
-    r = { ok: false, text: (e as Error).message };
+    // What a server or program said when it failed is outside text too, and may quote the secret. Once it
+    // left, a failure that isn't the other side's own answer means nobody knows whether it happened.
+    r = { ok: false, lost: sent && !answeredNo(e), text: (e as Error).message };
   }
   const answer = clean(r.text);
   await d.gtm.reach.used({ capability: i.capability, space: d.space, tool: i.tool, by: d.by.name, ms: Date.now() - began, ok: r.ok, input: clean(JSON.stringify(i.input)), answer });
   const says = outside(from, answer);
+  if (ledger && d.seq !== null) await ledger.came(d.gtm, d.seq, r.ok ? "done" : r.lost ? "unknown" : "failed", says);
+  if (r.lost && !readOnly) throw new GtmError(`It's not known whether it happened: the answer was lost. Check there before doing it again.\n${says}`, 422, "failed");
   if (!r.ok) throw new GtmError(`It didn't work.\n${says}`, 422, "failed");
   return says;
 };
@@ -322,6 +350,11 @@ const planWords = (d: Definition, space: string): string => {
       parts.push(`Agents may read ${urlOf(d.url).href}, and what's under it, without asking. Nothing is changed there.`);
       break;
   }
+  for (const [tool, m] of Object.entries(d.maps ?? {})) {
+    const cost = !m.cost ? "Nothing says what it costs." : "each" in m.cost ? `It costs $${m.cost.each} a call.` : `What it costs is its ${m.cost.in}.`;
+    parts.push(`“${tool}” reaches people on ${m.channel}. ${m.to ? `Who: its ${m.to.join(", ")}.` : "Who it reaches isn't said."}${m.says?.length ? ` The words: its ${m.says.join(", ")}.` : ""}${m.other?.length ? ` Reaching nobody: ${m.other.join(", ")}.` : ""} ${cost}`);
+  }
+  if ((d.kind === "mcp" || d.kind === "api" || d.kind === "cli") && !Object.values(d.maps ?? {}).some((m) => m.to?.length)) parts.push("Nothing here says who its tools reach, so “left alone” can't be checked for them beyond an address written in the call.");
   if (d.secret) parts.push(`It needs a secret called “${d.secret.name}”, which you type in the app. It's sent only to ${d.kind === "cli" || (d.kind === "mcp" && !d.url) ? "that program" : destination(d)}. Agents never see it.`);
   if ("url" in d && d.url && isPrivateAddress(urlOf(d.url))) parts.push(`${urlOf(d.url).host} is on this computer or its network, not the public web.`);
   return parts.join("\n\n");
@@ -333,6 +366,9 @@ const checkConnect = async (raw: Record<string, unknown>, d: Doing): Promise<Def
   const here = (await d.gtm.truth.list()).map((p) => p.id);
   for (const p of def.for ?? []) if (!here.includes(p)) throw new GtmError(`There's no ${p} here.`, 404, "not_found");
   const had = (await connected(d.gtm)).get(def.id);
+  // Dropping what says who a tool reaches would quietly drop the rules checked by it.
+  const lost = Object.entries(had?.def.maps ?? {}).filter(([tool, m]) => m.to?.length && !def.maps?.[tool]?.to?.length).map(([tool]) => tool);
+  if (lost.length) throw new GtmError(`${def.id} says who ${lost.join(", ")} reaches, and this leaves it out, so nobody reached could be checked. Keep \`maps\`, or disconnect it first.`, 409, "invalid");
   if (had && (destination(had.def) !== destination(def) || had.def.kind !== def.kind || JSON.stringify(had.for) !== JSON.stringify(forOf(def, d.space)))) throw new GtmError(`Something else is already connected as ${def.id}. Disconnect it first, or use another id.`, 409, "invalid");
   return def;
 };
@@ -504,8 +540,11 @@ export const CAPABILITY_ACTS: Record<string, Act> = {
     reaches: true,
     then: "Tract makes the call, once, with exactly what's shown.",
     undo: null,
-    shows: (i) => ((u) => `Use “${u.tool}” of ${u.capability}, outside Tract, with:\n\n${JSON.stringify(u.input, null, 2)}`)(UseIn.parse(i)),
+    // Who it's for is in the first line, so a list of these can be told apart.
+    shows: (i) => ((u) => `Use “${u.tool}” of ${u.capability}, outside Tract${typeof u.input.to === "string" ? `, to ${oneLine(u.input.to).slice(0, 80)}` : ""}, with:\n\n${JSON.stringify(u.input, null, 2)}`)(UseIn.parse(i)),
     async check(i, d) {
+      // A business's nevers, facts and connections are what an outside call is checked by.
+      if (d.space === "~") throw new GtmError("Say which business this is for: what goes outside is checked by that business's rules.", 400, "invalid");
       await toolFor(d, UseIn.parse(i), false);
     },
     run: (i, d) => use(d, i, false),

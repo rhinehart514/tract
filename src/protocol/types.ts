@@ -125,8 +125,13 @@ export interface Look {
   // The things in it of one kind, in place of a little of each.
   kind?: string;
   text?: string;
-  // `field`: name, day, state, act (what's asked for), or the id of one of the things' values.
-  where?: { field: string; is?: string | number; over?: number; under?: number }[];
+  // `field`: name, day, state, act (what's asked for), business, or the id of one of the things' values.
+  // `over` and `under` take numbers, or text that sorts, like days.
+  where?: { field: string; is?: string | number; in?: (string | number)[]; not?: string | number; over?: number | string; under?: number | string }[];
+  // Also count them by this field: the group says how many have each value. Needs `kind`.
+  group?: string;
+  // Only the totals, with no things.
+  count?: boolean;
   order?: { by: string; up?: boolean };
   // Things per group: 1 to 200.
   limit?: number;
@@ -143,6 +148,8 @@ export interface Group {
   kind: string;
   label: string;
   total: number;
+  // With `group`: how many of them have each value of that field, the most first.
+  by?: { is: string | number | null; label: string; total: number }[];
   // What they come to together, when the count alone says too little.
   says?: string;
   // On a workspace: what all of it comes to, and what in it needs somebody, past what's in `things` too.
@@ -252,6 +259,9 @@ export interface Want extends Said {
   spends?: number;
   // The version of `on` that was read: if it has changed since, the answer is "stale".
   read?: string;
+  // A person's own signature over this very ask (wantBytes), by the key they sign answers with. It's
+  // their yes, so what they asked for starts at once. Nobody else's counts.
+  signed?: string;
 }
 
 // A person's word on something waiting. `digest` is the plan they were shown.
@@ -288,12 +298,21 @@ export interface Plan {
   spends?: number;
 }
 
+// What became of one row of a change to many at once.
+export interface Row {
+  on?: Address;
+  was: "kept" | "had" | "done" | "waiting" | "stale" | "refused";
+  at?: Address;
+  says?: string;
+}
+
 export type Receipt = { id: string } & (
   // `says`: whose record it joined, when they were already here.
   | { was: "kept"; at: Address; says?: string }
   // The same statement was here already.
   | { was: "had"; at: Address }
-  | { was: "done"; at: Address; says: string }
+  // `rows`: for a change to many, what became of each.
+  | { was: "done"; at: Address; says: string; rows?: Row[] }
   // `says`: why it waits, when a goal's limits could have covered it and didn't.
   | { was: "waiting"; at: Address; plan: Plan; digest: string; says?: string }
   // What it was about has changed since it was read; `now` is how it stands.

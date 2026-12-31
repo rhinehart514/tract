@@ -1340,7 +1340,7 @@ switch (cmd) {
     break;
   }
   // Git for your market (adr 0023): main and its branches, each with its people and its prediction
-  // against what came back. `tract merge <branch>` is a person's call, after someone paid.
+  // against what came back. `tract merge <branch>` is a person's call.
   case "branches":
   case "merge": {
     const g = await gtm();

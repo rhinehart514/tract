@@ -24,7 +24,7 @@ const whys = (b: { label: string; value: string }[]) => b.map((c) => `${c.label}
 const nameOfCopy = (a: Asset) => (a.shown.title.trim() ? quote(a.shown.title.trim()) : a.id);
 
 // Who a reply goes to: the address on it, else the people it answers and where they said it.
-const whoFor = async (c: Ctx, a: Asset): Promise<string> => {
+export const whoFor = async (c: Ctx, a: Asset): Promise<string> => {
   if (a.to) return a.to;
   const said = await Promise.all(
     a.replies.map(async (id) => {
@@ -171,7 +171,7 @@ export const finish = async (c: Ctx, t: GateItem, run: RunPort, base: Settle | n
       if (t.id.startsWith("merge-")) {
         const page = branchOf(t) ?? "";
         const b = (await gtm.branches(P)).find((x) => x.id === page);
-        if (b?.mergeable) settle = { act: "merge", undo: "The product file's git history has it as it was.", shows: `Merge “${b.name}” into main: its promise, price, offer line and first group of buyers become the product's.`, yes: async () => (await gtm.mergeBranch(P, page, t.sub.slice(0, 300)), `“${b.name}” is part of main now.`), no: null };
+        if (b?.mergeable) settle = { act: "take-in", undo: "The product file's git history has it as it was.", shows: `Merge “${b.name}” into main: its promise, price, offer line and first group of buyers become the product's.`, yes: async () => (await gtm.mergeBranch(P, page, t.sub.slice(0, 300)), `“${b.name}” is part of main now.`), no: null };
         can.push(canDo("drop-version"));
       } else can.push(canDo("call"), canDo("predict"));
       break;

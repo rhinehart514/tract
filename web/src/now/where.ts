@@ -1,6 +1,6 @@
-// A place in the app's address, and back: #/ is everything, #/in/acme a product, and what's in it goes
-// after ?at=, a page by its path (?at=/prices) and anything else by its kind (?at=change/a1b2). Any
-// thing the protocol can name has a link.
+// A place in the app's address, and back: #/ is every business, #/in/acme one of them, and what's in it
+// goes after ?at=, a page by its path (?at=/prices) and anything else by its kind (?at=change/a1b2).
+// ?at=experiments is its bets. Any thing the protocol can name has a link.
 
 import { addressOf, partsOfAddress } from "../../../src/protocol/client.ts";
 import type { Address } from "../../../src/protocol/types.ts";
@@ -10,6 +10,12 @@ export const hashOf = (at: Address): string => {
   if (!space) return "#/";
   const rest = !kind ? "" : kind === "page" && id.startsWith("/") ? id : `${kind}/${id}`;
   return `#/in/${encodeURIComponent(space)}${rest ? `?at=${encodeURIComponent(rest)}` : ""}`;
+};
+
+// A business's bets; with a step, or words for the first one, filled in.
+export const experimentsHash = (space: string, o: { step?: string | undefined; what?: string | undefined } = {}): string => {
+  const q = new URLSearchParams({ at: "experiments", ...(o.step ? { step: o.step } : {}), ...(o.what ? { what: o.what } : {}) });
+  return `#/in/${encodeURIComponent(space)}?${q.toString()}`;
 };
 
 export const addressIn = (hash: string): Address => {
@@ -24,27 +30,30 @@ export const addressIn = (hash: string): Address => {
   return cut < 0 ? addressOf(s) : addressOf(s, rest.slice(0, cut), rest.slice(cut + 1));
 };
 
-// All there is of one kind, wherever it is: #/waiting is what waits on you, across every product.
-export const WAITING = "#/waiting";
-// Every loop in every business, as one picture.
-export const MAP = "#/map";
-export const kindIn = (hash: string): string => (/^#\/waiting\/?$/.test(hash.split("?")[0] ?? "") ? "waiting" : "");
-
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;
 
-// The workspace an address opens: a business by itself opens one (`id` null: whichever was last), and
-// any other thing in it has a view of its own, as does all of it (?at=all).
-export const workspaceIn = (hash: string): { space: string; id: string | null } | null => {
-  const [path = "", query = ""] = hash.replace(/\/s\/(settings|start)(?=\?|$)/, "").split("?");
+// How far out the person is: every business, one of them, its bets, one intent in it, a flow, or one
+// thing. Escape goes one out.
+export type Level = "portfolio" | "business" | "experiments" | "workspace" | "flow" | "thing";
+export interface Place {
+  level: Level;
+  space: string | null;
+  id: string | null;
+  out: string;
+}
+export const placeIn = (hash: string): Place => {
+  const [path = "", query = ""] = hash.replace(/\/s\/settings(?=\?|$)/, "").split("?");
   const m = /^#\/in\/([^/]+)\/?$/.exec(path);
-  if (!m?.[1]) return null;
+  if (!m?.[1]) return { level: "portfolio", space: null, id: null, out: "#/" };
   const space = partsOfAddress(m[1]).space;
   const rest = new URLSearchParams(query).get("at");
-  if (!rest) return { space, id: null };
-  const w = /^workspace\/([^/]+)$/.exec(rest)?.[1];
-  return w ? { space, id: partsOfAddress(w).space } : null;
+  if (!rest) return { level: "business", space, id: null, out: "#/" };
+  if (rest === "experiments") return { level: "experiments", space, id: null, out: hashOf(space) };
+  const at = addressIn(hash);
+  const { kind, id } = partsOfAddress(at);
+  if (kind === "workspace") return { level: "workspace", space, id, out: hashOf(space) };
+  if (kind === "flow") return { level: "flow", space, id, out: hashOf(space) };
+  // The system, and anything written as nothing in particular, is the business itself.
+  if (!kind || kind === "system" || kind === "env") return { level: "business", space, id: null, out: "#/" };
+  return { level: "thing", space, id: at, out: hashOf(space) };
 };
-
-// The place last shown and the row each was left by. Now and a workspace are different screens, so
-// neither can remember this for itself: it's what lets Back land on the row you went in from.
-export const trail: { place: string | null; from: Map<string, { to: string; scroll: number }> } = { place: null, from: new Map() };

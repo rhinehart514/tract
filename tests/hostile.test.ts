@@ -122,7 +122,7 @@ describe("whose ask and whose yes", () => {
   });
   it("nothing that needs a person each time is covered ahead", async () => {
     await on();
-    for (const act of ["turn-on", "go-on", "merge", "rule", "confirm-fact", "result", "allow", "hand"]) expect(await t.want(t.claude, "allow", { act, times: 3, per: "day", until: LATER })).toMatchObject({ was: "refused" });
+    for (const act of ["turn-on", "go-on", "take-in", "rule", "confirm-fact", "result", "allow", "hand"]) expect(await t.want(t.claude, "allow", { act, times: 3, per: "day", until: LATER })).toMatchObject({ was: "refused" });
   });
   it("an agent can't go by the person's name or Tract's", () => {
     for (const n of ["You", " you ", "Tract", "TRACT", "y\u200Bou"]) expect(agentName(n)).toBe("An agent");

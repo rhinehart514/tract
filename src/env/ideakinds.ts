@@ -1,12 +1,16 @@
 // Goals, ideas and evidence as the things every client is shown (src/env/ideas.ts reads them back).
 
+import { aimThings } from "./aims.ts";
+import { workedFor } from "./carry.ts";
 import { money, siteOf, workOut } from "../core/ideas.ts";
+import { inLine, onIt, waitsOn } from "../core/objectives.ts";
+import { shortDay, localDay } from "../core/dates.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
-import type { Link, State } from "../protocol/types.ts";
+import type { Link, State, Value } from "../protocol/types.ts";
 import { canDo } from "./acts.ts";
 import { handedMore, handedState, handedValues, handInput, progressWords, readHanded, type Handed } from "./handover.ts";
-import { backing, readThinking, type Base, type EvidenceRead, type GoalRead, type IdeaRead, type Thinking } from "./ideas.ts";
+import { backing, readThinkingMany, type Base, type EvidenceRead, type GoalRead, type IdeaRead, type Thinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { allows, type GrantedPack } from "./said.ts";
 
@@ -19,18 +23,39 @@ interface All extends Thinking {
   versions: Set<string>;
   handed: Map<string, Handed>;
   packs: GrantedPack[];
+  // Goals anywhere that are done, so what waits on them doesn't any more.
+  done: Set<string>;
 }
+const NONE = (): All => ({ goals: [], ideas: [], requests: [], versions: new Set(), handed: new Map(), packs: [], done: new Set() });
+// Every product asked for, gathered together: the same few questions for fifty as for one.
+const gather = async (cs: Ctx[]): Promise<Map<string, All>> => {
+  const first = cs[0];
+  if (!first) return new Map();
+  const { gtm, said } = first;
+  const mine = cs.map((c) => c.product);
+  const thinking = await readThinkingMany(gtm, mine);
+  // What one waits for can be in a business that wasn't asked about.
+  const waited = [...thinking.values()].flatMap((t) => t.goals.flatMap((g) => g.waits)).flatMap((w) => (/^[^/\s]+\/goal\/\d+$/.test(w) ? [partsOfAddress(w).space] : [])).filter((p) => !thinking.has(p) && allows(first.from.reads, p));
+  const others = waited.length ? await readThinkingMany(gtm, [...new Set(waited)]) : new Map<string, Thinking>();
+  const done = new Set([...thinking.values(), ...others.values()].flatMap((t) => t.goals.filter((g) => g.phase === "done").map((g) => g.at)));
+  const some = [...thinking.values()].some((t) => t.goals.length || t.ideas.length);
+  const [requests, packs, handing] = await Promise.all([some ? gtm.requests.list(mine.length === 1 ? mine[0] : undefined) : [], some ? said.packs() : [], some ? said.wantsIn(mine, ["hand-over"]) : []]);
+  const handsOver = new Set(handing.map((k) => k.s.space));
+  return new Map(
+    await Promise.all(
+      cs.map(async (c): Promise<[string, All]> => {
+        const t = thinking.get(c.product) ?? { goals: [], ideas: [] };
+        const [branches, handed] = await Promise.all([t.ideas.some((i) => i.tried) ? gtm.branches(c.product) : [], handsOver.has(c.product) ? readHanded(gtm, c.product, t.goals) : new Map<string, Handed>()]);
+        return [c.product, { ...t, requests: requests.filter((r) => r.product === c.product), handed, packs, done, versions: new Set(branches.map((b) => addressOf(c.product, "version", b.id))) }];
+      }),
+    ),
+  );
+};
 // Read once per look, however many kinds ask.
 const reads = new WeakMap<Ctx, Promise<All>>();
 const allOf = (c: Ctx): Promise<All> => {
   let r = reads.get(c);
-  if (!r)
-    reads.set(c, (r = (async () => {
-      const t = await readThinking(c.gtm, c.product);
-      if (!t.goals.length && !t.ideas.length) return { ...t, requests: [], versions: new Set<string>(), handed: new Map<string, Handed>(), packs: [] };
-      const [requests, branches, handed, packs] = await Promise.all([c.gtm.requests.list(c.product), t.ideas.some((i) => i.tried) ? c.gtm.branches(c.product) : [], readHanded(c.gtm, c.product, t.goals), c.said.packs()]);
-      return { ...t, requests, handed, packs, versions: new Set(branches.map((b) => addressOf(c.product, "version", b.id))) };
-    })()));
+  if (!r) reads.set(c, (r = gather([c]).then((m) => m.get(c.product) ?? NONE())));
   return r;
 };
 
@@ -83,6 +108,16 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
     can: x.away ? [canDo("bring-back")] : [...(tried ? [canDo("challenge")] : b.for ? [canDo("try"), canDo("challenge")] : [canDo("challenge"), canDo("try")]), canDo("evidence"), canDo("assume"), canDo("idea"), canDo("put-away")],
   };
 };
+const objectiveValues = (g: GoalRead, holder: string | undefined): Value[] => [
+  ...(g.measure ? [{ id: "measure", label: "Measured by", value: g.measure }] : []),
+  ...(g.due ? [{ id: "due", label: "Due", value: g.due }] : []),
+  // A handed one's money is what the person signed for, shown with it.
+  ...(g.money === null ? [] : [{ id: "money", label: "Money", value: g.money, unit: "$" }]),
+  ...(g.order === null ? [] : [{ id: "order", label: "Place", value: g.order }]),
+  ...(holder ? [{ id: "on", label: "Who's on it", value: holder }] : []),
+  ...(g.waits.length ? [{ id: "waits", label: "Waits for", value: g.waits.join(", ") }] : []),
+  ...(g.across.length ? [{ id: "across", label: "Also covers", value: g.across.join(", ") }] : []),
+];
 const goalThing = (g: GoalRead, all: All): Draft => {
   const mine = all.ideas.filter((i) => i.goal === g.at && !i.away);
   const tried = mine.filter((i) => i.tried && all.versions.has(i.tried)).length;
@@ -90,28 +125,49 @@ const goalThing = (g: GoalRead, all: All): Draft => {
   const last = all.requests.filter((r) => g.work.includes(r.id)).sort((a, b) => b.id - a.id)[0];
   const h = all.handed.get(g.at);
   const going = h?.is === "going";
+  const now = Date.now();
+  const holder = onIt(g, now);
+  const waits = waitsOn(g, (w) => all.done.has(w));
+  const plain = [g.measure, g.due ? `due ${shortDay(g.due)}` : "", g.money === null ? "" : money(g.money)].filter(Boolean).join(", ");
   const give = canDo("hand-over");
   const handOver = { ...give, ...(give.input ? { input: handInput(give.input, all.packs) } : {}) };
-  const state: State = g.away ? AWAY : h && h.is !== "stopped" ? (going && busy?.status === "running" ? { id: "handed", label: "An agent is on it", tone: "wait" } : handedState(h)) : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is looking", tone: "wait" } : last?.status === "failed" ? { id: "failed", label: "The last look didn't finish", tone: "bad" } : { id: "open", label: "Open", tone: "quiet" };
+  const state: State = g.away ? AWAY : g.phase === "done" ? { id: "done", label: g.phaseBy === "You" ? "Done, as you said" : `Done, as ${g.phaseBy} says`, tone: "good" } : g.phase === "paused" ? { id: "paused", label: "Paused", tone: "quiet" } : h && h.is !== "stopped" ? (going && busy?.status === "running" ? { id: "handed", label: "An agent is on it", tone: "wait" } : handedState(h)) : holder ? { id: "taken", label: `${holder.name} has it`, tone: "wait" } : waits.length ? { id: "waiting", label: "Waiting for something else", tone: "wait" } : busy ? { id: "working", label: busy.status === "open" ? "Waiting for an agent" : "An agent is looking", tone: "wait" } : last?.status === "failed" ? { id: "failed", label: "The last look didn't finish", tone: "bad" } : { id: "open", label: "Open", tone: "quiet" };
   return {
     at: g.at, kind: "goal", name: clip(g.says, 140), day: g.day, by: g.by, state,
-    says: h && h.is !== "stopped" && !g.away ? `${progressWords(h)}, ${money(h.spent)} of ${money(h.spend)} spent.${going ? "" : " Hand it over again to go on."}` : mine.length ? `${plural(mine.length, "idea")}${tried ? `, ${tried} being tried` : ""}.` : busy ? (busy.status === "running" ? busy.progress || "Starting." : "The next agent that connects picks it up.") : "No ideas yet.",
-    more: [...(g.says.length > 140 ? [g.says] : []), ...(h && !g.away ? handedMore(h, all.packs) : []), ...(g.away ? [`Put away by ${g.away.by}: ${g.away.why}`] : []), ...(!busy && last?.response ? [last.response] : [])],
-    ...(h ? { values: handedValues(h) } : {}),
+    says: h && h.is !== "stopped" && !g.away ? `${progressWords(h)}, ${money(h.spent)} of ${money(h.spend)} spent.${going ? "" : " Hand it over again to go on."}` : mine.length ? `${plural(mine.length, "idea")}${tried ? `, ${tried} being tried` : ""}.${plain ? ` ${plain}.` : ""}` : busy ? (busy.status === "running" ? busy.progress || "Starting." : "The next agent that connects picks it up.") : plain ? `${plain}.` : "No ideas yet.",
+    more: [...(g.says.length > 140 ? [g.says] : []), ...(waits.length ? [`Waits for: ${waits.join(", ")}`] : []), ...(g.phase !== "open" && g.why ? [`${g.phaseBy}: ${g.why}`] : []), ...(g.handTo && g.handTo.until > now ? [`Handed to ${g.handTo.name}.`] : []), ...g.notes.slice(-3).map((n) => `Left by ${n.by}, ${shortDay(n.day)}: ${n.note}`), ...(h && !g.away ? handedMore(h, all.packs) : []), ...(g.away ? [`Put away by ${g.away.by}: ${g.away.why}`] : []), ...(!busy && last?.response ? [last.response] : [])],
+    values: [...objectiveValues(g, holder?.name), ...(h ? handedValues(h) : [])],
     ...(busy ? { links: doing(g, busy) } : {}),
-    can: g.away ? [canDo("bring-back")] : [...(going ? [...(busy ? [] : [canDo("round")]), canDo("take-back")] : mine.length || h ? [handOver] : []), canDo("explore"), ...(going || mine.length || h ? [] : [handOver]), canDo("idea"), canDo("put-away")],
+    can: g.away ? [canDo("bring-back")] : [...(going ? [...(busy ? [] : [canDo("round")]), canDo("take-back")] : mine.length || h ? [handOver] : []), canDo("explore"), ...(going || mine.length || h ? [] : [handOver]), canDo("idea"), canDo("put-away"), canDo("set-goal"), ...(g.phase === "open" ? [canDo(holder ? "hand-off" : "pick-up")] : [])],
   };
 };
 // What's in front of you first, what was put away last.
 const live = <T extends Base>(xs: T[]): T[] => [...xs.filter((x) => !x.away), ...xs.filter((x) => x.away)];
 
+// Past the day it's meant by, and neither done nor put away.
+const lateNow = (d: Draft): boolean => {
+  const due = d.values?.find((v) => v.id === "due")?.value;
+  return typeof due === "string" && due < localDay() && d.state?.id !== "done" && d.state?.id !== "away";
+};
 export const GOALS: Kind = {
   id: "goal", one: "Goal", many: "What you want", says: "Something a person wants to happen, kept with everything done about it until it's put away.",
-  list: async (c) => { const all = await allOf(c); return live(all.goals).map((g) => goalThing(g, all)); },
+  list: async (c) => { const all = await allOf(c); const goals = live([...all.goals].sort(inLine)).map((g) => goalThing(g, all)); return [...goals, ...(await aimThings(c, goals))]; },
+  field: (d, f) => (f === "late" ? (lateNow(d) ? "yes" : "no") : null),
+  // One covering other businesses is still listed once, where it was said.
+  async across(cs) {
+    const by = await gather(cs);
+    const goals = [...by].flatMap(([p, all]) => all.goals.map((g) => ({ g, all, p }))).sort((a, b) => Number(Boolean(a.g.away)) - Number(Boolean(b.g.away)) || inLine(a.g, b.g));
+    const things = goals.map(({ g, all }) => goalThing(g, all));
+    const aims = await Promise.all(cs.map((c) => aimThings(c, things.filter((t) => partsOfAddress(t.at).space === c.product)).catch(() => [])));
+    return [...things, ...aims.flat()];
+  },
   inside: async (c, id) => {
     const all = await allOf(c);
     const g = all.goals.find((x) => String(x.seq) === id);
-    return g ? [{ kind: "idea", things: live(all.ideas.filter((i) => i.goal === g.at)).map((i) => ideaThing(i, all)) }] : [];
+    if (!g) return [];
+    // With it, what worked for another of your businesses and fits this.
+    const worked = g.away ? [] : await workedFor(c, g.says);
+    return [{ kind: "idea", things: live(all.ideas.filter((i) => i.goal === g.at)).map((i) => ideaThing(i, all)) }, ...(worked.length ? [{ kind: "worked", things: worked }] : [])];
   },
 };
 export const IDEAS: Kind = {

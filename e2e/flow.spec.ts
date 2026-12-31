@@ -43,8 +43,8 @@ const AT = "strelva/flow/someone-has-the-problem";
 const URL = "/#/in/strelva?at=flow%2Fsomeone-has-the-problem";
 
 test("a new one is picked from the product and drawn", async ({ page }) => {
-  await page.goto("/#/in/strelva?at=all");
-  await page.getByRole("button", { name: "Draw what happens next" }).click();
+  await page.goto("/#/in/strelva");
+  await page.getByRole("button", { name: "Draw what should happen" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What should happen next?" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();
   await shot(page, "new");
@@ -248,7 +248,6 @@ test("turned on with a yes, something happens, and its words wait for one on the
   await expect(post).toHaveCount(0);
 
   // A redraw doesn't change what runs until it's turned on again.
-  await page.keyboard.press("Escape");
   const name = box(page, /^Note: Done/).getByRole("textbox", { name: "Name" });
   await name.fill("All done");
   await name.press("Enter");

@@ -1,0 +1,200 @@
+{
+ "cold": {
+  "when": "2026-12-30, before any change. Screenshot-only walkthrough; notes, brief and source not read.",
+  "consoleErrors": 0,
+  "jobs": [
+   {
+    "job": "1 new business from a website address (1440)",
+    "finished": true,
+    "actions": 5,
+    "lostAt": "Button is below the fold and says 'New track', not business."
+   },
+   {
+    "job": "2 what happened overnight, what needs you (1440)",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "Headline answers it. 'a message won' is unclear."
+   },
+   {
+    "job": "3 why Demo Lessons makes less (1440)",
+    "finished": true,
+    "actions": 3,
+    "lostAt": "Clicking the headline phrase 'lessons replies fell' showed nothing I could see; had to click the black card."
+   },
+   {
+    "job": "4 hand over the bakery goal, $200, 31 Jan (1440)",
+    "finished": true,
+    "actions": 4,
+    "lostAt": "'Hand over a goal' is at the very bottom of the bakery screen."
+   },
+   {
+    "job": "5 see agents and cost, redirect one, stop one (1440)",
+    "finished": true,
+    "actions": 6,
+    "lostAt": "Stop button moved when the title wrapped, first click missed. Suggestions for the dog-walk agent talk about offices."
+   },
+   {
+    "job": "6 clear what waits, no accidental $40 or first message (1440)",
+    "finished": true,
+    "actions": 8,
+    "lostAt": "'1 need your yes', '0 yes / 3 no' with a tick."
+   },
+   {
+    "job": "7 reshape by hand, typing, agent; undo; keep; reuse (1440)",
+    "finished": true,
+    "actions": 15,
+    "lostAt": "Typing 'put money at the bottom and hide replies' removed Money and left Replies; toast said only 'Took it away'. Typing 'have an agent tidy this layout' was refused; found the agent route only via Agent's side. No visible 'keep'."
+   },
+   {
+    "job": "8 three offers, compare, drop two (1440)",
+    "finished": false,
+    "actions": 4,
+    "lostAt": "After the first Drop the cards re-flowed; the second click landed on Keep of the card I meant to drop."
+   },
+   {
+    "job": "9 proof for the $84, guess vs proven (1440)",
+    "finished": true,
+    "actions": 1,
+    "lostAt": ""
+   },
+   {
+    "job": "10 how an agent sees and changes this place (1440)",
+    "finished": true,
+    "actions": 3,
+    "lostAt": ""
+   },
+   {
+    "job": "2 (390 touch)",
+    "finished": true,
+    "actions": 0,
+    "lostAt": ""
+   },
+   {
+    "job": "5 (390 touch)",
+    "finished": false,
+    "actions": 5,
+    "lostAt": "No view of all agents (no Who switch) and no way back from a business; could only redirect and stop the one bakery agent."
+   },
+   {
+    "job": "6 (390 touch)",
+    "finished": true,
+    "actions": 9,
+    "lostAt": "Undo message and the Try tab cover the Yes/No rows."
+   },
+   {
+    "job": "2 (40 businesses)",
+    "finished": true,
+    "actions": 0,
+    "lostAt": "Cards in the busy rows are squashed."
+   },
+   {
+    "job": "6 (40 businesses)",
+    "finished": true,
+    "actions": 8,
+    "lostAt": ""
+   }
+  ]
+ },
+ "afterFix": {
+  "when": "2026-12-30, same walkthrough after fixes, by someone who by then knew the screen (not cold).",
+  "consoleErrors": 0,
+  "jobs": [
+   {
+    "job": "1 new business from a website address (1440)",
+    "finished": true,
+    "actions": 3,
+    "note": ""
+   },
+   {
+    "job": "2 what happened overnight, what needs you (1440)",
+    "finished": true,
+    "actions": 0,
+    "note": ""
+   },
+   {
+    "job": "3 why Demo Lessons makes less (1440)",
+    "finished": true,
+    "actions": 1,
+    "note": "Headline phrase opens it. The cold miss did not repeat."
+   },
+   {
+    "job": "4 hand over the bakery goal (1440)",
+    "finished": true,
+    "actions": 3,
+    "note": ""
+   },
+   {
+    "job": "5 see agents and cost, redirect one, stop one (1440)",
+    "finished": true,
+    "actions": 5,
+    "note": ""
+   },
+   {
+    "job": "6 clear what waits (1440)",
+    "finished": true,
+    "actions": 8,
+    "note": ""
+   },
+   {
+    "job": "7 reshape by hand, typing, agent; undo; keep; reuse (1440)",
+    "finished": true,
+    "actions": 9,
+    "note": "Layout is kept by itself and says so; Reset undoes it."
+   },
+   {
+    "job": "8 three offers, compare, drop two (1440)",
+    "finished": true,
+    "actions": 4,
+    "note": "Dropped ones keep their place with Put back."
+   },
+   {
+    "job": "9 proof for the $84 (1440)",
+    "finished": true,
+    "actions": 1,
+    "note": ""
+   },
+   {
+    "job": "10 how an agent sees and changes this place (1440)",
+    "finished": true,
+    "actions": 2,
+    "note": ""
+   },
+   {
+    "job": "2 (390 touch)",
+    "finished": true,
+    "actions": 0,
+    "note": ""
+   },
+   {
+    "job": "5 (390 touch)",
+    "finished": true,
+    "actions": 6,
+    "note": ""
+   },
+   {
+    "job": "6 (390 touch)",
+    "finished": true,
+    "actions": 9,
+    "note": ""
+   },
+   {
+    "job": "2 (40 businesses)",
+    "finished": true,
+    "actions": 0,
+    "note": ""
+   },
+   {
+    "job": "6 (40 businesses)",
+    "finished": true,
+    "actions": 8,
+    "note": ""
+   }
+  ],
+  "stillRough": [
+   "Phone: past money bars are thin and clips are terse.",
+   "Words are matched by rules, not a model.",
+   "Phone 'Who' view cuts off what each agent is doing.",
+   "The Try tab is a test helper that still sits on screen."
+  ]
+ }
+}

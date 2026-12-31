@@ -11,10 +11,12 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **Pastels:** (`--area-*`, `--agent-*`) only as a flow box's dot or an agent's tag; never as a fill or a border.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
 - **Density:** balanced on lists and forms; compact inside a flow's boxes.
-- **The home** (`web/src/now/`): one screen at every depth, on white, one column. Four pieces make all of it: a line, a
-  thing (a name and its line), a list of what was done, and one box to type in. Days line up from the top line to the
-  last. Red and green mean a number fell or rose. A new need reuses a piece before it adds one.
-- **Signature:** the one screen (`web/src/now/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
+- **An environment** (`web/src/environment/`): the screen work is done on. Panes share one surface, parted by
+  hairlines, never floating cards. Each is as wide as what it holds. The selection blue says what narrows what.
+  Numbers are drawn only where the drawing helps someone decide; small blue text uses `selection-ink`.
+- **What waits on you** (`web/src/now/`): a list beside whatever is open. A line, a thing (a name and its line),
+  a list of what was done, one box to type in. Red and green mean a number fell or rose.
+- **Signature:** an environment's panes (`web/src/environment/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
@@ -26,6 +28,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 | muted `#f0f1f4` | Hover, selected rows, icon tiles |
 | border `#e3e5e9` | Every hairline ring and divider |
 | selection `#3d7bf7` | What's selected: a box's ring, what has the keyboard |
+| selection-ink `#2560d2` | The same blue as small text, dark enough to read |
 | pastels | A dot or a tag, never a fill |
 | primary = foreground | The one solid pill per screen |
 | success / warning / destructive | Desaturated; dots and short labels only |
@@ -64,3 +67,8 @@ Five steps, four per screen at most: `text-xs` (meta), `text-sm` (body, rows), `
 - Ask before only what is big and hard to take back (ConfirmDialog); everything else applies at once with Undo in the toast.
 - A flow's lines are what the drawing says, so they're always drawn, with what's on them.
 - A control shows once it can do something, never disabled without a reason.
+- A yes is given only over words held still on screen (`now/Answer.tsx`): if they change underneath, they're shown again and asked about again.
+- What can't be read says so. It's never drawn as nothing needing you.
+- A list of things says each one in its first line (who it goes to, which approach, which objective), never an internal address.
+- On a phone a table has no header, so a value carries its name. Nothing scrolls sideways but the form switch and the ways of looking.
+- A state is told exactly: "Worked there" only where someone answered or paid.

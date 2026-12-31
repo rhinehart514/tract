@@ -710,7 +710,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     return { live: () => turns.get(id) === n, done };
   };
   // Each run's MCP server is told the product it's for: people data of any other product is refused.
-  const mcpServers = ({ product, says, goal, wake, draw, request }: Spec): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, ...verbsEnv({ says, goal, wake, draw, request }) } } });
+  const mcpServers = ({ product, says, goal, wake, draw, request }: Spec): Options["mcpServers"] => ({ tract: { type: "stdio", command: process.execPath, args: [CLI, "mcp"], env: { TRACT_STORE: store.dir, TRACT_DB: store.sqlite, TRACT_PRODUCT: product, TRACT_TOOLS: "all", ...verbsEnv({ says, goal, wake, draw, request }) } } });
   const web = opts.fetch ?? (fetch);
   const redditApp = opts.reddit === undefined ? redditAppFromEnv() : opts.reddit;
   const reddit = redditServer(web, redditApp);

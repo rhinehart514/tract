@@ -4,7 +4,6 @@
 import { describe, expect, it } from "vitest";
 import { arrange, type Surface, type Workspace } from "../src/core/workspace.ts";
 import { doIn, plainly, type Do, type Here } from "../web/src/work/here.ts";
-import { read, VERB_IDS } from "../web/src/work/intent.ts";
 import { tryOf } from "../web/src/work/surfaces/Model.data.ts";
 
 const surfaces: Surface[] = [
@@ -72,11 +71,6 @@ describe("said plainly, done here", () => {
     expect(after(doIn("move the plan above the comparison", h)[0]).surfaces.map((s) => s.id)).toEqual(["takes", "ways", "plan", "rivals", "decide"]);
     for (const said of ["add call the landlord to the plan", "write down: call the landlord in the plan", "put call the landlord on the plan"]) expect(after(doIn(said, h)[0]).surfaces[3]?.text).toBe("# Plan\n\n- [ ] Ask the stall\n- [ ] Call the landlord");
   });
-  it("comes first in the list, with the agent still there; anything else is an agent's", () => {
-    const ctx = { picked: 0, acts: [...VERB_IDS, "direct"].map((id) => ({ id, label: id })), commands: [], here: h };
-    expect(read("what if we charged 60", ctx).map((c) => c.is)).toEqual(["do", "verb", "agent"]);
-    for (const said of ["why did sign-ups fall last week", "stop losing offices", "find out who else sells cakes", "move faster on offices", "show me how to reach cafés"]) expect([said, read(said, ctx).some((c) => c.is === "do")]).toEqual([said, false]);
-  });
 });
 
 describe("what an act says it did", () => {
@@ -85,4 +79,10 @@ describe("what an act says it did", () => {
     expect(plainly("Claude started: kit/work/12.")).toBe("Claude started.");
     expect(plainly("Forked to kit/workspace/pricing-2. Claude started: kit/work/3.")).toBe("Forked. Claude started.");
   });
+});
+
+it("adds something blank to work on, however it's said", () => {
+  for (const said of ["add a note", "add a page of notes", "new doc", "give me a blank document", "can you add some notes"]) expect(doIn(said, h)[0]?.ops?.[0]).toMatchObject({ put: { shows: "document", name: "Page of notes" } });
+  for (const [said, shows] of [["add a comparison table", "compare"], ["add a calculator", "model"], ["make a list", "list"], ["add a canvas", "canvas"]] as const) expect(doIn(said, h)[0]?.ops?.[0]).toMatchObject({ put: { shows } });
+  for (const said of ["add a price to the offer", "make a game", "add three schools"]) expect(doIn(said, h).some((d) => d.says.startsWith("Add page") || d.says.startsWith("Add something"))).toBe(false);
 });

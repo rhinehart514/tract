@@ -465,6 +465,32 @@ export const githubThreadWords = (j: unknown): string => {
   return [`${dayOf(str(n.createdAt))} · GitHub · “${str(n.title)}” by ${str(obj(n.author).login)} · ${str(n.url)}`, clip(str(n.bodyText), 1500) || "(no text)", comments.length ? `${comments.length} comment${comments.length === 1 ? "" : "s"}:` : "No comments yet.", ...comments].join("\n");
 };
 
+// Everything written in a GitHub issue, uncut, for checking whether words are in it: through GitHub's public
+// address, so it needs no account, and through `gh` when that has run out. Null when neither can.
+export const githubWhole = async (url: string, deps: Pick<FindDeps, "fetch" | "gh">): Promise<string | null> => {
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/.exec(url);
+  if (!m) return null;
+  const path = `repos/${m[1]}/${m[2]}/issues/${m[3]}`;
+  const read = async (at: string): Promise<unknown> => {
+    const open = await getJson(deps.fetch, `https://api.github.com/${at}`);
+    if (open) return open;
+    const out = deps.gh ? await deps.gh(["api", at]) : null;
+    try {
+      return out === null ? null : JSON.parse(out);
+    } catch {
+      return null;
+    }
+  };
+  const issue = obj(await read(path));
+  if (!str(issue.title)) return null;
+  const all = num(issue.comments);
+  const got = all ? await read(`${path}/comments?per_page=100`) : [];
+  const comments = arr(got).map(obj);
+  // GitHub counts hidden comments it doesn't hand over, so fewer than a full page is all of them.
+  const rest = !Array.isArray(got) || (all > 100 && comments.length >= 100);
+  return [`${str(issue.title)} by ${str(obj(issue.user).login)}`, str(issue.body), ...comments.map((c) => `${str(obj(c.user).login)}: ${str(c.body)}`), ...(rest ? ["The rest couldn't be read."] : [])].join("\n");
+};
+
 // Reads one thread from any of the sources by its link. Reddit goes through reddit.ts.
 export const readPost = async (url: string, deps: FindDeps): Promise<string> => {
   const u = url.trim();

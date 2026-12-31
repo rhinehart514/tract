@@ -20,7 +20,6 @@ import { newId } from "../src/protocol/client.ts";
 import { makeKey, signAnswer } from "../src/protocol/sign.ts";
 import type { Receipt, Thing } from "../src/protocol/types.ts";
 import { memoryStore } from "../src/shared/store.ts";
-import { drawn, optionsOf, readForm, type Schema } from "../web/src/now/schema.ts";
 
 const FIXTURE = fileURLToPath(new URL("fixtures/strelva", import.meta.url));
 const TODAY = localDay();
@@ -275,16 +274,5 @@ describe("a round a day", () => {
     expect(heldTo(says, { is: "did" })).toBe(false);
     expect(r && promptFor(r, [], [])).not.toContain("propose_architecture");
     expect(verbsFor("Write a post")).toBeNull();
-  });
-});
-
-describe("the form", () => {
-  it("offers what can be allowed by name, packs' acts too, and sends their ids", async () => {
-    const input = (await look()).can?.find((c) => c.act === "hand-over")?.input as Schema;
-    const may = (input.properties as Record<string, Schema>).may ?? {};
-    expect(drawn(may, input)).toBe("several");
-    expect(optionsOf(may).map((o) => o.label)).toEqual(expect.arrayContaining(["Have an agent do a piece of work", "Run an ad (Ads, spends money)"]));
-    expect(readForm(may, input, "work\nads.example/run", true).value).toEqual(["work", "ads.example/run"]);
-    expect(readForm(may, input, "", true).wrong.size).toBe(1);
   });
 });

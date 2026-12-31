@@ -69,6 +69,7 @@ import { createWork, type WorkBook } from "./truth/work.ts";
 import { becomingIn, changeProduct, checkLine, checkMission, checkVersion, LineIn, MissionIn, setVersion, type ProductChange } from "./truth/becoming.ts";
 import { lineChanges, readBecoming, type Becoming, type BecomingRead, type LineChange, type MissionChange } from "./core/becoming.ts";
 import { branchesOf, mainOf, signalPages, type Branch } from "./core/branches.ts";
+import type { Part } from "./core/forks.ts";
 import { askThemes, buildOf, peopleCount, shippedDrafts, themeKey, type AskChain } from "./core/ship.ts";
 // Every channel's length and count limits, by check id.
 const LIMIT_IDS = new Set(Object.values(INDEX).flatMap((r) => r.limits.map((l) => l.id)));
@@ -144,8 +145,8 @@ export interface Gtm {
   // A person's word on "Looks like X may have shipped: say so?": yes records a merged change for X that
   // answers exactly those asks and drafts "it shipped" to them; no sets the suggestion aside. Never over MCP.
   settleShipped(product: string, theme: string, yes: boolean): Promise<CodeChange | null>;
-  // A person's call: fold a branch someone paid on into main. Refused when nobody has paid.
-  mergeBranch(product: string, id: string, why: string): Promise<Branch[]>;
+  // A person's call: fold a branch into main, whole or by parts. No payment is asked for (docs/adr/0053).
+  mergeBranch(product: string, id: string, why: string, parts?: Part[]): Promise<Branch[]>;
   // A result in one plain sentence ("Dee replied", "Sam paid $49"): read in core/said.ts, recorded by
   // hand and tied to the person. A question with its choices when any part is unclear; never a guess.
   said(product: string, sentence: string, choice?: SaidChoice): Promise<{ ask: SaidAsk } | { recorded: { outcome: Outcome; kind: SaidKind; who: { id: number; name: string } } }>;
@@ -1152,6 +1153,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         title: `The code proves ${proofs.length} facts only your docs backed`,
         sub: `${proofs.map((x) => `${quoted(x.text)} in ${x.path}`).join("; ")}. Accept them all as proof.`,
         ref: { proposals: proofs.map((x) => x.id) },
+        tidy: true,
         code: proofs.flatMap((x) => codeOf(x.proof)),
       });
     for (const pr of open.filter((x) => (x.kind === "fact" || x.kind === "claim") && !proofGroup.has(x.id)).sort((a, b) => a.id - b.id)) {
@@ -1186,7 +1188,9 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
       // What accepting changes, before and after: new words next to the old, and the code a new proof points at.
       const diff = !fix.drop && current && fix.text && fix.text !== current.text ? [{ label: "Words", was: current.text, now: fix.text }] : [];
       const code = fix.drop ? [] : codeOf(fix.proof);
-      factFixes.set(fix.claim, [...(factFixes.get(fix.claim) ?? []), { id: `proposal-${pr.id}`, kind: "proposal", title, sub: firstSentence(pr.rationale), ref: { proposal: pr.id, claim: fix.claim }, ...(diff.length ? { diff } : {}), ...(code.length ? { code } : {}) }]);
+      // Only where it's proven changes, not what it says, and code proof isn't swapped for a document.
+      const tidy = Boolean(fix.proof && !fix.drop && !diff.length && !fix.kind && current && (!writtenOnly({ anchor: { kind: "file", raw: path, path } }) || writtenOnly(current) || !current.anchor));
+      factFixes.set(fix.claim, [...(factFixes.get(fix.claim) ?? []), { id: `proposal-${pr.id}`, kind: "proposal", title, sub: firstSentence(pr.rationale), ref: { proposal: pr.id, claim: fix.claim }, ...(diff.length ? { diff } : {}), ...(code.length ? { code } : {}), ...(tidy ? { tidy } : {}) }]);
     }
     // Facts nothing proves right now.
     for (const c of offer.claims) {
@@ -1831,11 +1835,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     draftShipped: (product, change) => draftShipped(product, change),
     settleShipped: (product, theme, yes) => settleShipped(product, theme, yes),
     branches: (product, today) => branchesFor(product, today),
-    mergeBranch: async (product, id, why) => {
+    mergeBranch: async (product, id, why, parts) => {
       const b = (await branchesFor(product)).find((x) => x.id === id);
       if (!b) throw new GtmError(`No branch "${id}".`, 404, "no_page");
-      if (!b.mergeable) throw new GtmError(b.main ? "Main can't be merged into itself." : b.merged ? `“${b.name}” is already merged.` : `Nobody has paid on “${b.name}” yet. A branch merges on a payment.`, 422, "not_mergeable");
-      await truth.mergePage(product, id, localDay(), why);
+      if (b.main || b.merged) throw new GtmError(b.main ? "Main can't be merged into itself." : `“${b.name}” is already merged.`, 422, "not_mergeable");
+      await truth.mergePage(product, id, localDay(), why, parts);
       return branchesFor(product);
     },
     async results(product, o = {}) {

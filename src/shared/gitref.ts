@@ -32,6 +32,9 @@ const dirsOf = (repo: string): { own: string; shared: string } | null => {
   }
 };
 
+// Whether there's a repository here at all, without asking git: a checkout, or a bare one.
+export const inGit = (repo: string): boolean => dirsOf(repo) !== null || read(join(repo, "HEAD")) !== null;
+
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const shaOf = (repo: string, ref: string): string | null => {
   const d = dirsOf(repo);

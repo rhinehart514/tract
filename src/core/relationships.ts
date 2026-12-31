@@ -24,6 +24,14 @@ const WITH: ReadonlySet<EntityKind> = new Set(["person", "company"]);
 // Signals that are someone asking or saying something (not a market note or a tool's log).
 const ASKING = new Set(["person", "inbound", "community", "search", "product", "calendar"]);
 
+// Where a company or a practitioner is listed rather than speaking: what's read there is about them.
+const LISTED = /\b(listings?|director(y|ies)|websites?|web ?sites?|registr(y|ies)|register|roster|yellow ?pages|homeadvisor|mapquest)\b/i;
+// Whether what was read at this source is about them, not from them.
+export const listedAt = (source: string): boolean => LISTED.test(source);
+// Whether somebody said it themselves: a person, somewhere people speak. A company, or an entry in a
+// directory, is on file and has said nothing.
+export const saidItThemselves = (kind: EntityKind, sources: string[]): boolean => kind !== "company" && sources.some((s) => !listedAt(s));
+
 export interface Step {
   stage: RelationshipStage;
   // When it happened (a day or a full time).
@@ -40,6 +48,8 @@ export interface Relationship {
   stage: RelationshipStage;
   // Nothing new for QUIET_DAYS (never true once they've left).
   quiet: boolean;
+  // Whether they said it themselves (saidItThemselves): the rest are on file.
+  said: boolean;
   // When they reached this stage, and the latest evidence of any kind.
   since: string;
   last: string;
@@ -149,9 +159,11 @@ export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
 
   // Asked: what they said, unless it was set aside as not for us (or is Claude's own note).
   const whose = new Map<number, number>();
+  const sources = new Map<number, string[]>();
   for (const s of i.signals) {
     if (s.entityId === null || !people.has(s.entityId) || s.status === "dismissed" || !ASKING.has(s.kind) || s.sourceName.trim().toLowerCase() === "claude") continue;
     whose.set(s.id, s.entityId);
+    sources.set(s.entityId, [...(sources.get(s.entityId) ?? []), s.sourceName]);
     add(s.entityId, { stage: "asked", on: s.observedAt, what: `Asked: “${clip(s.evidence || s.title)}”`, ref: { signal: s.id } });
     say(s.entityId, { side: "said", on: s.observedAt, what: `“${clip(s.evidence || s.title)}”`, link: s.sourceUrl ?? null, ref: { signal: s.id } });
     asks.set(s.entityId, [...(asks.get(s.entityId) ?? []), { signal: s.id, on: s.observedAt, themes: s.themes }]);
@@ -223,7 +235,7 @@ export const relationshipsOf = (i: RelationshipInput): Relationship[] => {
         .filter(() => !sent.some((x) => after({ side: "sent", on: x.on }, { side: "sent", on: s.on })))
         .map((p) => ({ ...p, made: s.on, late: p.due < i.today, ref: { asset: s.ref.asset ?? "", ...(s.ref.item ? { item: s.ref.item } : {}) } })),
     );
-    out.push({ entity: e, product: i.product, stage, quiet: stage !== "left" && daysBetween(last, i.today) >= QUIET_DAYS, since, last, steps: sorted, asks: asks.get(id) ?? [], thread, promises, waiting });
+    out.push({ entity: e, product: i.product, stage, quiet: stage !== "left" && daysBetween(last, i.today) >= QUIET_DAYS, said: saidItThemselves(e.kind, sources.get(id) ?? []), since, last, steps: sorted, asks: asks.get(id) ?? [], thread, promises, waiting });
   }
   // Furthest along first (those who left last), then the most recent.
   const order = (r: Relationship) => (r.stage === "left" ? -1 : RANK[r.stage]);

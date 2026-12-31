@@ -114,10 +114,10 @@ export function Preview(p: SurfaceProps) {
             <div className="origin-top-left" style={{ width: inner.w, height: inner.h, transform: `scale(${scale})` }}>
               {"html" in shown ? (
                 <Locked key={old ? "before" : "now"} html={shown.html} title={`${surface.name}, a preview`} bare point={point && !old} picked={parts} onPointed={onPointed} onPointDone={done} width={inner.w} height={inner.h} />
-              ) : site && inside(site) && !okay && !shownInside.has(site) ? (
+              ) : site && !okay && !shownInside.has(site) ? (
                 <div className="flex flex-col items-start gap-3 p-4">
-                  <p className="text-sm text-foreground">This one is on your own network.</p>
-                  <Button size="sm" variant="secondary" className="pointer-coarse:min-h-11" onClick={() => { shownInside.add(site); setOkay(true); }}>Show it</Button>
+                  <p className="text-sm text-foreground">{inside(site) ? "This one is on your own network." : "The live page isn't loaded here until you ask. Some sites won't show inside another page; the link above opens it."}</p>
+                  <Button size="sm" variant="secondary" className="pointer-coarse:min-h-11" onClick={() => { shownInside.add(site); setOkay(true); }}>Show it here</Button>
                 </div>
               ) : site ? (
                 // A real site needs its own origin to work; it isn't Tract's, and it can't move this page.
@@ -128,7 +128,7 @@ export function Preview(p: SurfaceProps) {
             </div>
           </div>
         )}
-        {"url" in shown && site && !(inside(site) && !okay && !shownInside.has(site)) && (
+        {"url" in shown && site && (okay || shownInside.has(site)) && (
           // Whether a site refuses to be framed can't be read from outside it, so the way out is always here.
           <a href={site} target="_blank" rel="noreferrer noopener" className="absolute right-2 bottom-2 rounded-full bg-background px-3 py-1.5 text-xs shadow-float ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-selection">
             Blank? Open it

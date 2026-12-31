@@ -236,7 +236,9 @@ export const createLittle = (products: Record<string, string> = { acme: "Acme" }
     const all = [t.name, t.says, ...(t.more ?? [])].join("\n").toLowerCase();
     return (q.text ?? "").toLowerCase().split(/\s+/).every((w) => all.includes(w)) && (q.where ?? []).every((w) => {
       const v = fieldOf(t, w.field);
-      return (w.is === undefined || v === w.is) && (w.over === undefined || (typeof v === "number" && v > w.over)) && (w.under === undefined || (typeof v === "number" && v < w.under));
+      // A number is compared with numbers; text (a day) with text that sorts.
+      const past = (x: number | string, way: 1 | -1) => v !== null && typeof v === typeof x && (v > x ? 1 : v < x ? -1 : 0) === way;
+      return (w.is === undefined || v === w.is) && (w.in === undefined || w.in.some((x) => x === v)) && (w.not === undefined || v !== w.not) && (w.over === undefined || past(w.over, 1)) && (w.under === undefined || past(w.under, -1));
     });
   };
   const versioned = (d: Draft): Thing => ({ ...d, version: digest(d) });

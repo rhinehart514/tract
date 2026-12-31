@@ -162,7 +162,7 @@ describe("the other moves", () => {
     expect((await gtm.truth.offer(P)).claims.some((c) => c.id === "refunds")).toBe(false);
   });
   it("none of them can be allowed ahead", async () => {
-    for (const act of ["merge", "confirm-fact", "drop-fact", "resume", "rule", "call", "count", "build-ask", "mark-sent"]) {
+    for (const act of ["take-in", "confirm-fact", "drop-fact", "resume", "rule", "call", "count", "build-ask", "mark-sent"]) {
       expect(await want(person, { act: "allow", input: { act, times: 1, per: "day", until: "2099-01-01" } }), act).toMatchObject({ was: "refused" });
     }
   });
@@ -185,7 +185,6 @@ describe("the other moves", () => {
     expect(await done({ act: "count", on: `${P}/version/${id}`, input: { n: 2, on: localDay() } })).toMatchObject({ was: "done" });
     expect((await gtm.truth.pages(P)).page).toBe(open);
     expect((await gtm.truth.pages(P)).pages.find((p) => p.id === id)?.bet).toBeTruthy();
-    expect(await want(person, { act: "merge", on: `${P}/version/${id}`, input: { name: "Landlords" } })).toMatchObject({ was: "refused" });
     await gtm.assets.suggest(P, "for-landlords", { kind: "post", gtm: id, title: "", body: "The sensors record without wifi.", why: "x", by: "Codex" });
     await gtm.recordOutcome({ product: P, ref: "for-landlords", kind: "payment", value: 295, currency: "USD", observedAt: localDay(), source: "you", sourceRef: null, key: null, event: null, createdBy: "You" });
     const merge = await find(/Merge Landlords into main/);

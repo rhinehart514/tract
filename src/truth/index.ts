@@ -2,6 +2,7 @@
 // committed .tract file. It owns the Offer aggregate, claim verification against
 // code, strategy rules, and proposals. Agents can propose; only a person commits.
 
+import type { Part, Taking } from "../core/forks.ts";
 import { z } from "zod";
 import { withHistory } from "../core/bet.ts";
 import { createHash } from "node:crypto";
@@ -16,7 +17,7 @@ import { addressFingerprint, parseAnchor, readAnchor, type WebProof, type WebRea
 import { applyByAgent, arrangeByAgent, keepChange, type Arrangement, listAllHistory, listHistory, readProduction, undoAgent, writeProduction } from "./architecture.ts";
 import { teammateName } from "./team.ts";
 import { checkLine, checkMission, LineIn, MissionIn, setLine, setMission, turnDownLine } from "./becoming.ts";
-import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, startBranch, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
+import { addPage, listPages, mergedPages, mergePage, openPage, removePage, renamePage, startBranch, takeWords, takingsIn, undoOnPage, writePrediction, type BranchDraft } from "./pages.ts";
 import { logTouch, touchesOn, type TouchLine } from "./files.ts";
 import { addSubjects, claimHistory, dropClaimVersion, findTract, mergeSubjectsIn, readDoc, readSubjects, readTruth, supersedeClaim, updateDoc, writeBet, writeLock, writeOfferFields, applyOfferFields, writeRules, type RawClaim, type TruthFiles } from "./files.ts";
 import { findSubject } from "../core/subjects.ts";
@@ -174,9 +175,13 @@ export interface ProductTruth {
   writePrediction(product: string, page: string, p: { says: string; test: { by: string; pass: string } }): Promise<void>;
   renamePage(product: string, id: string, name: string): Promise<void>;
   removePage(product: string, id: string): Promise<void>;
-  // Branches merged into main, by page id. Merging is a person's call, after someone paid (adr 0023).
+  // Branches merged into main, by page id. Merging is a person's call (adr 0023, 0053).
   merged(product: string): Promise<Record<string, { on: string; why: string }>>;
-  mergePage(product: string, id: string, on: string, why: string): Promise<void>;
+  mergePage(product: string, id: string, on: string, why: string, parts?: Part[]): Promise<void>;
+  // What taking a branch in (or an approach's own words, with no branch) would change on main.
+  takings(product: string, id: string | null, theirs?: Partial<Record<Part, string>>): Promise<Taking[]>;
+  // The person's call: an approach that isn't a branch, taken into main.
+  takeWords(product: string, values: Partial<Record<Part, string>>): Promise<void>;
   // First touches sent by the team, from the file's log: one line each, no recipient. `logTouch` adds
   // this person's; `touches` reads a day's, with who on this computer is "me".
   logTouch(product: string, on: string, community: string): Promise<void>;
@@ -710,8 +715,10 @@ export const createProductTruth = (db: Sql, events: EventBus, ports: TruthPorts 
     merged: async (product) => mergedPages(await fileOf(product)),
     logTouch: async (product, on, community) => logTouch(await fileOf(product), { on, community, by: teammateName(await repoOf(product)) }),
     touches: async (product, on) => ({ lines: touchesOn(await fileOf(product), on), me: teammateName(await repoOf(product)) }),
-    async mergePage(product, id, on, why) {
-      mergePage(await fileOf(product), id, on, why, teammateName(await repoOf(product)));
+    takings: async (product, id, theirs) => takingsIn(await fileOf(product), id, theirs),
+    takeWords: async (product, values) => takeWords(await fileOf(product), values),
+    async mergePage(product, id, on, why, parts) {
+      mergePage(await fileOf(product), id, on, why, teammateName(await repoOf(product)), parts);
       await recordYes(db, product, "merge", id, on);
     },
     renamePage: async (product, id, name) => renamePage(await fileOf(product), id, name),

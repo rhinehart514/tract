@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { PGlite, types, type Transaction } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import type { Row, Value, WorkspaceStore } from "../core/store.ts";
+import { sharingReads } from "./reads.ts";
 import { MIGRATIONS } from "./schema.ts";
 
 const DATA = (): string => process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share");
@@ -118,7 +119,7 @@ export const pgliteStore = (pg: PGlite, where: string, onClose: () => Promise<vo
       throw storeError(e);
     }
   };
-  return {
+  return sharingReads({
     where,
     all: async (sql, ...p) => (await query(sql, p)).rows,
     one: async (sql, ...p) => (await query(sql, p)).rows[0],
@@ -140,7 +141,7 @@ export const pgliteStore = (pg: PGlite, where: string, onClose: () => Promise<vo
       return off;
     },
     close: onClose,
-  };
+  });
 };
 
 // One migrated database per process; each memory store is a copy of it (a clone takes ~60ms,

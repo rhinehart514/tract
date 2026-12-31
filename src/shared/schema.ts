@@ -517,6 +517,18 @@ create table env_looks (id ${ID}, key text not null, name text not null, speaks 
 create index env_looks_by_key on env_looks (key, id desc);
 `;
 
+// One row for each action done under a yes or outside Tract (docs/adr/0052): what, to whom, what was held
+// for it, which authority covered it and how it came out. Limits are counted from here.
+const RECEIPTS = `
+create table env_receipts (id ${ID}, space text not null, want bigint not null unique, authority text not null default '', act text not null, capability text not null default '', tool text not null default '', channel text not null default '', recipients text not null default '[]', content_hash text not null default '', input_hash text not null default '', dollars double precision not null default 0, state text not null, says text not null default '', undo text not null default '', by_name text not null, at text not null default ${NOW});
+create index env_receipts_by_authority on env_receipts (authority, id);
+create index env_receipts_by_input on env_receipts (input_hash, id);
+create index env_receipts_by_space on env_receipts (space, id desc);
+do $$ begin
+  execute format('create trigger %I after insert or update on %I for each statement execute function tract_changed()', 'env_receipts_changed', 'env_receipts');
+end $$;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -545,4 +557,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 25, name: "brought in", sql: BROUGHT },
   { version: 26, name: "live pages", sql: LIVE },
   { version: 27, name: "looks", sql: LOOKS },
+  { version: 28, name: "receipts", sql: RECEIPTS },
 ];

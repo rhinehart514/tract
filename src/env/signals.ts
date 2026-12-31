@@ -2,6 +2,7 @@
 // events anyone filed, people found, results that came back and numbers that broke (docs/adr/0042).
 // All of it is worked out on read. So is what came of the last ones like it: nobody can write that.
 
+import { listedAt } from "../core/relationships.ts";
 import type { Gtm } from "../app.ts";
 import { addDays, daysFrom, localDay, shortDay } from "../core/dates.ts";
 import type { Facts } from "../core/flow.ts";
@@ -115,7 +116,7 @@ const events = async (gtm: Gtm, product: string): Promise<Sig[]> => {
 const finds = async (gtm: Gtm, product: string, since: string | undefined): Promise<Sig[]> => {
   const [all, people] = await Promise.all([gtm.signal.signals({ product, newest: 20_000, ...(since ? { since } : {}) }), gtm.signal.entities()]);
   return all.filter((f) => FOUND.has(f.kind) && f.status !== "dismissed").map((f) => sig(product, {
-    id: `find-${f.id}`, sort: "found", name: sortOf("found").says, says: f.title, words: f.evidence,
+    id: `find-${f.id}`, sort: "found", name: listedAt(f.sourceName) ? "On file: hasn't said anything" : sortOf("found").says, says: f.title, words: f.evidence,
     day: f.observedAt.slice(0, 10), recordedAt: atTime(f.createdAt), url: f.sourceUrl, who: people.find((p) => p.id === f.entityId)?.name ?? null, ref: null, about: null,
     from: f.sourceName, by: TRACT, proven: f.sourceUrl ? "linked" : "said", person: true,
   }));

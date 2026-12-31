@@ -25,16 +25,17 @@ const says = async (act: string, on: string, input: Record<string, unknown>) => 
   return `${SPACE}/${act}/${r && "at" in r ? r.at.split("/").at(-1) : ""}`;
 };
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
-const rail = (page: Page) => page.getByRole("complementary", { name: "Businesses" });
+const main = (page: Page) => page.getByRole("main");
+const box = (page: Page) => page.getByRole("textbox", { name: "Say what you're after" });
 const clean = async (page: Page) => expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 const goTo = async (page: Page, at: string) => {
   const [space = "", ...rest] = at.split("/");
-  await page.goto(`/#/in/${space}?at=${rest.length ? encodeURIComponent(rest.join("/")) : "all"}`);
+  await page.goto(`/#/in/${space}${rest.length ? `?at=${encodeURIComponent(rest.join("/"))}` : ""}`);
 };
 
-test("a business is started from words typed at the top, with no code", async ({ page }) => {
+test("a business is started from words typed at the bottom, with no code", async ({ page }) => {
   await page.goto("/");
-  await expect(h1(page)).toContainText("Everything");
+  await expect(h1(page)).toBeVisible();
   await page.keyboard.press("Control+k");
   await page.keyboard.type("Find something small shops near me would pay for every single month without fail");
   await page.getByRole("button", { name: "Start a business…" }).click();
@@ -43,17 +44,19 @@ test("a business is started from words typed at the top, with no code", async ({
   await page.getByLabel("Name").fill("Corner Shop Care");
   await page.keyboard.press("Enter");
   await expect(h1(page)).toContainText("Find something small shops near me");
-  await expect(h1(page)).toContainText("No ideas yet.");
+  await expect(main(page)).toContainText("No ideas yet.");
   goal = `${SPACE}/${new URL(page.url()).hash.split("at=")[1]?.replaceAll("%2F", "/") ?? ""}`;
   expect(existsSync(`${RUN_DIR}businesses/${SPACE}/.git`)).toBe(true);
-  await expect(rail(page).getByRole("link", { name: "Corner Shop Care" })).toBeVisible();
-  await expect(rail(page).getByRole("link", { name: /^Find something small shops/ })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
+  await expect(page.getByRole("link", { name: "Corner Shop Care" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Find something small shops/ }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
   await clean(page);
 });
 
 test("another client's ideas land while you look, and stand side by side", async ({ page }) => {
   await goTo(page, goal);
-  await expect(h1(page)).toContainText("No ideas yet.");
+  await expect(main(page)).toContainText("No ideas yet.");
   const a = await says("idea", goal, idea("Window cleaning on a plan"));
   await says("idea", goal, idea("Shelf labels that print themselves", { price: "$40 a month", who: "Shops that change prices weekly" }));
   await says("idea", goal, idea("A bookkeeper for an hour a week"));
@@ -68,7 +71,6 @@ test("another client's ideas land while you look, and stand side by side", async
   await clean(page);
   await page.screenshot({ path: "test-results/ideas-side.png" });
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(rail(page)).toBeHidden();
   expect(await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest("table")).map((e) => `${e.tagName}.${String(e.className).slice(0, 60)}`).slice(0, 5).concat(document.documentElement.scrollWidth <= innerWidth ? [] : [`page is ${document.documentElement.scrollWidth} wide`]))).toEqual([]);
   await page.screenshot({ path: "test-results/ideas-side-phone.png" });
   // Let go of from there, with why.
@@ -88,7 +90,6 @@ test("its numbers move as you move them, and only what you keep is kept", async 
   await money.getByLabel("Of 100, how many buy").fill("0.5");
   await expect(money).toContainText("-$60");
   await expect(money).toContainText("lost in the first month");
-  await expect(rail(page).getByRole("link", { name: "Strelva" })).toBeVisible();
   await page.screenshot({ path: "test-results/idea.png", fullPage: true });
   await clean(page);
   expect((await bot.look({ at: `${goal.split("/")[0] ?? ""}`, kind: "idea" })).groups[0]?.things.find((t) => t.name.startsWith("Window"))?.values?.find((v) => v.id === "left")?.value).toBe(660);
@@ -102,10 +103,13 @@ test("its numbers move as you move them, and only what you keep is kept", async 
 test("words typed at an idea go to an agent, not to why it's being put away", async ({ page }) => {
   await goTo(page, goal);
   await page.getByRole("link", { name: "Window cleaning on a plan" }).click();
-  await expect(page.getByRole("button", { name: "Try it for real" })).toBeVisible();
-  await page.keyboard.press("Control+k");
-  await page.keyboard.type("who near here does this already and what do they charge for it each month?");
-  await expect(page.getByRole("form", { name: "Find or ask" }).getByRole("button", { name: "Ask an agent" })).toBeEnabled();
+  await expect(main(page).getByRole("button", { name: "Try it for real" })).toBeVisible();
+  const words = "who near here does this already and what do they charge for it each month?";
+  await box(page).fill(words);
+  await expect(page.getByRole("button", { name: /Hand it to an agent/ })).toBeVisible();
+  await box(page).press("Control+Enter");
+  await expect.poll(async () => (await bot.look({ at: SPACE, kind: "work" })).groups[0]?.things.map((t) => t.name).join(" ")).toContain("who near here does this already");
+  expect((await bot.look({ at: SPACE, kind: "idea" })).groups[0]?.things.filter((t) => t.name.startsWith("Window"))).toHaveLength(1);
 });
 
 test("an idea is tried for real with the keyboard, and says so", async ({ page }) => {
@@ -115,26 +119,22 @@ test("an idea is tried for real with the keyboard, and says so", async ({ page }
   await page.keyboard.press("Enter");
   await page.getByRole("textbox", { name: "Find" }).fill("shop owners asking who cleans their windows");
   await page.getByRole("form", { name: "Try it for real" }).getByRole("button", { name: "Try it for real" }).click();
-  await expect(h1(page)).toContainText("Being tried");
-  await expect(page.getByText(/^Being tried as:/)).toBeVisible();
+  await expect(main(page)).toContainText("Being tried");
+  await expect(main(page).getByRole("listitem").filter({ hasText: "being tried as" }).getByRole("link")).toBeVisible();
 });
 
-test("the start sheet takes words too", async ({ page }) => {
+test("the portfolio takes words too", async ({ page }) => {
   await page.goto("/");
-  await rail(page).getByRole("button", { name: "Start a business" }).click();
-  await page.getByRole("radio", { name: /Nothing built yet/ }).click();
-  await page.getByLabel("What do you want, or wonder about?").fill("Sell a class on fixing bikes");
-  await page.getByLabel("Call it something for now").fill("Bike class");
+  await page.getByRole("button", { name: "Start another business" }).click();
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type("Sell a class on fixing bikes");
+  await page.getByLabel("called").fill("Bike class");
   await page.screenshot({ path: "test-results/start.png" });
   await page.getByRole("button", { name: "Start it" }).click();
-  await expect(h1(page)).toContainText("Sell a class on fixing bikes");
-  await page.goto("/");
-  await expect(h1(page)).toContainText("Everything");
-  await page.screenshot({ path: "test-results/everything.png" });
-  await rail(page).getByRole("link", { name: "Bike class" }).click();
-  // It opens on the new business's workspace; how far it has got is in all of it.
   await expect(h1(page)).toContainText("Bike class");
-  await page.getByRole("link", { name: "All of it" }).click();
-  await expect(h1(page)).toContainText("Working it out");
+  await expect(main(page)).toContainText("Sell a class on fixing bikes");
   await expect(page.getByText("tract overhear")).toHaveCount(0);
+  await page.goto("/");
+  await expect(main(page).getByRole("link", { name: "Bike class", exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/everything.png" });
 });

@@ -226,6 +226,29 @@ export const createSaid = (db: Sql) => {
         )
       ).map(toKept);
     },
+    // The same across every business at once, so reading fifty is one question, not fifty.
+    async wantsIn(spaces: string[], acts: string[]): Promise<Kept[]> {
+      return (
+        await db.all(
+          `select * from env_statements e where space in (select json_array_elements_text(?::json)) and is_a = 'want' and (body::json->>'act') in (select json_array_elements_text(?::json))
+             and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
+           order by seq desc`,
+          JSON.stringify(spaces),
+          JSON.stringify(acts),
+        )
+      ).map(toKept);
+    },
+    // Words read and things that happened with who said them, across businesses.
+    async namedIn(spaces: string[]): Promise<Kept[]> {
+      return (
+        await db.all(
+          `select * from env_statements e where space in (select json_array_elements_text(?::json)) and is_a = 'saw' and quiet = 0 and body like '%"who":%'
+             and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq)
+           order by seq desc`,
+          JSON.stringify(spaces),
+        )
+      ).map(toKept);
+    },
     async one(space: string, seq: number): Promise<Kept | null> {
       const r = await db.one("select * from env_statements where space = ? and seq = ?", space, seq);
       return r ? toKept(r) : null;

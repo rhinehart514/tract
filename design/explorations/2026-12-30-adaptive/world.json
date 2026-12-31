@@ -1,0 +1,43 @@
+{
+ "note": "Made up. Four small businesses, one owner. Today is Wed 30 Dec 2026, 8:10am. The owner was last here yesterday 9:40pm.",
+ "businesses": [
+  {"id":"bakery","name":"Demo Bakery","does":"Cakes for offices","money30":765,"prev30":590,"goal":{"says":"$5,000 a month without working Sundays","now":765,"target":5000},
+   "daily14":[18,0,42,42,0,84,24,0,42,126,42,0,84,42],
+   "loops":[{"name":"Market stall sign-ups","in":58,"out":16,"outSays":"replied","needs":3},{"name":"Cake quotes","in":16,"out":9,"outSays":"paid","needs":0},{"name":"Ask for a friend","in":9,"out":5,"outSays":"got there","needs":0}]},
+  {"id":"books","name":"Demo Books","does":"Bookkeeping for sole traders","money30":1440,"prev30":1440,"goal":{"says":"20 monthly clients","now":12,"target":20},
+   "daily14":[120,0,0,240,0,120,0,0,240,120,0,0,120,120],
+   "loops":[{"name":"Tax questions","in":47,"out":15,"outSays":"replied","needs":1},{"name":"Books tidy-up","in":15,"out":6,"outSays":"paid","needs":0},{"name":"Stay monthly","in":12,"out":7,"outSays":"replied","needs":0,"note":"Too early to call: 16 more each way"}]},
+  {"id":"dogs","name":"Demo Dog Walks","does":"Weekday dog walks","money30":288,"prev30":192,"goal":{"says":"Fill Tuesday and Thursday","now":6,"target":10},
+   "daily14":[0,16,16,0,32,16,0,16,48,16,16,32,32,48],
+   "loops":[{"name":"Flyer scans","in":65,"out":15,"outSays":"replied","needs":5},{"name":"Trial walk","in":15,"out":6,"outSays":"paid","needs":0},{"name":"Go weekly","in":6,"out":3,"outSays":"paid","needs":0}]},
+  {"id":"lessons","name":"Demo Lessons","does":"Piano lessons","money30":760,"prev30":1010,"goal":{"says":"Full by the spring recital","now":19,"target":26},
+   "daily14":[80,80,40,80,0,80,40,80,40,0,40,0,40,0],
+   "loops":[{"name":"Recital sign-ups","in":42,"out":5,"outSays":"replied","needs":0,"note":"31 of 36 stop at 'Did they reply?'"},{"name":"First lesson","in":5,"out":3,"outSays":"paid","needs":0},{"name":"Book a term","in":3,"out":2,"outSays":"paid","needs":0}]}
+ ],
+ "overnight": [
+  {"at":"22:15","business":"dogs","by":"Codex","says":"'Ask the dog's name' beat the old first message: 11 of 32 replied, against 4 of 33","proof":"counted from replies","kind":"proven"},
+  {"at":"23:02","business":"bakery","by":"Claude Code","says":"Found 6 offices near the stall that order cake monthly","proof":"6 pages, opened and quoted","kind":"claim"},
+  {"at":"01:40","business":"lessons","by":"Claude Code","says":"Replies fell after the sign-up text changed on 18 Dec","proof":"14 days before and after","kind":"proven"},
+  {"at":"06:30","business":"bakery","by":"Stripe","says":"$84 paid, 2 cakes, came through 'Cake quotes'","proof":"Stripe receipt ch_demo_84","kind":"proven"},
+  {"at":"07:12","business":"books","by":"Codex","says":"A $60 'year-end tidy' could bring 4 clients in January","proof":"none yet","kind":"guess"}
+ ],
+ "whyLessonsFell": {"before":"Reply YES and I'll save your child a spot","after":"Visit our website to learn about recital registration options","changed":"18 Dec","by":"Codex, with your yes","repliesBefore":"9 of 21","repliesAfter":"5 of 42","fix":"Put the old line back"},
+ "waiting": [
+  {"id":"w1-5","business":"dogs","count":5,"kind":"reply","says":"Thanks for scanning! What's your dog called?","to":["Sol A.","Kit R.","Bo T.","Ari M.","Jude F."],"risk":"low, same words to each"},
+  {"id":"w6-8","business":"bakery","count":3,"kind":"first message","says":"Hi, lovely to meet you at the stall. What date is the party?","to":["Nia H.","Max A.","Lou O."],"risk":"first message, one yes each"},
+  {"id":"w9","business":"books","count":1,"kind":"reply","says":"Yes, you can claim the van. Keep the mileage log from today.","to":["Dee P."],"risk":"advice, read it"},
+  {"id":"w10","business":"lessons","count":1,"kind":"change","says":"Put the old recital sign-up line back","risk":"undo any time"},
+  {"id":"w11","business":"bakery","count":1,"kind":"money","says":"Spend $40 on 200 flyers for the 6 offices","amount":40,"risk":"can't be taken back"}
+ ],
+ "agents": [
+  {"name":"Claude Code","business":"bakery","doing":"Writing an office cake offer","step":"3 of 5","cost":0.42,"since":"7:51","running":true},
+  {"name":"Codex","business":"dogs","doing":"Moving everyone to the winning first message","step":"2 of 3","cost":0.18,"since":"8:04","running":true},
+  {"name":"Claude Code","business":"lessons","doing":"Waiting for your yes","step":"4 of 4","cost":0.31,"since":"1:40","running":false}
+ ],
+ "goalToHandOver": {"business":"bakery","says":"Get 10 offices ordering monthly","limits":{"spend":200,"until":"31 Jan","may":["find offices","write offers","print flyers"],"never":["message a stranger without a yes"]}},
+ "model": {"business":"bakery","says":"What it takes to reach $5,000","inputs":[{"name":"Offices asked a month","now":20,"min":5,"max":60,"guess":true},{"name":"Join, of every 100","now":12,"min":2,"max":40,"guess":true},{"name":"Cakes an office a month","now":3,"min":1,"max":8,"guess":true},{"name":"Price of a cake","now":42,"min":25,"max":70,"guess":false},{"name":"Leave each month, of every 100","now":4,"min":0,"max":15,"guess":true}],"formula":"offices grow each month by asked*join/100, then lose leave/100; monthly money = offices*cakes*price; 12 months","at12":2928,"needs":"Join 20.5 of every 100, or ask 34 offices"},
+ "fork": {"business":"bakery","of":"Office cake offer","versions":[{"name":"Friday box","price":"$42 a week","says":"One cake every Friday, cancel any time","backed":"3 of 6 offices order weekly"},{"name":"Birthday list","price":"$38 a cake","says":"Send us the birthdays, cake shows up","backed":"2 of 6 mention birthdays"},{"name":"First one free","price":"$0, then $42","says":"We bring one Thursday, you decide","backed":"nothing yet"}]},
+ "startFrom": {"site":"demo-candles.example","found":["Sells 9 candles, $18 to $46","No way to order more than one","Two people asked about weddings in reviews"],"idea":"I want to rent out my kayaks on weekends"},
+ "agentSession": {"look":"look at bakery/workspace/offices","seen":"3 surfaces: map of 6 offices, offer draft, what it takes","say":"say want arrange: add compare of the 3 offers beside the draft","landed":"done, on screen in front of you"},
+ "scale": "For 40: repeat these four shapes with made-up names (Demo Bikes, Demo Tutors, Demo Plants ...), money30 between $0 and $2,400, and make only 3 of the 40 need anyone."
+}
