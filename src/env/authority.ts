@@ -223,9 +223,10 @@ const costFor = (a: Ask): number | null => (a.act === OUTSIDE ? (a.reach?.cost ?
 
 // A tool that doesn't say who it reaches can't be held to any rule about who, or on what channel.
 const unchecked = async (gtm: Gtm, a: Ask, all: Held[], today: string): Promise<string | null> => {
-  if (a.act !== OUTSIDE || a.map) return null;
-  if ((await leftAlone(gtm)).size) return "Someone asked to be left alone, and this tool doesn't say who it reaches, so each call waits for you.";
-  if (all.some((h) => h.never && !h.ended && h.until >= today && h.channels.length)) return "A channel is forbidden, and this tool doesn't say which it uses, so each call waits for you.";
+  if (a.act !== OUTSIDE) return null;
+  // Naming its channel or its cost says nothing about who hears it.
+  if (!a.map?.to?.length && (await leftAlone(gtm)).size) return "Someone asked to be left alone, and this tool doesn't say who it reaches, so each call waits for you.";
+  if (!a.map && all.some((h) => h.never && !h.ended && h.until >= today && h.channels.length)) return "A channel is forbidden, and this tool doesn't say which it uses, so each call waits for you.";
   return null;
 };
 

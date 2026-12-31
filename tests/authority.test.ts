@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import type { AgentRunner } from "../src/canvas/runner.ts";
-import { inHours, narrowest, reachOf, recipientsIn, type Authority } from "../src/core/authority.ts";
+import { covers, inHours, narrowest, reachOf, recipientsIn, sameAgent, type Action, type Authority } from "../src/core/authority.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
 import { createEnv, type Env } from "../src/env/index.ts";
 import type { Speaker } from "../src/env/said.ts";
@@ -323,10 +323,47 @@ describe("standing authority can't be got around", () => {
     // A tool that doesn't say who it reaches: named anywhere it's refused, and otherwise it waits.
     expect(await call("ping", { note: "write to fay@shop.example" })).toMatchObject({ was: "refused" });
     expect(await call("ping", { to: "zed" })).toMatchObject({ was: "waiting", says: expect.stringMatching(/left alone/) });
+    // One that says its channel and its cost, and still not who: the same.
+    expect(await call("buy", { item: "campaign-7", amount: 1 })).toMatchObject({ was: "waiting", says: expect.stringMatching(/left alone/) });
     expect(got.length).toBe(before);
     expect(await mail("Gus <gus@shop.example>", "Hi Gus")).toMatchObject({ was: "done" });
     for (const who of ["fay@shop.example", "+17165550100"]) await ok(await does("contact-again", { who }));
     await does("revoke", { authority: n }, "one", me);
+  });
+
+  it("means the same agent however a person writes its name", async () => {
+    for (const n of ["codex", "Codex", " CODEX "]) expect(sameAgent(n, "Codex")).toBe(true);
+    for (const n of ["claude", "Claude", "claude code", "Claude-Code"]) expect(sameAgent(n, "Claude Code")).toBe(true);
+    for (const [n, by] of [["codex", "Claude Code"], ["code", "Codex"], ["co", "Codex"], ["", "Codex"], ["Claude Code", "Claude"]] as const) expect(sameAgent(n, by)).toBe(false);
+    const wide = await grant({ use: [{ capability: "mail" }] });
+    const no = await grant({ never: true, agents: ["codex"], channels: ["email"] });
+    expect(await mail("hal@shop.example", "Hi Hal")).toMatchObject({ was: "refused", says: expect.stringMatching(/said never/) });
+    await does("revoke", { authority: no }, "one", me);
+    await does("revoke", { authority: wide }, "one", me);
+  });
+
+  it("holds to the tighter of two, however new the wider one is", async () => {
+    const a = (order: number, more: Partial<Authority>) => ({ form: "authority", order, where: ["one"], tools: [], channels: [], only: {}, agents: null, key: null, acts: [], ...more }) as Authority;
+    const send = { capability: "mail", tool: "send" };
+    const pairs: [string, Partial<Authority>, Partial<Authority>][] = [
+      ["fewer tools", { tools: [send] }, { tools: [send, { capability: "mail", tool: "buy" }] }],
+      ["a whole tool beside a named one", { tools: [{ capability: "mail" }] }, { tools: [{ capability: "mail" }, { capability: "shop", tool: "buy" }] }],
+      ["fewer channels", { channels: ["Email"] }, { channels: ["email", "sms"] }],
+      ["fewer businesses", { tools: [send], where: ["one", "two"] }, { tools: [send], where: ["one", "two", "three"] }],
+      ["fewer agents", { tools: [send], agents: ["Codex"] }, { tools: [send], agents: ["codex", "Cursor"] }],
+      ["fewer acts", { acts: ["work"] }, { acts: ["work", "note"] }],
+    ];
+    for (const [why, tight, wide] of pairs) for (const [x, y] of [[1, 2], [2, 1]] as const) expect(narrowest([a(y, wide), a(x, tight)])?.order, why).toBe(x);
+    // Drawn the same, the newest is what a person last said.
+    expect(narrowest([a(1, { tools: [send] }), a(2, { tools: [send] })])?.order).toBe(2);
+    expect(covers(a(1, { tools: [send], agents: ["codex"] }), { space: "one", act: "do-with", input: {}, key: "1", by: "Codex", ...send } as Action)).toBe(true);
+
+    const tight = await grant({ use: [{ capability: "mail", tool: "send_message" }], times: 1 });
+    const wide = await grant({ use: [{ capability: "mail", tool: "send_message" }, { capability: "mail", tool: "buy" }], times: 50 });
+    expect(await mail("ida@shop.example", "Hi Ida")).toMatchObject({ was: "done" });
+    expect(await mail("ike@shop.example", "Hi Ike")).toMatchObject({ was: "waiting", says: expect.stringMatching(/had its 1/) });
+    await does("revoke", { authority: wide }, "one", me);
+    await does("revoke", { authority: tight }, "one", me);
   });
 
   it("counts one person once however they're written", () => {

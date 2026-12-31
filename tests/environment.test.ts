@@ -20,7 +20,8 @@ describe("authority said in words", () => {
     expect(read("use Resend for Acme Two, 3 emails per day")).toMatchObject({ use: ["resend"], businesses: ["acme-two"], times: 3 });
   });
   it("reads hours, spacing and agents", () => {
-    expect(read("claude only: emails between 9 and 5, once per person every 14 days, until 2027-02-01")).toMatchObject({ agents: ["claude"], from: "09:00", to: "17:00", apart: 14, until: "2027-02-01", channels: ["email"], unread: [] });
+    expect(read("never let codex or claude code email")).toMatchObject({ never: true, agents: ["Codex", "Claude Code"], channels: ["email"] });
+    expect(read("claude only: emails between 9 and 5, once per person every 14 days, until 2027-02-01")).toMatchObject({ agents: ["Claude"], from: "09:00", to: "17:00", apart: 14, until: "2027-02-01", channels: ["email"], unread: [] });
   });
   it("reads a refusal", () => {
     expect(read("never text anyone")).toMatchObject({ never: true, channels: ["sms"], unread: [] });

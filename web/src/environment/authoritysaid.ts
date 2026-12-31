@@ -106,7 +106,11 @@ export const readAuthority = (text: string, o: { tools: { id: string; name: stri
     out.until = addDays(today, n * (unit.startsWith("day") ? 1 : unit.startsWith("week") ? 7 : unit.startsWith("month") ? 30 : unit === "quarter" ? 91 : 365));
   });
   take(/\b(?:this month|until the end of the month|to the end of the month)\b/, () => (out.until = `${today.slice(0, 7)}-${pad(lastOf(Number(today.slice(0, 4)), Number(today.slice(5, 7))))}`));
-  take(/\b(?:only\s+)?(claude|codex|cursor|gemini|devin)(?:\s+only)?\b/, (m) => (out.agents.includes(m[1] ?? "") || out.agents.push(m[1] ?? "")));
+  take(/\b(?:only\s+)?(claude(?:\s+code)?|codex|cursor|gemini|devin)(?:\s+only)?\b/, (m) => {
+    // As the agents call themselves, so what's read back is who it's about.
+    const name = (m[1] ?? "").replace(/\s+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    if (!out.agents.includes(name)) out.agents.push(name);
+  });
   // Longest names first, so one business's name inside another's doesn't win.
   for (const b of [...o.businesses].sort((a, c) => c.name.length - a.name.length)) {
     const name = b.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

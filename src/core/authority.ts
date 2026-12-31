@@ -54,11 +54,17 @@ export interface Action {
 
 export const OUTSIDE = "do-with";
 
+// Whether the agent a person named is this one: "codex" is Codex, and "Claude" is Claude Code and any other Claude.
+export const sameAgent = (named: string, by: string): boolean => {
+  const [n, b] = [named, by].map((s) => s.trim().toLowerCase().replace(/[\s_-]+/g, " ")) as [string, string];
+  return n !== "" && (b === n || b.startsWith(`${n} `));
+};
+
 // Whether it speaks about this action at all, whatever its limits say.
 export const covers = (a: Authority, x: Action): boolean => {
   if (a.where !== null && !a.where.includes(x.space)) return false;
   if (a.key !== null && a.key !== x.key) return false;
-  if (a.agents !== null && !a.agents.includes(x.by)) return false;
+  if (a.agents !== null && !a.agents.some((n) => sameAgent(n, x.by))) return false;
   if (Object.entries(a.only).some(([k, v]) => x.input[k] !== v)) return false;
   // A never that names nothing is never anything.
   const everything = a.never && !a.acts.length && !a.tools.length && !a.channels.length;
@@ -81,7 +87,28 @@ export const narrowness = (a: Authority): number => {
   const what = a.tools.some((t) => t.tool !== undefined) ? 8 : a.tools.length ? 4 : 2;
   return where + what + (a.tools.length && a.channels.length ? 2 : 0) + (a.agents ? 1 : 0) + (Object.keys(a.only).length ? 1 : 0);
 };
-export const narrowest = <T extends Authority>(of: T[]): T | undefined => [...of].sort((a, b) => narrowness(b) - narrowness(a) || b.order - a.order)[0];
+// Whether everything one allows, the other allows too.
+const within = (a: Authority, b: Authority): boolean => {
+  const all = <T>(xs: T[] | null, ys: T[] | null, same: (x: T, y: T) => boolean) => ys === null || (xs !== null && xs.every((x) => ys.some((y) => same(x, y))));
+  const some = <T>(xs: T[]): T[] | null => (xs.length ? xs : null);
+  return (
+    all(a.where, b.where, (x, y) => x === y) &&
+    all(a.agents, b.agents, (x, y) => sameAgent(y, x)) &&
+    (b.key === null || a.key === b.key) &&
+    a.acts.every((x) => b.acts.includes(x)) &&
+    all(some(a.tools), some(b.tools), (x, y) => x.capability === y.capability && (y.tool === undefined || x.tool === y.tool)) &&
+    all(some(a.channels), some(b.channels), (x, y) => x.toLowerCase() === y.toLowerCase()) &&
+    Object.entries(b.only).every(([k, v]) => a.only[k] === v)
+  );
+};
+const breadth = (a: Authority): number => a.tools.length + a.channels.length + a.acts.length + (a.where?.length ?? 0) + (a.agents?.length ?? 0);
+// One drawn wholly inside another always comes before it, however new the wider one is. Between two that
+// only overlap, the more exact, then the shorter; the newest only settles two drawn the same.
+export const narrowest = <T extends Authority>(of: T[]): T | undefined => {
+  const drawn = (a: T) => a.form === "authority";
+  const left = of.filter((a) => !of.some((b) => b !== a && drawn(a) && drawn(b) && within(b, a) && !within(a, b)));
+  return left.sort((a, b) => narrowness(b) - narrowness(a) || (drawn(a) && drawn(b) ? breadth(a) - breadth(b) : 0) || b.order - a.order)[0];
+};
 
 export const atWeekend = (now: Date): boolean => now.getDay() === 0 || now.getDay() === 6;
 export const inHours = (h: { from: string; to: string }, now: Date): boolean => {
