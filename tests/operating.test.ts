@@ -8,6 +8,7 @@ import { LENSES, project, readAsk, readTweak, viewOf, type Lens } from "../src/c
 import { arrange, PHONE, type Slot } from "../web/src/business/places.ts";
 import { hear, worthAsking } from "../web/src/business/say.ts";
 import { hashOf, placeIn } from "../web/src/now/where.ts";
+import { barePath } from "./bare.ts";
 
 const TODAY = "2026-12-30";
 const ago = (n: number) => addDays(TODAY, -n);
@@ -25,7 +26,7 @@ const shop: BusinessFacts = {
     loop({ id: "quote", name: "Quotes", starts: [{ sort: "quote", says: "Quote" }], tells: ["payment"], sells: true, went: Array.from({ length: 10 }, (_, i) => went({ via: "meet", paid: i < 5 ? ago(7) : null, money: i < 5 ? [sale(i + 1)] : [] })) }),
     loop({ id: "friend", name: "Ask for a friend", starts: [{ sort: "payment", says: "Paid" }], spreads: true, went: Array.from({ length: 5 }, (_, i) => went({ via: "quote", day: ago(6), moved: ago(5), replied: i < 2 ? ago(5) : null })) }),
   ],
-  took: sales, said: [], tries: [], rules: [], agents: 10, aDay: 5, changes: [], broke: null,
+  took: sales, said: [], tries: [], rules: [], agents: 10, aDay: 5, changes: [], path: barePath(TODAY),
 };
 const said = (is: "each" | "month" | "ads" | "limit" | "needs", value: number | null, more = {}) => ({ id: is, is, name: is, value, per: "month" as const, by: "you", day: ago(20), ...more });
 const part = (m: Model, id: string) => m.parts.find((p) => p.id === id);

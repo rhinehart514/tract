@@ -1,20 +1,20 @@
 // An intent's own environment (docs/specs/business-lab.md): what's on record is gathered into a shelf per
 // business, src/core/intent.ts reads the sentence, src/core/intentenv.ts puts the surfaces together. The
 // kinds here are the things those surfaces show that nothing else had: the questions still open, what
-// could be true, what's been bet and what came, a day looked into, one step of a system. All worked out on
+// could be true, what's been bet and what came, a day looked into. All worked out on
 // read; nobody writes one. `intend` keeps a composed environment as a workspace, changed by `arrange`.
 
 import { z } from "zod";
-import { briefingOf, composeIntent, possibleFor, systemAt, type Composed, type Item, type Shelf } from "../core/intentenv.ts";
+import { briefingOf, businessAt, composeIntent, possibleFor, type Composed, type Item, type Shelf } from "../core/intentenv.ts";
 import { addDays, localDay, shortDay } from "../core/dates.ts";
 import { readIntent, wordsOf, stem } from "../core/intent.ts";
 import { must } from "../core/must.ts";
 import type { Happened, ShiftSeen } from "../core/record.ts";
-import { count, monthly, percent } from "../core/system.ts";
-import type { StepData } from "../core/systemread.ts";
+import { count, percent } from "../core/numbers.ts";
+import { monthly } from "../core/steps.ts";
 import { turnInto, type Turnable } from "../core/turn.ts";
 import { newIdIn, type Surface } from "../core/workspace.ts";
-import { ownPane } from "../core/panes.ts";
+import { kindNow, ownPane } from "../core/panes.ts";
 import { readPanes, surfacesOf } from "../core/panesaid.ts";
 import { readOrder, type Ordered } from "../core/saidact.ts";
 import { readWorkspace } from "./workspaces.ts";
@@ -25,7 +25,7 @@ import type { Act, Doing } from "./acts.ts";
 import { backing, readThinking } from "./ideas.ts";
 import { createKinds, partName, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, plainAddress } from "./said.ts";
-import { systemIn } from "./system.ts";
+import { modelIn } from "./business.ts";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const Words = z.string().trim().min(2).max(300);
@@ -75,7 +75,7 @@ interface Hypothesis {
 const hypothesesOf = async (c: Ctx): Promise<Hypothesis[]> =>
   memo(c, `hypotheses ${c.product}`, async () => {
     const P = c.product;
-    const [offer, { system, parts }, thinking, people, versions] = await Promise.all([c.gtm.truth.offer(P), systemIn(c), readThinking(c.gtm, P), listed(c, "person"), c.gtm.branches(P).catch(() => [])]);
+    const [offer, { model: { path: system }, parts }, thinking, people, versions] = await Promise.all([c.gtm.truth.offer(P), modelIn(c), readThinking(c.gtm, P), listed(c, "person"), c.gtm.branches(P).catch(() => [])]);
     const out: Hypothesis[] = [];
     const n = (v: number) => Math.round(v).toLocaleString("en-US");
     const paid = system.steps.find((x) => x.role === "pay")?.number?.value ?? 0;
@@ -97,9 +97,9 @@ const hypothesesOf = async (c: Ctx): Promise<Hypothesis[]> =>
     if (best) out.push({ id: "draw", says: `What brings people: ${best.name}.`, for: [await seen(best)], against: wide && wide !== best && ctr(wide) * 2 < ctr(best) ? [{ ...(await seen(wide)), says: `${wide.name} is shown far more and clicked far less: ${n(wide.clicks)} from ${n(wide.views)}.` }] : [], unknown: ["Nothing records what they do after arriving."] });
     if (system.earns.price) {
       const price = system.earns.price;
-      out.push({ id: "price", says: `People will pay $${n(price.amount)}${price.per === "once" ? "" : ` a ${price.per}`}.`, for: paid ? [{ says: `${n(paid)} payments are counted.`, at: systemAt(P) }] : [], against: [], unknown: paid ? [] : ["No payment is recorded, so nobody has shown it yet."] });
+      out.push({ id: "price", says: `People will pay $${n(price.amount)}${price.per === "once" ? "" : ` a ${price.per}`}.`, for: paid ? [{ says: `${n(paid)} payments are counted.`, at: businessAt(P) }] : [], against: [], unknown: paid ? [] : ["No payment is recorded, so nobody has shown it yet."] });
       const other = system.earns.ways.find((w) => w.per !== price.per);
-      if (other) out.push({ id: "other-way", says: `They'd rather pay $${n(other.amount)} a ${other.per} than $${n(price.amount)} ${price.per === "once" ? "once" : `a ${price.per}`}.`, for: [{ says: `Both are written in the offer: ${clip(other.says, 140)}`, at: systemAt(P) }], against: [], unknown: [`Nobody has been offered one against the other. At $${n(monthly(other))} a month it takes ${n(price.amount / Math.max(0.01, monthly(other)))} months to make one $${n(price.amount)} sale.`] });
+      if (other) out.push({ id: "other-way", says: `They'd rather pay $${n(other.amount)} a ${other.per} than $${n(price.amount)} ${price.per === "once" ? "once" : `a ${price.per}`}.`, for: [{ says: `Both are written in the offer: ${clip(other.says, 140)}`, at: businessAt(P) }], against: [], unknown: [`Nobody has been offered one against the other. At $${n(monthly(other))} a month it takes ${n(price.amount / Math.max(0.01, monthly(other)))} months to make one $${n(price.amount)} sale.`] });
     }
     const stay = system.steps.find((x) => x.role === "stay");
     const bet = offer.bet?.says;
@@ -129,7 +129,7 @@ const hypothesisDraft = (c: Ctx, h: Hypothesis): Draft => ({
 const betsOf = async (c: Ctx): Promise<Draft[]> =>
   memo(c, `bets ${c.product}`, async () => {
     const P = c.product;
-    const [{ system }, h, versions] = await Promise.all([systemIn(c), c.happened(), c.gtm.branches(P).catch(() => [])]);
+    const [{ model: { path: system } }, h, versions] = await Promise.all([modelIn(c), c.happened(), c.gtm.branches(P).catch(() => [])]);
     const { canDo } = await import("./acts.ts");
     const stepName = (id: string) => system.steps.find((x) => x.id === id)?.label ?? id;
     const bet = (id: string, name: string, v: { step: string; expected: string; came: string; spent?: string; day?: string; state: Draft["state"]; says: string; more?: string[]; about?: Address }): Draft => ({
@@ -138,7 +138,7 @@ const betsOf = async (c: Ctx): Promise<Draft[]> =>
       ...(v.more ? { more: v.more } : {}), ...(v.about ? { links: [{ as: "about", to: v.about, name }] } : {}), can: [canDo("work")],
     });
     const out: Draft[] = [];
-    for (const e of system.experiments) out.push(bet(`x-${partsOfAddress(e.at).id}`, e.what, { step: stepName(e.step), expected: `${percent(e.low)} to ${percent(e.high)}`, came: e.came ? `${percent(e.came.value)} (${count(e.came.top)} of ${count(e.came.of)})` : "Not back", day: e.day, state: e.came ? { id: "running", label: "Read", tone: "quiet" } : { id: "waiting", label: "Not back", tone: "wait" }, says: e.cameSays, more: [e.worth.says], about: e.at }));
+    for (const e of system.tests) out.push(bet(`x-${partsOfAddress(e.at).id}`, e.what, { step: stepName(e.step), expected: `${percent(e.low)} to ${percent(e.high)}`, came: e.came ? `${percent(e.came.value)} (${count(e.came.top)} of ${count(e.came.of)})` : "Not back", day: e.day, state: e.came ? { id: "running", label: "Read", tone: "quiet" } : { id: "waiting", label: "Not back", tone: "wait" }, says: e.cameSays, more: [e.worth.says], about: e.at }));
     for (const b of versions.filter((x) => !x.main && x.prediction)) out.push(bet(`v-${b.id}`, b.name, { step: b.offer.price ? "Paid" : "Found", expected: `${b.prediction?.says ?? ""}${b.prediction?.pass ? `; passes at ${b.prediction.pass}` : ""}`, came: b.n ? `${count(b.n)} counted` : "Not back", ...(b.since ? { day: b.since.slice(0, 10) } : {}), state: { id: b.status, label: b.status === "merged" ? "Kept" : b.status === "killed" ? "Stopped" : "Being tried", tone: b.status === "merged" ? "good" : "quiet" }, says: b.verdict.says || "No prediction has reached its date yet.", about: addressOf(P, "version", b.id) }));
     // What shipped with an answer the numbers give: the nearest thing to a bet that has come back.
     for (const t of [...h.hurt, ...h.worked, ...h.seen].slice(0, 8)) out.push(bet(`c-${t.id}`, t.says, { step: stepName("visit"), expected: "Nobody said what to expect", came: h.hurt.includes(t) ? "Went down after" : h.seen.includes(t) ? "Seen more, hardly anyone came" : "More came after", day: t.day, state: h.hurt.includes(t) ? { id: "hurt", label: "Went down after", tone: "bad" } : { id: "worked", label: "More came after", tone: "good" }, says: `Shipped ${shortDay(t.day)}. Being after it doesn't make it the cause.`, about: addressOf(P, "change", t.id) }));
@@ -208,31 +208,12 @@ const aroundDraft = async (c: Ctx, day: string): Promise<Draft> => {
   };
 };
 
-// ---- one step of a system
-
-const stepDraft = async (c: Ctx, x: StepData): Promise<Draft> => {
-  const { canDo } = await import("./acts.ts");
-  const age = x.number && x.number.old > 3 ? `, ${x.number.old} days old` : "";
-  return {
-    at: addressOf(c.product, "system-step", x.id),
-    kind: "system-step",
-    name: x.label,
-    says: x.number ? `${count(x.number.value)}${x.number.days === null ? " to date" : ` in ${x.number.days} days`} (${x.number.source}${age}).` : `Not measured. ${x.missing ?? ""}`,
-    state: x.broke ? { id: "broke", label: "Fell", tone: "bad" } : x.number ? { id: "measured", label: "Measured", tone: "quiet" } : { id: "dark", label: "Not measured", tone: "wait" },
-    values: [{ id: "count", label: "In the window", value: x.number?.value ?? null }, { id: "into", label: "From the step before", value: x.rate ? Math.round(x.rate.value * 10_000) / 100 : null, unit: "%" }],
-    more: [...x.acting.slice(0, 6).map((a) => `${a.name}: ${a.says}`), ...x.could.map((k) => `Could: ${k.says}`)],
-    links: x.acting.slice(0, 10).map((a) => ({ as: a.is, to: a.at, name: clip(a.name, 100) })),
-    data: x as unknown as Record<string, unknown>,
-    can: ["assume-step", "expect", "set-system"].map((a) => canDo(a)),
-  };
-};
-
 // ---- the shelf, and composing from it
 
 const shelfOf = async (c: Ctx): Promise<Shelf> =>
   memo(c, `shelf ${c.product}`, async () => {
-    const [{ system }, people, pages, changes, breaks, copy, facts, cards, ideas, bets, hyps, h] = await Promise.all([
-      systemIn(c), listed(c, "person"), listed(c, "page"), listed(c, "change"), listed(c, "break"), listed(c, "copy"), listed(c, "fact"), listed(c, "card"), listed(c, "idea"), betsOf(c), hypothesesOf(c), c.happened(),
+    const [{ model }, people, pages, changes, breaks, copy, facts, cards, ideas, bets, hyps, h] = await Promise.all([
+      modelIn(c), listed(c, "person"), listed(c, "page"), listed(c, "change"), listed(c, "break"), listed(c, "copy"), listed(c, "fact"), listed(c, "card"), listed(c, "idea"), betsOf(c), hypothesesOf(c), c.happened(),
     ]);
     const known = await c.gtm.truth.list();
     const arch = await c.gtm.truth.architecture(c.product);
@@ -242,10 +223,10 @@ const shelfOf = async (c: Ctx): Promise<Shelf> =>
     return {
       space: c.product,
       name: known.find((p) => p.id === c.product)?.name ?? c.product,
-      system,
+      model,
       people: people.map(asItem), pages: pages.map(asItem), changes: changes.map(asItem), breaks: breaks.map(asItem), copy: copy.filter((d) => d.state?.id !== "out").map(asItem), facts: facts.map(asItem), cards: cards.map(asItem), ideas: ideas.map(asItem), bets: bets.map(asItem), hypotheses: hyps.map((x) => asItem(hypothesisDraft(c, x))),
       sites: sites.length ? sites : h.sites.map((s) => (/^https?:/.test(s) ? s : `https://${s.replace(/^sc-domain:/, "")}`)),
-      payments: system.steps.filter((x) => x.role === "pay" && x.number).length,
+      payments: model.path.steps.filter((x) => x.role === "pay" && x.number).length,
       spent: Math.round(spent * 100) / 100,
     };
   });
@@ -394,12 +375,6 @@ export const AROUND: Kind = {
   },
   get: async (c, id) => (/^\d{4}-\d{2}-\d{2}$/.test(id) ? aroundDraft(c, id) : null),
 };
-export const SYSTEM_STEP: Kind = {
-  id: "system-step", one: "Step", many: "Steps", says: "One step of how a business works: its number or the gap, what acts on it and what could be done.",
-  asked: true,
-  list: async (c) => Promise.all((await systemIn(c)).system.steps.map((x) => stepDraft(c, x))),
-};
-
 // ---- keeping it, turning it, and several ways at it
 
 const ctxOf = async (d: Doing, space = d.space): Promise<Ctx> => {
@@ -494,9 +469,9 @@ const turnables = async (d: Doing, s: Surface | null): Promise<Turnable[]> => {
   const read = async (a: string) => {
     const p = partsOfAddress(plainAddress(a));
     if (!allows(d.reads, p.space)) return;
-    if (p.kind === "system" || (p.kind === "" && p.space === d.space)) {
-      const { system } = await systemIn(otherThan(c, p.space));
-      out.push({ at: systemAt(p.space), name: system.name, system });
+    if (kindNow(p.kind) === "business" || (p.kind === "" && p.space === d.space)) {
+      const { model } = await modelIn(otherThan(c, p.space));
+      out.push({ at: businessAt(p.space), name: model.name, business: model });
     } else {
       const t = await thingAt(c, a);
       if (t) out.push({ at: t.at, name: t.name, item: t });
@@ -519,8 +494,10 @@ export const ways = async (d: Doing): Promise<Omit<Surface, "id"> | null> => {
   const c = await ctxOf(d);
   if (!d.on) return null;
   const p = partsOfAddress(plainAddress(d.on));
-  const { system } = await systemIn(otherThan(c, p.space));
-  const on = p.kind === "system-step" ? p.id : (system.steps.find((x) => x.acting.some((a) => a.at === d.on))?.id ?? system.constraint.step);
+  const { model } = await modelIn(otherThan(c, p.space));
+  const system = model.path;
+  const part = kindNow(p.kind) === "part" ? model.parts.find((x) => x.id === p.id) : undefined;
+  const on = part ? (part.steps[0] ?? model.holds.step) : kindNow(p.kind) === "part" ? p.id : (system.steps.find((x) => x.acting.some((a) => a.at === d.on))?.id ?? model.holds.step);
   const step = must(system.steps.find((x) => x.id === on) ?? system.steps[0]);
   const { candidatesOf } = await import("../core/intentenv.ts");
   const shelf = await shelfOf(otherThan(c, p.space));

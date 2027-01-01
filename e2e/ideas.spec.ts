@@ -36,7 +36,7 @@ const goTo = async (page: Page, at: string) => {
 test("a business is started from words typed at the bottom, with no code", async ({ page }) => {
   await page.goto("/");
   await expect(h1(page)).toBeVisible();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   await page.keyboard.type("Find something small shops near me would pay for every single month without fail");
   await page.getByRole("button", { name: "Start a business…" }).click();
   // The sentence went where a sentence goes; the name is asked for.
@@ -47,7 +47,6 @@ test("a business is started from words typed at the bottom, with no code", async
   await expect(main(page)).toContainText("No ideas yet.");
   goal = `${SPACE}/${new URL(page.url()).hash.split("at=")[1]?.replaceAll("%2F", "/") ?? ""}`;
   expect(existsSync(`${RUN_DIR}businesses/${SPACE}/.git`)).toBe(true);
-  await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
   await expect(page.getByRole("link", { name: "Corner Shop Care" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /^Find something small shops/ }).first()).toBeVisible();
   await page.keyboard.press("Escape");
@@ -136,6 +135,6 @@ test("home takes words too", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "No agent can start from here" })).toBeVisible();
   await expect(page.getByText("tract overhear")).toHaveCount(0);
   await page.goto("/");
-  await expect(main(page).getByRole("link", { name: /Bike class/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your businesses" }).getByRole("link", { name: /Bike class/ })).toBeVisible();
   await page.screenshot({ path: "test-results/everything.png" });
 });

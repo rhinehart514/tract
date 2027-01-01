@@ -31,6 +31,8 @@ const open = async (page: Page, hash = MAIN) => {
 };
 const shot = (page: Page, name: string) => page.screenshot({ path: `${RUN_DIR}workspace-${name}.png` });
 const clean = async (page: Page) => {
+  // What's still fading in is looked at once it's there.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ").slice(0, 300)}`)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

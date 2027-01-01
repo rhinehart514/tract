@@ -1,7 +1,8 @@
 // A place in the app's address, and back: #/ is every business, #/in/acme one of them, and what's in it
 // goes after ?at=, a page by its path (?at=/prices) and anything else by its kind (?at=change/a1b2).
-// A business alone is its drawing; ?at=env/stand and the like are its screens of numbers.
-// A kind a business was taught has a / in its own name, written %2F. ?at=experiments is its bets. Any thing the protocol can name has a link.
+// A business alone is its drawing, and a part of it (?at=part/price) is the same drawing with that close
+// up; ?at=env/stand and the like are its records, over it. A kind a business was taught has a / in its own
+// name, written %2F. Any thing the protocol can name has a link.
 
 import { addressOf, partsOfAddress } from "../../../src/protocol/client.ts";
 import type { Address } from "../../../src/protocol/types.ts";
@@ -13,10 +14,17 @@ export const hashOf = (at: Address): string => {
   return `#/in/${encodeURIComponent(space)}${rest ? `?at=${encodeURIComponent(rest)}` : ""}`;
 };
 
-// A business's bets; with a step, or words for the first one, filled in.
-export const experimentsHash = (space: string, o: { step?: string | undefined; what?: string | undefined } = {}): string => {
-  const q = new URLSearchParams({ at: "experiments", ...(o.step ? { step: o.step } : {}), ...(o.what ? { what: o.what } : {}) });
-  return `#/in/${encodeURIComponent(space)}?${q.toString()}`;
+// Its screen of bets is gone: what's being tried is a way of looking at the business, or is on the part
+// it was about (docs/adr/0061). A link kept to it lands there.
+export const TRYING = "What are we trying";
+export const oldExperiments = (hash: string): string | null => {
+  const [path = "", query = ""] = hash.split("?");
+  const q = new URLSearchParams(query);
+  const space = /^#\/in\/([^/]+)/.exec(path)?.[1];
+  if (!space || q.get("at") !== "experiments") return null;
+  const s = partsOfAddress(space).space;
+  const step = q.get("step");
+  return hashOf(step ? addressOf(s, "part", step) : addressOf(s, "view", TRYING));
 };
 
 export const addressIn = (hash: string): Address => {
@@ -33,19 +41,21 @@ export const addressIn = (hash: string): Address => {
 
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;
 
-// How far out the person is: every business, one of them (its drawing), its numbers, its bets, one
-// intent in it, a flow, or one thing. Escape goes one out.
-export type Level = "portfolio" | "business" | "numbers" | "experiments" | "workspace" | "flow" | "thing";
+// How far out the person is: every business, one of them (its drawing), its records, one intent in it, a
+// flow, or one thing. Escape goes one out.
+export type Level = "portfolio" | "business" | "numbers" | "workspace" | "flow" | "thing";
 export interface Place {
   level: Level;
   space: string | null;
   id: string | null;
+  // The part of the business it's about, or a step on one.
+  part?: string;
+  // The business itself was asked for, whatever is drawn in it.
+  whole?: boolean;
   out: string;
 }
 // A drawing fills the screen and has its own line to type on.
 export const onCanvas = (p: Place): boolean => p.space !== null && (p.level === "business" || p.level === "flow");
-// Where a business's numbers are.
-export const numbersHash = (space: string): string => `#/in/${encodeURIComponent(space)}?at=env%2Fstand`;
 export const placeIn = (hash: string): Place => {
   const [path = "", query = ""] = hash.replace(/\/s\/settings(?=\?|$)/, "").split("?");
   const m = /^#\/in\/([^/]+)\/?$/.exec(path);
@@ -53,15 +63,15 @@ export const placeIn = (hash: string): Place => {
   const space = partsOfAddress(m[1]).space;
   const rest = new URLSearchParams(query).get("at");
   if (!rest) return { level: "business", space, id: null, out: "#/" };
-  if (rest === "experiments") return { level: "experiments", space, id: null, out: hashOf(space) };
   const at = addressIn(hash);
   const { kind, id } = partsOfAddress(at);
   if (kind === "workspace") return { level: "workspace", space, id, out: hashOf(space) };
   if (kind === "flow") return { level: "flow", space, id, out: hashOf(space) };
   // The business itself, asked something: the words are the address, so Back and a link both work.
-  if (kind === "view") return { level: "business", space, id, out: hashOf(space) };
-  if (kind === "business") return { level: "business", space, id: null, out: "#/" };
-  if (kind === "env" || kind === "system") return { level: "numbers", space, id: null, out: hashOf(space) };
+  if (kind === "view") return { level: "business", space, id, whole: true, out: hashOf(space) };
+  if (kind === "business" || kind === "system") return { level: "business", space, id: null, whole: true, out: "#/" };
+  if ((kind === "part" || kind === "system-step") && id) return { level: "business", space, id: null, part: id, whole: true, out: hashOf(space) };
+  if (kind === "env") return { level: "numbers", space, id: null, out: hashOf(space) };
   // Anything written as nothing in particular is the business itself.
   if (!kind) return { level: "business", space, id: null, out: "#/" };
   return { level: "thing", space, id: at, out: hashOf(space) };

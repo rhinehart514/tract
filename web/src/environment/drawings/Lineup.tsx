@@ -3,6 +3,7 @@
 
 import type { Lineup } from "@core/lineup.ts";
 import { hashOf } from "@/now/where";
+import { inkOf } from "@/lib/ink";
 import { cn } from "@/lib/utils";
 import { logHeight } from "./geometry";
 
@@ -35,10 +36,10 @@ export function LineupGrid({ lineup, only }: { lineup: Lineup; only?: string[] }
                   <td key={r.role} className="pt-3 align-bottom">
                     {c ? (
                       <>
-                        <div className="flex h-12 items-end">
-                          {c.value === null ? <div className={cn("h-5 w-full rounded-sm", broke ? "lab-need" : "lab-unknown")} /> : <div className="lab-measured w-full rounded-sm" style={{ height: logHeight(c.value ?? 0, most, 48, 2) }} />}
+                        <p className={cn("truncate tabular-nums", c.value === null && "text-muted-foreground")}>{c.value === null ? <><span className="max-sm:hidden">not measured</span><span className="sm:hidden" aria-label="not measured">?</span></> : count(c.value)}</p>
+                        <div className="mt-1 flex h-1.5 items-center">
+                          {c.value === null ? <div className={cn("h-1.5 w-full rounded-sm", broke ? "lab-need" : "lab-unknown")} /> : <div className="h-1.5 rounded-sm" style={{ width: `${logHeight(c.value ?? 0, most, 100, 3)}%`, background: inkOf(b.space) }} />}
                         </div>
-                        <p className={cn("mt-1 truncate tabular-nums", c.value === null && "text-muted-foreground")}>{c.value === null ? <><span className="max-sm:hidden">not measured</span><span className="sm:hidden" aria-label="not measured">?</span></> : count(c.value)}</p>
                       </>
                     ) : (
                       <p className="truncate text-muted-foreground"><span className="max-sm:hidden">no such step</span><span className="sm:hidden" aria-label="no such step">–</span></p>
@@ -52,7 +53,7 @@ export function LineupGrid({ lineup, only }: { lineup: Lineup; only?: string[] }
       </table>
       <p className="mt-3 text-xs text-muted-foreground">Counted over the last 28 days, on a log scale. Solid is measured, open is not. A blue outline is where that business is held back.</p>
       <ul className="mt-2 space-y-1 text-sm">
-        {businesses.map((b) => <li key={b.space}><span className="font-medium">{b.name}.</span> <span className="text-muted-foreground">{b.constraint}</span></li>)}
+        {businesses.map((b) => <li key={b.space}><span className="font-medium">{b.name}.</span> <span className="text-muted-foreground">{b.holds}</span></li>)}
       </ul>
     </div>
   );

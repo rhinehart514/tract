@@ -18,7 +18,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await page.getByText("Read numbers your agents already found").click();
   await expect(page.getByText("tract overhear --past")).toBeVisible();
   // With nothing read, your products are still here to go into.
-  await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 
   const gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   try {
@@ -108,5 +108,5 @@ test("numbers that can't be read say so and offer another try, never a calm sent
     if (await again.count()) await again.first().click({ timeout: 1000 });
     await expect(again).toHaveCount(0, { timeout: 1000 });
   }).toPass();
-  await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 });

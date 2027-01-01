@@ -66,7 +66,7 @@ const Nothing = z.strictObject({});
 
 // What somebody brought in can start one too. An approach can also start from a version or a step.
 const BROUGHT = new Set(["item", "source"]);
-const ORIGINS = new Set([...BROUGHT, "version", "step", "system-step"]);
+const ORIGINS = new Set([...BROUGHT, "version", "step", "part", "system-step"]);
 
 // ---- what was said, read back
 

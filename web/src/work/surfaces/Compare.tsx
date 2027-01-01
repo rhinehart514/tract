@@ -211,7 +211,7 @@ export function Compare(p: SurfaceProps) {
           {editing?.kind === "col" ? (
             field(editing, "Add an option", () => undefined)
           ) : (
-            <button type="button" onClick={() => setEditing({ kind: "col", id: null, draft: "" })} className="min-h-8 rounded-full px-3 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
+            <button type="button" onClick={() => setEditing({ kind: "col", id: null, draft: "" })} className="min-h-8 rounded-item px-3 text-xs text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
               Add an option
             </button>
           )}

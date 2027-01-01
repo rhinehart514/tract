@@ -21,10 +21,11 @@ export interface Stepish {
   number: { value: number; days: number | null; source: string } | null;
   missing: string | null;
 }
-export interface Systemish {
+// What of a business a short question is answered from.
+export interface Answerable {
   name: string;
   steps: Stepish[];
-  constraint: { step: string; says: string };
+  holds: { says: string };
   earns: { word: string; price: { amount: number; per: string } | null };
 }
 
@@ -40,9 +41,9 @@ const count = (n: number) => Math.round(n).toLocaleString("en-US");
 const of = (x: Stepish): string => (x.number ? `${x.label}: ${count(x.number.value)}${x.number.days === null ? " to date" : ` in ${x.number.days} days`}, from ${x.number.source}.` : `${x.label}: not measured. ${x.missing ?? ""}`.trim());
 
 // A short answer from the business's own steps. Null when the record has no plain one.
-export const answerOf = (text: string, s: Systemish): { says: string; more: string[] } | null => {
+export const answerOf = (text: string, s: Answerable): { says: string; more: string[] } | null => {
   const t = text.toLowerCase();
-  if (/\b(holding|stuck|constraint|bottleneck|wrong|broken|problem)\b/.test(t)) return { says: s.constraint.says, more: [] };
+  if (/\b(holding|stuck|constraint|bottleneck|wrong|broken|problem)\b/.test(t)) return { says: s.holds.says, more: [] };
   if (/\b(charge|price|cost(s)? (a|to)|earn|make money)\b/.test(t)) {
     const p = s.earns.price;
     return { says: p ? `${s.name} charges $${count(p.amount)}${p.per === "once" ? " once" : ` a ${p.per}`}.` : `No price is set for ${s.name}.`, more: [s.earns.word] };

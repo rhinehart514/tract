@@ -24,13 +24,12 @@ import { ask as say } from "@/work/ask";
 import { dataOf } from "@/work/useWorkspace";
 import { WORK } from "@/lab/activity/useActivity";
 import { note, pick as pickHere, setHere, useHere } from "@/lab/shell/ctx";
-import { receiptWords, useBusinesses, useOnceAt } from "@/lab/shell/data";
+import { receiptWords, useBusinesses, useLineup, useOnceAt } from "@/lab/shell/data";
 import { sentence } from "@/lab/shell/words";
-import { Portfolio } from "@/lab/portfolio/Portfolio";
-import { BusinessScreen } from "@/lab/shell/theirs";
-import { useSystem } from "@/lab/system/useSystem.ts";
-import { headline, ordered, stackedOf } from "@/lab/portfolio/stack.ts";
-import type { SystemData } from "@core/systemread.ts";
+import { headline } from "@/business/together.ts";
+import { All } from "@/business/All";
+import { Picture } from "@/business/Picture";
+import { useModel } from "@/business/useModel";
 import { Bulk } from "./Bulk.tsx";
 import { leftScreen, remember, undoLast } from "@/lab/shell/undo";
 import { Detail } from "./Detail.tsx";
@@ -49,7 +48,7 @@ import { paneOf, STARTS } from "./starts.ts";
 import { useSavedEnv, useStartEnv, type Env } from "./useEnv.ts";
 
 const EMPTY: never[] = [];
-const BAR = "flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.8125rem] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:h-10";
+const BAR = "flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-item px-2.5 text-[0.8125rem] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:h-10";
 const FORMS: Record<string, string> = { rows: "Drawn", table: "Table", side: "Side by side", steps: "On steps", timeline: "Over time", document: "Document" };
 
 export type EnvProps = { kind: "start"; start: string; space: string | null; onSettings: () => void } | { kind: "saved"; space: string; id: string; onSettings: () => void };
@@ -69,13 +68,13 @@ function Saved({ space, id, onSettings }: { space: string; id: string; onSetting
 // Enough of a workspace to find an id nothing has.
 const held = (surfaces: Surface[]): Workspace => ({ id: "", name: "", goal: "", surfaces, away: false, from: null, n: 0 });
 const isKind = (s: Surface): boolean => s.shows === "list" && !s.at && Boolean(s.look && (paneKind(s.look.kind) || s.look.kind.includes("/")));
-const isSystem = (s: Surface): boolean => s.shows === "system" && !s.at;
+const isBusiness = (s: Surface): boolean => s.shows === "system" && !s.at;
 // The forms a kind of pane can take: only the ones that would show something.
 const formsOf = (s: Surface) => (isKind(s) ? Object.entries(FORMS).filter(([v]) => (v === "steps" ? !["money", "receipt"].includes(s.look?.kind ?? "") : true)).map(([value, label]) => ({ value, label })) : []);
 
 // Rows of twelve: what's left over at the end of a row goes to the last one in it, so nothing has a hole.
 const spansOf = (surfaces: Surface[], across: number): number[] => {
-  const spans = surfaces.map((s) => (across === 12 ? Math.min(12, Math.max(3, s.w ?? 6)) : across === 6 ? ((s.w ?? 6) >= 7 || isSystem(s) ? 6 : 3) : 1));
+  const spans = surfaces.map((s) => (across === 12 ? Math.min(12, Math.max(3, s.w ?? 6)) : across === 6 ? ((s.w ?? 6) >= 7 || isBusiness(s) ? 6 : 3) : 1));
   let used = 0;
   for (let i = 0; i < spans.length; i++) {
     used += spans[i] as number;
@@ -119,7 +118,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
   const chosen = here.selection.length === 1 ? here.selection[0] : undefined;
   const chosenKind = chosen ? partsOfAddress(chosen.at).kind : "";
   const [from, setFrom] = useState("");
-  const focus: Focus | null = useMemo(() => (chosen && !["surface", "system", "system-step", "workspace"].includes(chosenKind) ? { pane: from, at: chosen.at, name: chosen.name, space: partsOfAddress(chosen.at).space } : null), [chosen, chosenKind, from]);
+  const focus: Focus | null = useMemo(() => (chosen && !["surface", "business", "system", "part", "system-step", "workspace"].includes(chosenKind) ? { pane: from, at: chosen.at, name: chosen.name, space: partsOfAddress(chosen.at).space } : null), [chosen, chosenKind, from]);
   const setFocus = useCallback((f: Focus | null) => {
     setFrom(f?.pane ?? "");
     pickHere(null);
@@ -404,10 +403,10 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
   // ---- the line over it
   const goal = saved?.view?.goal;
   const intent = useOnceAt(goal && saved ? addressOf(saved.space, "intent", goal) : null).seen?.thing?.data as unknown as Composed | undefined;
-  const system = useSystem(addressOf(saved?.space ?? (home || "~"), "system", "main")).data;
-  const unmeasured = system?.steps.some((x) => x.id === intent?.step?.id && !x.number) ?? false;
+  const { model } = useModel(saved?.space ?? (home || null));
+  const unmeasured = model?.path.steps.some((x) => x.id === intent?.step?.id && !x.number) ?? false;
   const lead = surfaces[0];
-  const answer = saved && lead && !isKind(lead) && !isSystem(lead) ? (intent?.answer ?? answerOver(lead, intent?.questions, system?.constraint, unmeasured)).replace(/\d{4}-\d{2}-\d{2}/g, shortDay) : (intent?.answer ?? "");
+  const answer = saved && lead && !isKind(lead) && !isBusiness(lead) ? (intent?.answer ?? answerOver(lead, intent?.questions, model?.holds, unmeasured)).replace(/\d{4}-\d{2}-\d{2}/g, shortDay) : (intent?.answer ?? "");
   const title = env.preview ? name : saved ? sentence(goal || name) : all ? "Every business" : business(space);
   useEffect(() => {
     document.title = `${title} · Cofork`;
@@ -419,10 +418,10 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
     const height = Math.max(240, (s.h ?? 5) * 80);
     if (isKind(s))
       return <KindBody surface={s} space={space} focus={focus} setFocus={setFocus} ticked={ticked} setTicked={setTicked} open={open} business={business} change={(patch) => arrange([{ set: { id: s.id, ...patch } }], `${s.id}:form`)} report={report} alone={shownPanes.length < 2} wide={wide && (s.w ?? 6) >= 7} adds={s.look?.kind === "goal" && (s.look.space ?? space) !== "*" ? (s.look.space ?? space) : s.look?.kind === "goal" && home ? home : null} />;
-    if (isSystem(s)) {
+    if (isBusiness(s)) {
       if (!records) return <p role="status" className="px-3 py-4 text-sm text-muted-foreground">Drawing how it works…</p>;
       const of = focus && focus.space !== "~" && focus.pane !== s.id ? focus.space : (s.look?.space ?? space);
-      return of === "*" ? <Portfolio onSettings={onSettings} inset /> : <BusinessScreen key={of} space={of} inset />;
+      return of === "*" ? <All onSettings={onSettings} /> : <div className="px-3 py-2"><Picture key={of} space={of} /></div>;
     }
     const address = surfaceAt(s.id);
     return (
@@ -457,7 +456,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
       const c = counts[s.id];
       return c ? (c.narrowed ? `narrowed to ${c.shown}` : c.shown < c.total ? `${c.shown} of ${c.total}` : String(c.total)) : "";
     }
-    if (isSystem(s)) return focus && focus.space !== "~" && focus.pane !== s.id && all ? business(focus.space) : "";
+    if (isBusiness(s)) return focus && focus.space !== "~" && focus.pane !== s.id && all ? business(focus.space) : "";
     const g = groups.get(s.id);
     return g && s.shows === "list" ? String(g.total) : "";
   };
@@ -473,7 +472,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
           <h1 className={cn("min-w-0 text-lg font-medium tracking-tight", (saved || env.preview) && "max-w-2xl text-balance")}>{title}</h1>
           <Environments env={env} />
           {focus && (
-            <button type="button" onClick={() => setFocus(null)} aria-label={`Stop narrowing to ${focus.name}`} className="flex h-7 max-w-72 items-center gap-1 rounded-full bg-selection/10 px-2.5 text-[0.8125rem] text-selection-ink outline-none hover:bg-selection/20 focus-visible:ring-2 focus-visible:ring-ring/60">
+            <button type="button" onClick={() => setFocus(null)} aria-label={`Stop narrowing to ${focus.name}`} className="flex h-7 max-w-72 items-center gap-1 rounded-item bg-selection/10 px-2.5 text-[0.8125rem] text-selection-ink outline-none hover:bg-selection/20 focus-visible:ring-2 focus-visible:ring-ring/60">
               <span className="truncate">Narrowed to {focus.name}</span>
               <X aria-hidden className="size-3.5 shrink-0" />
             </button>
@@ -483,8 +482,8 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
               <Menu>
                 <MenuTrigger className={BAR}><Plus aria-hidden className="size-3.5" /> Add pane</MenuTrigger>
                 <MenuContent align="end" className="max-h-[60vh] overflow-y-auto">
-                  <MenuItem onClick={() => add([paneOf("system", { w: 12, ...(all ? { look: { kind: "system", space: "*" } } : {}) })])}>How it works</MenuItem>
-                  {PANE_KINDS.filter((k) => !["system", "system-step"].includes(k.kind)).map((k) => (
+                  <MenuItem onClick={() => add([paneOf("business", { w: 12, ...(all ? { look: { kind: "business", space: "*" } } : {}) })])}>How it works</MenuItem>
+                  {PANE_KINDS.filter((k) => !["business", "part"].includes(k.kind)).map((k) => (
                     <MenuItem key={k.kind} onClick={() => add([paneOf(k.kind, all ? { look: { kind: k.kind, space: "*", limit: 200 } } : {})])}>{k.label}</MenuItem>
                   ))}
                   {own.map((k) => <MenuItem key={k.id} onClick={() => add([paneOf(k.id, { name: k.many, as: "table", ...(all ? { look: { kind: k.id, space: "*", limit: 200 } } : {}) })])}>{k.many}</MenuItem>)}
@@ -556,7 +555,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
       {phone && surfaces.length > 1 && (
         <div role="tablist" aria-label="Panes" className="sticky top-0 z-bar flex gap-1 overflow-x-auto border-y border-border bg-(--canvas) px-2 py-1.5">
           {surfaces.map((s) => (
-            <button key={s.id} type="button" role="tab" aria-selected={s.id === onPhone} onClick={() => setActive(s.id)} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60", s.id === onPhone ? "bg-background font-medium ring-1 ring-border" : "text-muted-foreground")}>
+            <button key={s.id} type="button" role="tab" aria-selected={s.id === onPhone} onClick={() => setActive(s.id)} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-item px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60", s.id === onPhone ? "bg-background font-medium ring-1 ring-border" : "text-muted-foreground")}>
               {s.name.replace(/\d{4}-\d{2}-\d{2}/g, shortDay)}
               <span className={cn("text-xs tabular-nums", counts[s.id]?.narrowed ? "text-selection-ink" : "text-muted-foreground")}>{counts[s.id]?.shown ?? ""}</span>
             </button>
@@ -608,7 +607,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
         {beside && opened && (
           <aside aria-label="Open record" className="sticky top-0 ml-px max-h-[calc(100dvh-9rem)] w-96 shrink-0 overflow-y-auto border-y border-l border-border bg-background">
             <div className="flex justify-end p-1">
-              <button type="button" aria-label="Close" onClick={() => setOpened(null)} className="flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
+              <button type="button" aria-label="Close" onClick={() => setOpened(null)} className="flex size-7 items-center justify-center rounded-item text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
             </div>
             <div className="-mt-4">{detail}</div>
           </aside>
@@ -628,19 +627,22 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
       <Sheet open={giving} onOpenChange={setGiving} title="Give authority" className="max-w-xl">
         {giving && <Give space={all ? null : space} businesses={businesses} about={focus?.name ?? ""} done={() => setGiving(false)} />}
       </Sheet>
-      {ghost && <div aria-hidden className="pointer-events-none fixed z-popover max-w-60 truncate rounded-full bg-primary px-3 py-1.5 text-sm text-primary-foreground shadow-float" style={{ left: ghost.x + 12, top: ghost.y + 12 }}>{ghost.name}</div>}
+      {ghost && <div aria-hidden className="pointer-events-none fixed z-popover max-w-60 truncate rounded-item bg-primary px-3 py-1.5 text-sm text-primary-foreground shadow-float" style={{ left: ghost.x + 12, top: ghost.y + 12 }}>{ghost.name}</div>}
     </div>
   );
 }
 
 // Where things stand says the one thing holding it back at the top on a phone, where the pane that
 // says it is behind a tab.
-const SYSTEMS = { kind: "system", limit: 200 } as const;
 function Headline({ space }: { space: string }) {
-  const all = useLook(useMemo(() => (space === "*" ? SYSTEMS : null), [space])).seen;
-  const one = useSystem(space === "*" ? "" : addressOf(space, "system", "main")).data;
-  const says = space === "*" ? (all?.groups[0]?.things.length ? headline(ordered(all.groups[0].things.map((t) => stackedOf(t.data as unknown as SystemData)))) : "") : (one?.constraint.says ?? "");
-  return <span className="text-sm text-foreground sm:hidden">{says}</span>;
+  return <span className="text-sm text-foreground sm:hidden">{space === "*" ? <AllSay /> : <OneSays space={space} />}</span>;
+}
+function AllSay() {
+  const lineup = useLineup();
+  return lineup?.businesses.length ? headline(lineup) : "";
+}
+function OneSays({ space }: { space: string }) {
+  return useModel(space).model?.holds.says ?? "";
 }
 
 // The environments to start from, and the ones a person kept, in one short list.

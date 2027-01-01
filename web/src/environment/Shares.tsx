@@ -118,7 +118,7 @@ function One({ r, p }: { r: Row; p: FormProps }) {
             </div>
           );
           const open = (
-            <button type="button" aria-label={`Open ${b.name}`} onClick={() => p.open(rowOf(b))} className={cn("flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:size-9", FOCUS_RING)}><ArrowUpRight className="size-3.5" /></button>
+            <button type="button" aria-label={`Open ${b.name}`} onClick={() => p.open(rowOf(b))} className={cn("flex size-7 shrink-0 items-center justify-center rounded-item text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:size-9", FOCUS_RING)}><ArrowUpRight className="size-3.5" /></button>
           );
           // Without terms it may use nothing, so there's nothing to compare.
           const counts = b.judged !== null || THINGS.some((k) => b.used[k] > 0);

@@ -5,7 +5,7 @@ import type { Item, Move } from "../../../src/core/moves.ts";
 import type { Thing } from "../../../src/protocol/types.ts";
 
 export type Ready =
-  | { is: "answer" | "post"; key: string; at: string; space: string; says: string; move: Move }
+  | { is: "answer" | "post"; key: string; at: string; space: string; says: string; words: string; move: Move }
   | { is: "change"; key: string; space: string; move: Move; change: NonNullable<Move["change"]> }
   | { is: "move"; key: string; space: string; move: Move };
 
@@ -19,12 +19,32 @@ export const deckOf = (moves: readonly Move[], gone: ReadonlySet<string> = new S
   moves
     .flatMap((m): Ready[] => {
       if (m.change) return [{ is: "change", key: `${m.id} ${m.change.id} ${m.change.was}`, space: m.space, move: m, change: m.change }];
-      if (m.kind === "post" && m.items.length) return m.items.map((i) => ({ is: "post", key: i.at, at: i.at, space: spaceIn(i.at), says: i.says, move: m }));
+      if (m.kind === "post" && m.items.length) return m.items.map((i) => ({ is: "post", key: i.at, at: i.at, space: spaceIn(i.at), says: i.says, words: i.shows, move: m }));
       // Each has its own yes, over its own words.
-      if (EACH.has(m.kind) && m.items.length && m.items.every((i) => i.press[0]?.is === "answer")) return m.items.map((i) => ({ is: "answer", key: askOf(i), at: i.at, space: spaceIn(i.at), says: i.says, move: m }));
+      if (EACH.has(m.kind) && m.items.length && m.items.every((i) => i.press[0]?.is === "answer")) return m.items.map((i) => ({ is: "answer", key: askOf(i), at: i.at, space: spaceIn(i.at), says: i.says, words: i.shows, move: m }));
       return [{ is: "move", key: m.id, space: m.space, move: m }];
     })
     .filter((c) => !gone.has(c.key));
+
+// How a card reads as one row of the list: who or what it is, then the words themselves or the count
+// behind it. The business is told beside it, so it's never in the name as well.
+export const rowOf = (c: Ready, business: string): { title: string; sub: string } => {
+  if (c.is === "change" || c.is === "move") return { title: c.move.move, sub: c.move.why };
+  const says = business && c.says.startsWith(`${business}: `) ? c.says.slice(business.length + 2) : c.says;
+  const to = /^(To .+?): “(.+?)”?$/s.exec(says);
+  if (to) return { title: to[1] ?? says, sub: (to[2] ?? "").replace(/\s+/g, " ") };
+  const words = c.words.replace(/\s+/g, " ").trim();
+  return { title: says, sub: words && words !== says ? words : c.move.why };
+};
+// The list in runs of the same kind, in the order they're ranked.
+const RUN = { change: "Changes", answer: "To read", post: "To send", move: "Next" } as const;
+export const runsOf = (deck: readonly Ready[]): { says: string; cards: Ready[] }[] =>
+  deck.reduce<{ says: string; cards: Ready[] }[]>((runs, c) => {
+    const last = runs.at(-1);
+    if (last?.says === RUN[c.is]) last.cards.push(c);
+    else runs.push({ says: RUN[c.is], cards: [c] });
+    return runs;
+  }, []);
 
 export const numberOf = (t: Thing, id: string): number => ((v) => (typeof v === "number" ? v : 0))(t.values?.find((v) => v.id === id)?.value);
 export const wordsOf = (t: Thing, id: string): string => ((v) => (typeof v === "string" ? v : ""))(t.values?.find((v) => v.id === id)?.value);

@@ -4,9 +4,9 @@
 // projection and says what it stands on. Plain code: it's there before an agent answers. Pure.
 
 import { addDays, shortDay } from "./dates.ts";
-import { asOf, cash, modelOf, movedBetween, SPAN, settled, type BusinessFacts, type Model, type Num, type Part } from "./operating.ts";
+import { asOf, cash, modelOf, movedBetween, openTests, SPAN, settled, type BusinessFacts, type Model, type Num, type Part } from "./operating.ts";
 import type { Change } from "./moves.ts";
-import { count } from "./system.ts";
+import { count } from "./numbers.ts";
 
 // ---- what they're after
 
@@ -221,7 +221,9 @@ export interface Lever {
 export const leversFor = (m: Model, a: Pick<Asked, "times" | "target" | "keep">): { says: string; now: number; to: number; levers: Lever[] } | null => {
   const inn = m.money.lines[0]?.num.v ?? null;
   const sold = m.money.sold.v ?? 0;
-  const to = a.target ?? (inn === null ? null : inn * (a.times ?? 2));
+  // With no amount said, it's what they already said they're aiming for.
+  const aim = m.path.aim?.kind === "money" && a.times === null ? m.path.aim.perMonth : null;
+  const to = a.target ?? aim ?? (inn === null ? null : inn * (a.times ?? 2));
   if (inn === null || to === null || !inn || !sold) return null;
   const u = m.unit;
   const by = to / inn;
@@ -299,7 +301,7 @@ export const viewOf = (f: BusinessFacts, words: string, o: { on?: string | null;
   const a = readAsk(words);
   const u = m.unit;
   const of = (...kinds: Part["kind"][]) => m.parts.filter((p) => kinds.includes(p.kind)).map((p) => p.id);
-  const base: View = { lens: a.lens, words: a.words, says: m.holds?.says ?? "It's running.", because: m.holds?.why ?? [], about: [], levers: null, moved: null, projected: null, many: a.many };
+  const base: View = { lens: a.lens, words: a.words, says: m.holds.says, because: m.holds.why, about: [], levers: null, moved: null, projected: null, many: a.many };
   const tweak = a.words && a.lens !== "why" && a.lens !== "across" && a.lens !== "rules" && !(a.lens === "reach" && a.keep.length) ? readTweak(a.words, m, o.on ?? null) : null;
   // "Double the price" changes a part. "Double revenue" says where to get to.
   if (tweak && !(a.lens === "reach" && /\b(revenue|sales|income|profit|money)\b/i.test(a.words) && tweak.of !== "price")) {
@@ -314,8 +316,9 @@ export const viewOf = (f: BusinessFacts, words: string, o: { on?: string | null;
     }
     case "ways": {
       const going = m.tries.filter((t) => t.life === "going");
-      const n = going.length + m.races.length;
-      return { ...base, says: n ? `${count(n)} ${n === 1 ? "other way is" : "other ways are"} being tried beside what runs now.` : "Nothing is being tried beside what runs now.", because: a.many ? [`You asked for ${a.many}. ${Math.max(0, a.many - n) ? `That's ${a.many - n} more to write.` : "They're here."}`] : [], about: some([...going.flatMap((t) => t.changes.map((c) => (c.part === "buyer" ? of("who")[0] : c.part === "price" ? "price" : "offer"))), ...m.races.map((r) => r.part)]) };
+      const tests = openTests(m);
+      const n = going.length + m.races.length + tests.length;
+      return { ...base, says: n ? `${count(n)} ${n === 1 ? "other way is" : "other ways are"} being tried beside what runs now.` : "Nothing is being tried beside what runs now.", because: a.many ? [`You asked for ${a.many}. ${Math.max(0, a.many - n) ? `That's ${a.many - n} more to write.` : "They're here."}`] : [], about: some([...going.flatMap((t) => t.changes.map((c) => (c.part === "buyer" ? of("who")[0] : c.part === "price" ? "price" : "offer"))), ...m.races.map((r) => r.part), ...tests.flatMap((t) => m.parts.find((p) => p.tests.includes(t.at))?.id ?? [])]) };
     }
     case "why": {
       const day = addDays(f.today, -SPAN);

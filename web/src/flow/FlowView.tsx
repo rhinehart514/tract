@@ -641,7 +641,7 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
   const next = suggestions(flow);
   // One thing to press next: run it, say yes, then turn it on.
   const ready1 = everRan && ran !== null && !stops.length && (!on || redrawn);
-  const chip = "h-9 shrink-0 rounded-full bg-background px-3.5 text-sm whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11";
+  const chip = "h-9 shrink-0 rounded-item bg-background px-3.5 text-sm whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11";
 
   return (
     <div className="canvas-fill relative h-full overflow-hidden">
@@ -707,7 +707,7 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
             </Tooltip>
           )}
           <Menu>
-            <MenuTrigger aria-label="More" className="grid size-9 shrink-0 place-items-center rounded-full bg-background text-muted-foreground shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
+            <MenuTrigger aria-label="More" className="grid size-9 shrink-0 place-items-center rounded-item bg-background text-muted-foreground shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
               <Ellipsis className="size-4" aria-hidden="true" />
             </MenuTrigger>
             <MenuContent align="end">
@@ -752,7 +752,7 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
         {/* One at a time, so the drawing stays in view. */}
         {posts[0] && (
           <>
-            {posts.length > 1 && <p className="rounded-full bg-background px-3 py-1 text-xs font-medium shadow-card">{posts.length} to post</p>}
+            {posts.length > 1 && <p className="rounded-item bg-background px-3 py-1 text-xs font-medium shadow-card">{posts.length} to post</p>}
             <PostIt
               key={posts[0].at}
               words={String(posts[0].values?.find((v) => v.id === "words")?.value ?? "")}
@@ -781,13 +781,13 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
         {adding && (
           <div data-tray role="toolbar" aria-label="Add a box" onClick={() => setAdding(false)} className="flex max-h-60 w-full flex-wrap justify-center gap-1.5 overflow-y-auto rounded-panel bg-background p-2 shadow-float ring-1 ring-border">
             {Object.entries(AGENTS).map(([agent, job]) => (
-              <button key={agent} type="button" {...tray(agent, (after, world) => add("agent", { title: agent, job }, after, world))} aria-label={`Add agent ${agent}: ${job}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-2 rounded-full bg-background pr-3 pl-1 text-xs font-medium ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
+              <button key={agent} type="button" {...tray(agent, (after, world) => add("agent", { title: agent, job }, after, world))} aria-label={`Add agent ${agent}: ${job}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-2 rounded-item bg-background pr-3 pl-1 text-xs font-medium ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
                 <Mark box={newBox(flow, "agent", { title: agent, job })} flow={flow} className="size-7 rounded-full" />
                 {agent}
               </button>
             ))}
             {(Object.keys(BOXES) as BoxKind[]).filter((k) => k !== "agent").map((k) => (
-              <button key={k} type="button" {...tray(KINDS[k].says, (after, world) => add(k, {}, k === "signal" ? null : after, world))} aria-label={`Add ${KINDS[k].says}: ${BOXES[k]}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-2 rounded-full bg-background pr-3 pl-1 text-xs font-medium whitespace-nowrap ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
+              <button key={k} type="button" {...tray(KINDS[k].says, (after, world) => add(k, {}, k === "signal" ? null : after, world))} aria-label={`Add ${KINDS[k].says}: ${BOXES[k]}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-2 rounded-item bg-background pr-3 pl-1 text-xs font-medium whitespace-nowrap ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
                 <Mark box={newBox(flow, k)} flow={flow} className="size-7 rounded-full" />
                 {KINDS[k].says}
               </button>
@@ -833,7 +833,7 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
           </div>
         )}
         <form
-          className="flex w-full items-center gap-2 rounded-full bg-background p-1 shadow-float ring-1 ring-border focus-within:ring-2 focus-within:ring-selection"
+          className="flex w-full items-center gap-2 rounded-panel bg-background p-1 shadow-float ring-1 ring-border focus-within:ring-2 focus-within:ring-selection"
           onSubmit={(e) => {
             e.preventDefault();
             void build(words);
@@ -938,7 +938,7 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
       })()}
 
       {ghost && (
-        <div aria-hidden="true" className="pointer-events-none fixed z-toast rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground" style={{ left: ghost.x + 8, top: ghost.y + 8 }}>
+        <div aria-hidden="true" className="pointer-events-none fixed z-toast rounded-item bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground" style={{ left: ghost.x + 8, top: ghost.y + 8 }}>
           {ghost.label}
         </div>
       )}

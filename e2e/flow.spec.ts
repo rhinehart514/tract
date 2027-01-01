@@ -64,13 +64,11 @@ test("a new one is picked from the product and drawn", async ({ page }) => {
   // From then on the business opens on all of it, with this as a part, and its numbers are a step in.
   await page.goto("/#/in/strelva");
   await expect(page.locator('[data-part^="loop:"]')).toHaveCount(1);
-  await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
-  await page.getByRole("link", { name: "Where things stand" }).click();
+  await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "On record" }).click();
   await expect(page).toHaveURL(/env%2Fstand/);
   await expect(page.getByRole("textbox", { name: "Say what you're after" })).toBeVisible();
   // Starting another business is asked for where there's a place to type it.
   await page.goto("/#/in/strelva");
-  await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
   await page.getByRole("button", { name: "Start a business" }).click();
   await expect(page.getByRole("textbox", { name: "Say what you're after" })).toHaveValue("New business: ");
 });

@@ -78,7 +78,7 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
       digest: a.waits?.digest ?? null, tidy: false, people: 0, listed: 0, drafted: 0, by: a.by?.name ?? "An agent", own: a.by?.is === "person",
     };
   });
-  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: p.says, digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false }));
+  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: String(p.values?.find((v) => v.id === "words")?.value ?? p.says), digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false }));
 
   // ---- wants nothing is trying
   const versions = new Set(pages.pages.map((p) => p.id));

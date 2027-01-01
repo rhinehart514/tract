@@ -312,7 +312,7 @@ for (const [what, was, now] of [["after", "It asks them today.", "It asks them t
 test("the box goes to things of every kind, and never hands an agent a business nobody picked", async ({ page }) => {
   await page.goto("/#/?at=env%2Fstand");
   await expect(portfolioRow(page, "Strelva")).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press("/");
   await expect(box(page)).toBeFocused();
   // Letters are only letters: nothing on the page answers to them.
   await page.keyboard.type("put the prices");
@@ -494,7 +494,8 @@ test("a product whose file is gone doesn't take the others with it", async ({ pa
   renameSync(file, `${file}.gone`);
   try {
     await page.goto("/#/?at=env%2Fstand");
-    // Either it's left out or said to be broken: the others can still be gone into.
+    // It's named as the one that can't be read, and the others can still be gone into.
+    await expect(main(page)).toContainText(/Acme can't be read right now/);
     await portfolioRow(page, "Strelva").click();
     await expect(h1(page)).toContainText(/Strelva/);
     await page.goto("/#/in/strelva?at=env%2Fstand");
@@ -518,11 +519,11 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
       };
       await page.goto("/#/?at=env%2Fstand");
       // On a phone it's one pane at a time: how each works is one press away.
-      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it works/ }).click();
+      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it runs/ }).click();
       await expect(portfolioRow(page, "Strelva")).toBeVisible();
       await clean("everything");
       await page.goto("/#/in/strelva?at=env%2Fstand");
-      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it works/ }).click();
+      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it runs/ }).click();
       await kindOn(page, /What was done/);
       await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
       await page.getByRole("button", { name: "In words, and day by day" }).click();

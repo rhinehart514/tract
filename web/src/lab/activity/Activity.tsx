@@ -83,7 +83,7 @@ export function Activity({ data, all, onClose }: { data: ReturnType<typeof useAc
   // What waits without being a yes or no: finished where it is, whenever.
   const toFinish = data.waiting.filter((w) => !w.waits && !said[w.at] && w.state?.id !== "post");
   const [first, ...rest] = data.moves;
-  const small = "rounded-full px-3 py-1.5 text-sm font-medium outline-none ring-1 ring-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5";
+  const small = "rounded-item px-3 py-1.5 text-sm font-medium outline-none ring-1 ring-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5";
 
   const move = (t: Thing, lead: boolean) => {
     const m = openAt === t.at && pinned ? pinned : moveOf(t);
@@ -131,7 +131,7 @@ export function Activity({ data, all, onClose }: { data: ReturnType<typeof useAc
       <div id="activity" tabIndex={-1} className="lab-rise absolute top-2 right-2 bottom-2 flex w-[min(27rem,calc(100%-1rem))] flex-col overflow-hidden rounded-panel bg-background shadow-float outline-none">
         <div className="flex items-center px-5 pt-4 pb-2">
           <h2 className="flex-1 text-base font-medium">Activity</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="rounded-full p-1.5 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:p-3"><X className="size-4" /></button>
+          <button type="button" aria-label="Close" onClick={onClose} className="rounded-item p-1.5 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:p-3"><X className="size-4" /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6">
           <section>

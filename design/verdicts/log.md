@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2027-01-01 · the whole app, in the soft gray pen.dev look (Cofork) · wants Linear instead
+![](shots/2027-01-01-home-ready.png)
+> "i want linear like ux and ui"
+What he reacted to: said while the business picture and the card-at-a-time home were being joined into one app. It's the last shot before. Answered with Linear's frame: a sidebar, one panel, thin lines, `⌘K`, a key for everything, and a home that's an inbox, with the business picture still the main view ([after](shots/2027-01-01-linear-business.png), [home](shots/2027-01-01-linear-home.png)). He hasn't judged the new one yet.
+
 ## 2027-01-01 · one place: a business as a picture you go into (Cofork) · accept the direction
 ![](shots/2027-01-01-one-place.png)
 > "This is the first Cofork direction that genuinely feels like a new category of software to me" · "You're looking at the actual commercial system, not a dashboard about it." · "Do not make this a prettier funnel builder" · "I'd pursue this aggressively"

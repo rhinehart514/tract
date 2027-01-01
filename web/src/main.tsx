@@ -15,7 +15,7 @@ if (!root) throw new Error("Missing #root");
 
 const queryClient = createQueryClient();
 const place = placeIn(window.location.hash);
-if (place.level === "portfolio") early({ kind: "system", limit: 200 });
+if (place.level === "portfolio") early({ kind: "flow", limit: 200 });
 else if (place.level === "business" && place.space) early({ at: addressOf(place.space), kind: "flow", limit: 50 });
 createRoot(root).render(
   <StrictMode>

@@ -30,7 +30,7 @@ import { markOf as whoseMark, sameSaying, type Someone } from "../core/whose.ts"
 import { across, inOrder, MORNING, running } from "./morning.ts";
 import type { Surface } from "../core/workspace.ts";
 import { offerWords, readOffer } from "../core/offer.ts";
-import { dayOf, paneKind } from "../core/panes.ts";
+import { dayOf, kindNow, paneKind } from "../core/panes.ts";
 import { tiedTo } from "./ties.ts";
 import { readWorkspace, knownKinds } from "./workspaces.ts";
 import { EachIn, eachRow, rowsOf } from "./bulk.ts";
@@ -265,7 +265,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const own = new Map(packs.flatMap((g) => (g.pack.kinds ?? []).map((kind) => [kind.id, recordKind({ kind, g })] as const)));
     return [...kinds, ...own.values()];
   };
-  const kindIn = (ks: Kind[], id: string): Kind | undefined => ks.find((k) => k.id === id);
+  const kindIn = (ks: Kind[], id: string): Kind | undefined => ks.find((k) => k.id === id) ?? ks.find((k) => k.id === kindNow(id));
 
   const context = (from: Speaker, product: string, memo: Ctx["memo"] = new Map()): Ctx => {
     const had = new Map<string, Promise<Happened>>();
@@ -462,7 +462,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const kindOf = (id: string) => kindIn(ks, id);
     let thing: Draft;
     let groups: [{ id: string; many: string }, Draft[]][] = [];
-    const wanted = (id: string) => !q.kind || q.kind === id;
+    const wanted = (id: string) => !q.kind || kindNow(q.kind) === id;
     const path: Seen["path"] = at ? [{ as: "in", to: "", name: "Everything" }] : [];
     // An intent, or what can be done now, is worked out across every business they can read.
     if (atKind === "intent" || atKind === "possible") thing = await asIntent(from, space, atKind, partsOfAddress(at).id, q);
@@ -520,7 +520,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       thing = f.thing;
       if (atKind) path.push({ as: "in", to: addressOf(space), name: (await products(from)).find((p) => p.id === space)?.name ?? space });
       if (!f.kind) {
-        const shown = ks.filter((k) => wanted(k.id) && (q.kind === k.id || !k.asked));
+        const shown = ks.filter((k) => wanted(k.id) && (q.kind !== undefined || !k.asked));
         if (!shown.length) throw new GtmError(`There's no kind called ${q.kind ?? ""}. There's ${kindsHere(ks)}.`, 404, "not_found");
         groups = await Promise.all(shown.map(async (k): Promise<[Kind, Draft[]]> => [k, await k.list(f.c, q)]));
       } else if (f.kind.id === "workspace" || f.kind.id === "surface") {

@@ -4,7 +4,7 @@ import type { Address, Can } from "@protocol/types.ts";
 import { cn } from "@/lib/utils";
 import { act, offered } from "./open.ts";
 
-const BUTTON = "rounded-full px-3.5 py-2 text-sm ring-1 ring-border outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3";
+const BUTTON = "rounded-item px-3.5 py-2 text-sm ring-1 ring-border outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3";
 
 export function ActButtons({ on, can, name, small = false, className }: { on: Address; can: Can[] | undefined; name?: string; small?: boolean; className?: string }) {
   const list = offered(can);

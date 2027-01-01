@@ -7,15 +7,16 @@ import { composeIntent, type Shelf } from "../src/core/intentenv.ts";
 import { saidItThemselves } from "../src/core/relationships.ts";
 import { findDecisions } from "../src/core/decide.ts";
 import { oneYes } from "../src/env/kinds.ts";
-import { systemOf, type SystemFacts } from "../src/core/systemread.ts";
+import type { PathFacts } from "../src/core/path.ts";
+import { bare, barePath } from "./bare.ts";
 import { describes } from "../src/env/ideas.ts";
 
 const TODAY = "2026-12-30";
 const days = (perDay: number) => Array.from({ length: 56 }, (_, i): [string, number] => [new Date(Date.parse("2026-11-05") + i * 86_400_000).toISOString().slice(0, 10), perDay]);
-const shelf = (space: string, name: string, over: Partial<SystemFacts> = {}): Shelf => ({
+const shelf = (space: string, name: string, over: Partial<PathFacts> = {}): Shelf => ({
   space,
   name,
-  system: systemOf({ space, name, today: TODAY, words: { offer: "A kit, $295.", price: "", promise: "", audiences: [], claims: [] }, cards: [], series: ["views", "clicks"].map((metric) => ({ source: "Google search", metric, days: days(20), through: TODAY })), results: [], reach: null, fell: [], acting: {}, sets: [], aims: [], assumptions: [], experiments: [], ...over }),
+  model: bare(space, name, barePath(TODAY, { words: { offer: "A kit, $295.", price: "", promise: "", audiences: [], claims: [] }, series: ["views", "clicks"].map((metric) => ({ source: "Google search", metric, days: days(20), through: TODAY })), ...over })),
   people: [], pages: [], changes: [], breaks: [], copy: [], bets: [], hypotheses: [], facts: [], cards: [], ideas: [], sites: [], payments: 0, spent: 0,
 });
 const two = [shelf("larkspur-works", "Larkspur Works"), shelf("kestrel", "Kestrel")];

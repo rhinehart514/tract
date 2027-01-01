@@ -463,9 +463,9 @@ export const readPanes = (text: string, businesses: readonly Named[] = [], own: 
       tags: p.tags,
       where,
       w: room[i] ?? 4,
-      ...(group && !(group === "business" && p.k.kind === "system") ? { group } : {}),
+      ...(group && !(group === "business" && p.k.kind === "business") ? { group } : {}),
       ...(by ? { order: { by, up: order?.up ?? false } } : {}),
-      ...(form && p.k.kind !== "system" ? { as: form } : byMonth && p.k.kind === "goal" ? { as: "timeline" } : {}),
+      ...(form && p.k.kind !== "business" ? { as: form } : byMonth && p.k.kind === "goal" ? { as: "timeline" } : {}),
       ...(p.k.kind === "goal" && byMonth && spans[0] ? { span: spans[0] } : {}),
       ...(i > 0 && p.k !== led.k ? { follows: paneId(led.k.kind) } : {}),
     };
@@ -489,7 +489,7 @@ export const surfacesOf = (p: PanesSaid): Surface[] =>
     const space = p.on && p.on !== "*" ? p.on : p.on === "*" ? "*" : undefined;
     return {
       id: x.id,
-      shows: x.kind === "system" ? "system" : "list",
+      shows: x.kind === "business" ? "system" : "list",
       name: x.name,
       look: { kind: x.kind, ...(space ? { space } : {}), ...(where.length ? { where } : {}), ...(x.group ? { group: x.group } : {}), ...(x.order ? { order: x.order } : {}), limit: 200 },
       ...(x.as ? { as: x.as } : {}),

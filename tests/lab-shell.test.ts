@@ -1,26 +1,25 @@
 // The shell's plain rules: what kind of thing was typed, what can be answered from the record at once,
 // and the sums behind the instruments.
 
-import { betsOn } from "../web/src/lab/system/model.ts";
 import { describe, expect, it } from "vitest";
-import { answerOf, sayingOf, type Systemish } from "../web/src/lab/input/read.ts";
+import { answerOf, sayingOf, type Answerable } from "../web/src/lab/input/read.ts";
 import { along, blocksOf, dayAt, dragShare, flowing, channelOf, logHeight, snapSpan } from "../web/src/environment/drawings/geometry.ts";
 import { combines, dropOps } from "../web/src/environment/drawings/moves.ts";
-import { experimentsHash, hashOf, placeIn, onCanvas } from "../web/src/now/where.ts";
+import { hashOf, oldExperiments, placeIn, onCanvas } from "../web/src/now/where.ts";
 import { beginOf } from "../web/src/lab/input/starting.ts";
-import { movesBetween, rebalance } from "../web/src/lab/portfolio/stack.ts";
+import { movesBetween, rebalance } from "../web/src/business/together.ts";
 import { answerOver, sentencesOf } from "../web/src/environment/drawings/answer.ts";
 import { sentence } from "../web/src/lab/shell/words.ts";
 import type { Surface } from "../src/core/workspace.ts";
-import { axisOf, stepToStart } from "../web/src/lab/experiments/bets.ts";
+import { axisOf, stepBefore, testable } from "../web/src/business/scale.ts";
 
-const system: Systemish = {
+const business: Answerable = {
   name: "Demo Bakery",
   steps: [
     { id: "visit", label: "Clicked through", number: { value: 640, days: 28, source: "Google search clicks" }, missing: null },
     { id: "paid", label: "Paid", number: null, missing: "Needs whatever takes the money." },
   ],
-  constraint: { step: "paid", says: "Nothing after the click is measured." },
+  holds: { says: "Nothing after the click is measured." },
   earns: { word: "Sold once", price: { amount: 295, per: "once" } },
 };
 
@@ -35,11 +34,11 @@ describe("what was typed", () => {
     for (const said of ["find 100 buyers", "why did revenue fall", "improve conversion", "what should we charge", "compare business models", "get featured by journalists"]) expect([said, sayingOf(said)]).toEqual([said, "intent"]);
   });
   it("is answered from the step it names", () => {
-    for (const said of ["how many clicked through", "how many clicks", "how many people visited", "what's our traffic", "how many came"]) expect([said, answerOf(said, system)?.says]).toEqual([said, "Clicked through: 640 in 28 days, from Google search clicks."]);
-    for (const said of ["how many paid", "how many sales", "how much revenue", "how many customers", "how many bought"]) expect([said, answerOf(said, system)?.says]).toEqual([said, "Paid: not measured. Needs whatever takes the money."]);
-    expect(answerOf("what's holding it back", system)?.says).toBe("Nothing after the click is measured.");
-    expect(answerOf("what do we charge", system)?.says).toBe("Demo Bakery charges $295 once.");
-    expect(answerOf("who is the best", system)).toBeNull();
+    for (const said of ["how many clicked through", "how many clicks", "how many people visited", "what's our traffic", "how many came"]) expect([said, answerOf(said, business)?.says]).toEqual([said, "Clicked through: 640 in 28 days, from Google search clicks."]);
+    for (const said of ["how many paid", "how many sales", "how much revenue", "how many customers", "how many bought"]) expect([said, answerOf(said, business)?.says]).toEqual([said, "Paid: not measured. Needs whatever takes the money."]);
+    expect(answerOf("what's holding it back", business)?.says).toBe("Nothing after the click is measured.");
+    expect(answerOf("what do we charge", business)?.says).toBe("Demo Bakery charges $295 once.");
+    expect(answerOf("who is the best", business)).toBeNull();
   });
 });
 
@@ -82,7 +81,14 @@ describe("where you are", () => {
     expect(placeIn("#/in/demo-bakery")).toMatchObject({ level: "business", space: "demo-bakery", out: "#/" });
     expect(placeIn("#/in/demo-bakery?at=workspace/x")).toMatchObject({ level: "workspace", id: "x", out: "#/in/demo-bakery" });
     expect(placeIn(hashOf("demo-bakery/workspace/pricing"))).toMatchObject({ level: "workspace", id: "pricing" });
-    expect(placeIn(experimentsHash("demo-bakery", { step: "pay" }))).toMatchObject({ level: "experiments", space: "demo-bakery" });
+    // Kept links to screens that are gone land on the business, close up on what they were about.
+    expect(placeIn("#/in/demo-bakery?at=part%2Fprice")).toMatchObject({ level: "business", space: "demo-bakery", part: "price" });
+    expect(placeIn("#/in/demo-bakery?at=part%2Fway%3Agoogle-search")).toMatchObject({ level: "business", part: "way:google-search" });
+    expect(placeIn("#/in/demo-bakery?at=system-step%2Fpay")).toMatchObject({ level: "business", part: "pay" });
+    expect(placeIn("#/in/demo-bakery?at=system%2Fmain")).toMatchObject({ level: "business", whole: true });
+    expect(placeIn(oldExperiments("#/in/demo-bakery?at=experiments&step=pay&what=x") ?? "")).toMatchObject({ level: "business", part: "pay" });
+    expect(placeIn(oldExperiments("#/in/demo-bakery?at=experiments") ?? "")).toMatchObject({ level: "business", id: "What are we trying" });
+    expect(oldExperiments("#/in/demo-bakery?at=env%2Fstand")).toBeNull();
     expect(placeIn(hashOf("demo-bakery/flow/new"))).toMatchObject({ level: "flow", id: "new" });
     expect(placeIn(hashOf("demo-bakery/person/said-1"))).toMatchObject({ level: "thing", id: "demo-bakery/person/said-1" });
     expect(placeIn("#/in/demo-bakery?at=%2Fprices")).toMatchObject({ level: "thing", id: "demo-bakery/page/%2Fprices" });
@@ -115,22 +121,13 @@ describe("moving the day's agent money", () => {
   });
 });
 
-describe("bets on a step", () => {
-  const system = { steps: [{ id: "shown", route: "main" }, { id: "visit", route: "main" }, { id: "pay", route: "main" }], constraint: { step: "shown" } } as unknown as Parameters<typeof stepToStart>[0];
-  it("start at the step that holds it back, or the one after when nothing comes before", () => {
-    expect(stepToStart(system, null)).toBe("visit");
-    expect(stepToStart(system, "pay")).toBe("pay");
+describe("what's tried on a step", () => {
+  const path = { steps: [{ id: "shown", route: "main" }, { id: "visit", route: "main" }, { id: "pay", route: "main" }, { id: "found", route: "reach" }] } as unknown as Parameters<typeof stepBefore>[0]["path"];
+  it("needs a step before it on the same way", () => {
+    expect(["shown", "visit", "pay", "found"].map((id) => stepBefore({ path }, id)?.id ?? null)).toEqual([null, "shown", "visit", null]);
+    expect(testable({ path }, path.steps)?.id).toBe("visit");
   });
-  it("share one axis that holds the highest of them", () => {
-    expect(axisOf({ now: 0.019, open: [{ high: 0.04, came: null }] as never, over: [] })).toBe(0.05);
-  });
-});
-
-describe("bets on the picture", () => {
-  it("draws one branch a step, spanning what was expected", () => {
-    const bet = (step: string, low: number, high: number, came: number | null) => ({ step, low, high, came: came === null ? null : { value: came } }) as unknown as Parameters<typeof betsOn>[0][number];
-    expect(betsOn([bet("a", 0.02, 0.03, null), bet("a", 0.04, 0.07, 0.05), bet("b", 0.1, 0.2, null)]).map((x) => [x.step, x.bets.length, x.low, x.high, x.came, x.back])).toEqual([["a", 2, 0.02, 0.07, 0.05, 1], ["b", 1, 0.1, 0.2, null, 0]]);
-  });
+  it("shares one axis that holds the highest of them", () => expect(axisOf([{ high: 0.04, came: null }], 0.019)).toBe(0.05));
 });
 
 describe("the sentence over a workspace", () => {

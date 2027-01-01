@@ -35,7 +35,7 @@ export function Picked() {
     );
     setOpen(null);
   };
-  const act = "rounded-full px-3 py-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5";
+  const act = "rounded-item px-3 py-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5";
   return (
     <div className="lab-rise rounded-panel bg-background p-1.5 shadow-float ring-1 ring-selection/40" onMouseDown={(e) => e.preventDefault()}>
       <div className="flex flex-wrap items-center gap-x-0.5">

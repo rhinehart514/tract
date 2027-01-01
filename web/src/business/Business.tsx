@@ -8,9 +8,10 @@ import { AnimatePresence, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { addressOf } from "@protocol/client.ts";
 import type { Address } from "@protocol/types.ts";
-import { fullDay } from "@core/dates.ts";
+import { addDays, fullDay } from "@core/dates.ts";
 import type { Move } from "@core/moves.ts";
 import { cash, folded, STANDS, type Model } from "@core/operating.ts";
+import type { StepData } from "@core/path.ts";
 import type { Offer, Viewed } from "@core/view.ts";
 import { Say } from "@/components/patterns/Say";
 import { Button } from "@/components/ui/button";
@@ -25,12 +26,13 @@ import { useMedia } from "@/hooks/useMedia";
 import { note } from "@/lab/shell/ctx";
 import { moveOf, receiptWords, sayChange, useLookAt, useNext, useOnceAt } from "@/lab/shell/data";
 import { modalOpen } from "@/lib/focus";
+import { inkOf } from "@/lib/ink";
 import { nameOf, sayMine } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { Fig } from "./Figs";
 import { Lines } from "./Lines";
-import { inkOf, PartNode, STAND, strip } from "./Parts";
+import { PartNode, STAND, strip } from "./Parts";
 import { Picked } from "./Picked";
 import { arrange, PHONE } from "./places";
 import { hear, worthAsking } from "./say";
@@ -44,7 +46,8 @@ interface Read {
 // Room over the picture for what it says.
 const TOP = { bare: 76, asked: 100 };
 
-export function Business({ space, words }: { space: string; words: string | null }) {
+// `part`: the address was of a part, or of a step on one, so it opens with that close up.
+export function Business({ space, words, part = null }: { space: string; words: string | null; part?: string | null }) {
   const now = useLookAt(addressOf(space, "business", "now"));
   const [day, setDay] = useState<string | null>(null);
   const then = useOnceAt(day ? addressOf(space, "business", day) : null);
@@ -74,12 +77,13 @@ export function Business({ space, words }: { space: string; words: string | null
         )}
       </div>
     );
-  return <Place space={space} words={words} model={model} now={read.model} days={read.days} day={day} onDay={setDay} viewed={words ? (viewed ?? kept) : null} problem={view.error && words ? view.error.message : ""} tick={now.tick} />;
+  return <Place key={part ?? ""} space={space} words={words} part={part} model={model} now={read.model} days={read.days} day={day} onDay={setDay} viewed={words ? (viewed ?? kept) : null} problem={view.error && words ? view.error.message : ""} tick={now.tick} />;
 }
 
 interface PlaceProps {
   space: string;
   words: string | null;
+  part: string | null;
   model: Model;
   now: Model;
   days: Days;
@@ -89,18 +93,18 @@ interface PlaceProps {
   problem: string;
   tick: number;
 }
-function Place({ space, words, model: m, now, days, day, onDay, viewed, problem, tick }: PlaceProps) {
+function Place({ space, words, part: from, model: m, now, days, day, onDay, viewed, problem, tick }: PlaceProps) {
   const still = useReducedMotion() ?? false;
   const phone = useMedia("(max-width: 767px)");
   // Wide enough for a card beside the line, where it covers nothing.
-  const sides = useMedia("(min-width: 1280px)");
+  const big = useMedia("(min-width: 1280px)");
   const [back, setBack] = useState(false);
   const view = viewed?.view ?? null;
   const lens = view?.lens ?? "whole";
   const projected = view?.projected ?? null;
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const shown = useMemo(() => folded(m, opened), [m, opened]);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() => (from ? (shown.into.get(from) ?? m.parts.find((p) => p.id === from || p.steps.includes(from))?.id ?? null) : null));
   const part = shown.parts.find((p) => p.id === picked) ?? null;
   const said = (id: string): string => shown.into.get(id) ?? id;
   const best = lens === "across" ? ((name) => shown.parts.find((p) => p.kind === "loop" && p.name === name)?.id ?? null)(/^“(.+)” works best/.exec(view?.says ?? "")?.[1]) : null;
@@ -116,6 +120,7 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
     for (const el of [stage.current, foot.current]) if (el) r.observe(el);
     return () => r.disconnect();
   }, []);
+  const sides = big && room.w >= 960;
   // What's picked or said at the foot covers what it covers: the picture only makes way for the line itself.
   const [low, setLow] = useState(150);
   const top = words || day ? TOP.asked : TOP.bare;
@@ -202,6 +207,17 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
     setPassed((was) => [...was, x.id]);
     if (x.change) void sayMine({ space, act: "pass", on: x.change.at, input: { idea: x.change.id } }).catch(() => undefined);
   };
+  const test = (step: StepData, t: { what: string; low: number; high: number }) =>
+    run(async () => {
+      const what = t.what.replace(/[.]+$/, "");
+      const ask = `${what}. This is to get more people to “${step.label}”: I expect ${t.low} to ${t.high} in 100 to get there. Do what can be done without sending or publishing anything, and say what you did.`;
+      const r = await sayMine({ space, act: "work", on: space, input: { ask: ask.slice(0, 1000) } });
+      const work = r.was === "done" ? workIn(r.says) : null;
+      const kept = receiptWords(await sayMine({ space, act: "expect", input: { step: step.id, ...t, until: addDays(now.day, 14), ...(work ? { work } : {}) } }));
+      if (kept.bad) return kept;
+      if (work) setAsked({ work, words: t.what });
+      return { says: work ? "Claude has it. What comes is set beside what you expect." : "Kept. What comes is set beside what you expect.", bad: false };
+    });
   const start = (w: string) => {
     setText(w);
     line.current?.focus();
@@ -227,7 +243,7 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
   const reached = projected?.reaches.map(said) ?? null;
   const card = part ? "part" : projected ? "what-if" : lens === "whole" && move && !day ? "ready" : null;
   const standings = STANDS.filter((s) => s !== "set" && s !== "counted" && (s === "projected" ? projected !== null : m.stands[s] > 0));
-  const chip = "h-9 shrink-0 rounded-full bg-background px-3.5 text-sm whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11";
+  const chip = "h-9 shrink-0 rounded-item bg-background px-3.5 text-sm whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11";
   // Only the line and the days are always there: measured alone, so a card never pushes the picture about.
   const base = useCallback((el: HTMLDivElement | null) => {
     if (!el) return undefined;
@@ -247,7 +263,7 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
   );
   const cards = (
     <>
-      {card === "part" && part && <Picked key={part.id} p={part} m={m} busy={busy} past={day !== null} onClose={() => setPicked(null)} act={{ ask: (w) => say(w), say: (a, i, on) => void act(a, i, on).then((ok) => ok && setPicked(null)), open: (id) => (setOpened((was) => new Set([...was, id])), setPicked(null)) }} />}
+      {card === "part" && part && <Picked key={part.id} p={part} m={m} busy={busy} past={day !== null} onClose={() => setPicked(null)} act={{ ask: (w) => say(w), say: (a, i, on) => void act(a, i, on).then((ok) => ok && setPicked(null)), open: (id) => (setOpened((was) => new Set([...was, id])), setPicked(null)), test: (s, t) => void test(s, t) }} />}
       {card === "what-if" && projected && (
           <section aria-label="What would happen" className="lab-rise w-full max-w-xl space-y-3 rounded-panel bg-background p-4 shadow-float ring-1 ring-border">
             <div>
@@ -276,9 +292,9 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
       <AnimatePresence>
         {[...where.parts].map(([id, slot]) => {
           const p = at(id);
-          return p && <PartNode key={id} p={p} m={m} slot={slot} lens={lens} projected={projected} picked={picked === id} faint={reached !== null && !reached.includes(id)} holds={lens === "whole" && !projected && m.holds !== null && said(m.holds.part) === id} ready={lens === "whole" && !projected && readyAt === id && readyAt !== ""} still={still} onPick={() => setPicked(picked === id ? null : id)} />;
+          return p && <PartNode key={id} p={p} m={m} slot={slot} lens={lens} projected={projected} picked={picked === id} faint={reached !== null && !reached.includes(id)} holds={lens === "whole" && !projected && said(m.holds.part) === id} ready={lens === "whole" && !projected && readyAt === id && readyAt !== ""} still={still} onPick={() => setPicked(picked === id ? null : id)} />;
         })}
-        {[...where.figs].map(([id, slot]) => <Fig key={id} id={id} slot={slot} m={m} v={viewed} aDay={cash(m.aDay)} still={still} busy={busy} act={{ ask: (w) => look(w), press, start, explore: (looking) => void act("explore", { looking }) }} />)}
+        {[...where.figs].map(([id, slot]) => <Fig key={id} id={id} slot={slot} m={m} v={viewed} aDay={cash(m.aDay)} still={still} busy={busy} act={{ ask: (w) => look(w), press, start, explore: (looking) => void act("explore", { looking }), pick: (id) => setPicked(said(id)), aim: (says) => void act("aim", { says }) }} />)}
       </AnimatePresence>
     </div>
   );
@@ -306,8 +322,8 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
         <div className="flex max-w-lg min-w-0 items-start gap-2 rounded-tile bg-background py-2 pr-2 pl-3 shadow-card">
           <div role="status" className="min-w-0">
             {words && <p className="truncate text-xs text-muted-foreground">{(view?.words ?? words).replace(/^[a-z]+(:[^~]*)?~/, "")}</p>}
-            <p className="text-base leading-snug font-medium text-balance">{problem || (day ? `How it stood on ${fullDay(day)}` : words && !view ? "Working it out" : (view?.says ?? m.holds?.says ?? "It's running."))}</p>
-            <p className="line-clamp-2 text-sm text-muted-foreground empty:hidden">{day ? "The price and the words are today's." : projected || problem ? "" : (view ? view.because : (m.holds?.why ?? []))[0]}</p>
+            <p className="text-base leading-snug font-medium text-balance">{problem || (day ? `How it stood on ${fullDay(day)}` : words && !view ? "Working it out" : (view?.says ?? m.holds.says))}</p>
+            <p className="line-clamp-2 text-sm text-muted-foreground empty:hidden">{day ? "The price and the words are today's." : projected || problem ? "" : (view ? view.because : m.holds.why)[0]}</p>
           </div>
           {(words || day) && (
             <Button variant="ghost" size="icon" aria-label="Back to all of it" className="size-8 shrink-0 pointer-coarse:size-11" onClick={() => (onDay(null), look(null))}><X /></Button>
@@ -319,17 +335,17 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
         )}
       </div>
 
-      {!phone && standings.length > 0 && !(sides && card && !leftward) && (
+      {!phone && standings.length > 0 && !(sides && card) && (
         <ul aria-label="What numbers stand on" className="pointer-events-none absolute right-3 bottom-3 z-bar space-y-1 text-xs text-muted-foreground max-lg:hidden">
           {standings.map((s) => <li key={s} className="flex items-center gap-2"><span className={cn("h-2.5 w-5 rounded-full", strip({ v: 1, unit: "", is: s, from: "" }))} />{STAND[s]}</li>)}
         </ul>
       )}
 
       {sides && card && (
-        <div key={card} className={cn("absolute bottom-3 z-bar max-h-[calc(100%-7rem)] w-80 overflow-y-auto rounded-panel", leftward ? "left-3" : "right-3")} data-scroll="">{cards}</div>
+        <div key={card} className={cn("absolute bottom-3 z-bar max-h-[calc(100%-7rem)] w-80 overflow-y-auto rounded-panel shadow-float", leftward ? "left-3" : "right-3")} data-scroll="">{cards}</div>
       )}
 
-      <div ref={foot} className="pointer-events-none absolute inset-x-0 bottom-0 z-bar mx-auto px-2 pb-2 flex max-w-2xl flex-col items-center gap-2 max-md:bg-linear-to-t max-md:from-canvas max-md:from-70% max-md:to-canvas/0 max-md:pt-4 md:bottom-3 xl:max-w-xl [&>*]:pointer-events-auto">
+      <div ref={foot} className={cn("pointer-events-none absolute bottom-0 z-bar mx-auto flex max-w-2xl flex-col items-center gap-2 px-2 pb-2 transition-[left,right] duration-200 motion-reduce:transition-none", sides && card ? (leftward ? "right-3 left-86" : "right-86 left-3") : "inset-x-0", "max-md:bg-linear-to-t max-md:from-canvas max-md:from-70% max-md:to-canvas/0 max-md:pt-4 md:bottom-3 xl:max-w-xl [&>*]:pointer-events-auto")}>
         {asked && <Drawn work={asked.work} thing={work.thing} words={asked.words} onClose={() => setAsked(null)} />}
         {!sides && cards}
         <div ref={base} className="flex w-full flex-col items-center gap-2">
@@ -339,7 +355,7 @@ function Place({ space, words, model: m, now, days, day, onDay, viewed, problem,
             </div>
           )}
           <form
-            className="flex w-full items-center gap-2 rounded-full bg-background p-1 pl-4 shadow-float ring-1 ring-border focus-within:ring-2 focus-within:ring-selection"
+            className="flex w-full items-center gap-2 rounded-item bg-background p-1 pl-4 shadow-float ring-1 ring-border focus-within:ring-2 focus-within:ring-selection"
             onSubmit={(e) => {
               e.preventDefault();
               say(text);

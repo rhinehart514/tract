@@ -30,9 +30,10 @@ import { FLOWS, STEPS } from "./flows.ts";
 import { WORKED } from "./growth.ts";
 import { FORKS } from "./forks.ts";
 import { PLAYS } from "./carry.ts";
-import { LINEUP, SYSTEM } from "./system.ts";
+import { LINEUP } from "./across.ts";
+import { PART } from "./part.ts";
 import { BUSINESS, VIEW } from "./business.ts";
-import { AROUND, BET, HYPOTHESIS, QUESTION, SYSTEM_STEP } from "./intent.ts";
+import { AROUND, BET, HYPOTHESIS, QUESTION } from "./intent.ts";
 import { nextKind } from "./next.ts";
 import { seesSaid, toPost, WAKES } from "./wakes.ts";
 import { namedBranches } from "./named.ts";
@@ -609,10 +610,9 @@ export const createKinds = (run: RunPort): Kind[] => [
   APPROACHES, MONEY, OFFERS,
   BUSINESS,
   VIEW,
-  SYSTEM,
   LINEUP,
   OWN_KINDS,
-  SYSTEM_STEP,
+  PART,
   QUESTION,
   HYPOTHESIS,
   BET,

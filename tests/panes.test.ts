@@ -18,7 +18,7 @@ export const miss = (s: Sentence): string => {
   const on = got.only.length ? [...got.only].sort() : got.on;
   if (s.on && (Array.isArray(s.on) ? (Array.isArray(on) ? on : [on]).join() !== [...s.on].map((x) => (x === "larkspur" ? "larkspur-works" : x)).sort().join() : on !== (s.on === "here" ? null : s.on))) return `on ${JSON.stringify(on)}`;
   if (s.as && !got.panes.some((p) => p.as === s.as)) return `form ${got.panes.map((p) => p.as).join()}`;
-  if (s.group && !got.panes.every((p) => p.group === s.group || p.kind === "system")) return `group ${got.panes.map((p) => p.group).join()}`;
+  if (s.group && !got.panes.every((p) => p.group === s.group || p.kind === "business")) return `group ${got.panes.map((p) => p.group).join()}`;
   if (s.lead && !(got.panes[0]?.kind === s.lead && got.panes.slice(1).every((p) => p.follows === got.panes[0]?.id))) return `lead ${got.panes[0]?.kind}`;
   return "";
 };

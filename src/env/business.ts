@@ -5,17 +5,20 @@
 // shown is asked for in words (`view`) and kept apart from what it is.
 
 import { z } from "zod";
+import type { Happened } from "../core/record.ts";
 import { priceAhead } from "../core/ahead.ts";
 import { addDays, localDay } from "../core/dates.ts";
 import { boxAt } from "../core/flow.ts";
 import { announces, raceSays, leakOf, leakSays, startingHere, startsFrom, wonAs, worthOffering } from "../core/growth.ts";
 import { asOf, modelOf, modelWords, SAID, settled, SPAN, type BusinessFacts, type LoopFact, type Model, type SaidFact, type TryFact, type WayFact, type Went } from "../core/operating.ts";
+import type { PartSeen } from "../core/lineup.ts";
 import { MONEY_KINDS } from "../core/outcomes.ts";
 import { sortOf } from "../core/signals.ts";
 import { viewOf, type Offer, type View, type Viewed } from "../core/view.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
+import type { Address } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
-import type { Act } from "./acts.ts";
+import type { Act, Doing } from "./acts.ts";
 import { AUTHORITY } from "./authority.ts";
 import { flowsIn, readFlows } from "./flows.ts";
 import { itemOfRef, LIVE, type Item } from "./flowstore.ts";
@@ -24,7 +27,7 @@ import { readThinking } from "./ideas.ts";
 import { loopsIn, ready, saidHere, type Loop1 } from "./growth.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { allows } from "./said.ts";
-import { systemIn } from "./system.ts";
+import { AimIn, AssumeIn, BudgetIn, EndIn, ExpectIn, pathFacts, SetIn } from "./path.ts";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
@@ -152,22 +155,22 @@ const triesIn = async (c: Ctx, name: string): Promise<TryFact[]> => {
   });
 };
 
-const factsNow = async (c: Ctx): Promise<BusinessFacts> => {
+const factsNow = async (c: Ctx): Promise<{ facts: BusinessFacts; model: Model; parts: PartSeen[] }> => {
   const P = c.product;
   const name = await nameIn(c);
-  const [h, offer, arch, { flows }, loops, outcomes, said, tries, rules, sys, aDay, branches] = await Promise.all([
-    c.happened(), c.gtm.truth.offer(P), c.gtm.truth.architecture(P), flowsIn(c), loopsIn(c), c.gtm.outcomes.list(P), saidOn(c), triesIn(c, name), AUTHORITY.list(c), systemIn(c), c.gtm.budget.daily(), c.gtm.branches(P),
+  const [h, offer, arch, { flows }, loops, outcomes, said, tries, rules, { facts: path, parts }, aDay, branches] = await Promise.all([
+    c.happened(), c.gtm.truth.offer(P), c.gtm.truth.architecture(P), flowsIn(c), loopsIn(c), c.gtm.outcomes.list(P), saidOn(c), triesIn(c, name), AUTHORITY.list(c), pathFacts(c), c.gtm.budget.daily(), c.gtm.branches(P),
   ]);
   const today = c.today ?? localDay();
   const currency = loops.unit === "$" ? "USD" : loops.unit;
   const clicks = h.lines.find((l) => l.source === "Google search" && l.metric === "clicks");
   const ways: WayFact[] = [
-    ...(clicks ? [{ id: "google", at: addressOf(P, "env", "stand"), name: "Google search", days: clicks.days.map((d): [string, number | null] => [d.day, d.value]), from: "clicks Google counted" }] : []),
+    ...(clicks ? [{ id: "google", at: addressOf(P, "part", "visit"), name: "Google search", days: clicks.days.map((d): [string, number | null] => [d.day, d.value]), from: "clicks Google counted" }] : []),
     // Somewhere they can be met that nothing here counts is still a way in: a gap to show, not one to leave out.
     ...arch.nodes.filter((n) => n.status === "live" && ((n.kind === "surface" && n.surface !== "owned" && !n.url) || n.kind === "partner")).map((n): WayFact => ({ id: n.id, at: addressOf(P, "card", n.id), name: clip(n.label, 60), days: [], from: "" })),
   ];
   const quoted = (s: string) => `“${s}”`;
-  return {
+  const facts: BusinessFacts = {
     space: P, name, today, unit: loops.unit,
     sells: { promise: offer.primaryPromise, offer: offer.offer, price: offer.price || (offer.pricingTiers[0]?.text ?? ""), who: (branches.find((b) => b.main)?.offer.audiences ?? offer.audiences).map((a) => ({ id: slug(a.who) || "someone", who: a.who })) },
     ways, loops: loopFacts(loops.by, new Map(outcomes.map((o) => [o.id, o.ref]))),
@@ -178,8 +181,9 @@ const factsNow = async (c: Ctx): Promise<BusinessFacts> => {
       ...h.history.map((x) => ({ day: x.day, says: clip(x.says, 120) })),
       ...flows.filter((f) => !f.away).flatMap((f) => [...f.was.map((w, i) => ({ day: w.day, says: i === f.was.length - 1 ? `${quoted(f.name)} was drawn` : `${quoted(f.name)} was redrawn` })), { day: f.day, says: f.was.length ? `${quoted(f.name)} was redrawn` : `${quoted(f.name)} was drawn` }]),
     ],
-    broke: sys.system.constraint.is === "broke" ? { says: sys.system.constraint.says, why: sys.system.constraint.why } : null,
+    path,
   };
+  return { facts, model: modelOf(facts), parts };
 };
 // What agents cost in the span that ends on a day.
 const spent = async (c: Ctx, day: string): Promise<number> => {
@@ -188,9 +192,9 @@ const spent = async (c: Ctx, day: string): Promise<number> => {
   return Math.max(0, Math.round((all - after) * 100) / 100);
 };
 // Once a look, however many things ask.
-export const businessIn = (c: Ctx): Promise<BusinessFacts> => {
+export const modelIn = (c: Ctx): ReturnType<typeof factsNow> => {
   const key = `business ${c.product}`;
-  let r = c.memo.get(key) as Promise<BusinessFacts> | undefined;
+  let r = c.memo.get(key) as ReturnType<typeof factsNow> | undefined;
   if (!r) c.memo.set(key, (r = factsNow(c)));
   return r;
 };
@@ -213,8 +217,8 @@ const daysOf = (f: BusinessFacts): { from: string; to: string; days: { day: stri
   return { from: days[0]?.day ?? f.today, to: f.today, days };
 };
 const onDay = async (c: Ctx, day: string | null): Promise<{ f: BusinessFacts; m: Model; past: boolean }> => {
-  const now = await businessIn(c);
-  if (day === null || day >= now.today) return { f: now, m: modelOf(now), past: false };
+  const { facts: now, model } = await modelIn(c);
+  if (day === null || day >= now.today) return { f: now, m: model, past: false };
   const f = { ...asOf(now, day), agents: await spent(c, day) };
   return { f, m: { ...modelOf(f), past: true }, past: true };
 };
@@ -223,12 +227,12 @@ const businessThing = async (c: Ctx, day: string | null): Promise<Draft> => {
   const { m, past } = await onDay(c, day);
   const { canDo } = await import("./acts.ts");
   return {
-    at: addressOf(c.product, "business", day ?? "now"), kind: "business", name: m.name, says: clip(m.holds?.says ?? "It's running.", 300), state: stateOf(m),
+    at: addressOf(c.product, "business", day ?? "now"), kind: "business", name: m.name, says: clip(m.holds.says, 300), state: stateOf(m),
     more: [...(past ? ["As it stood that day. What's written down, like the price and who it's for, is as it is now."] : []), ...modelWords(m)],
     values: m.money.lines.map((l) => ({ id: l.id, label: l.label, value: l.num.v, unit: m.unit })),
-    data: { model: m, days: daysOf(await businessIn(c)) } as unknown as Record<string, unknown>,
+    data: { model: m, days: daysOf((await modelIn(c)).facts) } as unknown as Record<string, unknown>,
     links: m.parts.flatMap((p) => (p.at ? [{ as: p.kind, to: p.at, name: clip(p.name, 100) }] : [])).slice(0, 40),
-    can: past ? [] : ["shape-business", "describe", "branch", "idea"].map((a) => canDo(a)),
+    can: past ? [] : ["shape-business", "describe", "branch", "idea", "set-system", "aim", "assume-step", "expect", "end-bet", "give-budget"].map((a) => canDo(a)),
   };
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -239,7 +243,8 @@ export const BUSINESS: Kind = {
   says: "The whole business as it works: who buys, how they come, what it sells, what runs, the money and what holds it back. Each number says whether it was counted, set, assumed or isn't known. Put a day in place of `now` for how it stood then.",
   asked: true,
   list: async (c) => [await businessThing(c, null)],
-  get: async (c, id) => (id === "now" ? businessThing(c, null) : DAY.test(id) ? businessThing(c, id) : null),
+  // `main` is where the drawing of steps it replaced was.
+  get: async (c, id) => (id === "now" || id === "main" ? businessThing(c, null) : DAY.test(id) ? businessThing(c, id) : null),
 };
 
 // ---- the same business, arranged for what somebody wants
@@ -320,7 +325,163 @@ export const VIEW: Kind = {
 
 // ---- acts
 
+const modelOn = async (d: Doing): Promise<Model> => (await modelIn(ctxOf(d))).model;
+const ctxOf = (d: Doing): Ctx => {
+  const had = new Map<string, Promise<Happened>>();
+  return {
+    gtm: d.gtm,
+    said: d.gtm.statements,
+    from: { key: d.key, who: d.by, publicKey: "", reads: d.reads, speaks: null, people: d.sees },
+    product: d.space,
+    memo: new Map(),
+    happened: (pages) => {
+      let h = had.get(pages ?? "");
+      if (!h) had.set(pages ?? "", (h = d.gtm.record.happened({ product: d.space, ...(pages ? { pages: pages.split(",") } : {}) })));
+      return h;
+    },
+  };
+};
+const stepIn = ({ path: s }: Model, id: string) => {
+  const step = s.steps.find((x) => x.id === id);
+  if (!step) throw new GtmError(`There's no step ${id} here. There's ${s.steps.map((x) => x.id).join(", ")}.`, 404, "not_found");
+  return step;
+};
+const at = (d: Doing): Address => addressOf(d.space, "business", "now");
+// An address of the drawing of steps this replaced is still about the business.
+const onBusiness = (d: Doing): void => {
+  const on = partsOfAddress(d.on ?? "");
+  if (d.on && d.on !== d.space && on.kind !== "business" && on.kind !== "system" && !(on.kind === "goal" && on.id.startsWith("aim-"))) throw new GtmError(`This is about ${at(d)}.`, 400, "invalid");
+};
+
 export const BUSINESS_ACTS: Record<string, Act> = {
+  "set-system": {
+    label: "Correct how it works",
+    input: SetIn,
+    needs: "nothing",
+    then: "The steps change everywhere they're read. What a person says here is never overwritten by an agent.",
+    undo: "Say it the way it was.",
+    where: "a product, or how it runs",
+    shows: (i) => JSON.stringify(SetIn.parse(i)),
+    async check(i, d) {
+      onBusiness(d);
+      const x = SetIn.parse(i);
+      const s = await modelOn(d);
+      for (const step of x.steps ?? []) if (!step.role && !s.path.steps.some((y) => y.id === step.id)) throw new GtmError(`There's no step ${step.id}. To add one, say its role too.`, 404, "not_found");
+    },
+    run: async (_, d) => `Changed: ${at(d)}.`,
+  },
+  aim: {
+    label: "Aim for something",
+    input: AimIn,
+    needs: "nothing",
+    then: "The business is worked back from it: what every step would have to be.",
+    undo: "Aim at something else.",
+    where: "a product, or how it runs",
+    shows: (i) => AimIn.parse(i).says,
+    check: async (_, d) => onBusiness(d),
+    run: async (_, d) => `Worked back from it: ${at(d)}.`,
+  },
+  "assume-step": {
+    label: "Say what you think it is",
+    input: AssumeIn,
+    needs: "nothing",
+    then: "It's used in the sums and shown as your guess until something measures it.",
+    undo: "Clear it, or say another number.",
+    where: "a product, or how it runs",
+    shows: (i) => ((x) => (x.value === null ? `Take away the guess on ${x.what}` : `${x.what}: ${x.value}. ${x.why}`))(AssumeIn.parse(i)),
+    async check(i, d) {
+      onBusiness(d);
+      const x = AssumeIn.parse(i);
+      if (x.what !== "price" && x.what !== "churn") stepIn(await modelOn(d), x.what);
+      if (x.what !== "price" && x.value !== null && (x.value > 100 || (x.high ?? 0) > 100)) throw new GtmError("A share is at most 100 in 100.", 400, "invalid");
+    },
+    run: async (i, d) => (AssumeIn.parse(i).value === null ? `The guess is gone: ${at(d)}.` : `Assumed, not measured: ${at(d)}.`),
+  },
+  expect: {
+    label: "Try something on a step",
+    input: ExpectIn,
+    needs: "nothing",
+    then: "What you expect is kept, and what's measured is set beside it. Nothing runs and nothing goes out.",
+    undo: "Take it back.",
+    where: "a product, or how it runs",
+    shows: (i) => ((x) => `${x.what}: ${x.low} to ${x.high} in 100 reach ${x.step}`)(ExpectIn.parse(i)),
+    async check(i, d) {
+      onBusiness(d);
+      const x = ExpectIn.parse(i);
+      const s = await modelOn(d);
+      const step = stepIn(s, x.step);
+      if (s.path.steps[0] === step) throw new GtmError("Nothing comes before that step, so there's no share to expect.", 400, "invalid");
+    },
+    run: async (_, d) => `Being tried: ${at(d)}.`,
+  },
+  "end-bet": {
+    label: "Keep or stop it",
+    input: EndIn,
+    // Whether to go on is the person's call.
+    ahead: false,
+    then: "Kept, it stays on its step. Stopped, it comes off and any agent on it stops. What came of it is still read from the numbers.",
+    undo: "Say the other.",
+    where: "a product, or how it runs",
+    shows: (i) => ((x) => [x.keep ? "Keep it going." : "Stop it.", x.why].filter(Boolean).join("\n\n"))(EndIn.parse(i)),
+    async check(i, d) {
+      onBusiness(d);
+      const x = EndIn.parse(i);
+      if (!(await modelOn(d)).path.tests.some((e) => e.at === x.bet)) throw new GtmError("There's nothing by that address being tried here.", 404, "not_found");
+    },
+    async run(i, d) {
+      const x = EndIn.parse(i);
+      const work = (await modelOn(d)).path.tests.find((e) => e.at === x.bet)?.work;
+      const id = work ? Number(partsOfAddress(work).id) : 0;
+      if (!x.keep && id) {
+        const r = await d.gtm.requests.get(id).catch(() => null);
+        if (r?.product === d.space && (r.status === "running" || r.status === "open")) {
+          d.runner?.stop(id);
+          await d.gtm.requests.cancel(id).catch(() => undefined);
+        }
+      }
+      return x.keep ? "Kept." : "Stopped.";
+    },
+  },
+  "remove-business": {
+    label: "Remove this business",
+    input: z.strictObject({}),
+    // Taking a business off the screen is the person's call.
+    ahead: false,
+    then: "It comes off every screen. Its folder and file stay where they are, with what's kept about it.",
+    undo: "Bring its folder in again.",
+    where: "a product, or how it runs",
+    shows: () => "Remove this business from Cofork. Its folder stays.",
+    check: async (_, d) => onBusiness(d),
+    async run(_, d) {
+      const dir = (await d.gtm.truth.list()).find((p) => p.id === d.space)?.dir ?? "";
+      await d.gtm.budget.setShare(d.space, null);
+      await d.gtm.truth.forget(d.space);
+      return `Removed. Its folder is still at ${dir}; bring that in to get it back.`;
+    },
+  },
+  "give-budget": {
+    label: "Set aside agent money",
+    input: BudgetIn,
+    // Money for agents is the person's to move, one yes at a time.
+    ahead: false,
+    then: "That much of each day's agent money is this business's: it gets no more, and no other uses it.",
+    undo: "Hand it back.",
+    where: "a product, or how it runs",
+    shows: (i) => ((x) => (x.usd === null ? "Hand this business's share back" : `$${x.usd.toFixed(2)} a day of agent money for this business`))(BudgetIn.parse(i)),
+    async check(i, d) {
+      onBusiness(d);
+      const x = BudgetIn.parse(i);
+      if (x.usd === null) return;
+      const [t, by] = await Promise.all([d.gtm.budget.daily(), d.gtm.budget.shares()]);
+      const rest = Object.entries(by).reduce((n, [p, v]) => (p === d.space ? n : n + v), 0);
+      if (rest + x.usd > t + 1e-9) throw new GtmError(`The day is $${t.toFixed(2)} and $${rest.toFixed(2)} is set aside for others, so at most $${(t - rest).toFixed(2)} is free. Lower another share or raise the day.`, 400, "invalid");
+    },
+    async run(i, d) {
+      const x = BudgetIn.parse(i);
+      await d.gtm.budget.setShare(d.space, x.usd);
+      return x.usd === null ? "Handed back." : `$${x.usd.toFixed(2)} a day is set aside: ${at(d)}.`;
+    },
+  },
   "shape-business": {
     label: "Say how it runs",
     input: ShapeIn,

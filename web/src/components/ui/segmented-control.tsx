@@ -61,11 +61,11 @@ export function SegmentedControl<T extends string = string>({
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className={cn("relative inline-flex items-center gap-0.5 rounded-full bg-muted p-0.5", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("relative inline-flex items-center gap-0.5 rounded-tile bg-muted p-0.5", className)}>
       {thumb && (
         <span
           aria-hidden="true"
-          className="absolute top-0.5 bottom-0.5 rounded-full bg-background ring-1 ring-border transition-all duration-200 ease-out"
+          className="absolute top-0.5 bottom-0.5 rounded-item bg-background ring-1 ring-border transition-all duration-200 ease-out"
           style={{ left: thumb.left, width: thumb.width }}
         />
       )}
@@ -85,7 +85,7 @@ export function SegmentedControl<T extends string = string>({
             onKeyDown={(e) => move(e, i)}
             className={cn(
               "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-              "h-7 px-3 text-sm",
+              "h-6 px-2.5 text-sm pointer-coarse:h-10",
               selected ? "text-foreground" : "text-foreground/70 hover:text-foreground",
             )}
           >

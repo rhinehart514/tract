@@ -130,7 +130,7 @@ export function Preview(p: SurfaceProps) {
         )}
         {"url" in shown && site && (okay || shownInside.has(site)) && (
           // Whether a site refuses to be framed can't be read from outside it, so the way out is always here.
-          <a href={site} target="_blank" rel="noreferrer noopener" className="absolute right-2 bottom-2 rounded-full bg-background px-3 py-1.5 text-xs shadow-float ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-selection">
+          <a href={site} target="_blank" rel="noreferrer noopener" className="absolute right-2 bottom-2 rounded-item bg-background px-3 py-1.5 text-xs shadow-float ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-selection">
             Blank? Open it
           </a>
         )}

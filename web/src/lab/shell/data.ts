@@ -24,10 +24,11 @@ export const useNext = (space: string | null, tick = 0): { moves: Thing[]; ready
 };
 export const moveOf = (t: Thing): Move => t.data as unknown as Move;
 
-export const useLineup = (): Lineup | null => {
-  const looked = useLook(useMemo(() => ({ kind: "lineup" }), []));
-  return (looked.seen?.groups[0]?.things[0]?.data as unknown as Lineup | undefined) ?? null;
+export const useLineupRead = (): { lineup: Lineup | null; error: Error | null; retry: () => void } => {
+  const { seen, error, retry } = useLook(useMemo(() => ({ kind: "lineup" }), []));
+  return { lineup: (seen?.groups[0]?.things[0]?.data as unknown as Lineup | undefined) ?? null, error, retry };
 };
+export const useLineup = (): Lineup | null => useLineupRead().lineup;
 
 export const receiptWords = (r: Receipt): { says: string; bad: boolean } => {
   if (r.was === "done") return { says: r.says.replace(/\s+(?:as|to)\s+[^\s:/]+\/(?:workspace|surface|work|flow|version|idea|business)\/[^\s]+?(?=\.?(?:\s|$))/g, "").replace(/:?\s+[^\s:/]+\/(?:workspace|surface|work|flow|version|idea|business)\/[^\s]+/g, ".").replace(/\.{2,}/g, "."), bad: false };

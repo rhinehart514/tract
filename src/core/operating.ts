@@ -1,4 +1,4 @@
-// A business as it works (docs/adr/0060): its parts, what each does to the others, the money and what can
+// A business as it works (docs/adr/0060, 0061), and the only model of one: its parts, what each does to the others, the money and what can
 // be changed by whom. It's worked out on read from what's drawn, said and counted, and it knows nothing
 // of how it's shown: a picture, a list in a terminal and an agent all read this. It isn't a line of steps.
 // Buyers send friends, a limit holds a sale back, and two ways of doing one thing run side by side, so
@@ -6,7 +6,8 @@
 
 import { addDays } from "./dates.ts";
 import { FEW } from "./growth.ts";
-import { count } from "./system.ts";
+import { count } from "./numbers.ts";
+import { earnsWith, pathOf, pathWords, stuckOn, type Path, type PathFacts, type StepData, type Stuck } from "./path.ts";
 
 // ---- a number, and what it stands on
 
@@ -133,12 +134,28 @@ export interface BusinessFacts {
   aDay: number;
   // What was changed, and when.
   changes: { day: string; says: string }[];
-  // A number that broke, said by what watches the site.
-  broke: { says: string; why: string[] } | null;
+  // What's counted on the way from a stranger to money, what's aimed for, and what's been tried on it.
+  path: PathFacts;
 }
 
 const whose = (by: string): string => (by === "you" ? "your number" : `${by}'s number`);
 const standing = (said: SaidFact[]): SaidFact[] => [...new Map(said.map((s) => [s.id, s])).values()].filter((s) => !s.gone);
+
+// How many people were on file that day isn't kept, so a past day doesn't say.
+const pathAsOf = (p: PathFacts, day: string): PathFacts => ({
+  ...p,
+  today: day,
+  reach: null,
+  acting: {},
+  series: p.series.flatMap((s) => ((days) => (days.length ? [{ ...s, days, through: s.through < day ? s.through : day }] : []))(s.days.filter(([d]) => d <= day))),
+  results: p.results.filter((r) => r.day <= day),
+  fell: p.fell.filter((x) => x.day <= day),
+  sets: p.sets.filter((s) => s.day <= day),
+  aims: p.aims.filter((a) => a.day === null || a.day <= day),
+  assumptions: p.assumptions.filter((a) => a.day <= day),
+  tests: p.tests.filter((t) => t.day <= day).map((t) => ({ ...t, ended: null })),
+  moves: p.moves?.filter((m) => m.day <= day),
+});
 
 // The same facts as they stood at the end of a day. What's written down has no history here, so a price or
 // a promise is always the one it has now, and whoever shows a past day says so.
@@ -148,7 +165,7 @@ export const asOf = (f: BusinessFacts, day: string): BusinessFacts => {
   return {
     ...f,
     today: day,
-    broke: null,
+    path: pathAsOf(f.path, day),
     took: f.took.filter((t) => t.day <= day),
     said: f.said.filter((s) => s.day <= day),
     tries: f.tries.filter((t) => t.day <= day),
@@ -185,6 +202,9 @@ export interface Part {
   may: string;
   // The system of loops it belongs to.
   group: string | null;
+  // The steps counted on it, and what's been tried on it, by address.
+  steps: string[];
+  tests: string[];
 }
 export const TIES = ["finds", "brings", "passes", "pays", "makes", "has", "tells", "shapes", "limits", "needs"] as const;
 export type TieKind = (typeof TIES)[number];
@@ -215,10 +235,20 @@ export interface Economics {
   // The most that could be left, when what it costs isn't known.
   most: number | null;
 }
+// Why: a number broke, too few come, nothing counts what's next, one step is weak, a limit is full, it
+// waits on the person, people are lost in something running, nothing is on, nothing asks to be paid,
+// nothing is there yet, or nobody can say.
+export type HeldBy = Stuck["is"] | "full" | "you" | "lost" | "off" | "unsold" | "empty";
 export interface Holds {
+  is: HeldBy;
   part: string;
+  // The step of the way through it's on.
+  step: string;
   says: string;
   why: string[];
+  wouldTell: string | null;
+  // Other things that are true and hold it back too.
+  also: { step: string; says: string }[];
 }
 export interface Model {
   space: string;
@@ -233,7 +263,8 @@ export interface Model {
   tries: TryFact[];
   races: (Race & { part: string })[];
   rules: RuleFact[];
-  holds: Holds | null;
+  path: Path;
+  holds: Holds;
   // The most agents may cost in a day, in dollars.
   aDay: number;
   // How many of its numbers stand on what.
@@ -307,7 +338,9 @@ const moneyOf = (f: BusinessFacts, from: string): { money: Economics; price: Num
   const left: Num = inn.v === null ? unknown(u, inn.from) : makeKnown ? { v: cents(rest), unit: u, is: worst(inn.is, make.is, get.is), from: `what came in, less ${make.from} and what getting people cost` } : unknown(u, "Say what one costs you to make");
   const typical = middle(took.length ? took.map((t) => t.value) : f.took.map((t) => t.value));
   const written = /(\d[\d,]*(?:\.\d+)?)/.exec(f.sells.price)?.[1];
-  const price: Num = typical !== null ? counted(typical, u, "what people paid") : written ? { v: Number(written.replace(/,/g, "")), unit: u, is: "set", from: "the price as written" } : unknown(u, "Say what it costs");
+  // What the person said it costs is the price for everything worked out here, until somebody has paid.
+  const told = earnsWith(f.path);
+  const price: Num = typical !== null ? counted(typical, u, "what people paid") : told.price && told.by !== "worked out" ? { v: told.price.amount, unit: u, is: "set", from: told.price.says } : written ? { v: Number(written.replace(/,/g, "")), unit: u, is: "set", from: "the price as written" } : unknown(u, "Say what it costs");
   const n = took.length;
   const one: Num = each ? { v: each.value, unit: u, is: "assumed", from: whose(each.by) } : unknown(u, "Say what one costs you to make");
   const reach: Num = n && get.v !== null ? { ...get, v: cents(get.v / n) } : unknown(u, n ? get.from : "It takes a sale to say");
@@ -339,7 +372,7 @@ export const modelOf = (facts: BusinessFacts): Model => {
   const { money, price } = moneyOf(f, from);
   const parts: Part[] = [];
   const ties: Tie[] = [];
-  const add = (p: Partial<Part> & Pick<Part, "id" | "kind" | "name" | "says">): void => void parts.push({ at: null, nums: [], state: "on", of: [], may: "Agents can propose a change. Only you make it.", group: null, ...p });
+  const add = (p: Partial<Part> & Pick<Part, "id" | "kind" | "name" | "says">): void => void parts.push({ at: null, nums: [], state: "on", of: [], may: "Agents can propose a change. Only you make it.", group: null, steps: [], tests: [], ...p });
   const tie = (a: string, b: string, is: TieKind, says: string, n: Num): void => void ties.push({ a, b, is, says, n });
   const loops = f.loops;
   const feeds = loops.flatMap((a) => loops.filter((b) => b.id !== a.id && b.starts.some((s) => a.tells.includes(s.sort))).map((b): [string, string] => [a.id, b.id]));
@@ -480,30 +513,68 @@ export const modelOf = (facts: BusinessFacts): Model => {
     return { parts: set, says: by ? (sent ? `${people(sent)} who bought answered when asked for a friend, and a friend starts again from the top.` : "Buyers are asked for a friend, and nobody has sent one yet.") : "What comes out of this goes back into it." };
   });
 
+  // Each step on the way is on one part, and so is what's been tried there.
+  const path = pathOf(f.path);
+  for (const s of path.steps) parts.find((p) => p.id === partOfStep(s, parts))?.steps.push(s.id);
+  for (const t of path.tests) parts.find((p) => p.steps.includes(t.step))?.tests.push(t.at);
+
   const nums = [...parts.filter((p) => p.kind !== "money").flatMap((p) => p.nums), ...money.lines.map((l) => l.num)];
   const stands = Object.fromEntries(STANDS.map((s) => [s, nums.filter((n) => n.is === s).length])) as Record<Stands, number>;
   return {
-    space: f.space, name: f.name, day: f.today, past: false, unit: u, parts, ties, rounds, money, tries: f.tries, rules: f.rules, aDay: f.aDay, stands,
+    space: f.space, name: f.name, day: f.today, past: false, unit: u, parts, ties, rounds, money, tries: f.tries, rules: f.rules, path, aDay: f.aDay, stands,
     races: loops.flatMap((l) => l.races.map((r) => ({ ...r, part: loopId(l.id) }))),
-    holds: holdsOf(f, parts, money, loops, sellers),
+    holds: holdsOf(f, parts, money, loops, sellers, path),
   };
 };
 
-// The one thing that holds it back, and what says so.
-const holdsOf = (f: BusinessFacts, parts: Part[], money: Economics, loops: LoopFact[], sellers: LoopFact[]): Holds | null => {
+// What's still being tried on a step: one somebody said to keep is part of how it is now.
+export const openTests = (m: Pick<Model, "path">): Path["tests"] => m.path.tests.filter((t) => !t.ended);
+
+const partOfStep = (s: Pick<StepData, "role">, parts: Part[]): string => {
+  const has = (id: string | undefined) => id !== undefined && parts.some((p) => p.id === id);
+  const google = wayId("Google search");
+  switch (s.role) {
+    case "shown":
+    case "visit":
+      return has(google) ? google : "offer";
+    case "pay":
+      return "money";
+    case "stay":
+      return "make";
+    case "found":
+    case "told":
+    case "answered":
+      return parts.find((p) => p.kind === "who")?.id ?? "offer";
+    case "try":
+    case "join":
+    case "ask":
+    case "list":
+      return "offer";
+  }
+};
+
+// The one thing that holds it back, and what says so. A break comes first, then what would stop any more
+// sales from counting, then what's running, then where the count on the way through stops.
+const holdsOf = (f: BusinessFacts, parts: Part[], money: Economics, loops: LoopFact[], sellers: LoopFact[], path: Path): Holds => {
+  const notes = path.notes;
+  const stuck = stuckOn(path.steps, path.aim, path.back, { betSays: f.path.betSays, notes, changes: f.path.changes, from: f.path.from });
+  const counted = path.steps.some((s) => s.route === "main" && s.number);
+  const onStep = (role: StepData["role"]) => (path.steps.find((s) => s.role === role && s.route === "main") ?? path.steps.find((s) => s.id === stuck.step))?.id ?? stuck.step;
+  const fromPath: Holds = { ...stuck, part: parts.find((p) => p.steps.includes(stuck.step))?.id ?? "offer" };
+  const held = (is: HeldBy, part: string, says: string, why: string[], step = stuck.step): Holds => ({ is, part, step, says, why, wouldTell: null, also: [...(counted ? [{ step: stuck.step, says: stuck.says }] : []), ...stuck.also].slice(0, 3) });
   const on = loops.filter((l) => l.is === "on");
-  if (f.broke) return { part: parts.find((p) => p.kind === "way" && p.id.includes("google"))?.id ?? "offer", says: f.broke.says, why: f.broke.why };
-  if (!loops.length) return { part: "offer", says: "Nothing is drawn yet, so nobody is being brought in.", why: [] };
+  if (stuck.is === "broke") return fromPath;
+  if (!loops.length) return counted || path.aim ? fromPath : held("empty", "offer", "Nothing is drawn yet, so nobody is being brought in.", []);
   const limit = parts.find((p) => p.kind === "limit" && ((most) => most !== null && most !== undefined && (money.sold.v ?? 0) >= most * 0.9)(p.nums[0]?.v));
-  if (limit) return { part: limit.id, says: `${limit.name} is nearly full, so more buyers wouldn't mean more sales.`, why: [limit.says] };
-  if (!on.length) return { part: loopId(loops[0]?.id ?? ""), says: "Nothing is on.", why: [`${count(loops.length)} ${loops.length === 1 ? "drawing is" : "drawings are"} here and none of them runs.`] };
+  if (limit) return held("full", limit.id, `${limit.name} is nearly full, so more buyers wouldn't mean more sales.`, [limit.says], onStep("pay"));
+  if (!on.length) return held("off", loopId(loops[0]?.id ?? ""), "Nothing is on.", [`${count(loops.length)} ${loops.length === 1 ? "drawing is" : "drawings are"} here and none of them runs.`]);
   const waits = on.map((l) => ({ l, n: l.went.filter((w) => w.live && w.waits).length, live: l.went.filter((w) => w.live).length })).sort((a, b) => b.n - a.n)[0];
-  if (waits && waits.n >= 5 && waits.n * 2 >= waits.live) return { part: loopId(waits.l.id), says: `${people(waits.n)} in “${waits.l.name}” wait for you.`, why: [`${count(waits.live)} are on the way, and half of them or more can't go on without you.`] };
+  if (waits && waits.n >= 5 && waits.n * 2 >= waits.live) return held("you", loopId(waits.l.id), `${people(waits.n)} in “${waits.l.name}” wait for you.`, [`${count(waits.live)} are on the way, and half of them or more can't go on without you.`]);
   // Of the loops enough people have been through, the one that lost most.
   const worstOf = on.map((l) => ({ l, ...settled(l) })).filter((x) => x.of >= FEW && x.won < x.of).sort((a, b) => b.of - b.won - (a.of - a.won))[0];
-  if (worstOf) return { part: loopId(worstOf.l.id), says: `${count(worstOf.of - worstOf.won)} of ${count(worstOf.of)} are lost in “${worstOf.l.name}”.`, why: [worstOf.l.lost ? `${worstOf.l.lost}.` : `That's more than anywhere else here.`] };
-  if (!sellers.length) return { part: "money", says: "Nothing here asks anyone to pay.", why: [] };
-  return { part: loopId(on[0]?.id ?? ""), says: "Too few people have been through to say what holds it back.", why: [`It takes about ${FEW} through one drawing.`] };
+  if (worstOf) return held("lost", loopId(worstOf.l.id), `${count(worstOf.of - worstOf.won)} of ${count(worstOf.of)} are lost in “${worstOf.l.name}”.`, [worstOf.l.lost ? `${worstOf.l.lost}.` : `That's more than anywhere else here.`], onStep(worstOf.l.sells ? "pay" : "ask"));
+  if (!sellers.length) return held("unsold", "money", "Nothing here asks anyone to pay.", [], onStep("pay"));
+  return counted ? fromPath : held("unknown", loopId(on[0]?.id ?? ""), "Too few people have been through to say what holds it back.", [`It takes about ${FEW} through one drawing.`]);
 };
 
 // ---- seen from far enough to take in
@@ -534,7 +605,7 @@ export const folded = (m: Model, open: ReadonlySet<string> = new Set()): { parts
     for (const p of ps) into.set(p.id, id);
     const first = ps[0] as Part;
     const at = parts.indexOf(first);
-    const one: Part = { ...first, id, name, says, at: null, nums: sumOf(ps), of: ps.flatMap((p) => (p.of.length ? p.of : [p.id])), state: ps.some((p) => p.state === "on") ? "on" : first.state, may: "Open it to see what each may do." };
+    const one: Part = { ...first, id, name, says, at: null, nums: sumOf(ps), of: ps.flatMap((p) => (p.of.length ? p.of : [p.id])), steps: ps.flatMap((p) => p.steps), tests: ps.flatMap((p) => p.tests), state: ps.some((p) => p.state === "on") ? "on" : first.state, may: "Open it to see what each may do." };
     parts = [...parts.slice(0, at), one, ...parts.slice(at)].filter((p) => !ps.includes(p));
   };
   const of = (kind: PartKind) => parts.filter((p) => p.kind === kind);
@@ -602,7 +673,9 @@ const num = (n: Num): string => (n.v === null ? `not known (${n.from})` : `${n.u
 export const modelWords = (m: Model): string[] => {
   const name = (id: string) => m.parts.find((p) => p.id === id)?.name ?? id;
   return [
-    ...(m.holds ? [`Holding it back: ${m.holds.says} ${m.holds.why.join(" ")}`.trim()] : []),
+    `Holding it back: ${m.holds.says} ${m.holds.why.join(" ")}`.trim(),
+    ...(m.holds.wouldTell ? [`What would tell: ${m.holds.wouldTell}`] : []),
+    ...m.holds.also.map((a) => `Also: ${a.says}`),
     ...m.money.lines.map((l) => `${l.label}, ${m.money.span} days: ${num(l.num)}${l.says ? `. ${l.says}` : ""}`),
     ...m.parts.filter((p) => p.kind !== "money").map((p) => `${p.id} “${p.name}”: ${p.says}${p.nums.length ? ` ${p.nums.map((n) => `${n.label} ${num(n)}`).join(", ")}.` : ""} ${p.may}`),
     ...m.ties.map((t) => `${name(t.a)} -> ${name(t.b)}: ${t.says}, ${num(t.n)}`),
@@ -610,5 +683,6 @@ export const modelWords = (m: Model): string[] => {
     ...m.tries.map((t) => `Beside it, “${t.name}” (${t.life}): ${t.changes.map((c) => `${c.part} ${c.was ? `“${c.was}” becomes ` : ""}“${c.now}”`).join(", ") || t.says.replace(/[.\s]+$/, "")}. ${t.got || "Nothing yet"}.`),
     ...m.races.map((r) => `Two ways in “${name(r.part)}”: ${r.ways.map((w) => `${w.name} ${w.won} of ${w.n}`).join(", ")}. ${r.says}.`),
     ...m.rules.map((r) => `${r.never ? "Never" : "Without asking"}: ${r.says}`),
+    ...pathWords(m.path),
   ];
 };

@@ -24,8 +24,7 @@ test("links to the old board land on their product", async ({ page }) => {
 
 test("settings opens over where you are, with the day's budget, and Back closes it", async ({ page }) => {
   await page.goto("/#/in/strelva?at=env%2Fstand");
-  // Settings is in the menu of places.
-  await page.getByRole("navigation").getByRole("button").first().click();
+  // Settings is at the foot of the places.
   await page.getByRole("button", { name: "Settings" }).first().click();
   await expect(page).toHaveURL(/#\/in\/strelva\/s\/settings/);
   const sheet = page.getByRole("dialog", { name: "Settings" });

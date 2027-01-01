@@ -98,7 +98,7 @@ export const PANE_KINDS: PaneKind[] = [
     takes: { "state:unproven": { field: "state", not: "verified" }, ...state("verified") },
   },
   {
-    kind: "system-step", label: "What was measured", rank: 1, follows: "business",
+    kind: "part", label: "What was measured", rank: 1, follows: "business",
     by: "the business it was measured on",
     words: [{ re: /\b(numbers|metrics?|measure(d|ments?)|stats|statistics|analytics|kpis?|conversion( rates?)?|broken steps?|steps?(?= (that )?(broke|fell)))\b/g }],
     takes: { ...state("broke", "measured", "dark") },
@@ -110,7 +110,7 @@ export const PANE_KINDS: PaneKind[] = [
     takes: {},
   },
   {
-    kind: "system", label: "How it works", rank: 6, follows: "business",
+    kind: "business", label: "How it runs", rank: 6, follows: "business",
     by: "the business it draws",
     words: [{ re: /\b(channels?( drawing)?|drawing|diagram|funnel|how (it|the business|[a-z]+) works?)\b/g }],
     takes: {},
@@ -190,7 +190,11 @@ export const ownPane = (k: { id: string; one: string; many: string }): PaneKind 
 };
 // What a pane of it is called inside its workspace.
 export const paneId = (kind: string): string => kind.replace(/[^a-z0-9]+/g, "-");
-export const paneKind = (kind: string): PaneKind | undefined => PANE_KINDS.find((k) => k.kind === kind);
+// What two kinds were called before there was one model of a business (docs/adr/0061): a pane or a link
+// saved under the old name opens the same thing.
+const WAS: Record<string, string> = { system: "business", "system-step": "part" };
+export const kindNow = (kind: string): string => (Object.hasOwn(WAS, kind) ? (WAS[kind] ?? kind) : kind);
+export const paneKind = (kind: string): PaneKind | undefined => PANE_KINDS.find((k) => k.kind === kindNow(kind));
 
 // ---- relative days, kept as words so a saved pane stays right
 

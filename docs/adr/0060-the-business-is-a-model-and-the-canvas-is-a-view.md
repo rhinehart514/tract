@@ -40,4 +40,4 @@ Jacob, 2027-01-01: "Do not make this a prettier funnel builder ... The canvas sh
 - The day before a price or a promise was changed shows today's.
 - With several kinds of buyer, nothing says which one somebody is.
 - An agent can start a way beside the business, and `next` offers what the counts ask for. Neither yet goes looking across the whole model for the best thing to try.
-- The separate pages for numbers, tests and workspaces are still there, a step away. Whether they go is Jacob's to say.
+- The separate pages for numbers and tests were still there. They went in [0061](0061-one-model-of-a-business.md).

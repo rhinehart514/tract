@@ -4,13 +4,15 @@
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { shortDay } from "@core/dates.ts";
-import { cash, type Model, type TryFact } from "@core/operating.ts";
-import { count } from "@core/system.ts";
+import { cash, openTests, type Model, type TryFact } from "@core/operating.ts";
+import { count } from "@core/numbers.ts";
 import type { Offer, Viewed } from "@core/view.ts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { Block, N, said, SPRING } from "./Parts";
+import { cameOf, Range } from "./Tests";
+import { inHundred } from "./scale.ts";
 import type { Slot } from "./places";
 
 export interface FigDo {
@@ -20,6 +22,9 @@ export interface FigDo {
   // Words to finish: they go in the line, ready.
   start: (words: string) => void;
   explore: (looking: string) => void;
+  // Opens a part close up.
+  pick: (part: string) => void;
+  aim: (says: string) => void;
 }
 interface Props {
   id: string;
@@ -38,7 +43,7 @@ const WHAT: Record<string, string> = { buyer: "For", price: "At", promise: "Says
 
 function Try({ t }: { t: TryFact }) {
   return (
-    <a href={hashOf(t.at)} className={cn(CARD, "gap-1.5 outline-none hover:ring-2 hover:ring-selection focus-visible:ring-2 focus-visible:ring-selection", t.life !== "going" && "opacity-60")}>
+    <a href={hashOf(t.at)} className={cn(CARD, "gap-1.5 outline-none hover:ring-2 hover:ring-selection focus-visible:ring-2 focus-visible:ring-selection", t.life !== "going" && "stepped-back")}>
       <span className="truncate font-medium">{t.name}</span>
       <span className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
         {t.changes.length ? t.changes.slice(0, 3).map((c) => <span key={c.part} className="line-clamp-2"><span className="text-muted-foreground">{WHAT[c.part] ?? c.part}</span> <span className="text-selection-ink">{c.now}</span></span>) : <span className="line-clamp-3 text-muted-foreground">{t.says}</span>}
@@ -82,6 +87,19 @@ function Inside({ id, m, v, aDay, busy, act }: Props): ReactNode {
       const t = m.tries.find((x) => x.id === rest);
       return t ? <Try t={t} /> : null;
     }
+    case "test": {
+      const t = openTests(m).find((x) => x.at === rest);
+      const p = t && m.parts.find((x) => x.tests.includes(t.at));
+      if (!t) return null;
+      return (
+        <button type="button" onClick={() => p && act.pick(p.id)} className={cn(CARD, "gap-1.5 outline-none hover:ring-2 hover:ring-selection focus-visible:ring-2 focus-visible:ring-selection")}>
+          <span className="line-clamp-2 flex-1 font-medium">{t.what}</span>
+          <Range t={t} now={((s) => (s?.rate?.enough ? s.rate.value : null))(m.path.steps.find((s) => s.id === t.step))} />
+          <span className="text-xs text-muted-foreground">Expected {inHundred(t.low)} to {inHundred(t.high)} in 100 at “{m.path.steps.find((s) => s.id === t.step)?.label ?? t.step}”</span>
+          <span className="truncate text-xs">{cameOf(t)}</span>
+        </button>
+      );
+    }
     case "race": {
       const r = m.races[Number(rest)];
       if (!r) return null;
@@ -105,7 +123,7 @@ function Inside({ id, m, v, aDay, busy, act }: Props): ReactNode {
       return rest === "buyer" ? (
         <button type="button" className={FREE} onClick={() => act.start("Sell it to ")}><span className="font-medium">Someone else</span><span className="text-muted-foreground">Say who, and it starts beside what runs now</span></button>
       ) : (
-        <button type="button" aria-disabled={busy} className={FREE} onClick={() => act.explore(view?.words ?? "")}><span className="font-medium">{view?.many && view.many > m.tries.filter((t) => t.life === "going").length + m.races.length ? "One more to write" : "Something else"}</span><span className="text-muted-foreground">Have Claude think of one</span></button>
+        <button type="button" aria-disabled={busy} className={FREE} onClick={() => act.explore(view?.words ?? "")}><span className="font-medium">{view?.many && view.many > m.tries.filter((t) => t.life === "going").length + m.races.length + openTests(m).length ? "One more to write" : "Something else"}</span><span className="text-muted-foreground">Have Claude think of one</span></button>
       );
     case "before": {
       const d = view?.moved;
@@ -153,11 +171,15 @@ function Inside({ id, m, v, aDay, busy, act }: Props): ReactNode {
     case "goal": {
       const l = view?.levers;
       if (!l) return null;
+      const aimed = m.path.aim?.kind === "money" && Math.round(m.path.aim.perMonth) === Math.round(l.to);
       return (
         <div className="flex h-full items-center justify-center gap-5">
           <p className="text-right"><span className="block text-4xl font-medium tracking-tight tabular-nums">{cash(l.now, u)}</span><span className="text-sm text-muted-foreground">in 30 days</span></p>
           <span aria-hidden="true" className="h-0 w-16 border-t-2 border-dashed border-selection" />
-          <p><span className="block text-4xl font-medium tracking-tight text-selection-ink tabular-nums">{cash(l.to, u)}</span><span className="text-sm text-muted-foreground">what you asked for</span></p>
+          <div>
+            <p><span className="block text-4xl font-medium tracking-tight text-selection-ink tabular-nums">{cash(l.to, u)}</span><span className="text-sm text-muted-foreground">{aimed ? "what you're aiming for" : "what you asked for"}</span></p>
+            {!aimed && <Button size="sm" variant="ghost" aria-disabled={busy} className="-ml-2.5 pointer-coarse:min-h-11" onClick={() => !busy && act.aim(`${cash(l.to, u)} a month`)}>Make it the aim</Button>}
+          </div>
         </div>
       );
     }
@@ -203,6 +225,7 @@ function Inside({ id, m, v, aDay, busy, act }: Props): ReactNode {
           ) : (
             <p className="text-muted-foreground">An agent can ask for a standing yes. Only you give one.</p>
           )}
+          <a href={`#/in/${encodeURIComponent(m.space)}?at=env%2Fauthority`} className="self-start rounded-item text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-2">What was done without you</a>
         </div>
       );
     default:

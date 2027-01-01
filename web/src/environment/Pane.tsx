@@ -62,7 +62,7 @@ export function Pane({ id, name, count, narrowed, picked, touched, over, draggin
     <section data-surface={id} aria-label={name} style={style} className={cn("group/pane relative flex min-w-0 flex-col bg-background", narrowed && "shadow-[inset_0_2px_0_var(--selection)]", picked && "ring-2 ring-selection ring-inset", touched && "lab-touched", dragging && "opacity-40", className)}>
       {over && (
         <div aria-hidden className={cn("pointer-events-none absolute z-card-drag", over.where === "before" && "inset-y-0 left-0 w-1 bg-selection", over.where === "after" && "inset-y-0 right-0 w-1 bg-selection", over.where === "onto" && "inset-0 flex items-center justify-center bg-selection/10 ring-2 ring-selection ring-inset")}>
-          {over.where === "onto" && <span className="rounded-full bg-background px-3 py-1.5 text-sm font-medium shadow-float">{over.says}</span>}
+          {over.where === "onto" && <span className="rounded-item bg-background px-3 py-1.5 text-sm font-medium shadow-float">{over.says}</span>}
         </div>
       )}
       <header className="flex min-h-9 items-center gap-2 border-b border-border/70 pr-1 pl-3">

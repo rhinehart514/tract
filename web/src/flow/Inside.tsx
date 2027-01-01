@@ -162,7 +162,7 @@ export function LetterPanel({ flow, box, facts, real, onSays }: { flow: Flow; bo
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Put in what differs for each one">
         {blanks.map((b) => (
           // The press would take the keyboard off the words, and with it where this goes.
-          <button key={b.put} type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => put(b.put)} className="rounded-full bg-muted px-2.5 py-1 text-xs outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
+          <button key={b.put} type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => put(b.put)} className="rounded-item bg-muted px-2.5 py-1 text-xs outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
             + {b.says}
           </button>
         ))}

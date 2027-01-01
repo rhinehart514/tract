@@ -2,7 +2,7 @@
 // knows nothing of this: the same parts stand in a ring when you look at all of it, along a bar when you
 // ask about money, and beside what's being tried when you ask for that. Pure, so it can be tested.
 
-import type { Model, Part, Tie } from "../../../src/core/operating.ts";
+import { openTests, type Model, type Part, type Tie } from "../../../src/core/operating.ts";
 import type { View } from "../../../src/core/view.ts";
 
 export interface Slot {
@@ -201,11 +201,11 @@ export const triesShown = (m: Model, part?: string) =>
     .map((x) => x.t)
     .slice(0, MOST_TRIES);
 // How many more they asked for than are there, and always room for one.
-export const blanks = (m: Model, v: View): number => Math.min(6, Math.max(1, (v.many ?? 0) - m.tries.filter((t) => t.life === "going").length - m.races.length));
+export const blanks = (m: Model, v: View): number => Math.min(6, Math.max(1, (v.many ?? 0) - m.tries.filter((t) => t.life === "going").length - m.races.length - openTests(m).length));
 
 const ways = (m: Shown, full: Model, v: View, phone: boolean): Put => {
   const o = put();
-  const cells = [...full.races.map((_, i) => `race:${i}`), ...triesShown(full).map((t) => `try:${t.id}`), ...Array.from({ length: blanks(full, v) }, (_, i) => `blank:${i}`)];
+  const cells = [...full.races.map((_, i) => `race:${i}`), ...openTests(full).slice(0, MOST_TRIES).map((t) => `test:${t.at}`), ...triesShown(full).map((t) => `try:${t.id}`), ...Array.from({ length: blanks(full, v) }, (_, i) => `blank:${i}`)];
   if (phone) {
     o.parts.set("offer", { x: 92, y: 26, w: 176, h: 168 });
     o.parts.set("price", { x: 224, y: 138, w: 116, h: 66 });

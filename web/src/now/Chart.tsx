@@ -43,7 +43,7 @@ export function Days({ time, seen }: { time: Time; seen: Dated[] }) {
           )}
         </p>
         {span ? (
-          <button type="button" onClick={() => onSpan(null)} className="flex shrink-0 items-center gap-1 rounded-full bg-selection/12 py-1 pr-2 pl-3 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
+          <button type="button" onClick={() => onSpan(null)} className="flex shrink-0 items-center gap-1 rounded-item bg-selection/12 py-1 pr-2 pl-3 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
             {dayWords(span.from)} to {dayWords(span.to)} <X className="size-3" aria-hidden="true" />
             <span className="sr-only">Clear the days picked</span>
           </button>

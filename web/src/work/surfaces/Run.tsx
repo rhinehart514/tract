@@ -226,7 +226,7 @@ function Trail({ p, t: listed, now, say, wants, onClose }: { p: SurfaceProps; t:
         say(act, t, { words: v });
         setForking(false);
       }}
-      className="h-8 w-full min-w-0 rounded-full bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11"
+      className="h-8 w-full min-w-0 rounded-item bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11"
     />
   );
   const pill = "text-xs pointer-coarse:min-h-11";

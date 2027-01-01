@@ -403,7 +403,7 @@ export function Canvas(p: SurfaceProps) {
       </div>
       {!all.length && <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted-foreground">{p.surface.look?.kind === "idea" ? "Ideas show here. Double-click for a note." : "Double-click for a note."}</p>}
       {lost && (
-        <button type="button" onClick={() => apply(fitView(rects(), room, 0.15))} className="absolute right-3 bottom-3 rounded-full bg-background px-3 py-1.5 text-xs text-foreground shadow-card ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
+        <button type="button" onClick={() => apply(fitView(rects(), room, 0.15))} className="absolute right-3 bottom-3 rounded-item bg-background px-3 py-1.5 text-xs text-foreground shadow-card ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
           Show all
         </button>
       )}

@@ -98,7 +98,7 @@ export function BeginPanel({ begin, businesses, busy, progress, name, onName, on
               called
               <input value={name} onChange={(e) => onName(e.target.value)} maxLength={60} className="w-44 rounded-tile bg-surface px-2.5 py-1.5 text-foreground ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring/60" />
             </label>
-            <button type="button" disabled={busy || !name.trim()} onClick={onStart} className="rounded-full bg-primary px-4 py-1.5 text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40">{busy ? "Starting" : "Start it"}</button>
+            <button type="button" disabled={busy || !name.trim()} onClick={onStart} className="rounded-item bg-primary px-4 py-1.5 text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40">{busy ? "Starting" : "Start it"}</button>
             <kbd className={key}>Enter</kbd>
           </p>
         )

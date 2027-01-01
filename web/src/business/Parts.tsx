@@ -6,14 +6,11 @@ import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { cash, type Model, type Num, type Part } from "@core/operating.ts";
 import type { Projected } from "@core/view.ts";
-import { count } from "@core/system.ts";
+import { count } from "@core/numbers.ts";
 import { cn } from "@/lib/utils";
 import type { Slot } from "./places";
 
 export const SPRING = { type: "spring", duration: 0.6, bounce: 0.14 } as const;
-const INKS = 6;
-// Each business keeps one colour of its own, so you know where you are before you read anything.
-export const inkOf = (space: string): string => `var(--ink-${([...space].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % INKS) + 1})`;
 
 export const said = (n: Num): string => (n.v === null ? "?" : n.unit === "%" ? `${n.v} in 100` : n.unit === "people" || n.unit === "sales" ? count(n.v) : cash(n.v, n.unit));
 export const STAND: Record<Num["is"], string> = { counted: "Counted", set: "As you set it", assumed: "Someone's number, not counted", projected: "Would be", unknown: "Nobody knows yet" };
@@ -157,7 +154,7 @@ function Face({ p, m, lens, slot, projected }: FaceProps) {
   const [inn, got, share] = [numOf(p, "in"), numOf(p, "won"), numOf(p, "share")];
   const sells = numOf(p, "made") !== undefined;
   return (
-    <Card className={cn("justify-between gap-1", p.state === "idea" && "border border-dashed border-muted-foreground/50 shadow-none", p.state === "off" && "opacity-70")}>
+    <Card className={cn("justify-between gap-1", p.state === "idea" && "border border-dashed border-muted-foreground/50 shadow-none", p.state === "off" && "bg-muted shadow-none")}>
       <span className="flex items-center gap-2">
         <Dot p={p} />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
@@ -223,11 +220,12 @@ export function PartNode({ p, m, slot, lens, projected, picked, faint, holds, re
         card || lens === "money" ? "rounded-panel" : "rounded-tile hover:bg-background/60",
         p.kind === "price" ? "z-card-selected" : "z-raised",
         holds && p.kind !== "price" && "ring-2 ring-warning ring-offset-3 ring-offset-canvas",
+        faint && "stepped-back",
         picked && "ring-2 ring-selection ring-offset-3 ring-offset-canvas",
         "focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-offset-3 focus-visible:ring-offset-canvas",
       )}
       initial={{ x: slot.x, y: slot.y + (still ? 0 : 12), width: slot.w, height: slot.h, opacity: 0 }}
-      animate={{ x: slot.x, y: slot.y, width: slot.w, height: slot.h, opacity: faint ? 0.3 : 1 }}
+      animate={{ x: slot.x, y: slot.y, width: slot.w, height: slot.h, opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: still ? 0 : 0.18 } }}
       transition={still ? { duration: 0 } : SPRING}
     >

@@ -60,7 +60,7 @@ export function ListChart({ p, things, by, onBy }: { p: SurfaceProps; things: Th
     <figure className="px-4 pb-3">
       <figcaption className="flex flex-wrap gap-1 py-1">
         {columns.map((c) => (
-          <button key={c.id} type="button" aria-pressed={c.id === column.id} onClick={() => onBy(c.id)} className={cn("rounded-full px-2.5 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11", c.id === column.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
+          <button key={c.id} type="button" aria-pressed={c.id === column.id} onClick={() => onBy(c.id)} className={cn("rounded-item px-2.5 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11", c.id === column.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {c.label}
           </button>
         ))}

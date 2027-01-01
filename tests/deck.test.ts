@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Move } from "../src/core/moves.ts";
 import type { Thing } from "../src/protocol/types.ts";
-import { deckOf, weekOf } from "../web/src/desk/deck.ts";
+import { deckOf, rowOf, runsOf, weekOf } from "../web/src/desk/deck.ts";
 
 const move = (m: Partial<Move>): Move => ({ id: "m", space: "shop", kind: "read", move: "", why: "", label: "", press: [], open: null, items: [], cost: { usd: 0, says: "" }, ...m }) as unknown as Move;
 const said = (at: string, digest = "d1") => ({ at, says: `Words at ${at}`, press: [{ is: "answer", to: at, digest }] });
@@ -32,6 +32,20 @@ describe("what's ready", () => {
   it("keeps posts apart, and everything else as one move", () => {
     const deck = deckOf([move({ id: "p", kind: "post", items: [{ at: "shop/post/1", says: "A", press: [] }, { at: "shop/post/2", says: "B", press: [] }] as unknown as Move["items"] }), move({ id: "x", kind: "flow" })]);
     expect(deck.map((c) => c.is)).toEqual(["post", "post", "move"]);
+  });
+});
+
+describe("how a card reads as a row", () => {
+  const row = (says: string, shows = "", business = "Demo Shop") => rowOf(deckOf([move({ why: "They're written.", items: [{ at: "shop/wake/1", says, shows, press: [{ is: "answer", to: "shop/wake/1", digest: "d" }] }] as unknown as Move["items"] })])[0] as never, business);
+  it("says who it's for, then the words, and never the business twice", () => {
+    expect(row("Demo Shop: To Dee P.: “Yes, you can\n\nclaim it.”")).toEqual({ title: "To Dee P.", sub: "Yes, you can claim it." });
+    expect(row("To Dee P.: “Yes.”")).toEqual({ title: "To Dee P.", sub: "Yes." });
+    expect(row("Post to Nia H.", "Hi, lovely\nto meet you.")).toEqual({ title: "Post to Nia H.", sub: "Hi, lovely to meet you." });
+    expect(row("New words: “Cakes”")).toEqual({ title: "New words: “Cakes”", sub: "They're written." });
+  });
+  it("keeps the order they're ranked in, under a heading for each run", () => {
+    const deck = deckOf([move({ items: [said("a/w/1"), said("a/w/2")] as Move["items"] }), move({ id: "x", kind: "flow" }), move({ id: "y", items: [said("a/w/3")] as Move["items"] })]);
+    expect(runsOf(deck).map((r) => [r.says, r.cards.length])).toEqual([["To read", 2], ["Next", 1], ["To read", 1]]);
   });
 });
 

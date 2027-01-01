@@ -14,6 +14,7 @@ import { useMedia } from "@/hooks/useMedia";
 import { askFor, askId, nameOf, placeQuery, useLook, useOnce } from "@/lib/protocol";
 import { hashOf } from "@/now/where";
 import { Answer } from "@/now/Answer";
+import { useModel } from "@/business/useModel";
 import { Canvas } from "./Canvas";
 import { Drawn, workIn } from "./Drawn";
 import { takeBegun } from "./begun";
@@ -102,6 +103,8 @@ export function NewFlow({ space, onStart }: { space: string; onStart?: () => voi
   const { seen, error, retry } = useLook(placeQuery(at));
   const flows = useOnce({ at, kind: "flow", limit: 200 }).seen?.groups.find((g) => g.kind === "flow")?.things ?? [];
   const product = seen?.thing;
+  // A business can have numbers before it has a drawing, and they're worth seeing first.
+  const counted = useModel(space).model?.path.steps.some((s) => s.number) ?? false;
   const draw = product?.can?.find((c) => c.act === "draw");
   const tell = product?.can?.find((c) => c.act === "describe");
   const [words, setWords] = useState("");
@@ -210,6 +213,7 @@ export function NewFlow({ space, onStart }: { space: string; onStart?: () => voi
         <div className="space-y-1">
           <h1 className="text-2xl font-medium tracking-tight text-balance">{first ? `What does ${nameOf(at)} sell, and to whom?` : "What should happen next?"}</h1>
           <p className="text-sm text-muted-foreground">Say it in a sentence and watch it get built. Nothing runs until you turn it on.</p>
+          {first && counted && <a href={hashOf(addressOf(space, "business", "now"))} className="inline-block rounded-item text-sm underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-3">See what's counted so far</a>}
         </div>
         <p role="alert" className="text-sm text-destructive empty:hidden">{note || (error && !seen ? error.message : seen && !draw ? "Flows can't be drawn here yet." : "")}</p>
         {error && !seen && (

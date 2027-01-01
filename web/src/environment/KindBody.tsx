@@ -138,7 +138,7 @@ export function KindBody({ surface: s, space, focus, setFocus, ticked, setTicked
       {chips.length > 0 && (
         <div className="flex flex-wrap gap-1 border-b border-border/70 px-3 py-1.5">
           {chips.map(([f, v]) => (
-            <button key={f} type="button" aria-label={`Remove filter ${label(f, v)}`} onClick={() => props.only(f, null)} className={cn("flex items-center gap-1 rounded-full bg-selection/10 px-2 py-0.5 text-xs hover:bg-selection/20", FOCUS_RING)}>{label(f, v)} <X aria-hidden className="size-3" /></button>
+            <button key={f} type="button" aria-label={`Remove filter ${label(f, v)}`} onClick={() => props.only(f, null)} className={cn("flex items-center gap-1 rounded-item bg-selection/10 px-2 py-0.5 text-xs hover:bg-selection/20", FOCUS_RING)}>{label(f, v)} <X aria-hidden className="size-3" /></button>
           ))}
         </div>
       )}

@@ -1,12 +1,17 @@
 # Tract design system
 
-Fills in what `~/.agents/DESIGN.md` leaves open. Target look: pen.dev (see `design/verdicts/log.md`): a cool light-gray
-canvas, white panels and white cards on a soft shadow, small quiet type, near-black ink. Colour is rare and means
-something: a pastel dot per kind of box in a flow (like pen.dev's cursor labels), the selection blue,
-and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
+Fills in what `~/.agents/DESIGN.md` leaves open. Target look: Linear (Jacob, 2027-01-01: "i want linear like ux and ui",
+see `design/verdicts/log.md`): a quiet gray frame around one near-white panel, hairlines instead of shadows, tight rows, small
+type, square-ish corners, and a key for everything. What's ours inside it is the picture of a business, which stays the main
+view and the one place with real colour. It replaced the pen.dev look on 2027-01-01.
 
 ## Open choices, filled in
 
+- **The frame** (`web/src/lab/shell/`): where you can go is always at the left, in the same order: Home, Activity, Side by side, every
+  business with its own colour, and under the one you're in, what's in it. It folds away with `[` and comes over from the side on
+  a phone. One panel beside it holds the page, under a 44px line saying where you are.
+- **Keys:** `⌘K` finds anything and goes there. `/` is the input. `G` then `H`, `A` or `S` is Home, Activity, Side by side. Escape goes one out. On Home
+  `J` and `K` move, `Y`, `N` and `L` answer. A tooltip says the key of what it's on.
 - **Accent:** the foreground itself (near-black). The only hue in the chrome is the selection blue (`selection`), on what's selected.
 - **Pastels:** (`--area-*`, `--agent-*`) a flow box's dot, its tile's icon in a drawing seen from far off, or an agent's tag; never a fill or a border anywhere else.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
@@ -16,32 +21,34 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
   Numbers are drawn only where the drawing helps someone decide; small blue text uses `selection-ink`.
 - **What waits on you** (`web/src/now/`): a list beside whatever is open. A line, a thing (a name and its line),
   a list of what was done, one box to type in. Red and green mean a number fell or rose.
-- **Home** (`web/src/desk/`): a pile of what's ready, one card in front. Under it, each business as a small drawing.
+- **Home** (`web/src/desk/`): an inbox. What's ready is a list at the left, a line each, with the first one open beside it: its real words,
+  or the change drawn where it would go. With nothing ready, each business drawn. On a phone the list comes first.
 - **A business** (`web/src/business/`): one canvas whose parts move to answer what's asked. What's sold is a filled poster in the
   business's own colour (`--ink-1` to `--ink-6`, picked from its name), the one place a colour fills anything. People are dots,
   each sale is a coin, a line is as wide as what goes along it. Solid is counted, a dashed underline is someone's number, blue
-  is what would be, a dashed outline is not known. Cards open at the side, away from what's picked.
-- **Signature:** a business's canvas, home's pile, an environment's panes (`web/src/environment/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
+  is what would be, a dashed outline is not known. Cards open at the side, away from what's picked. What steps back loses its colour
+  and its lift and never its contrast (`stepped-back`): nothing with words on it is made see-through.
+- **Signature:** a business's canvas first, then a flow's canvas (`web/src/flow/`) and an environment's panes (`web/src/environment/`).
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
 | Token | Use |
 |---|---|
-| background `#fff` | Panels, cards, menus |
-| canvas `#eceef1` | Behind a flow's boxes, with its dot grid |
-| surface `#f7f8fa` | Inputs |
-| muted `#f0f1f4` | Hover, selected rows, icon tiles |
-| border `#e3e5e9` | Every hairline ring and divider |
+| frame `#f3f3f5` | The sidebar and what's around the panel |
+| canvas `#fbfbfc` | The panel, and behind a flow's boxes with its dot grid |
+| background `#fff` | Cards, menus, inputs |
+| surface `#f8f8fa` | Quiet blocks inside a card |
+| muted `#f0f0f3` | Hover, selected rows, icon tiles |
+| border `#e6e6ea` | Every hairline ring and divider |
 | selection `#3d7bf7` | What's selected: a box's ring, what has the keyboard |
 | selection-ink `#2560d2` | The same blue as small text, dark enough to read |
 | pastels | A dot or a tag, never a fill |
-| primary = foreground | The one solid pill per screen |
+| primary = foreground | The one solid button per screen |
 | success / warning / destructive | Desaturated; dots and short labels only |
 
-Radius by role, one rule (tokens in `styles.css`): what you can pick up or that floats is `panel` (18px: a box in a
-flow, a panel, a sheet section); what sits inside one is `tile` (14px: an input, a tool button, a menu or tooltip
-popup, a framed list); a row inside a tile is `item` (8px). Buttons and status chips are pills. Boxes on a canvas sit
-on the card shadow (`shadow-card`); menus, tooltips, sheets, dialogs and toasts get the float shadow.
+Radius by role, one rule (tokens in `styles.css`): what floats or can be picked up is `panel` (10px), what sits inside one is
+`tile` (8px), a row, a button or a control is `item` (6px). Only dots and counts are round. A card (`shadow-card`) is a hairline and
+barely a shadow; menus, tooltips, sheets, dialogs and toasts get `shadow-float`.
 
 Stacking by name, bottom to top: card-selected, card-drag, bar, overlay, sheet, popover, toast. Inside a component,
 `z-raised`. Never a raw z number.
@@ -51,7 +58,7 @@ they open. Your own drags follow the hand with no easing. `prefers-reduced-motio
 
 ## Type
 
-Five steps, four per screen at most, and `text-4xl` for the one sum of money a business's canvas is about: `text-xs` (meta), `text-sm` (body, rows), `text-base` (panel titles), `text-2xl` (one page title, weight 500,
+Five steps, four per screen at most, and `text-4xl` for the one sum of money a business's canvas is about: `text-xs` (meta), `text-sm` (body, rows: 13px, and 15px under a finger), `text-base` (panel titles), `text-2xl` (one page title, weight 500,
 `tracking-tight`). No arbitrary sizes. Numbers are `tabular-nums`. Section labels are plain
 `text-sm` muted sentences, never all caps.
 
@@ -69,7 +76,7 @@ Five steps, four per screen at most, and `text-4xl` for the one sum of money a b
 - Never ask for what Tract can find: repos come from Claude Code's history and your code folders; a started repo
   gets its commit hook without asking.
 - Fields save on blur, in order, building on the latest edit; failures show inline.
-- One solid pill per screen; everything else is the dark pill or ghost.
+- One solid button per screen; everything else is white with a hairline, or ghost.
 - Lists answer to the keyboard: type to filter, arrows to move, Enter to act.
 - Explain an icon with the Tooltip primitive (and its key), never a `title=` attribute.
 - Ask before only what is big and hard to take back (ConfirmDialog); everything else applies at once with Undo in the toast.

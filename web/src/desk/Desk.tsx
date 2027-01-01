@@ -1,13 +1,15 @@
-// Home (docs/adr/0059): what's ready for you, already made. The change is drawn, the message is written
-// and the reason is a count, so all there is to do is say yes, say no, or say something else. Under it,
-// every business as its own drawing. Nothing here is a form, and nothing here is made up: the moves are
-// src/core/moves.ts, read like anyone reads them.
+// Home (docs/adr/0059): what's ready for you, already made, as a list with the first one open beside it.
+// The change is drawn, the message is written and the reason is a count, so all there is to do is say yes,
+// say no, or go down the list (J and K, then Y, N or L). Under it, what's working and what holds each
+// business back. Nothing here is a form, and nothing is made up: the moves are src/core/moves.ts.
 
+import { CircleDot, GitBranch, MessageSquare, Plus, Send } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import type { Thing } from "@protocol/types.ts";
 import { readFlow, type Flow } from "@core/flow.ts";
+import { Lesson } from "@/business/Lesson";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { leading } from "@/flow/leading";
@@ -17,14 +19,15 @@ import { useKeys } from "@/hooks/useKeys";
 import { useMedia } from "@/hooks/useMedia";
 import { WORK } from "@/lab/activity/useActivity";
 import { askInput, note } from "@/lab/shell/ctx";
-import { moveOf, pressAll, receiptWords, sayChange, useBusinesses, useNext, useOnceAt } from "@/lab/shell/data";
+import { moveOf, pressAll, receiptWords, sayChange, useBusinesses, useLineup, useNext, useOnceAt } from "@/lab/shell/data";
+import { Square } from "@/lab/shell/Sidebar";
 import { modalOpen } from "@/lib/focus";
 import { sayMine, useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer } from "@/now/Answer";
 import { PostIt, sayPosted } from "@/now/PostIt";
 import { hashOf } from "@/now/where";
-import { deckOf, numberOf, weekOf, wordsOf, type Ready } from "./deck";
+import { deckOf, numberOf, rowOf, runsOf, weekOf, wordsOf, type Ready } from "./deck";
 
 const FLOWS = { kind: "flow", limit: 200 } as const;
 const NONE: Thing[] = [];
@@ -43,6 +46,7 @@ export function Desk() {
   const looked = useLook(FLOWS);
   const flows = looked.seen?.groups.find((g) => g.kind === "flow")?.things ?? NONE;
   const work = useLook(WORK).seen?.groups[0]?.things ?? NONE;
+  const lineup = useLineup();
   const [mine, setMine] = useState(0);
   const next = useNext(null, looked.tick + mine);
   // Said yes or no to, or left for later: gone at once, and back if it couldn't be done.
@@ -52,6 +56,7 @@ export function Desk() {
   const [held, setHeld] = useState<string | null>(null);
   const front = deck.find((c) => c.key === held) ?? deck[0];
   if (front && front.key !== held) setHeld(front.key);
+  const wide = useMedia("(min-width: 768px)");
   const nameOf = (space: string) => businesses.find((b) => b.space === space)?.name ?? "";
   useEffect(() => {
     document.title = `${deck.length ? `(${deck.length}) ` : ""}Cofork`;
@@ -75,6 +80,12 @@ export function Desk() {
   }, [front?.key]);
   useKeys((e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || modalOpen() || (e.target as HTMLElement).closest("input,textarea,select,[contenteditable],[role=dialog]")) return;
+    if (e.key === "j" || e.key === "k") {
+      const to = deck[deck.findIndex((c) => c.key === front?.key) + (e.key === "j" ? 1 : -1)];
+      if (!to) return;
+      setHeld(to.key);
+      return document.querySelector(`[data-ready="${CSS.escape(to.key)}"]`)?.scrollIntoView({ block: "nearest" });
+    }
     const press = { y: "yes", n: "no", l: "later" }[e.key];
     if (!press) return;
     // A second press meant for the last one never answers this one before it's been seen.
@@ -87,38 +98,51 @@ export function Desk() {
   const ready = next.ready && looked.seen !== null;
   // Never calm over what couldn't be read.
   const broke = ready ? null : (looked.error ?? next.error);
-  const rest = Math.min(2, deck.length - 1);
-  return (
-    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 pt-4 pb-8 sm:pt-8">
-      <header className="space-y-0.5">
-        <h1 className="text-2xl font-medium tracking-tight text-balance">{ready ? (week || "Nobody has come in this week yet") : "Cofork"}</h1>
-        <p role="status" className="text-sm text-muted-foreground">{broke ? `Can't read your businesses: ${broke.message}` : !ready ? "Reading what's ready for you" : deck.length ? `${deck.length} ${deck.length === 1 ? "thing is" : "things are"} ready. Say yes or no.` : "Nothing needs you right now."}</p>
-      </header>
-
-      {broke && <Button variant="secondary" className="pointer-coarse:min-h-11" onClick={() => { looked.retry(); setMine((n) => n + 1); }}>Try again</Button>}
-      {!ready && !broke && <Skeleton className="h-80 rounded-panel" />}
-      {ready && front && (
-        <section aria-label="Ready for you" className="relative">
-          {/* The ones behind it, so it's plain there are more. */}
-          {Array.from({ length: Math.max(0, rest) }, (_, i) => (
-            <div key={i} aria-hidden="true" className="absolute inset-x-0 bottom-0 h-20 rounded-panel bg-background shadow-card" style={{ transform: `translateY(${(i + 1) * 9}px) scaleX(${1 - (i + 1) * 0.03})`, zIndex: -i - 1, opacity: 0.8 - i * 0.3 }} />
+  const flowOf = (space: string) => leading(flows.filter((f) => partsOfAddress(f.at).space === space));
+  const head = (
+    <header className="space-y-0.5 px-4 pt-4 pb-3">
+      <h1 className="text-base font-medium text-balance">{ready ? (week || "Nobody has come in this week yet") : "Cofork"}</h1>
+      <p role="status" className="text-sm text-muted-foreground">{broke ? `Can't read your businesses: ${broke.message}` : !ready ? "Reading what's ready for you" : deck.length ? `${deck.length} ${deck.length === 1 ? "thing is" : "things are"} ready. Say yes or no.` : "Nothing needs you right now."}</p>
+      {broke && <Button variant="secondary" className="mt-2 pointer-coarse:min-h-11" onClick={() => { looked.retry(); setMine((n) => n + 1); }}>Try again</Button>}
+    </header>
+  );
+  const list = (
+    <div className="space-y-5 px-2 pb-6">
+      {/* One thing ready is already open beside this. */}
+      {ready && deck.length > 1 && (
+        <section aria-label="What's ready" className="space-y-4">
+          {runsOf(deck).map((r) => (
+          <div key={r.cards[0]?.key}>
+          <Heading n={r.cards.length}>{r.says}</Heading>
+          <ul className="space-y-px">
+            {r.cards.map((c) => {
+              const I = MARK[c.is];
+              const row = rowOf(c, nameOf(c.space));
+              return (
+                <li key={c.key}>
+                  <button type="button" data-ready={c.key} aria-current={c.key === front?.key ? "true" : undefined} onClick={() => (setHeld(c.key), document.getElementById("main")?.scrollTo(0, 0))} className={cn(ROW, c.key === front?.key && "bg-muted")}>
+                    <I aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex gap-3"><span className="min-w-0 flex-1 truncate font-medium">{row.title}</span><span className="max-w-28 shrink-0 truncate text-xs leading-5 text-muted-foreground">{nameOf(c.space)}</span></span>
+                      <span className="block truncate text-muted-foreground">{row.sub}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          </div>
           ))}
-          <AnimatePresence mode="popLayout" initial={false}>
-            <Card key={front.key}>
-              <Front card={front} business={nameOf(front.space)} flow={front.is === "change" ? flows.find((f) => f.at === front.change.at) : undefined} done={done} away={away} looked={() => setMine((n) => n + 1)} />
-            </Card>
-          </AnimatePresence>
         </section>
       )}
-
       {running.length > 0 && (
-        <section aria-label="Working now" className="space-y-1.5">
-          <h2 className="text-sm text-muted-foreground">Working now</h2>
-          <ul className="space-y-1">
+        <section aria-label="Working now">
+          <Heading n={running.length}>Working now</Heading>
+          <ul className="space-y-px">
             {running.slice(0, 5).map((w) => (
               <li key={w.at}>
-                <a href={hashOf(w.at)} className="flex items-center gap-2.5 rounded-tile bg-background px-3.5 py-2.5 text-sm shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
-                  <span aria-hidden="true" className="lab-live size-1.5 shrink-0 rounded-full bg-claude" />
+                <a href={hashOf(w.at)} className={ROW}>
+                  <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center pt-1"><span className="lab-live size-1.5 rounded-full bg-claude" /></span>
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
                   <span className="shrink-0 text-muted-foreground">{nameOf(partsOfAddress(w.at).space)}</span>
                 </a>
@@ -127,27 +151,65 @@ export function Desk() {
           </ul>
         </section>
       )}
-
       {ready && (
-        <section aria-label="Your businesses" className="space-y-2 pt-2">
-          <h2 className="text-sm text-muted-foreground">Your businesses</h2>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {businesses.map((b) => (
-              <li key={b.space}>
-                <Living space={b.space} name={b.name} flow={leading(flows.filter((f) => partsOfAddress(f.at).space === b.space))} />
-              </li>
-            ))}
-            <li>
-              <button type="button" onClick={() => askInput("New business: ")} className="grid size-full min-h-32 place-items-center rounded-panel text-sm text-muted-foreground ring-1 ring-border outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">Start another</button>
-            </li>
+        <section aria-label="Your businesses">
+          <Heading n={businesses.length}>Your businesses</Heading>
+          <ul className="space-y-px">
+            {businesses.map((b) => {
+              const flow = flowOf(b.space);
+              const held = lineup?.businesses.find((x) => x.space === b.space && x.read);
+              return (
+                <li key={b.space}>
+                  <a href={hashOf(addressOf(b.space))} className={ROW}>
+                    <Square space={b.space} name={b.name} className="mt-0.5" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex gap-2"><span className="min-w-0 flex-1 truncate font-medium">{b.name}</span><span className="shrink-0 text-muted-foreground tabular-nums">{standing(flow)}</span></span>
+                      <span className="line-clamp-2 text-muted-foreground">{held?.holds ?? (flow ? "Nothing counted yet." : "Nothing drawn yet.")}</span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+            <li><button type="button" onClick={() => askInput("New business: ")} className={cn(ROW, "text-muted-foreground")}><Plus aria-hidden="true" className="mt-0.5 size-4 shrink-0" />Start another</button></li>
           </ul>
         </section>
       )}
     </div>
   );
+  return (
+    <div className="flex h-full min-h-0 max-md:block max-md:h-auto">
+      {wide && <div className="w-80 shrink-0 overflow-y-auto border-r border-border lg:w-88">{head}{list}</div>}
+      {!wide && head}
+      <div className="min-w-0 flex-1 md:overflow-y-auto">
+        <div className="mx-auto w-full max-w-2xl px-4 pb-6 md:px-8 md:pt-6">
+          {!ready && !broke && <Skeleton className="h-80 rounded-panel" />}
+          {ready && front && (
+            <section aria-label="Ready for you" className="relative">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <Card key={front.key}>
+                  <Front card={front} business={nameOf(front.space)} flow={front.is === "change" ? flows.find((f) => f.at === front.change.at) : undefined} done={done} away={away} looked={() => setMine((n) => n + 1)} />
+                </Card>
+              </AnimatePresence>
+            </section>
+          )}
+          {ready && !front && wide && (
+            <ul aria-label="How each one runs" className="grid gap-3 lg:grid-cols-2">
+              {businesses.map((b) => <li key={b.space}><Living space={b.space} name={b.name} flow={flowOf(b.space)} /></li>)}
+            </ul>
+          )}
+          {ready && lineup && lineup.learned.length > 0 && <ul className="mt-8 border-t border-border pt-4">{lineup.learned.slice(0, 1).map((l) => <Lesson key={`${l.from}-${l.to}`} l={l} nameOf={nameOf} />)}</ul>}
+        </div>
+      </div>
+      {!wide && list}
+    </div>
+  );
 }
 
-// Comes up from the pile, and goes off to the side it was answered to.
+const ROW = "flex w-full items-start gap-2.5 rounded-item px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-2.5";
+const MARK = { change: GitBranch, answer: MessageSquare, post: Send, move: CircleDot } as const;
+const Heading = ({ children, n }: { children: ReactNode; n: number }) => <h2 className="flex gap-2 px-2 pb-1 text-xs text-muted-foreground">{children}<span className="tabular-nums">{n}</span></h2>;
+
+// Comes in where the last one was, and goes off to the side once it's answered.
 function Card({ children }: { children: ReactNode }) {
   const still = useReducedMotion();
   // On its way out it's been answered: nothing pressed reaches it.
@@ -156,8 +218,7 @@ function Card({ children }: { children: ReactNode }) {
     <motion.div
       data-front={here ? "" : undefined}
       inert={!here}
-      className="rounded-panel bg-background p-3 shadow-float sm:p-4"
-      {...(still ? {} : { initial: { opacity: 0, y: 14, scale: 0.97 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, x: 90, rotate: 2 }, transition: { type: "spring", duration: 0.4, bounce: 0.15 } })}
+      {...(still ? {} : { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, x: 24 }, transition: { duration: 0.16, ease: [0.2, 0.7, 0.2, 1] } })}
     >
       {children}
     </motion.div>
@@ -215,7 +276,7 @@ function Front({ card, business, flow, done, away, looked }: FrontProps) {
       <div className="space-y-3">
         {top("")}
         <div className="space-y-1 px-1">
-          <h2 className="text-lg leading-snug font-medium text-balance">{m.move}</h2>
+          <h2 className="text-base leading-snug font-medium text-balance">{m.move}</h2>
           <p className="text-sm text-muted-foreground">{m.why}</p>
         </div>
         {m.items.length > 1 && (
@@ -273,23 +334,25 @@ function Front({ card, business, flow, done, away, looked }: FrontProps) {
   );
 }
 
-// One business, as it is now.
+// How a business stands in a word or a number: money if there was any, else who came, else whether it runs.
+const standing = (flow: Thing | undefined): string => {
+  if (!flow) return "";
+  const amount = flow.values?.find((v) => v.id === "amount")?.value;
+  if (typeof amount === "number" && amount > 0) return `$${Math.round(amount).toLocaleString("en-US")}`;
+  if (typeof amount === "string") return amount;
+  const people = numberOf(flow, "in");
+  return people ? `${people} in` : flow.state?.id === "on" || flow.state?.id === "changed" ? "On" : "Off";
+};
+
+// One business, drawn as it is now.
 function Living({ space, name, flow }: { space: string; name: string; flow: Thing | undefined }) {
   const text = flow ? wordsOf(flow, "on-text") || wordsOf(flow, "drawing") : "";
   const drawn = useMemo(() => (text ? drawnIn(text) : null), [text]);
-  const on = flow?.state?.id === "on" || flow?.state?.id === "changed";
   const here = Object.fromEntries((flow?.values ?? []).flatMap((v) => (v.id.startsWith("here:") && typeof v.value === "number" && v.value ? [[v.id.slice(5), v.value]] : [])));
-  const amount = flow?.values?.find((v) => v.id === "amount")?.value;
-  const money = typeof amount === "number" && amount > 0 ? `$${Math.round(amount).toLocaleString("en-US")}` : typeof amount === "string" ? amount : "";
-  const people = flow ? numberOf(flow, "in") : 0;
   return (
-    <a href={hashOf(addressOf(space))} className="group block h-full space-y-2.5 rounded-panel bg-background p-2.5 shadow-card outline-none transition-shadow hover:shadow-float focus-visible:ring-2 focus-visible:ring-selection">
+    <a href={hashOf(addressOf(space))} className="block space-y-2 rounded-panel bg-background p-2 shadow-card outline-none hover:shadow-float focus-visible:ring-2 focus-visible:ring-selection">
       {drawn && drawn.boxes.length ? <Mini flow={drawn} text={text} counts={here} label={`${name}, drawn`} className="h-36" /> : <div className="grid h-36 place-items-center rounded-tile bg-surface text-sm text-muted-foreground">Nothing drawn yet</div>}
-      <div className="flex items-baseline gap-2 px-1 pb-0.5">
-        <span aria-hidden="true" className={cn("size-1.5 shrink-0 self-center rounded-full", on ? "bg-success" : "bg-border")} />
-        <p className="min-w-0 flex-1 truncate text-sm font-medium">{name}</p>
-        <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{money || (people ? `${people} in` : on ? "On" : flow ? "Off" : "")}</p>
-      </div>
+      <p className="flex items-center gap-2 px-1 pb-0.5 text-sm"><Square space={space} name={name} /><span className="min-w-0 flex-1 truncate font-medium">{name}</span><span className="text-muted-foreground tabular-nums">{standing(flow)}</span></p>
     </a>
   );
 }

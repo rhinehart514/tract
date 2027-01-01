@@ -239,7 +239,7 @@ export function Document(p: SurfaceProps) {
             e.stopPropagation();
             p.onOpen({ at: s.at, name });
           }}
-          className={cn("mx-px inline-flex max-w-full items-center gap-1 rounded-full px-2 align-baseline text-sm ring-1 outline-none focus-visible:ring-2 focus-visible:ring-selection", picked ? "ring-2 ring-selection" : "ring-border")}
+          className={cn("mx-px inline-flex max-w-full items-center gap-1 rounded-item px-2 align-baseline text-sm ring-1 outline-none focus-visible:ring-2 focus-visible:ring-selection", picked ? "ring-2 ring-selection" : "ring-border")}
         >
           {t?.state && <Shape tone={t.state.tone} className="size-2.5" />}
           <span className="truncate">{name}</span>

@@ -71,7 +71,7 @@ function Name({ value, onCommit }: { value: string; onCommit: (v: string) => voi
 }
 
 function Stepper({ value, label, min = 0, step = 1, unit, before, onChange }: { value: number; label: string; min?: number; step?: number; unit?: string; before?: string; onChange: (v: number) => void }) {
-  const press = "grid size-8 shrink-0 place-items-center rounded-full bg-muted text-base outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
+  const press = "grid size-8 shrink-0 place-items-center rounded-item bg-muted text-base outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
   return (
     <div className="flex items-center gap-1.5">
       <button type="button" aria-label={`Less ${label}`} className={press} onClick={() => onChange(Math.max(min, value - step))}>
@@ -99,7 +99,7 @@ function Stepper({ value, label, min = 0, step = 1, unit, before, onChange }: { 
   );
 }
 
-const pickLook = "h-8 rounded-full bg-muted px-2.5 text-xs text-foreground hover:bg-muted/70 pointer-coarse:h-11";
+const pickLook = "h-8 rounded-item bg-muted px-2.5 text-xs text-foreground hover:bg-muted/70 pointer-coarse:h-11";
 
 // `short`: what the closed pick says when its chosen words are already on the card, so nothing is said twice or cut off.
 const Pick = ({ label, value, options, onChange, short }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void; short?: string }) => {
@@ -123,7 +123,7 @@ const Pick = ({ label, value, options, onChange, short }: { label: string; value
 
 // How many of a hundred go this way: theirs to guess until real answers come.
 function Share({ value, label, onChange }: { value: number; label: string; onChange: (v: number) => void }) {
-  const press = "grid size-7 shrink-0 place-items-center rounded-full bg-background text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
+  const press = "grid size-7 shrink-0 place-items-center rounded-item bg-background text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
   const by = value <= 10 ? 1 : 5;
   return (
     <span className="flex shrink-0 items-center gap-1" role="group" aria-label={`${label}: ${Math.round(value)} of 100, your guess`}>

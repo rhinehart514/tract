@@ -5,16 +5,22 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import { nextPrice } from "@core/ahead.ts";
 import { cash, type Model, type Part } from "@core/operating.ts";
+import type { StepData } from "@core/path.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { hashOf } from "@/now/where";
+import { Behind } from "./Behind";
 import { N, STAND } from "./Parts";
 
 export interface Doing {
   ask: (words: string) => void;
   say: (act: string, input: Record<string, unknown>, on?: string) => void;
   open: (group: string) => void;
+  // Try something to get more people to a step, with an agent on it.
+  test: (step: StepData, t: { what: string; low: number; high: number }) => void;
 }
+// Everything of this kind on record, past the one part.
+const ALL: Partial<Record<Part["kind"], { env: string; says: string }>> = { money: { env: "stand", says: "Every payment" }, who: { env: "people", says: "Everyone you know of" }, offer: { env: "approaches", says: "Every approach" } };
 const FOLLOW = "rounded-item text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-3";
 
 // One thing changed, started beside what runs now.
@@ -33,6 +39,17 @@ function Another({ part, m, busy, say }: { part: "buyer" | "promise"; m: Model; 
     >
       <Input value={v} maxLength={120} onChange={(e) => setV(e.target.value)} aria-label={part === "buyer" ? "Who else to try it with" : "What else it could promise"} placeholder={part === "buyer" ? "Try it with someone else" : "Try promising something else"} className="pointer-coarse:h-11 pointer-coarse:text-base" />
       <Button type="submit" variant="secondary" aria-disabled={!ok || busy} className="h-10 aria-disabled:opacity-50 pointer-coarse:h-11">Try it beside</Button>
+    </form>
+  );
+}
+function Priced({ m, busy, say }: { m: Model; busy: boolean; say: Doing["say"] }) {
+  const [v, setV] = useState("");
+  const n = Number(v.replace(/[$,\s]/g, ""));
+  const ok = v.trim() !== "" && Number.isFinite(n) && n > 0;
+  return (
+    <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), ok && !busy && say("set-system", { price: n, per: m.path.earns.price?.per ?? "once" }))}>
+      <Input value={v} inputMode="decimal" onChange={(e) => setV(e.target.value)} aria-label="What it costs to buy" placeholder={m.money.each.price.v === null ? "What does one cost to buy?" : `${cash(m.money.each.price.v, m.unit)} as written. What should it be?`} className="pointer-coarse:h-11 pointer-coarse:text-base" />
+      <Button type="submit" variant="secondary" aria-disabled={!ok || busy} className="h-10 aria-disabled:opacity-50 pointer-coarse:h-11">Use it</Button>
     </form>
   );
 }
@@ -75,6 +92,7 @@ export function Picked({ p, m, busy, past, act, onClose }: { p: Part; m: Model; 
         <>
           {p.kind === "who" && !group && <Another key={p.id} part="buyer" m={m} busy={busy} say={act.say} />}
           {p.kind === "offer" && <Another key={p.id} part="promise" m={m} busy={busy} say={act.say} />}
+          {p.kind === "price" && m.money.each.price.is !== "counted" && <Priced key={p.id} m={m} busy={busy} say={act.say} />}
           {p.kind === "make" && <Cost key={p.id} m={m} busy={busy} say={act.say} />}
           <div className="flex flex-wrap items-center gap-2 empty:hidden">
             {group && <Button size="sm" variant="secondary" className={small} onClick={() => act.open(p.id)}>Open all {p.of.length}</Button>}
@@ -86,8 +104,10 @@ export function Picked({ p, m, busy, past, act, onClose }: { p: Part; m: Model; 
             {(p.kind === "limit" || p.kind === "needs") && !group && <Button size="sm" variant="secondary" aria-disabled={busy} className={small} onClick={() => act.say("shape-business", { say: [{ is: p.kind, name: p.name, drop: true }] })}>It doesn't limit me any more</Button>}
             {p.kind === "money" && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("Where does the money go")}>Where it goes</Button>}
             {p.at && p.kind !== "loop" && <a href={hashOf(p.at)} className={FOLLOW}>See it</a>}
+            {ALL[p.kind] && <a href={`#/in/${encodeURIComponent(m.space)}?at=env%2F${ALL[p.kind]?.env}`} className={FOLLOW}>{ALL[p.kind]?.says}</a>}
           </div>
           <p className="text-xs text-muted-foreground">{p.may}</p>
+          {!group && <Behind key={`behind ${p.id}`} p={p} m={m} busy={busy} act={act} />}
         </>
       )}
     </section>
