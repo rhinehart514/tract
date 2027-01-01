@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cofork, one place</title>
+<meta name="claude:search" content="Clickable design sketch of a business builder: one zoomable canvas. Far out is every business, closer is one business drawn from its customers to its money, closest is the real page, message or price. A change said in a sentence splits the part it touches, and the market's answer decides which side stays. Made-up businesses and numbers.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Young+Serif&family=Bagel+Fat+One&family=Instrument+Serif&family=Italiana&display=swap">
+<style>
+:root{color-scheme:light;--canvas:#f1f2f4;--dot:#dcdee2;--ink:#111214;--soft:#5d6168;--muted:#f0f1f4;--edge:#e3e5e9;--sel:#3d7bf7;--selink:#2560d2;--green:#1e8054;
+--card:0 1px 2px rgb(20 22 30/.07),0 18px 40px -18px rgb(20 22 30/.28);--float:0 1px 2px rgb(20 22 30/.07),0 24px 60px -18px rgb(20 22 30/.3)}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:var(--canvas);color:var(--ink);font:15px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;border:0;background:none}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--sel);outline-offset:3px}
+#stage{position:fixed;inset:0;touch-action:none;cursor:grab;background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:22px 22px}
+#stage.drag{cursor:grabbing}#river{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+.node{position:absolute;left:0;top:0;cursor:pointer;user-select:none;-webkit-user-select:none;border-radius:22px}
+.node.near{cursor:default}.node.near:not(.page){background:#fff;box-shadow:var(--float);padding:20px;overflow:hidden}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:baseline;white-space:nowrap}.top b{font-weight:500;overflow:hidden;text-overflow:ellipsis}.top span,.soft{color:var(--soft)}.small{font-size:13.5px}
+/* people: one dot each */
+.crowd svg{display:block;width:100%;overflow:visible}.crowd .lab{display:flex;justify-content:space-around;text-align:center;font-size:13.5px;line-height:1.25}.crowd .lab b{display:block;font-weight:500;font-size:15px}
+.who{text-align:center;margin-bottom:6px;font-weight:500}
+/* the page, as it is */
+.page{border-radius:20px;overflow:hidden;box-shadow:var(--card);background:#ddd;container-type:size;transition:box-shadow .25s}.page:hover{box-shadow:var(--float)}
+.page img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.page h4{position:absolute;left:7cqw;right:7cqw;top:7cqw;font-weight:400;font-size:11.2cqw;line-height:1.04;letter-spacing:-.01em;text-wrap:balance}
+.page .buy{position:absolute;left:4cqw;right:4cqw;bottom:4cqw;height:max(40px,15cqw);display:flex;align-items:center;justify-content:space-between;background:rgb(255 255 255/.92);border-radius:99px;padding:0 max(4px,1.6cqw) 0 max(14px,5.5cqw);font-size:max(13px,5.4cqw);font-weight:500;white-space:nowrap}
+.page em{font-style:normal;color:#fff;border-radius:99px;height:calc(100% - max(8px,3.2cqw));display:grid;place-items:center;padding:0 max(12px,5cqw)}
+.page .tip{position:absolute;right:10px;bottom:calc(max(40px,15cqw) + 7cqw);background:var(--sel);color:#fff;font-size:12.5px;font-weight:500;border-radius:99px;padding:3px 10px}
+.page h4[contenteditable]{cursor:text;user-select:text;-webkit-user-select:text;border-radius:8px;outline-offset:6px}
+.cake{background:#dfdfe1}.cake img{transform:translate(0,19%) scale(1.04);-webkit-mask:linear-gradient(transparent 1%,#000 16%);mask:linear-gradient(transparent 1%,#000 16%)}.dog{background:#cddbe2}.dog img{transform:translateY(12%);-webkit-mask:linear-gradient(transparent 1%,#000 18%);mask:linear-gradient(transparent 1%,#000 18%)}
+.cake h4{font-family:"Young Serif",serif;color:#b0235c}.dog h4{font-family:"Bagel Fat One",sans-serif;color:#15395b;font-size:12cqw;line-height:1.06}.books h4{font-family:"Instrument Serif",serif;color:#16324a;font-size:15cqw;line-height:.95;top:auto;bottom:calc(max(40px,15cqw) + 10cqw)}.piano h4{font-family:Italiana,serif;color:#fff;font-size:15cqw;line-height:1.02;-webkit-text-stroke:.022em #fff}.piano::before{content:'';position:absolute;inset:0;z-index:1;background:linear-gradient(rgb(18 28 24/.72),rgb(18 28 24/.4) 34%,transparent 58%);pointer-events:none}.piano h4{z-index:2}
+/* what's said */
+.talk{display:grid;gap:7px}.in,.out{max-width:86%;padding:9px 13px;font-size:14.5px;line-height:1.3;border-radius:18px;width:fit-content}.in{background:#fff;box-shadow:0 1px 2px rgb(20 22 30/.08);border-bottom-left-radius:5px}.out{color:#fff;margin-left:auto;border-bottom-right-radius:5px}.near .in{background:var(--muted);box-shadow:none}
+/* the price, on its tag */
+.tag{position:relative;height:96px;filter:drop-shadow(0 1px 1px rgb(20 22 30/.12)) drop-shadow(0 12px 16px rgb(20 22 30/.16));transform:rotate(-4deg)}
+.tag i{position:absolute;inset:0;background:#fff;clip-path:path("M30 0H168Q184 0 184 16V80Q184 96 168 96H30Q24 96 19 90L3 58Q-1 48 3 38L19 6Q24 0 30 0Z")}.tag u{position:absolute;left:17px;top:42px;width:12px;height:12px;border-radius:99px;background:var(--canvas);box-shadow:inset 0 1px 2px rgb(20 22 30/.3)}
+.tag strong{position:absolute;inset:0 12px 0 34px;display:grid;place-items:center;font-size:44px;font-weight:400;line-height:1;font-variant-numeric:lining-nums}
+.step{position:absolute;top:50%;width:34px;height:34px;margin-top:-17px;border-radius:99px;background:#fff;box-shadow:0 1px 2px rgb(20 22 30/.1),0 4px 12px -4px rgb(20 22 30/.25);font-size:19px;line-height:1}.step::after{content:"";position:absolute;inset:-5px}.step:hover{background:var(--muted)}
+.under{display:flex;justify-content:center;gap:8px;margin-top:14px;align-items:center;height:36px;white-space:nowrap}.under .step{position:relative;top:0;margin:0}
+/* money */
+.cash{font-size:46px;font-weight:500;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}.coins{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}.coins i{width:13px;height:13px;border-radius:99px;animation:pop .3s cubic-bezier(.2,1.6,.4,1)}@keyframes pop{from{transform:scale(0)}}
+.list{list-style:none;padding:0;margin-top:14px;display:grid;gap:8px}.list li{background:var(--muted);border-radius:14px;padding:10px 13px;font-size:14.5px}.list small{display:block;color:var(--soft);font-size:13px}
+.title{position:absolute;left:0;top:0;white-space:nowrap;text-align:center;padding:4px 10px;border-radius:10px}.title b{font-weight:500;font-size:16px;display:block;line-height:1.3}.title span{color:var(--soft);font-size:15px;font-variant-numeric:tabular-nums}.title .new{color:var(--selink)}
+header{position:fixed;z-index:5;left:0;right:0;top:0;padding:14px 20px 26px;display:flex;gap:12px;align-items:center;justify-content:space-between;pointer-events:none;background:linear-gradient(var(--canvas) 45%,transparent)}header>*{pointer-events:auto}
+nav{display:flex;align-items:center;gap:2px}nav button{padding:7px 9px;border-radius:9px;color:var(--soft);white-space:nowrap}nav button:hover{background:#fff}nav button:last-child{color:var(--ink);font-weight:500}nav i{color:#b9bec6;font-style:normal}
+.less{display:none}.fake{display:flex;align-items:center;gap:14px;font-size:13px;color:var(--soft)}
+#skip{border:1.5px dashed var(--ink);border-radius:99px;padding:8px 16px;color:var(--ink);font-size:14px;font-weight:500;background:var(--canvas)}#skip:hover{background:#fff}
+#head{position:fixed;z-index:4;left:20px;right:20px;top:62px;text-align:center;pointer-events:none;transition:opacity .25s}#head h1{font-size:clamp(32px,4.6vw,60px);font-weight:500;letter-spacing:-.045em;line-height:1;text-wrap:balance}#head p{color:var(--soft);margin-top:10px;font-size:16px}
+#foot{position:fixed;z-index:6;left:50%;bottom:max(16px,env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));transform:translateX(-50%);display:grid;gap:10px;justify-items:center}#foot>*{width:100%}
+#card{background:#fff;border-radius:26px;box-shadow:var(--float);padding:18px 18px 18px 22px;animation:up .38s cubic-bezier(.2,1.1,.3,1)}#card[hidden]{display:none}
+@keyframes up{from{opacity:0;transform:translateY(18px) scale(.97)}}
+#card h2{font-size:20px;font-weight:500;line-height:1.2;letter-spacing:-.015em;text-wrap:balance}#card p{color:var(--soft);margin-top:5px;text-wrap:pretty}
+.acts{display:flex;gap:8px;margin:16px 0 0 -4px;align-items:center}.acts button{height:44px;padding:0 20px;border-radius:99px;background:var(--muted);font-weight:500;white-space:nowrap}.acts button:hover{background:var(--edge)}.acts .yes{background:var(--ink);color:#fff}.acts .yes:hover{background:#2c2e32}.acts .far{margin-left:auto;background:none;color:var(--soft);padding:0 12px}
+.duel{display:grid;gap:7px;margin-top:14px}.duel div{display:grid;grid-template-columns:46px 1fr 74px;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums}.duel div>:last-child{text-align:right}.duel i{display:block;height:14px;border-radius:99px;background:#d4d7dd}.duel .win{font-weight:500}.duel .win i{background:var(--green)}
+form{background:#fff;border-radius:99px;box-shadow:var(--float);display:flex;align-items:center;padding:7px 7px 7px 24px;height:60px}form input{flex:1;height:100%;font-size:17px;outline:none}form input::placeholder{color:#73777f}form:focus-within{box-shadow:var(--float),0 0 0 2px var(--sel)}
+form button{width:46px;height:46px;border-radius:99px;background:var(--ink);display:grid;place-items:center;flex:none}form button svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#toast{width:auto!important;background:var(--ink);color:#fff;border-radius:99px;padding:7px 8px 7px 18px;display:flex;gap:12px;align-items:center;animation:up .3s}#toast[hidden]{display:none}#foot:has([data-soft]):has(#toast:not([hidden])) #card{visibility:hidden}#foot:has([data-soft]) #toast{position:absolute;bottom:72px;left:50%;translate:-50% 0;white-space:nowrap}#toast button{background:#3a3d43;border-radius:99px;padding:7px 14px;flex:none}
+@media(max-width:959px){.cash,.cash+p{text-align:center}.coins{justify-content:center}}
+@media(max-width:640px){header{padding:10px 12px 24px}.fake .more{display:none}.fake .less{display:inline}.fake:has(#skip:not([hidden]))>span{display:none}#head{top:54px}#head p{margin-top:6px}#card{padding:16px 16px 16px 20px}#card h2{font-size:19px}form{height:56px}form button{width:42px;height:42px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="stage"><canvas id="river" aria-hidden="true"></canvas><div id="world"></div></div>
+<header><nav id="crumbs" aria-label="Where you are"></nav><div class="fake"><span style="white-space:nowrap"><span class="more">Sketch. Every business and number is made up.</span><span class="less">All made up</span></span><button id="skip" hidden>Skip 3 weeks</button></div></header>
+<div id="head"><h1></h1><p></p></div>
+<div id="foot"><div id="toast" role="status" hidden><span></span><button>Undo</button></div><section id="card" aria-live="polite" hidden></section><form id="ask"><input id="words" autocomplete="off" aria-label="Say what should change"><button aria-label="Do it"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form></div>
+<script>
+{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`),usd=n=>'$'+Math.round(n).toLocaleString('en-US');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const fresh=()=>({offices:'ready',back:false,biz:[
+{id:'cake',ink:'#cf3a76',name:'Corner Cakes',who:'Parents planning a party',src:[['Google',190],['Market stall',84],['Parent groups',44]],head:'Party cakes, ready by Saturday',of:'a cake',cta:'Order',price:85,asked:96,bought:44,reply:'Lovely! What date is the party?',said:[['Nia H.','Cake for 20, dinosaurs please'],['Max A.','Do you do dairy free?'],['Lou O.','Is Friday morning too late?'],['Sol A.','Two tiers, for my mum’s 60th']]},
+{id:'dog',ink:'#2173b0',name:'River Dog Walks',who:'People with a dog and a job',src:[['Google',104],['Flyers',96],['Neighbours',40]],head:'Your dog, walked by noon',of:'a walk',cta:'Book',price:18,asked:70,bought:52,reply:'Great! What’s your dog called?',said:[['Wes H.','He pulls a bit, is that ok?'],['Val A.','Monday to Thursday?'],['Uma O.','Do you take two at once?']]},
+{id:'books',ink:'#3c6e91',name:'Tidy Books',who:'Freelancers at tax time',src:[['Google',88],['Freelancer forum',41],['Friends',21]],head:'Your taxes, done in a week',of:'a return',cta:'Start',price:240,asked:31,bought:12,reply:'Yes, you can claim the van.',said:[['Dee P.','Can I claim my van?'],['Ray T.','I have two years to catch up on'],['Ola K.','Do you need every receipt?']]},
+{id:'piano',ink:'#4d7060',name:'Hill Street Piano',who:'Parents of beginners',src:[['School board',62],['Google',38],['Recital',20]],head:'First lesson this week',of:'a lesson',cta:'Book',price:45,asked:28,bought:19,reply:'Hi! How old is your player?',said:[['Ivy M.','She’s six, is that too young?'],['Tom B.','Do we need a piano at home?'],['Ana R.','Tuesdays after school?']]}
+].map(b=>({...b,total:b.bought*b.price,was:null,change:null}))});
+const OFFICES=[['Lake & Main Dental','14 people'],['North Pier Studio','22 people'],['Halden Law','9 people'],['Bright Path Clinic','31 people']];
+let S=fresh(),undo=[],at={biz:null,node:null},pending=null,skipping=0;
+const KEYS=['people','pageA','pageB','reply','priceA','priceB','money','offices'],kind=k=>k.replace(/[AB]$/,'');
+const wide=()=>innerWidth>=960;
+// ---- where everything goes
+const gone={o:0,r:0};
+const place=(b,i)=>{
+  const w=wide(),c=b.change,near=at.biz===i?at.node:null,sp=c&&c.kind==='price',sg=!!c,off=i===0&&S.offices!=='gone',r={},o={};
+  // From far off a business is its page. Everything else comes out of it when you go in.
+  if(at.biz===null){const pw=w?252:214,ph=w?334:284;for(const k of KEYS)o[k]={x:-pw/2,y:-ph/2,w:pw,h:ph,...gone};
+    o.pageA.o=1;if(sg){o.pageA.x-=w?22:8;o.pageA.r=-4;o.pageB.o=1;o.pageB.x+=w?34:14;o.pageB.y+=w?14:8;o.pageB.r=5}return o}
+  if(w)Object.assign(r,{people:[116,24,236,212],pageA:[446,sg?-142:0,sg?206:256,sg?270:340],pageB:[446,sg?142:0,sg?206:256,sg?270:340],reply:[760,28,244,172],priceA:[1022,sp?-62:27,190,150],priceB:[1022,sp?116:27,190,150],money:[1286,71,214,190],offices:[116,212,200,118]});
+  else Object.assign(r,{people:[off?-62:0,0,off?216:300,190],offices:[112,6,116,178],pageA:[sg?-88:0,sg?270:328,sg?166:300,sg?222:340],pageB:[sg?88:0,sg?270:328,sg?166:300,sg?222:340],reply:[0,sg?494:610,310,126],priceA:[sp?-86:0,sg?680:788,190,150],priceB:[sp?86:0,sg?680:788,190,150],money:[0,sg?862:970,270,130]});
+  if(near){const g={people:[340,366],page:[360,470],reply:[340,340],price:[320,230],money:[330,330],offices:[340,436]}[kind(near)];r[near]=[r[near][0],r[near][1],...g]}
+  for(const k of KEYS){const [x,y,ww,h]=r[k];o[k]={x:x-ww/2,y:y-h/2,w:ww,h,r:0,o:k==='pageB'?+sg:k==='priceB'?+!!sp:k==='offices'?+off:1};if(near&&k!==near)o[k].o*=.12}
+  return o;
+};
+// Far off they stand side by side. Going into one sends the others out of the way.
+const island=i=>{const w=wide();if(at.biz===null)return w?{x:i*310,y:0,o:1}:{x:i*234,y:0,o:1};
+  const a=at.biz;return i===a?{x:w?a*310-446:a*234,y:w?0:-328,o:1}:{x:i*310+(i-a)*1100,y:0,o:0}};
+// ---- what each part is
+const split=b=>{const c=b.change;if(!c||c.phase!=='running'&&c.phase!=='answer')return null;const t=c.t;return{aa:Math.round(c.aa*t),ab:Math.round(c.ab*t),ba:Math.round(c.ba*t),bb:Math.round(c.bb*t),va:Math.round(c.va*t),vb:Math.round(c.vb*t),pa:b.price,pb:c.price??b.price}};
+const FACE={cake:"'Young Serif'",dog:"'Bagel Fat One'",books:"'Instrument Serif'",piano:'Italiana'};
+// A seed head: the tightest way to stand people together.
+const crowd=(list,W,H,ink)=>{const tot=list.reduce((n,x)=>n+x[1],0),g=5.1,rs=list.map(x=>Math.sqrt(x[1])*g*.56),sum=rs.reduce((a,b)=>a+b*2,0),sp=(W-sum)/(list.length);let x=sp/2;
+  return`<svg viewBox="0 0 ${W} ${H}" height="${H}">${list.map(([,n],j)=>{const cx=x+rs[j];x+=rs[j]*2+sp;let s='';for(let q=0;q<n;q++){const a=q*2.39996,d=Math.sqrt(q+.5)*g*.56;s+=`<circle cx="${(cx+Math.cos(a)*d).toFixed(1)}" cy="${(H/2+Math.sin(a)*d).toFixed(1)}" r="2"/>`}return s}).join('')}</svg>`.replace('<svg',`<svg fill="${ink}"`)};
+const body=(b,i,k)=>{
+  const near=at.biz===i&&at.node===k,c=b.change,s=split(b),B=k.endsWith('B'),visits=b.src.reduce((n,x)=>n+x[1],0),run=!!s,small=!wide()&&i===0&&S.offices!=='gone';
+  const top=(a,z)=>`<div class="top"><b>${a}</b><span>${z}</span></div>`;
+  switch(kind(k)){
+  case'people':return near?top(esc(b.who),visits)+`<p class="soft small">What the last ones asked</p><ul class="list">${b.said.map(x=>`<li>${esc(x[1])}<small>${esc(x[0])}</small></li>`).join('')}</ul>`
+    :`<div class="who">${visits} ${esc(b.who.charAt(0).toLowerCase()+b.who.slice(1))}</div>${crowd(b.src,small?216:236,112,b.ink)}<div class="lab soft">${b.src.map(x=>`<span><b style="color:var(--ink)">${x[1]}</b>${esc(small?x[0].replace('Parent groups','Groups').replace('Market stall','Stall'):x[0])}</span>`).join('')}</div>`;
+  case'page':{const head=B&&c?.head||b.head,price=B&&c?.price||b.price;
+    return`<img src="${b.id}.jpg" alt=""><h4 ${near&&!c?'contenteditable="plaintext-only" role="textbox" aria-label="Headline, change it here" spellcheck="false"':''}>${esc(head)}</h4>${B&&c?.phase==='ready'?'<span class="tip">New</span>':''}<div class="buy"><span>$${price}</span><em style="background:${b.ink}">${b.cta}</em></div>`}
+  case'reply':return(near?top('First reply',b.asked+' asked')+'<div style="height:16px"></div>':'')+`<div class="talk">${b.said.slice(0,near?2:1).map(x=>`<div class="in">${esc(x[1])}</div>`).join('')}<div class="out" style="background:${b.ink}">${esc(b.reply)}</div></div>`+(near?`<p class="soft small" style="margin-top:16px">It’s written for you. You read each one before it goes.</p>`:`<p class="soft small" style="margin-top:10px;text-align:center">${run?s.aa+s.ab:b.asked} asked</p>`);
+  case'price':{const p=B?c?.price??b.price:b.price,n=run?(B?s.bb:s.ba):null,can=!c||c.phase==='ready'&&c.kind==='price'&&B,f=`font-family:${FACE[b.id]},serif;`;
+    return`<div class="tag" style="${near?'width:184px;margin:10px auto 0':`margin:0 3px;${!wide()&&c?.kind==='price'?'scale:.86':''}`}"><i style="${B?'background:'+b.ink:''}"></i><u></u><strong style="${f}color:${B?'#fff':b.ink};${b.id==='piano'?'-webkit-text-stroke:1px':''}">$${p}</strong></div><div class="under">${can?`<button class="step" data-step="-1" aria-label="Lower the price">−</button>`:''}<span class="soft small">${n!==null?n+' sold':c?.kind==='price'?(B?'new customers':'everyone so far'):b.of}</span>${can?`<button class="step" data-step="1" aria-label="Raise the price">+</button>`:''}</div>`+(near?`<p class="soft small" style="margin-top:14px;text-align:center">${b.was?`It was $${b.was} until today.`:`${b.bought} of ${b.asked} who asked said yes.`}</p>`:'')}
+  case'money':{const tot=s?s.ba*s.pa+s.bb*s.pb:b.total,na=s?s.ba:b.bought,nb=s?s.bb:0;
+    return`<div class="cash">${usd(tot)}</div><p class="soft small" style="margin-top:6px">${na+nb} sold ${c?.phase==='running'?'so far':'in 3 weeks'}</p>`+(near?`<ul class="list">${[['Week 3',.38],['Week 2',.33],['Week 1',.29]].map(x=>`<li>${usd(tot*x[1])}<small>${x[0]}</small></li>`).join('')}</ul>`:`<div class="coins">${`<i style="background:${s?'#b9bec6':b.ink}"></i>`.repeat(na)}${`<i style="background:${b.ink}"></i>`.repeat(nb)}</div>`)}
+  case'offices':{const g=S.offices==='ready',col=S.offices==='done'?3:0;
+    return near?top('12 offices nearby',S.offices==='done'?'3 said yes':'')+`<div class="talk" style="margin-top:16px"><div class="out" style="background:${b.ink}">Hi, we bake birthday cakes on your street. Want one for the next birthday at work?</div></div><ul class="list">${OFFICES.map(x=>`<li>${x[0]}<small>${x[1]}</small></li>`).join('')}</ul>`
+    :`<svg viewBox="0 0 120 66" width="120" height="66" style="display:block;margin:0 auto" fill="none">${[...Array(12)].map((_,q)=>`<circle cx="${15+(q%4)*30}" cy="${12+(q>>2)*21}" r="7.5" ${q<col?`fill="${b.ink}"`:g?`stroke="#3d7bf7" stroke-width="1.8" stroke-dasharray="3 3.3"`:`stroke="${b.ink}" stroke-width="1.8"`}/>`).join('')}</svg><div style="text-align:center;margin-top:8px;font-weight:500;line-height:1.25">12 offices nearby<div class="soft small" style="font-weight:400">${g?'Not customers yet':S.offices==='on'?'Messages to read':'3 said yes'}</div></div>`}
+  }
+};
+// ---- the drawing
+const world=$('#world');
+const EDGES=[['people','pageA'],['people','pageB'],['pageA','reply'],['pageB','reply'],['reply','priceA'],['reply','priceB'],['priceA','money'],['priceB','money'],['offices','reply']];
+const D=S.biz.map((b,i)=>{
+  const n={};for(const k of KEYS){const el=document.createElement('div');el.className='node '+({page:'page '+b.id,people:'crowd',offices:'crowd'}[kind(k)]??'');el.tabIndex=0;el.setAttribute('role','group');el.dataset.b=i;el.dataset.k=k;world.append(el);n[k]={el,cur:null,v:{},html:''}}
+  const t=document.createElement('button');t.className='title';t.dataset.b=i;world.append(t);return{n,t,isle:null};
+});
+const LABEL={people:'Who comes',page:'Page',reply:'First reply',price:'Price',money:'Money',offices:'Offices'};
+const draw=()=>{
+  S.biz.forEach((b,i)=>{
+    for(const k of KEYS){const n=D[i].n[k],near=at.biz===i&&at.node===k,_=0;
+      n.el.classList.toggle('near',near);n.el.setAttribute('aria-label',`${LABEL[kind(k)]}, ${b.name}`);
+      // A new version on its way out keeps its words.
+      if(k.endsWith('B')&&!b.change)continue;
+      const h=body(b,i,k);if(h!==n.html){n.el.innerHTML=h;n.html=h}}
+    const c=b.change,word=c?.phase==='answer'?'The market answered':c?.phase==='running'?'Trying two':usd(b.total);
+    D[i].t.innerHTML=`<b>${esc(b.name)}</b><span class="${c?.phase==='answer'?'new':''}">${word}</span>`;
+  });
+  const total=S.biz.reduce((n,b)=>n+b.total,0),ans=S.biz.find(b=>b.change?.phase==='answer');
+  $('#head h1').textContent=ans?'The market answered':usd(total);
+  $('#head p').textContent=ans?`${ans.name} tried both while you were away.`:`in 3 weeks. ${S.offices==='ready'?'One thing is ready.':'Nothing needs you.'}`;
+  $('#head').style.opacity=at.biz===null?1:0;
+  $('#crumbs').innerHTML=`<button data-go="far">${innerWidth<640&&at.biz!==null?'All':'All businesses'}</button>`+(at.biz!==null?`<i>/</i><button data-go="biz">${esc(S.biz[at.biz].name)}</button>`:'')+(at.node?`<i>/</i><button>${LABEL[kind(at.node)]}</button>`:'');
+  $('#skip').hidden=!!skipping||!S.biz.some(b=>b.change?.phase==='running')&&S.offices!=='on';
+  card();
+  $('#words').placeholder=pending?'Touch the business you mean':at.node&&kind(at.node)==='page'?'Make the headline say something else':'Raise the price for new customers';
+};
+let shown='';
+const card=()=>{
+  const el=$('#card');let h='',soft=0;
+  const i=at.biz??S.biz.findIndex(b=>b.change?.phase==='answer'),b=S.biz[i],c=b?.change;
+  if(skipping||pending)h='';
+  else if(c?.phase==='ready'&&at.biz!==null)h=`<h2>${c.kind==='price'?`New customers pay $${c.price}`:'Half see the new headline'}</h2><p>${c.kind==='price'?`Anyone already talking to you keeps $${b.price}. Half see each, until about ${b.asked} have asked.`:`Half see each, until about ${b.asked} have asked.`}</p><div class="acts"><button class="yes" data-do="run">Yes, try it</button><button data-do="drop">Not this</button></div>`;
+  else if(c?.phase==='answer'){
+    const A=c.kind==='price'?c.ba*b.price:c.aa,Z=c.kind==='price'?c.bb*c.price:c.ab,win=Z>A,f=c.kind==='price'?usd:n=>n+' asked',m=Math.max(A,Z);
+    h=`<h2>${c.kind==='price'?(win?`$${c.price} brought in ${usd(Z-A)} more`:`$${c.price} brought in ${Z===A?'the same':usd(A-Z)+' less'}`):win?`The new headline got ${Z-A} more to ask`:'The old headline did as well'}</h2><p>${c.kind==='price'?`${c.ba} of ${c.aa} bought at $${b.price}, ${c.bb} of ${c.ab} at $${c.price}. ${Math.abs(c.ba-c.bb)<4?'About as many said yes, but it’s early.':'It’s early.'}`:`Out of ${c.va+c.vb} who came, split in half.`}</p><div class="duel"><div class="${win?'':'win'}"><span>${c.kind==='price'?'$'+b.price:'Old'}</span><i style="width:${A/m*100}%"></i>${f(A)}</div><div class="${win?'win':''}"><span>${c.kind==='price'?'$'+c.price:'New'}</span><i style="width:${Z/m*100}%"></i>${f(Z)}</div></div><div class="acts"><button class="yes" data-do="${win?'keep':'back'}" data-b="${i}">${win?(c.kind==='price'?`Keep $${c.price}`:'Keep the new one'):(c.kind==='price'?`Go back to $${b.price}`:'Keep the old one')}</button><button data-do="${win?'back':'keep'}" data-b="${i}">${win?(c.kind==='price'?`Back to $${b.price}`:'Keep the old one'):(c.kind==='price'?`Use $${c.price} anyway`:'Use the new one')}</button></div>`}
+  else if(c?.phase==='running'&&at.biz!==null&&!at.node)h='';
+  else if(S.offices==='ready'&&(at.biz===null||at.biz===0)&&(!at.node||at.node==='offices'))soft=1,h=`<h2>Sell birthday cakes to 12 offices nearby</h2><p>Each has a birthday most weeks. The messages are written, and you read them before any go.</p><div class="acts"><button class="yes" data-do="offices">Yes, add them</button><button data-do="nooffices">Not this</button>${at.node==='offices'?'':'<button class="far" data-do="see">See them</button>'}</div>`;
+  el.toggleAttribute('data-soft',!!soft);if(h===shown)return;shown=h;el.hidden=!h;if(h){el.innerHTML=h;el.style.animation='none';el.offsetWidth;el.style.animation=''}
+};
+// ---- the camera
+const cam={x:0,y:0,z:.3},to={x:0,y:0,z:.3};
+const fit=(x0,y0,x1,y1,max,top=64,pad=28)=>{
+  const foot=$('#foot').offsetHeight+34,w=innerWidth-pad*2,h=Math.max(160,innerHeight-top-foot),z=Math.min(max,w/(x1-x0),h/(y1-y0));
+  to.z=z;to.x=innerWidth/2-(x0+x1)/2*z;to.y=top+h/2-(y0+y1)/2*z;
+};
+const aim=()=>{
+  const w=wide(),p=w?34:18;
+  if(at.biz===null){const h=$('#head').offsetHeight+62;return w?fit(-170,-175,1100,232,1.12,h+20,40):(()=>{const q=Math.max(0,S.biz.findIndex(b=>b.change?.phase==='answer'));fit(q*234-150,-146,q*234+150,206,1.12,h+14,8);to.x=(q?innerWidth/2:22+107*to.z+(S.biz[0].change?8:0))-q*234*to.z})()}
+  const s=island(at.biz),b=S.biz[at.biz],r=place(b,at.biz);
+  if(at.node){const n=r[at.node];return fit(s.x+n.x,s.y+n.y,s.x+n.x+n.w,s.y+n.y+n.h,1.5,66,p)}
+  if(w){const ys=KEYS.filter(k=>r[k].o).flatMap(k=>[r[k].y,r[k].y+r[k].h]);return fit(s.x-14,s.y+Math.min(...ys)-10,s.x+1400,s.y+Math.max(...ys)+10,1.15,66,p)}
+  // Tall: as wide as it can be, on the part that's changing. The rest is a drag away.
+  const c=b.change,z=Math.min(1.1,(innerWidth-p*2)/344),y0=c?(c.kind==='price'?150:145):-98,y1=c?(c.kind==='price'?915:550):1010;
+  fit(s.x-172,s.y+y0,s.x+172,s.y+y1,z,62,p);if(to.z<z*.9){to.z=z*(c?.9:1);to.x=innerWidth/2-s.x*to.z;to.y=66-(s.y+y0)*to.z}
+};
+const go=(biz,node=null)=>{at={biz,node};draw();aim();draw()};
+// ---- changing things
+const keep=()=>undo.push(JSON.stringify({S,at}));
+const note=(t,u=true)=>{const el=$('#toast');el.hidden=false;el.firstElementChild.textContent=t;el.lastElementChild.hidden=!u;el.style.paddingRight=u?'':'16px';clearTimeout(note.t);note.t=setTimeout(()=>el.hidden=true,4200)};
+const nice=(n,p)=>p<30?Math.max(1,Math.round(n)):Math.max(5,Math.round(n/5)*5);
+const change=(i,c)=>{
+  const b=S.biz[i];if(b.change&&b.change.phase!=='ready'){go(i);return note('It’s already trying two. Let that finish first.',false)}
+  if(c.kind==='price'&&c.price===b.price){b.change=null;return go(i)}
+  keep();b.change={phase:'ready',t:0,...c};go(i);
+};
+const BY={up:/\b(raise|increase|up|higher|more|bump|put up|dearer)\b/i,down:/\b(lower|drop|cut|cheaper|reduce|less|discount|down|off)\b/i};
+// What was meant, however it was said.
+const read=(t,b)=>{
+  const q=/["“']([^"”']{3,80})["”']/.exec(t)?.[1]??/(?:headline|title|page)\b.*?\b(?:say|says|to|read|as)\s+(.{3,80})$/i.exec(t)?.[1];
+  if(q&&/headline|title|page|say/i.test(t))return{kind:'head',head:q.trim().replace(/^./,c=>c.toUpperCase())};
+  const pct=/(\d+(?:\.\d+)?)\s*(?:%|percent)/i.exec(t),half=/\bhalf\b/i.test(t),dbl=/\bdouble\b/i.test(t),by=/\bby\s+\$?(\d+)/i.exec(t),num=/\$?\s?(\d+(?:\.\d+)?)/.exec(t),dn=BY.down.test(t);
+  if(!/pric|charg|cost|\$|cheap|discount|expensive/i.test(t)&&!(num&&(BY.up.test(t)||dn))&&!half&&!dbl)return null;
+  const p=b.price,s=dn?-1:1;
+  return{kind:'price',price:dbl?p*2:half?nice(p/2,p):pct?nice(p*(1+s*pct[1]/100),p):by?Math.max(1,p+s*by[1]):num?Math.max(1,Math.round(num[1])):nice(p*(1+s*.22),p)};
+};
+const named=t=>S.biz.findIndex(b=>b.name.toLowerCase().split(' ').some(w=>w.length>3&&t.toLowerCase().includes(w.replace(/s$/,''))));
+const ask=t=>{
+  let i=at.biz??named(t);
+  if(!read(t,S.biz[Math.max(i,0)])){return note('This sketch only knows prices and headlines. Try “charge $120”.',false)}
+  if(i<0){pending=t;$('#words').blur();draw();return note('Which one? Touch it.',false)}
+  $('#words').value='';$('#words').blur();change(i,read(t,S.biz[i]));
+};
+const ACT={
+  run(){const b=S.biz[at.biz],c=b.change,v=b.src.reduce((n,x)=>n+x[1],0);keep();c.va=v>>1;c.vb=v-c.va;c.aa=b.asked>>1;c.ab=b.asked-c.aa;c.ba=Math.round(b.bought*c.aa/b.asked);
+    if(c.kind==='price'){const r=b.price/c.price;c.bb=Math.min(c.ab,Math.round(b.bought*c.ab/b.asked*(r<1/1.5?r*r:r**.25)))}else{c.ab=Math.round(c.ab*1.22);c.bb=Math.round(b.bought*c.ab/b.asked)}
+    c.phase='running';go(at.biz);note('It’s running. New customers meet it from now on.')},
+  drop(){keep();S.biz[at.biz].change=null;go(at.biz);note('Left as it was.')},
+  keep(i){const b=S.biz[i],c=b.change;keep();b.total=c.ba*b.price+c.bb*(c.price??b.price);b.bought=c.ba+c.bb;b.asked=c.aa+c.ab;if(c.kind==='price'){b.was=b.price;b.price=c.price}else b.head=c.head;b.change=null;D[i].n.pageA.cur&&swap(i,c.kind);go(i);note(c.kind==='price'?`Everyone new sees $${b.price} now.`:'The new headline is the page now.')},
+  back(i){const b=S.biz[i],c=b.change;keep();b.total=c.ba*b.price+c.bb*(c.price??b.price);b.bought=c.ba+c.bb;b.asked=c.aa+c.ab;b.change=null;go(i);note(c.kind==='price'?`Back to $${b.price} for everyone.`:'The old headline stays.')},
+  offices(){keep();S.offices='on';go(0);note('Added. 12 first messages are ready to read.')},
+  nooffices(){keep();S.offices='gone';go(at.biz);note('Left out.')},
+  see(){go(0,'offices')}
+};
+// The one that won moves onto the main line; the other is the one that leaves.
+const swap=(i,k)=>{for(const x of k==='price'?['page','price']:['page']){const n=D[i].n,a=n[x+'A'],b=n[x+'B'],t={...a.cur};Object.assign(a.cur,b.cur);Object.assign(b.cur,t);a.cur.o=1}};
+const skip=()=>{
+  const run=S.biz.map((b,i)=>b.change?.phase==='running'?i:-1).filter(i=>i>=0);keep();
+  if(run.length){if(at.biz!==run[0]||at.node)go(run[0])}skipping=performance.now();draw();
+  const dur=still?1:3200,tick=now=>{const t=Math.min(1,(now-skipping)/dur);run.forEach(i=>S.biz[i].change.t=t);draw();if(t<1)return requestAnimationFrame(tick);
+    setTimeout(()=>{skipping=0;run.forEach(i=>S.biz[i].change.phase='answer');if(S.offices==='on')S.offices='done';go(null)},still?0:500)};requestAnimationFrame(tick);
+};
+// ---- hands
+const stage=$('#stage'),ptr=new Map();let moved=0,pinch=0;
+const zoom=(f,x,y)=>{const z=Math.min(2.5,Math.max(.12,to.z*f));f=z/to.z;to.x=x-(x-to.x)*f;to.y=y-(y-to.y)*f;to.z=z};
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('button.step,[contenteditable]'))return;ptr.set(e.pointerId,[e.clientX,e.clientY]);moved=0;if(ptr.size===2){const[a,b]=[...ptr.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}});
+addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];moved+=Math.abs(dx)+Math.abs(dy);p[0]=e.clientX;p[1]=e.clientY;if(moved<6)return;stage.classList.add('drag');
+  if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoom(d/pinch,(a[0]+b[0])/2,(a[1]+b[1])/2);pinch=d}else{to.x+=dx;to.y+=dy;cam.x+=dx;cam.y+=dy}});
+for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{ptr.delete(e.pointerId);if(!ptr.size)stage.classList.remove('drag')});
+stage.addEventListener('wheel',e=>{e.preventDefault();if(e.ctrlKey||e.metaKey)zoom(Math.exp(-e.deltaY*.01),e.clientX,e.clientY);else{to.x-=e.deltaX;to.y-=e.deltaY}},{passive:false});
+const enter=el=>{
+  const i=+el.dataset.b,k=el.dataset.k;
+  if(pending){const t=pending;pending=null;return change(i,read(t,S.biz[i]))}
+  if(at.biz!==i||!k)return go(i);if(at.node!==k)go(i,k);
+};
+stage.addEventListener('click',e=>{
+  if(moved>=6)return;const st=e.target.closest('.step'),n=e.target.closest('[data-b]');
+  if(st){const i=+n.dataset.b,b=S.biz[i];if(at.biz!==i)return go(i);const p=b.change?.price??b.price,q=p<30?1:p<150?5:10;return change(i,{kind:'price',price:Math.max(1,p+q*st.dataset.step)})}
+  if(n)return enter(n);if(at.node)go(at.biz);
+});
+// Words on the page are changed on the page.
+const typed=el=>{if(at.biz===null||!at.node)return;const i=at.biz,t=el.textContent.trim();if(t&&t!==S.biz[i].head)change(i,{kind:'head',head:t.slice(0,90)})};
+stage.addEventListener('focusout',e=>{if(e.target.matches?.('[contenteditable]')&&e.target.isConnected)typed(e.target)});
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]'),d=e.target.closest('[data-do]');if(g)g.dataset.go==='far'?go(null):go(at.biz);if(d)ACT[d.dataset.do](d.dataset.b?+d.dataset.b:undefined)});
+$('#skip').onclick=skip;
+$('#toast button').onclick=()=>{const u=undo.pop();if(!u)return;const o=JSON.parse(u);S=o.S;pending=null;at=o.at;$('#toast').hidden=true;go(at.biz,at.node)};
+$('#ask').onsubmit=e=>{e.preventDefault();const v=$('#words').value.trim();ask(v||(at.node&&kind(at.node)==='page'?'Make the headline say “The cake they’ll talk about”':'Raise the price for new customers'))};
+addEventListener('keydown',e=>{
+  if(e.target.matches('[contenteditable]')){if(e.key==='Enter'){e.preventDefault();e.target.blur()}if(e.key==='Escape'){e.target.textContent=S.biz[at.biz].head;e.target.blur()}return}
+  if(e.key==='Escape'){if(pending){pending=null;return draw()}if(e.target.matches('input'))return e.target.blur();return at.node?go(at.biz):go(null)}
+  if(e.target.matches('input')||e.metaKey||e.ctrlKey)return;
+  if(e.key==='Enter'&&e.target.matches('.node'))return enter(e.target);
+  const c=document.querySelectorAll('#card .acts button');if(e.key==='y'&&c[0]&&!$('#card').hidden)c[0].click();if(e.key==='n'&&c[1]&&!$('#card').hidden)c[1].click();
+});
+addEventListener('resize',()=>{for(const d of D){d.isle=null;for(const k of KEYS){d.n[k].cur=null;d.n[k].v={}}}draw();aim()});
+// ---- every frame
+const cv=$('#river'),cx=cv.getContext('2d'),wid=n=>n<=0?0:Math.max(3,Math.sqrt(n)*1.55);let last=0,clock=0;
+const rnd=[...Array(97)].map((_,i)=>{const x=Math.sin(i*127.1)*43758.5;return x-Math.floor(x)});
+// A spring, so things arrive with a little life and can be turned around halfway.
+const spring=(n,t,dt)=>{if(!n.cur){n.cur={...t};return}for(const q in t){const v=n.v[q]??0,a=(t[q]-n.cur[q])*190-v*(q==='o'?30:23);n.v[q]=v+a*dt;n.cur[q]+=n.v[q]*dt}if(still)Object.assign(n.cur,t)};
+const frame=now=>{
+  const dt=Math.min(.032,(now-last)/1000);last=now;clock+=dt*(skipping?3.4:1);const f=still?1:1-Math.exp(-dt*7),w=wide(),far=at.biz===null;
+  cam.x+=(to.x-cam.x)*f;cam.y+=(to.y-cam.y)*f;cam.z+=(to.z-cam.z)*f;
+  world.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.z})`;stage.style.backgroundPosition=`${cam.x}px ${cam.y}px`;
+  const R=Math.min(2,devicePixelRatio||1);if(cv.width!==innerWidth*R||cv.height!==innerHeight*R){cv.width=innerWidth*R;cv.height=innerHeight*R}
+  cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.setTransform(R*cam.z,0,0,R*cam.z,R*cam.x,R*cam.y);cx.lineCap='round';
+  S.biz.forEach((b,i)=>{
+    const d=D[i],r=place(b,i),c=b.change,sp=split(b);d.isle??={cur:null,v:{}};spring(d.isle,island(i),dt);const s=d.isle.cur;
+    for(const k of KEYS){const n=d.n[k],t=r[k];spring(n,t,dt);const u=n.cur,y=n.el.style,o=Math.max(0,Math.min(1,u.o*s.o));
+      y.transform=`translate(${s.x+u.x}px,${s.y+u.y}px) rotate(${u.r}deg)`;y.width=u.w+'px';y.height=u.h+'px';y.opacity=o;y.visibility=o<.02?'hidden':'visible';y.pointerEvents=t.o<.1?'none':'';y.zIndex=at.biz===i&&at.node===k?4:kind(k)==='page'?(k==='pageB'?3:2):1}
+    const pb=w?167:142,z=Math.max(1,1/cam.z);d.t.style.transform=`translate(${s.x}px,${s.y+pb+(c&&far?26:12)}px) translateX(-50%) scale(${z})`;d.t.style.transformOrigin='50% 0';d.t.style.opacity=far?1:0;d.t.style.pointerEvents=far?'':'none';d.t.tabIndex=far?0:-1;
+    if(at.biz!==i&&s.o<.05||far&&d.n.money.cur.o<.03)return;
+    const v=b.src.reduce((n,x)=>n+x[1],0),N=sp?[sp.va,sp.vb,sp.va?sp.aa:0,sp.vb?sp.ab:0,sp.aa,sp.ab,sp.ba,sp.bb,S.offices==='done'?3:12]:[v,0,b.asked,0,b.bought,0,b.bought,0,S.offices==='ready'?0:12];
+    EDGES.forEach(([a,z2],j)=>{
+      const A=d.n[a].cur,low=a==='offices',Z=d.n[low?(c?'pageB':'pageA'):z2].cur,B=j<8&&j%2===1;
+      const o=Math.max(0,Math.min(A.o,Z.o,z2==='priceB'||a==='priceB'?d.n.priceB.cur.o:1))*s.o;if(o<.02)return;
+      const ghost=c?.phase==='ready'&&B&&(j<4||c.kind==='price')||low&&S.offices==='ready';
+      const mid=(k,n)=>s.y+n.y+(k==='people'?82:k==='reply'?60:k.startsWith('price')?48:k==='money'?22:n.h/2);
+      let P;if(w){const x0=s.x+A.x+A.w-(a.startsWith('price')?4:0),y0=mid(a,A),x1=s.x+Z.x-(z2==='money'?14:0),y1=mid(z2,Z),m=Math.max(30,(x1-x0)*.5);P=low?[x0-34,y0-24,x0+66,y0-24,x1-70,s.y+Z.y+Z.h*.8,x1,s.y+Z.y+Z.h*.8]:[x0,y0,x0+m,y0,x1-m,y1,x1,y1]}
+      else{const x0=s.x+A.x+A.w/2,y0=s.y+A.y+A.h+(a==='people'?4:0),x1=s.x+Z.x+Z.w/2,y1=s.y+Z.y-4,m=(y1-y0)/2;P=low?[x0,y0+2,x0,y0+34,x1+Z.w*.3,y1-44,x1+Z.w*.3,y1]:[x0,y0,x0,y0+m,x1,y1-m,x1,y1]}
+      const W=wid(N[j])*(w?1:.9),col=sp&&!B?'#8d939c':b.ink;
+      cx.beginPath();cx.moveTo(P[0],P[1]);cx.bezierCurveTo(P[2],P[3],P[4],P[5],P[6],P[7]);
+      if(ghost){cx.globalAlpha=o*.9;cx.strokeStyle='#3d7bf7';cx.lineWidth=2.5;cx.setLineDash([.1,8]);cx.stroke();cx.setLineDash([]);return}
+      cx.globalAlpha=o*.15;cx.strokeStyle=col;cx.lineWidth=Math.max(W,2);cx.stroke();if(still)return;
+      // People, each keeping to their own side of the stream.
+      const n=N[j]?Math.min(46,3+Math.ceil(N[j]/7)):0;cx.fillStyle=col;
+      for(let q=0;q<n;q++){const h=rnd[(q*7+j*13)%97],t=(clock*(.11+h*.07)+q/n+h*.3)%1,u=1-t,X=u*u*u*P[0]+3*u*u*t*P[2]+3*u*t*t*P[4]+t*t*t*P[6],Y=u*u*u*P[1]+3*u*u*t*P[3]+3*u*t*t*P[5]+t*t*t*P[7],side=(rnd[(q*11+j*5)%97]-.5)*(W-5);
+        cx.globalAlpha=o*Math.min(1,Math.min(t,u)*9)*.95;cx.beginPath();cx.arc(w?X:X+side,w?Y+side:Y,2.3,0,7);cx.fill()}
+    });
+  });
+  cx.globalAlpha=1;requestAnimationFrame(frame);
+};
+draw();aim();Object.assign(cam,{x:to.x+innerWidth*.12,y:to.y+innerHeight*.12,z:to.z*.75});requestAnimationFrame(t=>{last=t;frame(t)});document.fonts?.ready.then(()=>{draw();aim()});
+window.sketch={read:t=>read(t,S.biz[0])};
+}
+</script></body></html>
