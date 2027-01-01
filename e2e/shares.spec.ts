@@ -42,6 +42,26 @@ test.beforeAll(async ({ playwright }) => {
   }
 });
 
+test("a form that opens never takes somebody out of the field they're already in", async ({ page }) => {
+  await page.goto(AT);
+  await page.getByLabel("Which objective").selectOption({ label: "Ten offices" });
+  // Into the second field the moment it's there, sooner than the form picks the first one itself.
+  await page.evaluate(() => {
+    new MutationObserver((_, o) => {
+      const field = document.querySelectorAll<HTMLInputElement>("[data-act-sheet] input")[1];
+      if (!field) return;
+      o.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(() => field.focus()));
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByRole("button", { name: "Share out" }).click();
+  await expect(page.getByLabel("Last day")).toBeFocused();
+  await page.waitForTimeout(150);
+  await page.keyboard.type("x");
+  await expect(page.getByLabel("Last day")).toHaveValue("x");
+  await expect(page.getByLabel("Agents' work, in dollars")).toHaveValue("");
+});
+
 test("a person shares it out, and an agent is given the next one", async ({ page }) => {
   await page.goto(AT);
   await page.getByLabel("Which objective").selectOption({ label: "Ten offices" });
