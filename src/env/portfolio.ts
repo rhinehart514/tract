@@ -292,7 +292,7 @@ const takeRun = async (d: Doing): Promise<string> => {
       `What it has to show: ${b.judged?.says ?? ""}`,
       `It may also use ${leftWords(b.share.left)}.`,
       ...(last ? [`Left by ${last.by}: ${last.note}`] : []),
-      `Do what gets it closest to what it has to show for the least. Put ${b.idea.at} in \`for\` (or \`on\`) when you ask for anything, in \`about\` for people you find, and ${refOfBet(b.idea)} as the \`ref\` of a result. Then want \`end-turn\` on it with what it cost and what the next one should know.`,
+      `Do what gets it closest to what it has to show for the least. Put ${b.idea.at} in \`for\` (or \`on\`) when you ask for anything, in \`about\` for people you find, and ${refOfBet(b.idea)} as the \`ref\` of a result. A page that backs it, or goes against it, counts only once you want \`evidence\` on it with \`way\` (for or against), \`says\`, \`url\` and \`words\` quoted from it: one you only saw doesn't. Then want \`end-turn\` on it with what it cost and what the next one should know.`,
     ].join("\n");
   }
   throw new GtmError(`There's no turn to take: ${why || "nobody has given this goal anything to work with. The person does that with `give-resources`."}`, 404, "not_found");
