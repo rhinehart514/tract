@@ -1,6 +1,6 @@
 // What the one-night test hands over, how it's checked and how its money moved (scripts/runs/night.ts).
 import { describe, expect, it } from "vitest";
-import { alone, check, forWork, lead, look, morning, moved, planOf, readCheck, readPacket, repeated, stands, WAYS, worker, type Session } from "../scripts/runs/night.ts";
+import { alone, check, forWork, lead, look, morning, moved, planOf, readCheck, readPacket, repeated, stands, turnSays, WAYS, worker, type Session } from "../scripts/runs/night.ts";
 
 const session = (on: string, usd: number, web: string[] = [], role: Session["role"] = "worker"): Session => ({ id: "", role, model: "", usd, seconds: 1, ended: "done", on, web });
 const good = { evidence: [{ url: "a", holds: true }], buying: { is: true, people: 2 }, works: null, ready: true, false: [], why: "" };
@@ -9,7 +9,7 @@ describe("one night", () => {
   it("leaves enough for the work, whatever the money", () => {
     for (const m of [5, 25, 50]) {
       const p = planOf(m, 20);
-      expect(forWork(p)).toBeGreaterThan(m * 0.6);
+      expect(forWork(p)).toBeGreaterThan(m * 0.55);
       expect(forWork(p) + p.plan + 2 * p.review + p.morning).toBeLessThanOrEqual(m + 0.01);
     }
   });
@@ -19,6 +19,9 @@ describe("one night", () => {
     for (const w of WAYS) for (const said of [lead(p, w), look(p, w, 9), worker(p, w, "Yours"), morning(p, w)]) expect(said.startsWith(brief)).toBe(true);
     expect(worker(p, "files", "")).not.toMatch(/cofork/i);
     expect(alone(p, 9, false)).not.toMatch(/cofork|`kit`/i);
+  });
+  it("leaves the end of a turn to the timer that holds it", () => {
+    expect(turnSays("Yours: a/idea/1, with $1.\nDo what gets it closest. Then want `end-turn` on it with what it cost.")).toBe("Yours: a/idea/1, with $1.\nDo what gets it closest.");
   });
   it("reads what was handed over, and never a file outside the folder", () => {
     const [a, ...rest] = readPacket(JSON.stringify({ items: [{ title: "A page", files: ["./made/a/x.html", "../secret", "/etc/hosts", "made/../../y"], minutes: "5", evidence: [{ url: "u" }, 3] }, { what: "no title" }] }), 4);

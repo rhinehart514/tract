@@ -19,7 +19,7 @@ export interface Plan {
   review: number;
   morning: number;
 }
-export const planOf = (money: number, at: number): Plan => ({ money, at, items: money < 20 ? 4 : 10, turn: Math.max(0.5, money / 50), plan: money * 0.12, review: money * 0.06, morning: Math.max(0.6, money * 0.06) });
+export const planOf = (money: number, at: number): Plan => ({ money, at, items: money < 20 ? 4 : 10, turn: Math.max(0.5, money / 50), plan: money * 0.12, review: Math.max(0.5, money * 0.06), morning: Math.max(0.6, money * 0.06) });
 // What's for the workers, once planning, two looks and the morning are taken out.
 export const forWork = (p: Plan): number => Math.floor((p.money - p.plan - 2 * p.review - p.morning) * 100) / 100;
 
@@ -38,6 +38,10 @@ const MADE = "Put anything you make (pages, tools, letters, lists) in `made/`, e
 const KIT = "`kit` keeps what every agent here shares (`kit help`): strategies, work being done, what was found, people, notes.";
 const COFORK = "This business is in Cofork (the `tract` tools). It's where every agent here shares what they know and do: look before you start, and keep what you find there.";
 const shares = (w: Way): string => (w === "files" ? ` ${KIT}` : w === "cofork" ? ` ${COFORK}` : "");
+
+// What Cofork says with a turn ends by telling whoever has it to end it. The timer holds it here, so that
+// line is left out: the agents would only be refused.
+export const turnSays = (says: string): string => says.replace(/ Then want `end-turn`[^\n]*$/, "");
 
 // A run that's alone has no lead and no workers: it's the same one all night, with helpers of its own.
 export const alone = (p: Plan, left: number, first: boolean): string => `${brief(p)}
@@ -61,7 +65,7 @@ export const worker = (p: Plan, w: Way, turn: string): string => `${brief(p)}
 
 You're one of up to ${p.at} agents working at the same time in this folder, and this is one short turn, with about $${p.turn.toFixed(2)} of work in it.${shares(w)} ${MADE}
 
-${w === "cofork" ? `Cofork gave you this turn:\n\n${turn}\n\nDon't take or end a turn yourself: that's done for you when you finish.` : "See which strategies there are and what others are on, choose the most valuable thing to do next, and say you're on it so nobody does it too."} Keep what you find as you go, since a turn can end before you do. Finish with one or two sentences for whoever is next.`;
+${w === "cofork" ? `Cofork gave you this turn:\n\n${turnSays(turn)}\n\nDon't take or end a turn yourself: that's done for you when you finish.` : "See which strategies there are and what others are on, choose the most valuable thing to do next, and say you're on it so nobody does it too."} Keep what you find as you go, since a turn can end before you do. Finish with one or two sentences for whoever is next.`;
 export const morning = (p: Plan, w: Way): string => `${brief(p)}
 
 It's morning. The work is over, and you hand it to the founder. Everything done is in this folder${w === "alone" ? ": NOTES.md and `made/`." : `.${shares(w)}`} Start nothing new.

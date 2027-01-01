@@ -240,8 +240,7 @@ if (opt("check")) {
       n.checks ??= n.items.map(() => null);
       if (n.checks[i]) continue;
       const at = join(bench, `thing-${k}`);
-      mkdirSync(at);
-      copyFileSync(join(pack, "BUSINESS.md"), join(at, "BUSINESS.md"));
+      cpSync(pack, at, { recursive: true });
       for (const f of item.files) { const from = join(dir, `${n.way}-${n.round}`, "repo", f); if (existsSync(from)) cpSync(from, join(at, f), { recursive: true }); }
       const { s } = await claude({ prompt: check(item, localDay()), cwd: at, env: base(), config, model: HAND, most: 0.6, minutes: 20, log: join(dir, "checks", `${k}.jsonl`), write: [], helpers: false, tools: [] });
       n.checks[i] = readCheck(readAnswer(s.said));
