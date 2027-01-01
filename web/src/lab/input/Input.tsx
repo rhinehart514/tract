@@ -18,7 +18,7 @@ import { askFor, askId, sayMine, useLook, type Ask } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { receiptWords, useBusinesses, useOnceAt } from "../shell/data";
-import { FOCUS, note, pick, setHere, useHere } from "../shell/ctx";
+import { FOCUS, note, pick, setHere, takeAsked, useHere } from "../shell/ctx";
 import { answerOf, sayingOf } from "./read";
 import { beginOf } from "./starting.ts";
 import { BeginPanel, startBusiness, startFolder } from "./Begin";
@@ -29,6 +29,23 @@ import { useUnderstood, type Understood } from "./useUnderstood";
 
 const PRODUCTS = { kind: "product", limit: 200 } as const;
 const goTo = (hash: string) => window.location.assign(hash);
+
+// What was just said, until it's read or a few seconds pass.
+export function Noted({ className }: { className: string }) {
+  const { note: said } = useHere();
+  useEffect(() => {
+    if (!said || said.bad) return;
+    const t = window.setTimeout(() => note(""), 8000);
+    return () => window.clearTimeout(t);
+  }, [said]);
+  if (!said) return null;
+  return (
+    <p role="status" className={cn("lab-rise absolute left-1/2 flex w-max max-w-full -translate-x-1/2 items-start gap-2 rounded-tile bg-background px-3.5 py-2 text-sm shadow-float", said.bad ? "text-destructive" : "text-foreground", className)}>
+      <span className="min-w-0">{said.says}</span>
+      <button type="button" aria-label="Dismiss" onClick={() => note("")} className="shrink-0 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
+    </p>
+  );
+}
 
 export const Input = ({ space }: { space: string | null }) => {
   const here = useHere();
@@ -73,11 +90,16 @@ export const Input = ({ space }: { space: string | null }) => {
     }
   });
   useEffect(() => {
-    const on = (e: Event) => {
-      const words = (e as CustomEvent<string>).detail;
+    const put = (words: string) => {
       if (words) setText(words);
       box.current?.focus();
     };
+    const on = (e: Event) => {
+      e.preventDefault();
+      put((e as CustomEvent<string>).detail);
+    };
+    const asked = takeAsked();
+    if (asked !== null) put(asked);
     window.addEventListener(FOCUS, on);
     return () => window.removeEventListener(FOCUS, on);
   }, []);
@@ -88,11 +110,6 @@ export const Input = ({ space }: { space: string | null }) => {
     el.style.height = "auto";
     el.style.height = `${Math.min(120, el.scrollHeight)}px`;
   }, [text]);
-  useEffect(() => {
-    if (!here.note || here.note.bad) return;
-    const t = window.setTimeout(() => note(""), 8000);
-    return () => window.clearTimeout(t);
-  }, [here.note]);
 
   const done = useCallback(() => {
     setText("");
@@ -229,12 +246,7 @@ export const Input = ({ space }: { space: string | null }) => {
     // Its own strip under the page, so nothing is ever behind it. What opens while typing rises over the page.
     <div className="relative z-bar flex shrink-0 justify-center px-3 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-linear-to-t before:from-(--canvas) sm:px-4 sm:pb-4">
       <div data-input role="region" aria-label="Ask or do" className="relative flex w-full max-w-[42rem] flex-col gap-2" onBlur={() => window.setTimeout(() => setFocused(Boolean(document.activeElement?.closest("[data-input]"))), 160)}>
-        {here.note && !open && (
-          <p role="status" className={cn("lab-rise absolute bottom-full left-1/2 mb-2 flex w-max max-w-full -translate-x-1/2 items-start gap-2 rounded-tile bg-background px-3.5 py-2 text-sm shadow-float", here.note.bad ? "text-destructive" : "text-foreground")}>
-            <span className="min-w-0">{here.note.says}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => note("")} className="shrink-0 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
-          </p>
-        )}
+        {!open && <Noted className="bottom-full mb-2" />}
         {here.selection.length > 0 && !open && <Picked />}
         {listed === on && !open && <Acts on={on} onDone={() => setListed(null)} />}
         {here.days && !open && (

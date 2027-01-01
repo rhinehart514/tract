@@ -1,7 +1,7 @@
 // Drawing what should happen, turning it on with a signed yes, and turning it off (docs/adr/0042).
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readFlow, mendable, troubles } from "../src/core/flow.ts";
+import { readFlow, mendable } from "../src/core/flow.ts";
 import { canDo } from "../src/env/acts.ts";
 import { readFlows } from "../src/env/flows.ts";
 import { askGoOn } from "../src/env/wakes.ts";

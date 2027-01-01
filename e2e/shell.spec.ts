@@ -23,11 +23,11 @@ test("links to the old board land on their product", async ({ page }) => {
 });
 
 test("settings opens over where you are, with the day's budget, and Back closes it", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   // Settings is in the menu of places.
   await page.getByRole("navigation").getByRole("button").first().click();
   await page.getByRole("button", { name: "Settings" }).first().click();
-  await expect(page).toHaveURL(/#\/in\/strelva\/s\/settings$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\/s\/settings/);
   const sheet = page.getByRole("dialog", { name: "Settings" });
   await expect(sheet.getByRole("region", { name: "Tools" })).toBeVisible();
   await expect(sheet.getByRole("region", { name: "You" })).toBeVisible();
@@ -37,7 +37,7 @@ test("settings opens over where you are, with the day's budget, and Back closes 
   await expect(sheet.getByText(/of|left/).first()).toBeVisible();
   await page.goBack();
   await expect(sheet).toBeHidden();
-  await expect(page).toHaveURL(/#\/in\/strelva$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fstand$/);
 });
 
 test("a .tract file deleted in a commit comes back from git", async ({ page }) => {

@@ -1,6 +1,7 @@
 // Starting a business from the input: an address, a repository or a sentence, and its system appears.
 // A repository is read by Claude where there is one; a site is read in; a sentence sets agents looking.
 
+import { beginWith } from "@/flow/begun";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { CATCH_UP_ASKED, catchUpAsk } from "@core/asks.ts";
@@ -25,7 +26,11 @@ export const startFromWords = async (name: string, goal: string): Promise<string
 };
 
 export const startBusiness = async (b: Begin, name: string, say: (s: string) => void, selling: boolean): Promise<void> => {
-  if (b.kind === "words") return goTo(await startFromWords(name, b.words));
+  if (b.kind === "words") {
+    const id = await startFromWords(name, b.words);
+    beginWith(id, b.words);
+    return goTo(id);
+  }
   if (b.kind === "site") {
     say(`Starting ${name}`);
     const id = await startFromWords(name, "");

@@ -1,5 +1,6 @@
 // A place in the app's address, and back: #/ is every business, #/in/acme one of them, and what's in it
 // goes after ?at=, a page by its path (?at=/prices) and anything else by its kind (?at=change/a1b2).
+// A business alone is its drawing; ?at=env/stand and the like are its screens of numbers.
 // A kind a business was taught has a / in its own name, written %2F. ?at=experiments is its bets. Any thing the protocol can name has a link.
 
 import { addressOf, partsOfAddress } from "../../../src/protocol/client.ts";
@@ -32,15 +33,19 @@ export const addressIn = (hash: string): Address => {
 
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;
 
-// How far out the person is: every business, one of them, its bets, one intent in it, a flow, or one
-// thing. Escape goes one out.
-export type Level = "portfolio" | "business" | "experiments" | "workspace" | "flow" | "thing";
+// How far out the person is: every business, one of them (its drawing), its numbers, its bets, one
+// intent in it, a flow, or one thing. Escape goes one out.
+export type Level = "portfolio" | "business" | "numbers" | "experiments" | "workspace" | "flow" | "thing";
 export interface Place {
   level: Level;
   space: string | null;
   id: string | null;
   out: string;
 }
+// A drawing fills the screen and has its own line to type on.
+export const onCanvas = (p: Place): boolean => p.space !== null && (p.level === "business" || p.level === "flow");
+// Where a business's numbers are.
+export const numbersHash = (space: string): string => `#/in/${encodeURIComponent(space)}?at=env%2Fstand`;
 export const placeIn = (hash: string): Place => {
   const [path = "", query = ""] = hash.replace(/\/s\/settings(?=\?|$)/, "").split("?");
   const m = /^#\/in\/([^/]+)\/?$/.exec(path);
@@ -53,7 +58,8 @@ export const placeIn = (hash: string): Place => {
   const { kind, id } = partsOfAddress(at);
   if (kind === "workspace") return { level: "workspace", space, id, out: hashOf(space) };
   if (kind === "flow") return { level: "flow", space, id, out: hashOf(space) };
-  // The system, and anything written as nothing in particular, is the business itself.
-  if (!kind || kind === "system" || kind === "env") return { level: "business", space, id: null, out: "#/" };
+  if (kind === "env" || kind === "system") return { level: "numbers", space, id: null, out: hashOf(space) };
+  // Anything written as nothing in particular is the business itself.
+  if (!kind) return { level: "business", space, id: null, out: "#/" };
   return { level: "thing", space, id: at, out: hashOf(space) };
 };

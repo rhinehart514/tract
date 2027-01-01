@@ -96,3 +96,12 @@ export const sameRun = (a: string, b: string): boolean => {
     return false;
   }
 };
+
+// What's being written over what's there: new boxes and lines go on at once, and nothing leaves until
+// it's all written.
+export const over = (now: Flow, sketch: Flow): Flow => {
+  const boxes = new Map(now.boxes.map((b) => [b.id, b]));
+  const fresh = new Set(sketch.boxes.filter((b) => !boxes.has(b.id)).map((b) => b.id));
+  for (const b of sketch.boxes) boxes.set(b.id, { ...boxes.get(b.id), ...b });
+  return { ...now, boxes: [...boxes.values()], links: [...now.links, ...sketch.links.filter((l) => fresh.has(l.a) || fresh.has(l.b))] };
+};

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { answerOf, sayingOf, type Systemish } from "../web/src/lab/input/read.ts";
 import { along, blocksOf, dayAt, dragShare, flowing, channelOf, logHeight, snapSpan } from "../web/src/environment/drawings/geometry.ts";
 import { combines, dropOps } from "../web/src/environment/drawings/moves.ts";
-import { experimentsHash, hashOf, placeIn } from "../web/src/now/where.ts";
+import { experimentsHash, hashOf, placeIn, onCanvas } from "../web/src/now/where.ts";
 import { beginOf } from "../web/src/lab/input/starting.ts";
 import { movesBetween, rebalance } from "../web/src/lab/portfolio/stack.ts";
 import { answerOver, sentencesOf } from "../web/src/environment/drawings/answer.ts";
@@ -86,6 +86,8 @@ describe("where you are", () => {
     expect(placeIn(hashOf("demo-bakery/flow/new"))).toMatchObject({ level: "flow", id: "new" });
     expect(placeIn(hashOf("demo-bakery/person/said-1"))).toMatchObject({ level: "thing", id: "demo-bakery/person/said-1" });
     expect(placeIn("#/in/demo-bakery?at=%2Fprices")).toMatchObject({ level: "thing", id: "demo-bakery/page/%2Fprices" });
+    expect(placeIn("#/in/demo-bakery?at=env%2Fstand")).toMatchObject({ level: "numbers", space: "demo-bakery", out: "#/in/demo-bakery" });
+    expect(["#/in/demo-bakery", "#/in/demo-bakery?at=flow%2Fx", "#/in/demo-bakery?at=env%2Fstand", "#/"].map((h) => onCanvas(placeIn(h)))).toEqual([true, true, false, false]);
     expect(placeIn("#/in/demo-bakery/s/settings")).toMatchObject({ level: "business" });
     expect(placeIn("#/waiting").level).toBe("portfolio");
   });

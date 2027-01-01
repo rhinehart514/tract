@@ -101,7 +101,7 @@ export function Cell({ r, field, label, edit, press, children, className }: { r:
       </span>
     );
   return (
-    <button type="button" data-edit tabIndex={-1} aria-label={`Change ${label.toLowerCase()} of ${r.name}`} onClick={(e) => (e.stopPropagation(), setEditing(true))} className={cn("min-w-0 truncate rounded-item text-left hover:underline hover:decoration-border hover:underline-offset-4", !words && "text-muted-foreground/60", FOCUS_RING, className)}>
+    <button type="button" data-edit tabIndex={-1} aria-label={words ? `Change ${label.toLowerCase()} of ${r.name}` : `Add ${label.toLowerCase()} to ${r.name}`} onClick={(e) => (e.stopPropagation(), setEditing(true))} className={cn("min-w-0 truncate rounded-item text-left hover:underline hover:decoration-border hover:underline-offset-4", !words && "text-muted-foreground", FOCUS_RING, className)}>
       {children ?? (words || `Add ${label.toLowerCase()}`)}
     </button>
   );

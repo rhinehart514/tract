@@ -10,10 +10,16 @@ export interface Size {
 }
 export const WIDTH = 224;
 const HEIGHT = 130;
-const ALONG = 88;
-const ACROSS = 28;
+// Seen all at once, every box is a tile this big with its name beside it.
+export const TILE = 84;
+export interface Gaps {
+  along: number;
+  across: number;
+}
+const CARDS: Gaps = { along: 88, across: 28 };
+export const tileGaps = (dir: Flow["dir"]): Gaps => (dir === "LR" ? { along: 60, across: 84 } : { along: 36, across: 200 });
 
-export const layout = (f: Flow, sizes: Record<string, Size>, dir: Flow["dir"], places: Places): Places => {
+export const layout = (f: Flow, sizes: Record<string, Size>, dir: Flow["dir"], places: Places, { along: ALONG, across: ACROSS }: Gaps = CARDS): Places => {
   const size = (id: string): Size => sizes[id] ?? { w: WIDTH, h: HEIGHT };
   const main = dir === "LR" ? (s: Size) => s.w : (s: Size) => s.h;
   const cross = dir === "LR" ? (s: Size) => s.h : (s: Size) => s.w;

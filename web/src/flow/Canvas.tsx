@@ -6,7 +6,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type PointerEvent as Press } from "react";
 import type { Box, Flow, Link } from "@core/flow.ts";
 import { cn } from "@/lib/utils";
-import { WIDTH, type Size } from "./layout";
+import { TILE, WIDTH, type Size } from "./layout";
 import type { Places } from "./places";
 import { useGestures, type Point, type View } from "./camera";
 
@@ -17,24 +17,27 @@ export interface Line {
   says: string;
   // Something goes along it.
   busy: boolean;
+  // This many are on their way along it right now. `run` tells one trip from the next.
+  moving?: { n: number; run: string } | undefined;
+  // Something has been along it.
+  walked?: boolean;
 }
 
-// Everything in sight, no bigger than life. Too big to fit and still be read, it starts at its beginning.
-export const fitted = (at: Places, sizes: Record<string, Size>, room: Size): View => {
-  const ids = Object.keys(at);
-  if (!ids.length || !room.w) return { x: room.w / 2, y: room.h / 2, z: 1 };
-  const x0 = Math.min(...ids.map((id) => at[id]?.x ?? 0));
-  const y0 = Math.min(...ids.map((id) => at[id]?.y ?? 0));
-  const x1 = Math.max(...ids.map((id) => (at[id]?.x ?? 0) + (sizes[id]?.w ?? WIDTH)));
-  const y1 = Math.max(...ids.map((id) => (at[id]?.y ?? 0) + (sizes[id]?.h ?? 130)));
-  const top = room.w < 760 ? 128 : 84;
-  // On a narrow screen only the sentence box sits at the foot.
-  const foot = room.w < 760 ? 92 : 150;
-  const w = room.w - 40;
-  const h = Math.max(200, room.h - top - foot);
-  const z = Math.min(1, Math.max(0.6, Math.min(w / (x1 - x0), h / (y1 - y0))));
+// What has to be kept clear of it: the line on top, and what you type in at the foot.
+export const clear = (room: Size): { top: number; foot: number } => (room.w < 760 ? { top: 118, foot: 132 } : { top: 76, foot: 132 });
+// These boxes, in the middle of the room there is. Too big to fit and still be read, they start at their beginning.
+export const framed = (rects: (Point & Size)[], room: Size, o: { min: number; max: number }): View => {
+  if (!rects.length || !room.w) return { x: room.w / 2, y: room.h / 2, z: 1 };
+  const x0 = Math.min(...rects.map((r) => r.x));
+  const y0 = Math.min(...rects.map((r) => r.y));
+  const x1 = Math.max(...rects.map((r) => r.x + r.w));
+  const y1 = Math.max(...rects.map((r) => r.y + r.h));
+  const { top, foot } = clear(room);
+  const w = room.w - 32;
+  const h = Math.max(160, room.h - top - foot);
+  const z = Math.min(o.max, Math.max(o.min, Math.min(w / (x1 - x0), h / (y1 - y0))));
   return {
-    x: (x1 - x0) * z > w ? 20 - x0 * z : room.w / 2 - ((x0 + x1) / 2) * z,
+    x: (x1 - x0) * z > w ? 16 - x0 * z : room.w / 2 - ((x0 + x1) / 2) * z,
     y: (y1 - y0) * z > h ? top - y0 * z : top + h / 2 - ((y0 + y1) / 2) * z,
     z,
   };
@@ -56,7 +59,11 @@ const curve = (a: Point, c: Point, d: Point, b: Point): Path => ({
   d: `M${a.x} ${a.y}C${c.x} ${c.y} ${d.x} ${d.y} ${b.x} ${b.y}`,
   mid: { x: (a.x + 3 * c.x + 3 * d.x + b.x) / 8, y: (a.y + 3 * c.y + 3 * d.y + b.y) / 8 },
 });
-export const pathFor = (a: Rect, b: Rect, dir: Flow["dir"], tie: boolean): Path => {
+// How far a name reaches past its tile, on one line or two. A line going back keeps clear of it.
+const named = (title: string) => (title.length > 16 ? 48 : 30);
+// Room under everything for the lines that go back.
+export const ROUND = 64;
+export const pathFor = (a: Rect, b: Rect, dir: Flow["dir"], tie: boolean, names: [number, number] = [0, 0]): Path => {
   if (tie) {
     const from = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
     const to = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
@@ -65,9 +72,9 @@ export const pathFor = (a: Rect, b: Rect, dir: Flow["dir"], tie: boolean): Path 
   if (dir === "LR") {
     // Going back to an earlier box goes round underneath.
     if (b.x < a.x + a.w - 24) {
-      const from = { x: a.x + a.w / 2, y: a.y + a.h };
-      const to = { x: b.x + b.w / 2, y: b.y + b.h };
-      const low = Math.max(from.y, to.y) + 70;
+      const from = { x: a.x + a.w / 2, y: a.y + a.h + names[0] };
+      const to = { x: b.x + b.w / 2, y: b.y + b.h + names[1] };
+      const low = Math.max(from.y, to.y) + 62;
       return curve(from, { x: from.x, y: low }, { x: to.x, y: low }, to);
     }
     const from = { x: a.x + a.w, y: a.y + Math.min(a.h / 2, 60) };
@@ -76,6 +83,13 @@ export const pathFor = (a: Rect, b: Rect, dir: Flow["dir"], tie: boolean): Path 
     return curve(from, { x: from.x + bend, y: from.y }, { x: to.x - bend, y: to.y }, to);
   }
   if (b.y < a.y + a.h - 24) {
+    // Names are on the right of the tiles, so it goes round on the left.
+    if (names[0]) {
+      const from = { x: a.x, y: a.y + a.h / 2 };
+      const to = { x: b.x, y: b.y + b.h / 2 };
+      const out = Math.min(from.x, to.x) - 60;
+      return curve(from, { x: out, y: from.y }, { x: out, y: to.y }, to);
+    }
     const from = { x: a.x + a.w, y: a.y + a.h / 2 };
     const to = { x: b.x + b.w, y: b.y + b.h / 2 };
     const out = Math.max(from.x, to.x) + 70;
@@ -105,6 +119,23 @@ export const beside = (at: Places, from: string, key: string): string | null => 
   return best;
 };
 
+const GLIDE = "520ms cubic-bezier(0.22, 0.8, 0.24, 1)";
+// Things on their way along a line. A crowd is shown as a few: the number is on the box they reach.
+export const TRIP = { most: 7, apart: 85, each: 520 };
+function Dots({ d, n }: { d: string; n: number }) {
+  return Array.from({ length: Math.min(TRIP.most, n) }, (_, i) => (
+    <motion.span
+      key={i}
+      aria-hidden="true"
+      className="pointer-events-none absolute top-0 left-0 size-2.5 rounded-full bg-success"
+      style={{ offsetPath: `path("${d}")`, offsetRotate: "0deg" }}
+      initial={{ offsetDistance: "0%", opacity: 0 }}
+      animate={{ offsetDistance: "100%", opacity: [0, 1, 1, 0] }}
+      transition={{ duration: TRIP.each / 1000, delay: (i * TRIP.apart) / 1000, ease: "easeInOut", opacity: { duration: TRIP.each / 1000, delay: (i * TRIP.apart) / 1000, times: [0, 0.1, 0.9, 1] } }}
+    />
+  ));
+}
+
 export interface CanvasProps {
   boxes: Box[];
   dir: Flow["dir"];
@@ -127,8 +158,15 @@ export interface CanvasProps {
   name: (b: Box) => string;
   // Dims the boxes nobody has got to while trying it.
   faded: ((id: string) => boolean) | null;
-  // Set when this sits inside the map: zooming right out goes back to it.
-  onFar?: (v: View) => void;
+  // All of it at once: each box a tile, pressed to look closer, and nothing to change.
+  tiles?: boolean;
+  onEnter?: (id: string) => void;
+  // Zoomed past where tiles or cards still make sense. `id`: the box nearest.
+  onPast?: (way: "in" | "out", id: string | null) => void;
+  // The view was moved for the person, so it glides there. By their own hand it never does.
+  glide?: boolean;
+  // At work, or stopped until the person says yes.
+  ring?: (id: string) => "busy" | "waits" | null;
   children: (b: Box) => ReactNode;
 }
 
@@ -138,20 +176,25 @@ export function Canvas(p: CanvasProps) {
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const [pull, setPull] = useState<{ from: string; to: Point } | null>(null);
   const at: Places = drag ? { ...p.at, [drag.id]: { x: drag.x, y: drag.y } } : p.at;
-  const view = p.view ?? fitted(p.at, p.sizes, p.room);
+  const view = p.view ?? { x: 0, y: 0, z: 1 };
   const { onView, onRoom } = p;
   const { now, pinching, local, follow, finger } = useGestures(root, {
     view,
     onView,
-    min: 0.35,
+    min: p.tiles ? 0.15 : 0.35,
     max: 1.6,
-    ...(p.onFar ? { far: { at: 0.45, go: p.onFar } } : {}),
+    ...(p.onPast ? { past: { ...(p.tiles ? { over: 1.5 } : { under: 0.5 }), go: (way, around) => p.onPast?.(way, nearest(around)) } } : {}),
     onPinch: () => {
       setDrag(null);
       setPull(null);
     },
   });
-  const rect = (id: string): Rect => ({ ...(at[id] ?? { x: 0, y: 0 }), ...(p.sizes[id] ?? { w: WIDTH, h: 130 }) });
+  const rect = (id: string): Rect => ({ ...(at[id] ?? { x: 0, y: 0 }), ...(p.tiles ? { w: TILE, h: TILE } : (p.sizes[id] ?? { w: WIDTH, h: 130 })) });
+  function nearest(to: Point): string | null {
+    const v = now.current;
+    const off = (b: Box) => ((r) => Math.hypot((r.x + r.w / 2) * v.z + v.x - to.x, (r.y + r.h / 2) * v.z + v.y - to.y))(rect(b.id));
+    return p.boxes.reduce<Box | null>((best, b) => (!best || off(b) < off(best) ? b : best), null)?.id ?? null;
+  }
   const world = (e: { clientX: number; clientY: number }): Point => {
     const l = local(e);
     return { x: (l.x - now.current.x) / now.current.z, y: (l.y - now.current.y) / now.current.z };
@@ -160,17 +203,21 @@ export function Canvas(p: CanvasProps) {
 
   const pan = (e: Press) => {
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest("[data-box],[data-line]"))) return;
-    const from = { ...now.current };
     p.onSelect(null);
+    slide(e, () => undefined);
+  };
+  const slide = (e: Press, tapped: () => void) => {
+    const from = { ...now.current };
     follow(
       e,
       (x) => onView({ ...from, x: from.x + x.clientX - e.clientX, y: from.y + x.clientY - e.clientY }),
-      () => undefined,
+      (x, far) => !far && !pinching.current && x.type === "pointerup" && Math.hypot(x.clientX - e.clientX, x.clientY - e.clientY) < 6 && tapped(),
     );
   };
 
   const hold = (e: Press, id: string) => {
     if (e.button !== 0) return;
+    if (p.tiles) return slide(e, () => p.onEnter?.(id));
     p.onSelect(id);
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest("input,textarea,select,button,a,[data-still]")) return;
@@ -228,6 +275,7 @@ export function Canvas(p: CanvasProps) {
     }
     if (e.key === "Enter") {
       e.preventDefault();
+      if (p.tiles) return p.onEnter?.(id);
       box.querySelector<HTMLElement>("textarea,input,select,[data-first]")?.focus();
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
@@ -239,34 +287,37 @@ export function Canvas(p: CanvasProps) {
     }
   };
 
-  const paths = p.lines.flatMap((l) => (at[l.link.a] && at[l.link.b] ? [{ ...l, ...pathFor(rect(l.link.a), rect(l.link.b), p.dir, l.link.tie) }] : []));
+  const title = (id: string) => p.boxes.find((b) => b.id === id)?.title ?? "";
+  const paths = p.lines.flatMap((l) => (at[l.link.a] && at[l.link.b] ? [{ ...l, ...pathFor(rect(l.link.a), rect(l.link.b), p.dir, l.link.tie, p.tiles ? [named(title(l.link.a)), named(title(l.link.b))] : [0, 0]) }] : []));
   return (
     <div
       ref={root}
       className="canvas-fill absolute inset-0 cursor-grab touch-none overflow-hidden select-none active:cursor-grabbing"
-      style={{ backgroundPosition: `${view.x}px ${view.y}px` }}
+      style={{ backgroundPosition: `${view.x}px ${view.y}px`, ...(p.glide ? { transition: `background-position ${GLIDE}` } : {}) }}
       onPointerDownCapture={finger}
       onPointerDown={pan}
       // Focusing something off screen would scroll this instead of panning it.
       onScroll={(e) => e.currentTarget.scrollTo(0, 0)}
     >
-      <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
+      <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, ...(p.glide ? { transition: `transform ${GLIDE}` } : {}) }}>
         <svg className="pointer-events-none absolute top-0 left-0 size-px overflow-visible" aria-hidden="true">
           {paths.map((l) => (
             <g key={`${l.link.a}>${l.link.b}>${l.link.rule ?? ""}>${l.link.tie}`}>
-              <path d={l.d} fill="none" strokeLinecap="round" strokeWidth={l.link.tie ? 2 : 2.5} strokeDasharray={l.link.tie ? "1 8" : l.link.guess && !l.busy ? "7 7" : undefined} className="stroke-(--frame-line)" />
+              <path d={l.d} fill="none" strokeLinecap="round" strokeWidth={l.link.tie ? 2 : 2.5} strokeDasharray={l.link.tie ? "1 8" : undefined} className={cn(l.walked ? "stroke-success" : "stroke-(--frame-line)", !drag && "transition-[d,stroke] duration-300 ease-out")} />
               {l.busy && <motion.path d={l.d} fill="none" strokeLinecap="round" strokeWidth={4} strokeDasharray="0 24" className="stroke-selection" {...(still ? {} : { animate: { strokeDashoffset: [0, -24] }, transition: { duration: 0.9, ease: "linear" as const, repeat: Infinity } })} />}
             </g>
           ))}
           {pull && <path d={`M${rect(pull.from).x + rect(pull.from).w / 2} ${rect(pull.from).y + rect(pull.from).h / 2}L${pull.to.x} ${pull.to.y}`} fill="none" strokeWidth={2.5} strokeDasharray="6 6" className="stroke-selection" />}
         </svg>
+        {!still && paths.map((l) => l.moving && <Dots key={`${l.link.a}>${l.link.b}>${l.link.rule ?? ""} ${l.moving.run}`} d={l.d} n={l.moving.n} />)}
         {p.boxes.map((b) => {
+          const ring = p.ring?.(b.id);
           const tied = p.lines.some((l) => l.link.tie && l.link.a === b.id);
           const where = at[b.id] ?? { x: 0, y: 0 };
           return (
             <div
               key={b.id}
-              ref={(el) => measure(el, (s) => p.onSize(b.id, s))}
+              ref={(el) => (p.tiles ? undefined : measure(el, (s) => p.onSize(b.id, s)))}
               data-box={b.id}
               role="group"
               tabIndex={0}
@@ -277,16 +328,19 @@ export function Canvas(p: CanvasProps) {
                 if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible")) reveal(b.id);
               }}
               onKeyDown={(e) => keys(e, b.id)}
-              style={{ left: where.x, top: where.y, width: b.kind === "if" ? 264 : WIDTH }}
+              style={{ left: where.x, top: where.y, ...(p.tiles ? { width: TILE, height: TILE } : { width: b.kind === "if" ? 264 : WIDTH }) }}
               className={cn(
-                "group/box absolute cursor-default rounded-panel bg-background shadow-card outline-none transition-[left,top,opacity] duration-300 ease-out focus-visible:ring-2 focus-visible:ring-selection",
+                "group/box absolute bg-background shadow-card outline-none transition-[left,top,opacity,box-shadow] duration-300 ease-out focus-visible:ring-2 focus-visible:ring-selection",
+                p.tiles ? "cursor-pointer rounded-3xl" : "cursor-default rounded-panel",
+                ring === "busy" && "shadow-busy",
+                ring === "waits" && "shadow-waits",
                 drag?.id === b.id && "z-card-drag cursor-grabbing transition-none",
                 p.selected === b.id && "z-card-selected shadow-float ring-2 ring-selection",
                 p.faded?.(b.id) && "opacity-45",
               )}
             >
               {p.children(b)}
-              {!tied && (
+              {!tied && !p.tiles && (
                 <button
                   type="button"
                   aria-label={`Add what comes after ${b.title}`}
@@ -298,7 +352,9 @@ export function Canvas(p: CanvasProps) {
                     p.onAdd(b.id, null, { x: r.left, y: r.bottom });
                   }}
                   className={cn(
-                    "group/plus absolute z-raised grid size-11 touch-none cursor-crosshair place-items-center outline-none",
+                    "group/plus absolute z-raised grid size-11 touch-none cursor-crosshair place-items-center outline-none transition-opacity",
+                    // The lines already say what follows: another way out is offered once it's the box you're on.
+                    p.lines.some((l) => !l.link.tie && l.link.a === b.id) && p.selected !== b.id && "opacity-0 group-hover/box:opacity-100 focus-visible:opacity-100",
                     p.dir === "LR" ? "top-[38px] -right-[22px]" : "-bottom-[22px] left-1/2 -translate-x-1/2",
                   )}
                 >
@@ -311,7 +367,7 @@ export function Canvas(p: CanvasProps) {
           );
         })}
         {paths.map((l) =>
-          l.link.tie ? null : (
+          l.link.tie || p.tiles ? null : (
             <button
               key={`${l.link.a}>${l.link.b}>${l.link.rule ?? ""}`}
               type="button"
@@ -322,9 +378,9 @@ export function Canvas(p: CanvasProps) {
                 p.onLine(l.link, { x: r.left, y: r.bottom + 4 });
               }}
               style={{ left: l.mid.x, top: l.mid.y }}
-              className="group/line absolute z-raised grid min-h-8 min-w-8 -translate-x-1/2 -translate-y-1/2 place-items-center outline-none"
+              className="group/line absolute z-raised grid min-h-8 min-w-8 -translate-x-1/2 -translate-y-1/2 place-items-center outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             >
-              <span className={cn("max-w-44 truncate rounded-full bg-background text-xs font-medium whitespace-nowrap text-foreground tabular-nums shadow-card ring-1 ring-border group-hover/line:ring-selection group-focus-visible/line:ring-2 group-focus-visible/line:ring-selection", l.says ? "px-2.5 py-1" : "size-2.5 opacity-0 group-hover/line:opacity-100 group-focus-visible/line:opacity-100 pointer-coarse:opacity-100")}>{l.says}</span>
+              <span className={cn("grid max-w-44 place-items-center truncate rounded-full bg-background font-medium whitespace-nowrap shadow-card ring-1 ring-border group-hover/line:ring-selection group-focus-visible/line:ring-2 group-focus-visible/line:ring-selection", l.says ? "px-2.5 py-1 text-xs text-foreground tabular-nums" : "size-[22px] text-base leading-none text-muted-foreground")}>{l.says || "+"}</span>
             </button>
           ),
         )}

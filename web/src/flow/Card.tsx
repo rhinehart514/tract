@@ -3,27 +3,14 @@
 import { announces } from "@core/growth.ts";
 import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ruleOf, shareOf, tends, WHENS, outs, boxAt, type Box, type BoxKind, type Flow, type When } from "@core/flow.ts";
+import { boxAt, LISTED, outs, ruleOf, shareOf, tends, WHENS, type Box, type Flow, type When } from "@core/flow.ts";
 import { sortOf } from "@core/signals.ts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AGENTS } from "./edit";
+import { Mark, ruleSays } from "./looks";
 
-// What a box is called, and its dot: one of the area pastels, never a fill.
-export const KINDS: Record<BoxKind, { says: string; dot: string }> = {
-  signal: { says: "Happens", dot: "bg-(--area-experiments)" },
-  people: { says: "People", dot: "bg-(--area-intelligence)" },
-  if: { says: "If", dot: "bg-(--area-revenue)" },
-  agent: { says: "Agent", dot: "bg-(--area-operations)" },
-  wait: { says: "Wait", dot: "bg-(--area-portfolio)" },
-  yes: { says: "Your yes", dot: "bg-(--area-customer)" },
-  page: { says: "Page", dot: "bg-(--area-distribution)" },
-  split: { says: "Test", dot: "bg-(--area-creative)" },
-  price: { says: "Price", dot: "bg-(--area-strategy)" },
-  money: { says: "Money", dot: "bg-(--area-revenue)" },
-  goal: { says: "Goal", dot: "bg-(--area-creative)" },
-  note: { says: "Note", dot: "bg-(--area-portfolio)" },
-};
+// An agent's own colour wherever it's named, so you always know which one it is.
 const TAGS = ["bg-(--agent-2)", "bg-claude", "bg-(--agent-4)", "bg-(--agent-1)", "bg-(--agent-3)"];
 export const tagOf = (name: string): string => {
   const i = Object.keys(AGENTS).indexOf(name);
@@ -33,7 +20,7 @@ export const tagOf = (name: string): string => {
 const field = "rounded-item outline-none focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-selection";
 
 // Words changed where they are: kept when you press Enter or leave, dropped on Escape.
-export function Words({ value, label, onCommit, className }: { value: string; label: string; onCommit: (v: string) => void; className?: string }) {
+export function Words({ value, shown, label, onCommit, className }: { value: string; shown?: string; label: string; onCommit: (v: string) => void; className?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const done = () => {
     if (draft?.trim() && draft !== value) onCommit(draft);
@@ -43,7 +30,8 @@ export function Words({ value, label, onCommit, className }: { value: string; la
     <textarea
       rows={1}
       aria-label={label}
-      value={draft ?? value}
+      value={draft ?? shown ?? value}
+      onFocus={() => shown !== undefined && shown !== value && setDraft(value)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={done}
       onKeyDown={(e) => {
@@ -60,7 +48,7 @@ export function Words({ value, label, onCommit, className }: { value: string; la
   );
 }
 
-// An agent's name on its tag: one line, as wide as the name.
+// An agent's name: one line.
 function Name({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -77,7 +65,7 @@ function Name({ value, onCommit }: { value: string; onCommit: (v: string) => voi
         if (e.key === "Enter") e.currentTarget.blur();
         else if (e.key === "Escape") setDraft(null);
       }}
-      className={cn("field-sizing-content max-w-36 min-w-8 bg-transparent px-1 text-primary-foreground focus-visible:text-foreground", field)}
+      className={cn("-mx-1 w-full min-w-8 bg-transparent px-1 text-sm font-medium", field)}
     />
   );
 }
@@ -133,6 +121,24 @@ const Pick = ({ label, value, options, onChange, short }: { label: string; value
   );
 };
 
+// How many of a hundred go this way: theirs to guess until real answers come.
+function Share({ value, label, onChange }: { value: number; label: string; onChange: (v: number) => void }) {
+  const press = "grid size-7 shrink-0 place-items-center rounded-full bg-background text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
+  const by = value <= 10 ? 1 : 5;
+  return (
+    <span className="flex shrink-0 items-center gap-1" role="group" aria-label={`${label}: ${Math.round(value)} of 100, your guess`}>
+      <button type="button" aria-label={`Fewer ${label}`} className={press} onClick={() => onChange(Math.max(0, Math.round(value) - by))}>
+        −
+      </button>
+      <span className="w-9 text-center text-sm font-medium tabular-nums">{Math.round(value)}%</span>
+      <button type="button" aria-label={`More ${label}`} className={press} onClick={() => onChange(Math.min(100, Math.round(value) + (value < 10 ? 1 : 5)))}>
+        +
+      </button>
+    </span>
+  );
+}
+const GUESS = "Your guess, until real answers come";
+
 export interface CardProps {
   box: Box;
   flow: Flow;
@@ -143,49 +149,69 @@ export interface CardProps {
   here: number;
   been: number;
   paid: number;
-  // While trying it: how many of the made-up people are here and got here.
-  tried: { here: number; reached: number; took: (to: string) => number } | null;
+  // In a practice run: how many got here so far, whether it has stopped here for a yes, and how many
+  // went each way once it's over.
+  run: { count: number; waits: boolean; typed: string | null; took: ((to: string) => number) | null } | null;
   troubles: string[];
   // Waiting on a yes, or with an agent.
   asks: number;
   working: number;
+  // The list it starts with: how many, and the first few.
+  list: { total: number; names: string[] } | null;
+  // Its letter, filled in for one of them.
+  letter: string | null;
   onPatch: (patch: Partial<Box>, key?: string) => void;
   onRule: (to: string, rule: string) => void;
+  onShare: (to: string, rate: number) => void;
   onDelete: () => void;
   onOpen: () => void;
+  onYes: () => void;
 }
 
 export function Card(p: CardProps) {
   const { box: b, flow } = p;
-  const kind = KINDS[b.kind];
   const after = tends(flow, b.id);
   let body: ReactNode = null;
-  const title = <Words value={b.title} label="Name" onCommit={(title) => p.onPatch({ title })} className="text-sm font-medium" />;
   const quiet = "text-xs text-muted-foreground";
+  const inside = "block w-full rounded-tile bg-surface px-2.5 py-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection";
   switch (b.kind) {
     case "signal":
-      body = (
-        <>
-          {title}
-          <Pick label="Which signal starts it" short={b.sort && b.title === sortOf(b.sort).says ? "Change" : undefined} value={b.sort ?? ""} options={[...(b.sort ? [] : ([["", "Pick a signal"]] as [string, string][])), ...[...new Set([...p.sorts, ...(b.sort ? [b.sort] : [])])].map((s): [string, string] => [s, sortOf(s).says])]} onChange={(sort) => p.onPatch({ sort, ...(b.title === (b.sort ? sortOf(b.sort).says : "") ? { title: sortOf(sort).says } : {}) })} />
-          {/* One that's led to only says it happened: nothing comes in there. */}
-          {b.sort && !p.tried && !announces(p.flow, b) && <p className={quiet}>{p.came ? `${p.came} came in` : "None has come in yet"}</p>}
-        </>
-      );
+      body =
+        b.sort === LISTED ? (
+          p.list ? (
+            <button type="button" data-first onClick={p.onOpen} className={inside}>
+              {p.list.names.slice(0, 3).map((n, i) => (
+                <span key={i} className="block truncate">{n}</span>
+              ))}
+              <span className="block text-muted-foreground">See all {p.list.total.toLocaleString()}</span>
+            </button>
+          ) : (
+            <Button size="sm" variant="secondary" data-first className="w-full pointer-coarse:min-h-11" onClick={p.onOpen}>
+              Put a list on it
+            </Button>
+          )
+        ) : (
+          <>
+            <Pick label="Which signal starts it" short={b.sort && b.title === sortOf(b.sort).says ? "Change" : undefined} value={b.sort ?? ""} options={[...(b.sort ? [] : ([["", "Pick a signal"]] as [string, string][])), ...[...new Set([...p.sorts, ...(b.sort ? [b.sort] : [])])].map((s): [string, string] => [s, sortOf(s).says])]} onChange={(sort) => p.onPatch({ sort, ...(b.title === (b.sort ? sortOf(b.sort).says : "") ? { title: sortOf(sort).says } : {}) })} />
+            {/* One that's led to only says it happened: nothing comes in there. */}
+            {b.sort && !p.run && !announces(p.flow, b) && <p className={quiet}>{p.came ? `${p.came} came in` : "None has come in yet"}</p>}
+          </>
+        );
       break;
     case "people":
-      body = (
-        <>
-          {title}
-          <Stepper value={b.val ?? 0} label="people a month" step={10} unit="a month" onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />
-        </>
-      );
+      body = <Stepper value={b.val ?? 0} label="people a month" step={10} unit="a month" onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />;
       break;
-    case "agent":
+    case "agent": {
+      const words = p.run?.typed ?? p.letter;
       body = (
         <>
-          <Words value={b.job ?? ""} label="Its job" onCommit={(job) => p.onPatch({ job })} className="text-sm font-medium" />
+          <Words value={b.job ?? ""} label="Its job" onCommit={(job) => p.onPatch({ job })} className="text-xs text-muted-foreground focus-visible:text-foreground" />
           {after && <p className={quiet}>Looks after “{boxAt(flow, after)?.title}”</p>}
+          {words !== null && (
+            <button type="button" aria-label={`Open the words of ${b.title}`} onClick={p.onOpen} className={cn(inside, "h-24 overflow-hidden")}>
+              <span className="line-clamp-5 leading-snug wrap-anywhere whitespace-pre-wrap">{words}</span>
+            </button>
+          )}
           <div className="flex flex-wrap gap-1.5">
             <Pick label="When it works" value={b.when ?? WHENS[0]} options={WHENS.map((w): [string, string] => [w, w.replace(/^./, (c) => c.toUpperCase())])} onChange={(when) => p.onPatch({ when: when as When })} />
             <Pick label="Who sees it first" value={b.asks === false ? "0" : "1"} options={[["1", "Asks first"], ["0", "On its own"]]} onChange={(v) => p.onPatch({ asks: v === "1" })} />
@@ -193,45 +219,44 @@ export function Card(p: CardProps) {
         </>
       );
       break;
+    }
     case "if": {
       const out = outs(flow, b.id);
+      const guessed = out.some((l) => ruleOf(l.rule ?? "", b.title).is !== "else");
       body = (
         <>
-          {title}
           {out.map((l, i) => {
             const r = ruleOf(l.rule ?? "", b.title);
             const share = shareOf(flow, l);
             const to = boxAt(flow, l.b)?.title ?? l.b;
+            // How often it has gone round isn't a guess about anybody.
+            const sure = r.is === "else" || (r.is !== "judge" && r.fact === "tries");
             return (
               <div key={`${l.b}>${i}`} className="rounded-tile bg-surface px-2.5 py-1.5">
-                <div className="flex items-baseline gap-2">
-                  <Words value={l.rule ?? "otherwise"} label={`Rule to ${to}`} onCommit={(rule) => p.onRule(l.b, rule)} className="min-w-0 flex-1 text-xs font-medium" />
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{p.tried ? p.tried.took(l.b) : `${share.guess ? "~" : ""}${Math.round(share.rate)}%`}</span>
+                <div className="flex items-center gap-1.5">
+                  <Words value={l.rule ?? "otherwise"} shown={ruleSays(l.rule ?? "otherwise")} label={`Rule to ${to}`} onCommit={(rule) => p.onRule(l.b, rule)} className="min-w-0 flex-1 text-xs font-medium" />
+                  {p.run?.took ? <span className="shrink-0 text-sm font-medium tabular-nums">{p.run.took(l.b)}</span> : null}
+                  {!sure && <Share value={share.rate} label={l.rule ?? ""} onChange={(v) => p.onShare(l.b, v)} />}
                 </div>
                 <p className="truncate text-xs text-muted-foreground">
-                  {r.is === "judge" ? "An agent decides" : r.is === "else" ? "Everyone else" : "Exact"} → {to}
+                  {r.is === "judge" ? "An agent decides " : ""}→ {to}
                 </p>
               </div>
             );
           })}
+          {guessed && <p className={quiet}>{GUESS}</p>}
           {!out.length && <p className={quiet}>Pull the + to where people should go.</p>}
         </>
       );
       break;
     }
     case "wait":
-      body = (
-        <>
-          {title}
-          <Stepper value={b.val ?? 0} label="days to wait" unit={b.val === 1 ? "day" : "days"} onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />
-        </>
-      );
+      body = <Stepper value={b.val ?? 0} label="days to wait" unit={b.val === 1 ? "day" : "days"} onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />;
       break;
     case "split": {
       const v = b.val ?? 50;
       body = (
         <>
-          {title}
           <div aria-hidden="true" className="flex h-8 overflow-hidden rounded-item text-xs font-medium">
             <span className="flex items-center bg-(--area-intelligence)/50 pl-2" style={{ width: `${100 - v}%` }}>{100 - v >= 15 && `${100 - v}%`}</span>
             <span className="flex items-center justify-end bg-(--area-experiments)/50 pr-2" style={{ width: `${v}%` }}>{v >= 15 && `${v}%`}</span>
@@ -241,89 +266,90 @@ export function Card(p: CardProps) {
       );
       break;
     }
-    case "price":
+    case "price": {
+      const [on, more] = outs(flow, b.id);
       body = (
         <>
-          {title}
-          <Stepper value={b.val ?? 0} label="dollars" before="$" step={5} onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />
+          <Stepper value={b.val ?? 0} label="dollars" before="$" step={(b.val ?? 0) >= 200 ? 25 : 5} onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />
+          {on && !more && (
+            <div className="rounded-tile bg-surface px-2.5 py-1.5">
+              <div className="flex items-center justify-between gap-1.5 text-xs font-medium">
+                Say yes
+                <Share value={shareOf(flow, on).rate} label="say yes" onChange={(v) => p.onShare(on.b, v)} />
+              </div>
+              <p className={quiet}>{GUESS}</p>
+            </div>
+          )}
         </>
       );
       break;
+    }
     case "money":
       body = (
-        <>
-          {title}
-          <p className="text-2xl font-medium tracking-tight tabular-nums">
-            {p.tried ? p.tried.reached : p.paid} <span className="text-xs font-normal text-muted-foreground">{p.tried ? "made-up buyers" : "paid"}</span>
-          </p>
-        </>
+        <p className="text-2xl font-medium tracking-tight tabular-nums">
+          {p.run ? p.run.count : p.paid} <span className="text-xs font-normal text-muted-foreground">{p.run ? "in practice" : "paid"}</span>
+        </p>
       );
       break;
-    case "goal":
+    case "goal": {
+      const n = p.run ? p.run.count : p.been;
       body = (
         <>
-          {title}
           <Stepper value={b.val ?? 0} label="goal" onChange={(val) => p.onPatch({ val }, `val:${b.id}`)} />
           <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-success" style={{ width: `${Math.min(100, ((p.tried ? p.tried.reached : p.been) / Math.max(1, b.val ?? 1)) * 100)}%` }} />
+            <div className="h-full rounded-full bg-success" style={{ width: `${Math.min(100, (n / Math.max(1, b.val ?? 1)) * 100)}%` }} />
           </div>
-          <p className={quiet}>{p.tried ? p.tried.reached : p.been} so far</p>
+          <p className={quiet}>{n} {p.run ? "in practice" : "so far"}</p>
         </>
       );
       break;
-    case "page":
+    }
     case "yes":
+      body = <p className={quiet}>Nothing goes on without you.</p>;
+      break;
+    case "page":
     case "note":
-      body = title;
       break;
   }
+  const count = p.run ? p.run.count : p.been;
   return (
-    <>
-      <div className="flex h-10 cursor-grab items-center gap-2 pr-1.5 pl-3.5">
-        {b.kind === "agent" ? (
-          <span className={cn("-ml-3.5 flex h-7 min-w-0 items-center self-start rounded-tl-none rounded-tr-tile rounded-br-tile rounded-bl-tile px-2.5 text-xs font-medium text-primary-foreground", tagOf(b.title))}>
-            <Name value={b.title} onCommit={(title) => p.onPatch({ title })} />
-          </span>
-        ) : (
-          <>
-            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", kind.dot)} />
-          </>
-        )}
-        <span className={cn("min-w-0 flex-1 truncate text-xs text-muted-foreground", b.kind === "agent" && "sr-only")}>{kind.says}</span>
-        {b.kind === "agent" && <span className="flex-1" />}
-        <button type="button" aria-label={`Remove ${b.title}`} onClick={p.onDelete} className="invisible grid size-8 place-items-center rounded-item text-muted-foreground outline-none group-focus-within/box:visible group-hover/box:visible hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11">
+    <div className="space-y-2 p-2.5">
+      <div className="flex min-h-8 cursor-grab items-center gap-2">
+        <Mark box={b} flow={flow} />
+        <div className="min-w-0 flex-1">
+          {b.kind === "agent" ? <Name value={b.title} onCommit={(title) => p.onPatch({ title })} /> : <Words value={b.title} label="Name" onCommit={(title) => p.onPatch({ title })} className="text-sm font-medium" />}
+        </div>
+        {count > 0 && <span className="text-base font-medium tabular-nums group-focus-within/box:hidden group-hover/box:hidden">{count.toLocaleString()}</span>}
+        <button type="button" aria-label={`Remove ${b.title}`} onClick={p.onDelete} className="hidden size-8 shrink-0 place-items-center rounded-item text-muted-foreground outline-none group-focus-within/box:grid group-hover/box:grid hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11">
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <div className="space-y-2 px-3.5 pb-3.5">
-        {body}
-        {p.troubles.map((t) => (
-          <p key={t} className="rounded-item text-xs text-destructive">
-            {t}
-          </p>
-        ))}
-        {p.tried && p.tried.reached > 0 && b.kind !== "goal" && b.kind !== "money" && (
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {p.tried.here > 0 && `${p.tried.here} here · `}
-            {p.tried.reached} got here
-          </p>
-        )}
-        {!p.tried && (p.here > 0 || p.been > 0 || p.asks > 0 || p.working > 0) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {p.asks > 0 && (
-              <Button size="sm" data-first className="pointer-coarse:min-h-11" onClick={p.onOpen}>
-                {p.asks} waiting for your yes
-              </Button>
-            )}
-            {(p.working > 0 || (p.here > 0 && !p.asks)) && (
-              <Button size="sm" variant="secondary" data-first className="pointer-coarse:min-h-11" onClick={p.onOpen}>
-                {p.working ? `${p.working} being worked on` : `${p.here} here`}
-              </Button>
-            )}
-            {p.been > 0 && <span className="text-xs text-muted-foreground tabular-nums">{p.been} got here</span>}
-          </div>
-        )}
-      </div>
-    </>
+      {body}
+      {p.run?.waits && (
+        // On a phone it's under the thumb, at the foot of the screen.
+        <Button size="sm" data-first className="w-full max-md:hidden" onClick={p.onYes}>
+          Say yes to {p.run.count.toLocaleString()}
+        </Button>
+      )}
+      {p.troubles.map((t) => (
+        <p key={t} className="text-xs text-destructive">
+          {t}
+        </p>
+      ))}
+      {!p.run && (p.here > 0 || p.asks > 0 || p.working > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {p.asks > 0 && (
+            <Button size="sm" data-first className="pointer-coarse:min-h-11" onClick={p.onOpen}>
+              {p.asks} waiting for your yes
+            </Button>
+          )}
+          {(p.working > 0 || (p.here > 0 && !p.asks)) && (
+            <Button size="sm" variant="secondary" data-first className="pointer-coarse:min-h-11" onClick={p.onOpen}>
+              {p.working ? `${p.working} being worked on` : `${p.here} here`}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

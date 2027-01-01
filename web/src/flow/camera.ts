@@ -25,8 +25,8 @@ export interface Gestures {
   onView: (v: View) => void;
   min: number;
   max: number;
-  // Zoomed out further than this: whoever holds the surface takes it from there.
-  far?: { at: number; go: (v: View) => void };
+  // Zoomed past one of these, in or out: whoever holds the surface takes it from there.
+  past?: { under?: number; over?: number; go: (way: "in" | "out", around: Point) => void };
   // A second finger came down: whatever the first was doing is dropped.
   onPinch?: () => void;
 }
@@ -54,9 +54,10 @@ export function useGestures(root: RefObject<HTMLElement | null>, g: Gestures) {
       held.current.onView(next);
     };
     const zoom = (around: Point, by: number, then: Point = around) => {
-      const { min, max, far } = held.current;
+      const { min, max, past } = held.current;
       const v = now.current;
-      if (far && by < 1 && v.z * by < far.at) return far.go(zoomed(v, around, by, 0, max, then));
+      if (past?.under && by < 1 && v.z * by < past.under) return past.go("out", around);
+      if (past?.over && by > 1 && v.z * by > past.over) return past.go("in", around);
       apply(zoomed(v, around, by, min, max, then));
     };
     return { local, apply, zoom };

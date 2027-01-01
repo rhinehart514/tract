@@ -132,7 +132,8 @@ test("the portfolio takes words too", async ({ page }) => {
   await page.screenshot({ path: "test-results/start.png" });
   await page.getByRole("button", { name: "Start it" }).click();
   await expect(h1(page)).toContainText("Bike class");
-  await expect(main(page)).toContainText("Sell a class on fixing bikes");
+  // What was just said is what it draws: nobody is asked again.
+  await expect(page.getByRole("status").filter({ hasText: "No agent can start from here" })).toBeVisible();
   await expect(page.getByText("tract overhear")).toHaveCount(0);
   await page.goto("/");
   await expect(main(page).getByRole("link", { name: "Bike class", exact: true })).toBeVisible();

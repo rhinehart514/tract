@@ -1,10 +1,14 @@
-// Trying a drawing on twelve made-up people. They go by the same `next` that runs it on real ones, so
-// what's tried is what runs. Agents do their work at once and you say yes to everything: this tests the
-// logic of the drawing, not the market. Pure, and the same every time for the same drawing.
+// Trying a drawing before it's real: on everyone on the lists it starts with, or on twelve made-up people
+// when it has none. They go by the same `next` that runs it on real ones, so what's tried is what runs.
+// Agents do their work at once and you say yes to everything: this tests the logic of the drawing and
+// what your guesses come to, not the market. Pure, and the same every time for the same drawing.
 
+import { isClock } from "../../../src/core/signals.ts";
 import { boxAt, linkKey, next, outs, ruleOf, setOff, shareOf, walk, type Facts, type Flow, type Link, type Rule } from "../../../src/core/flow.ts";
 
 export const PEOPLE = 12;
+// Past this many of one list, more of them would only make it slower to watch.
+export const MOST_TRIED = 200;
 const DAY = 86_400_000;
 const MOST_STEPS = 200;
 
@@ -24,6 +28,11 @@ export interface Tried {
   // Where they ended, and how.
   ended: Record<string, Partial<Record<Why, number>>>;
   days: number;
+  // How many set off, and how many of those are on a list rather than made up.
+  people: number;
+  listed: number;
+  // How many paid at each price, by its box.
+  paid: Record<string, number>;
 }
 
 const hash = (s: string): number => {
@@ -40,6 +49,26 @@ const spread = (key: string, n: number): ((person: number) => number) => {
 };
 
 type Asked = Exclude<Rule, { is: "else" } | { is: "judge" }> & { share: number };
+// Who goes which way at a box, one after another, so that however few there are the count each way stays
+// as near the guess as it can be. Nobody, when it's the share that stops there.
+const sharer = (f: Flow) => {
+  const had = new Map<string, { n: number; given: Map<Link | null, number> }>();
+  return (key: string, links: Link[]): Link | undefined => {
+    const h = had.get(key) ?? { n: 0, given: new Map<Link | null, number>() };
+    had.set(key, h);
+    h.n++;
+    const rates: [Link | null, number][] = links.map((l) => [l, shareOf(f, l).rate]);
+    rates.push([null, Math.max(0, 100 - rates.reduce((n, [, r]) => n + r, 0))]);
+    let best: Link | null = null;
+    let most = -Infinity;
+    for (const [l, rate] of rates) {
+      const owed = (rate / 100) * h.n - (h.given.get(l) ?? 0);
+      if (rate > 0 && owed > most + 1e-9) [best, most] = [l, owed];
+    }
+    h.given.set(best, (h.given.get(best) ?? 0) + 1);
+    return best ?? undefined;
+  };
+};
 // What they're like comes from the rules themselves, in about the share each rule is guessed to get.
 const people = (f: Flow, n: number): Facts[] => {
   const asked = new Map<string, Asked[]>();
@@ -91,23 +120,35 @@ export const starts = (f: Flow): string[] => {
   return (first.length ? first : goes).map((b) => b.id);
 };
 
-// `count`: how many made-up people, when they come from another loop.
-export const tryFlow = (f: Flow, count: number = PEOPLE): Tried | null => {
-  const from = starts(f);
-  if (!from.length) return null;
+// How many set off from each start: everyone on a list, and twelve made-up people between the others. A
+// new day or week only sends an agent looking, so nobody comes from it unless nothing else starts.
+const settingOff = (f: Flow, from: string[], lists: Record<string, number>): string[] => {
+  const on = from.filter((id) => (lists[id] ?? 0) > 0);
+  const rest = from.filter((id) => !on.includes(id) && !isClock(boxAt(f, id)?.sort ?? ""));
+  const made = on.length && !rest.length ? [] : rest.length ? rest : from;
+  return [...on.flatMap((id) => Array.from({ length: Math.min(MOST_TRIED, lists[id] ?? 0) }, () => id)), ...(made.length ? Array.from({ length: PEOPLE }, (_, i) => made[i % made.length] ?? "") : [])];
+};
+
+// `lists`: how many are on the list each start holds.
+export const tryFlow = (f: Flow, lists: Record<string, number> = {}): Tried | null => {
+  const begin = starts(f);
+  if (!begin.length) return null;
+  const from = settingOff(f, begin, lists);
+  const count = from.length;
   const rolls = new Map<string, (person: number) => number>();
   const roll = (key: string, i: number): number => {
     let r = rolls.get(key);
     if (!r) rolls.set(key, (r = spread(key, count)));
     return r(i);
   };
+  const way = sharer(f);
   const facts = people(f, count);
-  const out: Tried = { frames: [], reached: {}, crossed: {}, ended: {}, days: 1 };
+  const out: Tried = { frames: [], reached: {}, crossed: {}, ended: {}, days: 1, people: count, listed: begin.reduce((n, id) => n + Math.min(MOST_TRIED, lists[id] ?? 0), 0), paid: {} };
   const add = (to: Record<string, number>, key: string) => void (to[key] = (to[key] ?? 0) + 1);
   const all = facts.map((known, i) => {
-    const at = from[i % from.length] ?? "";
+    const at = from[i] ?? "";
     add(out.reached, at);
-    return { i, walker: setOff(at, known, 0, roll(`${at}/1`, i)), now: 0, done: false };
+    return { i, walker: setOff(at, known, 0, roll(`${at}/1`, i)), now: 0, done: false, price: "" };
   });
   const frame = (moved: string[]) => {
     const at: Record<string, number> = {};
@@ -133,18 +174,14 @@ export const tryFlow = (f: Flow, count: number = PEOPLE): Tried | null => {
         else if (n.do === "yes") w.ready = true;
         else if (n.do === "judge") {
           const links = outs(f, n.box.id).filter((l) => ruleOf(l.rule ?? "", n.box.title).is === "judge");
-          let left = roll(`${n.box.id}/judge`, p.i);
-          const fits = links.find((l) => (left -= shareOf(f, l).rate) < 0);
+          const fits = way(`${n.box.id}/judge`, links);
           w.judged = fits ? [(fits.rule ?? "").trim()] : [];
         } else if (n.do === "end") {
           end(p, n.why);
         } else {
           let link: Link | undefined;
           if (n.do === "go") link = n.link;
-          else {
-            let left = roll(`${w.at}/way`, p.i);
-            link = n.links.find((l) => (left -= shareOf(f, l).rate) < 0);
-          }
+          else link = way(w.at, n.links);
           if (!link || !boxAt(f, link.b)) {
             end(p, "left");
             break;
@@ -158,6 +195,12 @@ export const tryFlow = (f: Flow, count: number = PEOPLE): Tried | null => {
           moved.push(linkKey(link));
           add(out.crossed, linkKey(link));
           if (seen === 1) add(out.reached, link.b);
+          const came = boxAt(f, link.b)?.kind;
+          if (came === "price") p.price = link.b;
+          else if (came === "money" && p.price) {
+            add(out.paid, p.price);
+            p.price = "";
+          }
           break;
         }
       }
@@ -174,18 +217,39 @@ export const troubleAt = (t: Tried, id: string): string => {
   const e = t.ended[id] ?? {};
   return [e["no rule fits"] ? `${e["no rule fits"]} stuck: no rule fits them` : "", e["going in circles"] ? `${e["going in circles"]} going in circles` : ""].filter(Boolean).join(". ");
 };
-export const summary = (f: Flow, t: Tried): string => {
+// What went wrong with the drawing itself, in a sentence, or nothing. Who's reached nowhere comes last.
+export const wrongWith = (f: Flow, t: Tried): string | null => {
   const sum = (why: Why) => Object.entries(t.ended).flatMap(([id, e]) => (e[why] ? [{ id, n: e[why] }] : []));
   const name = (id: string) => `“${boxAt(f, id)?.title ?? id}”`;
   const [stuck] = sum("no rule fits");
   const [circles] = sum("going in circles");
+  if (stuck) return `${stuck.n} got stuck at ${name(stuck.id)}. Add an “otherwise”.`;
+  return circles ? `${circles.n} went round in circles. Add a way out, like “tries over 2”.` : null;
+};
+export const whoWent = (t: Tried): string => (t.listed === t.people ? `${t.people} from your list` : t.listed ? `${t.listed} from your list and ${t.people - t.listed} made-up people` : `${t.people} made-up people`);
+// The money one go round would bring, and how often, from the price boxes themselves.
+export interface Worth {
+  money: number;
+  buyers: number;
+  // "a month", when every price that sold says the same.
+  per: string;
+}
+const PER = /\b(?:a|an|per|each|every|\/)?\s*(month|year|week|day|visit|seat)(?:ly)?\b/i;
+export const worth = (f: Flow, paid: Record<string, number>): Worth => {
+  const sold = f.boxes.filter((b) => b.kind === "price" && (paid[b.id] ?? 0) > 0);
+  const pers = new Set(sold.map((b) => PER.exec(b.title)?.[1]?.toLowerCase() ?? ""));
+  const per = pers.size === 1 ? [...pers][0] : "";
+  return { money: sold.reduce((n, b) => n + (b.val ?? 0) * (paid[b.id] ?? 0), 0), buyers: sold.reduce((n, b) => n + (paid[b.id] ?? 0), 0), per: per ? `a ${per}` : "" };
+};
+// At these guesses, how many it takes to get one sale. Nothing when no crowd would bring one.
+export const takes = (f: Flow): number | null => {
+  const t = tryFlow(f, Object.fromEntries(starts(f).map((id) => [id, MOST_TRIED])));
+  const buyers = t ? worth(f, t.paid).buyers : 0;
+  return t && buyers ? Math.ceil(t.people / buyers) : null;
+};
+export const summary = (f: Flow, t: Tried): string => {
   const missed = f.boxes.find((b) => !t.reached[b.id] && f.links.some((l) => !l.tie && l.b === b.id));
-  const found = stuck
-    ? `${stuck.n} got stuck at ${name(stuck.id)}. Add an “otherwise”.`
-    : circles
-      ? `${circles.n} went round in circles. Add a way out, like “tries over 2”.`
-      : missed
-        ? `Nobody reached ${name(missed.id)}.`
-        : "Every path got used.";
-  return `${PEOPLE} made-up people, ${t.days} ${t.days === 1 ? "day" : "days"}, saying yes to everything. ${found}`;
+  const need = f.boxes.some((b) => b.kind === "price") && !worth(f, t.paid).buyers && !wrongWith(f, t) ? takes(f) : null;
+  if (need) return `${whoWent(t)}, and no sale. At your guesses it takes about ${need} to get one.`;
+  return `${whoWent(t)}, ${t.days} ${t.days === 1 ? "day" : "days"}. ${wrongWith(f, t) ?? (missed ? `Nobody reached “${missed.title}”.` : "Every path got used.")}`;
 };

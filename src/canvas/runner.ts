@@ -945,7 +945,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         if (await requests.exists(request.id)) await requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model, tokens: o.tokens ?? null });
         if (left !== undefined) left = Math.max(0, left - (o.costUsd ?? 0));
         if (!turn.live() || !(await requests.exists(request.id)) || (await requests.get(request.id)).status !== "running") return;
-        if (o.error) return void (await requests.fail(request.id, o.error));
+        if (o.error) { await requests.fail(request.id, o.error); return; }
         const drawn = typed(typeof o.output === "string" ? o.output : "");
         const says = wrongWith(drawn);
         if (!says.length || (go > 0 && drawn.text && !unreadable(drawn.text)))

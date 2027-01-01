@@ -55,7 +55,7 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 test("a business with nothing on record still offers ways to begin", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=env%2Fstand");
   await expect(page.getByRole("region", { name: "On record" }).getByRole("button", { name: "Set a goal" })).toBeVisible();
   // Arranged by somebody, everything in it is there whether or not it holds anything yet.
   await bot.say({ id: newId(), space: "acme", is: "want", act: "arrange", on: "acme/workspace/main", input: { ops: [{ drop: "numbers" }, { set: { id: "ideas", fold: false } }, { set: { id: "work", w: 6, fold: false } }, { set: { id: "loops", w: 6, fold: false } }] } });

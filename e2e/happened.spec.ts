@@ -40,6 +40,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(page).toHaveURL(/#\/in\/strelva$/);
   await expect(says).toContainText("Strelva");
   const record = page.getByRole("region", { name: "On record" });
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await record.getByRole("button", { name: /^Parts of the site/ }).click();
   await record.getByRole("link", { name: "/prices" }).click();
   await expect(page).toHaveURL(/#\/in\/strelva\?at=%2Fprices$/);
@@ -53,7 +54,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(page.getByText(/1 day wasn't read/)).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(/#\/in\/strelva$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fstand$/);
 });
 
 test("days are picked by dragging, from the keyboard, or by their dates", async ({ page, request }) => {
@@ -91,7 +92,7 @@ test("days are picked by dragging, from the keyboard, or by their dates", async 
 test("numbers that can't be read say so and offer another try, never a calm sentence", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   await page.route("**/tract/v0/look", (r) => r.fulfill({ status: 500, json: { code: "internal", says: "The store is busy." } }));
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await expect(page.getByRole("main")).toContainText("Can't read how it works: The store is busy.");
   await expect(page.getByRole("main")).not.toContainText("Nothing broke");
   await page.goto("/#/");

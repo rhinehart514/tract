@@ -1,19 +1,23 @@
-// The screen for one flow: the drawing on the whole canvas, a small tray of boxes and one line to ask an
-// agent at the foot. It's a client of the protocol like the rest of the app (docs/adr/0042): what's
-// here is `look`, every change to the drawing is a `draw`, and turning it on is an act with a yes.
+// The screen for one flow, which for a business is the business itself: every step a tile you can see all
+// at once, or a card up close, with what moves through it moving. Say what should change and it changes,
+// run it and watch what your guesses come to, and turn it on for real. It's a client of the protocol like
+// the rest of the app (docs/adr/0042, 0059): what's here is `look`, every change to the drawing is a
+// `draw`, and turning it on is an act with a yes.
 
-import { ChevronLeft, Ellipsis, Maximize, Plus, Redo2, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as Press } from "react";
+import { Ellipsis, Maximize, Minimize, Plus, Undo2 } from "lucide-react";
+import { animate } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as Press } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import type { Address, Group, Thing } from "@protocol/types.ts";
 import { addDays, localDay } from "@core/dates.ts";
-import { boxAt, BOXES, flowWords, linkKey, readFlow, troubles, type Box, type BoxKind, type Flow, type Link } from "@core/flow.ts";
+import { boxAt, BOXES, dollars, filled, flowWords, linkKey, LISTED, outs, readFlow, troubles, type Box, type BoxKind, type Flow, type Link } from "@core/flow.ts";
 import { SORTS } from "@core/signals.ts";
 import { Say } from "@/components/patterns/Say";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { toast, Toaster } from "@/components/ui/toast";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useKeys } from "@/hooks/useKeys";
 import { useMedia } from "@/hooks/useMedia";
 import { askFor, askId, nameOf, placeQuery, useLook, useOnce, type Outcome } from "@/lib/protocol";
@@ -23,16 +27,25 @@ import { Heard } from "@/now/Heard";
 import { PostIt, sayPosted } from "@/now/PostIt";
 import { hashOf } from "@/now/where";
 import { AlsoUse } from "./AlsoUse";
-import { Canvas, fitted, type Line, type Point, type View } from "./Canvas";
-import { Card, KINDS, tagOf } from "./Card";
-import { addBox, AGENTS, changed, join, newBox, patchBox, patchLink, removeBox, removeLink, sameRun } from "./edit";
+import { Canvas, type Line, type Point } from "./Canvas";
+import { Card } from "./Card";
+import { addBox, AGENTS, changed, join, newBox, patchBox, patchLink, removeBox, removeLink, sameRun, over } from "./edit";
 import { Drawn, workIn } from "./Drawn";
 import { drawingFor, textOf } from "./held";
-import { layout, type Size } from "./layout";
+import { LetterPanel, ListPanel } from "./Inside";
+import { factsOf, useLists } from "./lists";
+import { KINDS, Mark, Tile, ruleSays } from "./looks";
 import { AsText, kindChoices, LimitsForm, Picker, Side, type Choice, type Limits } from "./Panels";
 import { readPlaces } from "./places";
+import { shapeOfRun } from "./practice";
+import { putIn, said as understood } from "./said";
+import { suggestions } from "./suggest";
 import type { Drawing } from "./sync";
-import { summary, troubleAt, tryFlow } from "./try";
+import { summary, troubleAt, tryFlow, whoWent, worth, wrongWith } from "./try";
+import { usePractice } from "./usePractice";
+import { useReveal } from "./useReveal";
+import { ALL, useStage } from "./useStage";
+import { going as workGoing, useWork } from "./useWork";
 
 const goTo = (hash: string): void => void (window.location.hash = hash);
 const numberIn = (t: Thing | null | undefined, id: string): number => {
@@ -41,24 +54,18 @@ const numberIn = (t: Thing | null | undefined, id: string): number => {
 };
 const inGroup = (things: Thing[] | undefined, id: string, value: string): Thing[] => (things ?? []).filter((t) => t.values?.some((v) => v.id === id && v.value === value));
 
-// Inside the map: where it starts from, so nothing jumps, and the way back out.
-export interface Embed {
-  // Null: it fits itself.
-  view: View | null;
-  onOut: (v: View) => void;
-}
-
-export function FlowView({ at, embed }: { at: Address; embed?: Embed }) {
+// Its name is said here only where nothing above it says so.
+export function FlowView({ at, named = false }: { at: Address; named?: boolean }) {
   const { space } = partsOfAddress(at);
   const { seen, error, retry, tick } = useLook(placeQuery(at));
   const thing = seen?.thing ?? null;
   const drawing = thing && textOf(thing) !== null ? drawingFor(thing) : null;
   useEffect(() => {
-    document.title = `${thing?.name ?? "Flow"} · Tract`;
-  }, [thing?.name]);
-  if (seen && thing && drawing) return <Board key={at} at={at} thing={thing} groups={seen.groups} tick={tick} drawing={drawing} {...(embed ? { embed } : {})} />;
+    document.title = `${named ? nameOf(addressOf(space)) : (thing?.name ?? "Flow")} · Cofork`;
+  }, [thing?.name, named, space]);
+  if (seen && thing && drawing) return <Board key={at} at={at} thing={thing} groups={seen.groups} tick={tick} drawing={drawing} named={named} />;
   return (
-    <main className="canvas-fill grid h-full place-items-center p-6" aria-busy={!error}>
+    <div className="canvas-fill grid h-full place-items-center p-6" aria-busy={!error}>
       {error ? (
         <div className="max-w-sm space-y-3 rounded-panel bg-background p-5 text-sm shadow-card">
           <p>{error.message}</p>
@@ -71,7 +78,7 @@ export function FlowView({ at, embed }: { at: Address; embed?: Embed }) {
         <Skeleton className="h-40 w-56 rounded-panel" />
       )}
       <Toaster />
-    </main>
+    </div>
   );
 }
 
@@ -90,7 +97,21 @@ function Someone({ step }: { step: Thing }) {
 }
 type Pick = { at: Point; after: string | null; world: Point | null; join: boolean } | { at: Point; line: Link } | null;
 
-function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing: Thing; groups: Group[]; tick: number; drawing: Drawing; embed?: Embed }) {
+// A number that runs up to what it is.
+function Count({ to }: { to: number }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const was = useRef(0);
+  // Said once by React, and by the run after that.
+  const [from] = useState(() => dollars(0));
+  useEffect(() => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const run = animate(was.current, to, { duration: still ? 0 : 0.6, ease: "easeOut", onUpdate: (v) => ((was.current = v), el.current && (el.current.textContent = dollars(Math.round(v)))) });
+    return () => run.stop();
+  }, [to]);
+  return <span ref={el}>{from}</span>;
+}
+
+function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at: Address; thing: Thing; groups: Group[]; tick: number; drawing: Drawing }) {
   const { space } = partsOfAddress(at);
   const state = useSyncExternalStore(drawing.subscribe, drawing.get);
   const held = textOf(thing) ?? "";
@@ -107,6 +128,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     }
   }, [state.text]);
   const places = useMemo(() => readPlaces(state.text), [state.text]);
+  const on = textOf(thing, "on-text") !== null;
 
   // Only the flow itself is watched: a browser gives one server six requests at once, and every watch
   // holds one. What's inside it comes with it, and the rest is read again each time it moves.
@@ -123,6 +145,10 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
   // A yes changes what waits without always changing the drawing.
   const [answered, setAnswered] = useState(0);
   const waiting = useOnce({ at: addressOf(space), kind: "waiting", limit: 200 }, tick + answered).seen?.groups.find((g) => g.kind === "waiting")?.things;
+  const holding = useMemo(() => [...new Set(flow.boxes.flatMap((b) => (b.sort === LISTED && b.holds ? [b.holds] : [])))], [flow]);
+  const lists = useLists(space, holding, tick);
+  const row = lists.get(holding[0] ?? "")?.rows[0];
+  const facts = useMemo(() => factsOf(row), [row]);
 
   // What waits for a yes in this flow, and at which box each one stands.
   const asks = useMemo(() => {
@@ -130,59 +156,108 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     return (waiting ?? []).filter((w) => w.waits && w.asks?.act === "go-on" && w.asks.on === at).map((w) => ({ thing: w, box: boxOf.get(String(w.asks?.input.item)) ?? "" }));
   }, [waiting, steps, at]);
 
+  // ---- what's drawn, and where it's seen from
+
+  const [asked, setAsked] = useState<{ work: Address; words: string } | null>(null);
+  const work = useWork(asked?.work ?? null);
+  // While Claude writes, each box goes on as its line is finished.
+  const drawn = useMemo(() => (work.sketch ? over(flow, work.sketch) : flow), [flow, work.sketch]);
+  const { shown, latest, building, show } = useReveal(drawn, "all");
+  const seenFlow = useMemo<Flow>(() => ({ ...drawn, boxes: drawn.boxes.filter((b) => shown.has(b.id)), links: drawn.links.filter((l) => shown.has(l.a) && shown.has(l.b)) }), [drawn, shown]);
+
   const phone = useMedia("(max-width: 767px)");
   // Nobody has put anything anywhere: on a narrow screen it reads downwards.
   const dir: Flow["dir"] = phone && !Object.keys(places).length ? "TD" : flow.dir;
-  const [sizes, setSizes] = useState<Record<string, Size>>({});
-  const onSize = useCallback((id: string, s: Size) => setSizes((was) => (was[id]?.w === s.w && was[id]?.h === s.h ? was : { ...was, [id]: s })), []);
-  const [room, setRoom] = useState<Size>({ w: 0, h: 0 });
-  const onRoom = useCallback((s: Size) => setRoom(s), []);
-  const positions = useMemo(() => layout(flow, sizes, dir, places), [flow, sizes, dir, places]);
-  const [view, setView] = useState<View | null>(embed?.view ?? null);
+  const ids = seenFlow.boxes.map((b) => b.id);
+  const { sizes, onSize, room, onRoom, cards, at: positions, cam, setCam, fits, tiles, view, hold, look, glide } = useStage({ drawn, ids, dir, places, phone });
+
   const [selected, setSelected] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [pick, setPick] = useState<Pick>(null);
   const [said, setSaid] = useState("");
+  // What just happened, on the line at the top until something else does.
+  const [line, setLine] = useState("");
+  const tell = (says: string) => (setSaid(says), setLine(says));
 
   const edit = useCallback((change: (f: Flow) => Flow, key?: string) => drawing.edit(changed(drawing.get().text, change), key), [drawing]);
 
-  // ---- trying it
-
-  const [trying, setTrying] = useState<{ text: string; frame: number } | null>(null);
-  const tried = useMemo(() => (trying ? tryFlow(readFlow(trying.text)) : null), [trying?.text]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A change ends the try: it was of another drawing.
-  const running = trying?.text === state.text && tried !== null;
-  const frames = tried?.frames.length ?? 0;
-  const done = running && trying.frame >= frames - 1;
+  // Being built: look at each one as it arrives, then at all of it.
+  const wasBuilding = useRef(false);
   useEffect(() => {
-    if (!running || done) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t = window.setTimeout(() => setTrying((x) => (x ? { ...x, frame: still ? frames - 1 : x.frame + 1 } : x)), still ? 0 : 600);
+    if (building) {
+      wasBuilding.current = true;
+      if (latest) look({ is: "on", ids: [latest, ...drawn.links.filter((l) => l.b === latest).map((l) => l.a).slice(0, 1)] });
+      return;
+    }
+    if (!wasBuilding.current) return;
+    const t = window.setTimeout(() => {
+      wasBuilding.current = false;
+      look(ALL);
+    }, 500);
     return () => window.clearTimeout(t);
-  }, [running, done, trying?.frame, frames]);
-  const frame = running ? tried.frames[Math.min(trying.frame, frames - 1)] : undefined;
-  const startTry = () => {
-    if (running) return setTrying(null);
-    if (!tryFlow(flow)) return toast.show("Join two boxes first, then try it.");
+  }, [building, latest, drawn.links, look]);
+
+  // ---- running it in practice
+
+  const counts = useMemo(() => Object.fromEntries(flow.boxes.flatMap((b) => ((n) => (n ? [[b.id, n]] : []))(lists.get(b.holds ?? "")?.total ?? 0))), [flow, lists]);
+  const tried = useMemo(() => tryFlow(flow, counts), [flow, counts]);
+  const practice = usePractice({
+    // On a phone, where it stops for a yes is all there is room for. On anything wider it's in view already.
+    onLook: (near, stopped) => (!stopped || phone) && look({ is: "on", ids: near }),
+    onEnd: () => look(ALL),
+  });
+  const { run, stop } = practice;
+  // Once it's over, a new price or a new guess changes what it came to where it stands. Anything else
+  // that changed makes it another drawing, which hasn't been run.
+  const same = run !== null && (run.text === state.text || (run.done && run.shape === shapeOfRun(flow)));
+  useEffect(() => {
+    if (run && !same) stop();
+  }, [run, same, stop]);
+  const going = same && !run.done;
+  const ran = same && run.done ? tried : null;
+  const [everRan, setEverRan] = useState(false);
+  const came = ran ? worth(flow, ran.paid) : null;
+  const play = () => {
+    if (going) return stop();
+    if (!tried) return toast.show("Join two boxes first, then run it.");
     setPanel(null);
     setSelected(null);
-    setTrying({ text: state.text, frame: 0 });
+    setLine("");
+    setCam({ is: "on", ids: [] });
+    setEverRan(true);
+    practice.start(flow, state.text, tried, facts);
   };
+
+  // ---- what really moves, while it's on
+
+  const been = useRef<Record<string, number> | null>(null);
+  const [live, setLive] = useState<Record<string, { n: number; run: string }>>({});
+  useEffect(() => {
+    const now = Object.fromEntries(flow.boxes.map((b) => [b.id, numberIn(thing, `been:${b.id}`)]));
+    const was = been.current;
+    been.current = now;
+    if (!was) return;
+    const trips = flow.links.flatMap((l) => {
+      const more = (now[l.b] ?? 0) - (was[l.b] ?? 0);
+      // Which way they came isn't said: the first box that has had somebody is as near as it gets.
+      const from = flow.links.find((x) => !x.tie && x.b === l.b && (now[x.a] ?? 0) > 0);
+      return !l.tie && more > 0 && from === l ? [[linkKey(l), { n: more, run: `live ${now[l.b]}` }] as const] : [];
+    });
+    if (trips.length) setLive(Object.fromEntries(trips));
+  }, [thing, flow]);
 
   // ---- adding, joining, removing
 
-  const center = (): Point => {
-    const v = view ?? fitted(positions, sizes, room);
-    return { x: Math.round((room.w / 2 - v.x) / v.z - 112), y: Math.round((room.h / 2 - v.y) / v.z - 60) };
-  };
   // A new box goes where the lines put it, unless it was let go somewhere. Once anything has been put by
   // hand, a new one is put by hand too, under the box it follows.
   const add = (kind: BoxKind, more: Partial<Box>, after: string | null, world: Point | null) => {
     const box = newBox(flow, kind, more);
     const hand = Object.keys(places).length > 0;
-    const from = after ? positions[after] : undefined;
+    const from = after ? cards[after] : undefined;
     const beside = from ? (dir === "LR" ? { x: from.x + 312, y: from.y } : { x: from.x, y: from.y + (sizes[after ?? ""]?.h ?? 130) + 88 }) : null;
-    const put = world ?? (hand ? (beside ?? center()) : null);
+    const low = Math.max(0, ...Object.entries(cards).map(([id, p]) => p.y + (sizes[id]?.h ?? 130)));
+    const put = world ?? (hand ? (beside ?? { x: Math.min(0, ...Object.values(cards).map((p) => p.x)), y: low + 40 }) : null);
+    show([box.id]);
     drawing.edit(
       changed(
         drawing.get().text,
@@ -192,22 +267,50 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     );
     setSelected(box.id);
     setPick(null);
-    setSaid(`Added ${KINDS[kind].says}${after ? ` after ${boxAt(flow, after)?.title ?? ""}` : ""}.`);
+    // Put down by hand, nothing moves under them. Anything else is looked at where it landed.
+    if (!world) setCam({ is: "on", ids: [...(after ? [after] : []), box.id] });
+    tell(`Added ${KINDS[kind].says}${after ? ` after ${boxAt(flow, after)?.title ?? ""}` : ""}.`);
   };
   const remove = (id: string) => {
     const title = boxAt(flow, id)?.title ?? id;
     edit((f) => removeBox(f, id));
     setSelected(null);
     setPanel((p) => (p?.is === "box" && p.box === id ? null : p));
-    setSaid(`Removed ${title}. Undo brings it back.`);
+    tell(`Removed ${title}. Undo brings it back.`);
   };
   const move = (id: string, p: Point) => drawing.edit(changed(drawing.get().text, (f) => ({ ...f, dir }), (had) => ({ ...had, [id]: p })));
+  const undo = () => (drawing.undo(), setLine("Put back."), setCam(ALL));
+  const enter = (id: string) => {
+    setSelected(id);
+    setCam({ is: "on", ids: [id, ...outs(flow, id).slice(0, 1).map((l) => l.b)] });
+  };
+  // Steps worth putting on a line, by what they're for.
+  const putIns = (l: Link): Choice[] =>
+    (
+      [
+        ["yes", "Ask me first", {}],
+        ["wait", "Wait a day", { title: "Give it a day", val: 1 }],
+        ["agent", "Check each one", { title: "Checker", job: "Check each one is still right before it goes on", asks: false }],
+        ["agent", "Find out more", { title: "Finder", job: "Find the owner's name and one true thing about them", asks: false }],
+      ] as [BoxKind, string, Partial<Box>][]
+    ).map(([kind, label, more]) => ({
+      id: label,
+      label,
+      dot: KINDS[kind].dot,
+      run: () => {
+        const box = newBox(flow, kind, more);
+        edit((f) => ((x) => (x ? putIn(f, x, box) : f))(f.links.find((y) => !y.tie && y.a === l.a && y.b === l.b && y.rule === l.rule)));
+        setPick(null);
+        setSelected(box.id);
+        setCam({ is: "on", ids: [l.a, box.id] });
+        tell(kind === "yes" ? "It stops there and asks you." : "It's in. Run it to see it work.");
+      },
+    }));
 
   // ---- turning it on and off
 
   const onText = textOf(thing, "on-text");
-  const on = onText !== null;
-  const redrawn = on && !sameRun(state.text, onText);
+  const redrawn = onText !== null && !sameRun(state.text, onText);
   const found = useMemo(() => troubles(flow), [flow]);
   const stops = found.filter((t) => t.stops);
   const [busy, setBusy] = useState(false);
@@ -237,7 +340,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     }
   };
   const openTurn = () => {
-    setTrying(null);
+    stop();
     setPlan(null);
     setRefused("");
     setPanel({ is: "turn" });
@@ -256,23 +359,43 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
 
   // ---- saying what should happen
 
+  const writing = asked !== null && workGoing(work.thing);
   const [words, setWords] = useState("");
-  const [asked, setAsked] = useState<{ work: Address; words: string } | null>(null);
+  const typing = useRef<HTMLInputElement>(null);
   const talk = thing.can?.find((c) => c.act === "describe");
-  const tell = async () => {
-    if (!talk || !words.trim() || busy) return;
+  const build = async (typed: string) => {
+    const saying = typed.trim();
+    if (!saying || busy) return;
+    // Small changes need nobody: they're made as you press Enter.
+    const at1 = understood(saying, flow);
+    if (at1) {
+      setWords("");
+      if ("act" in at1) return at1.act === "run" ? play() : at1.act === "undo" ? undo() : (drawing.redo(), setLine("Done again."));
+      setCam({ is: "on", ids: at1.focus ? [at1.focus] : [] });
+      const grew = at1.flow.boxes.length > flow.boxes.length;
+      edit(() => at1.flow);
+      tell(at1.says);
+      if (!grew) window.setTimeout(() => look(ALL), 1400);
+      return;
+    }
+    // It draws over what's here now: a second one started from the same place would undo the first.
+    if (writing) return toast.show("Claude is still on the last one. Your words are here for when it's done.");
+    if (!talk) return toast.show("That takes an agent, and none can draw here yet.");
     await drawing.flush();
     const { error } = drawing.get();
     if (error) return toast.show(error);
     setBusy(true);
+    stop();
     try {
-      const said = words.trim();
-      let r = await askFor({ id: askId(), space, can: talk, on: at, input: { words: said } });
-      if (r.was === "changed") r = await askFor({ id: askId(), space, can: r.can, on: at, input: { words: said } });
+      let r = await askFor({ id: askId(), space, can: talk, on: at, input: { words: saying } });
+      if (r.was === "changed") r = await askFor({ id: askId(), space, can: r.can, on: at, input: { words: saying } });
       if (r.was === "done") {
-        const work = workIn(r.says);
-        if (work) setAsked({ work, words: said });
-        else toast.show(r.says);
+        const made = workIn(r.says);
+        if (made) {
+          setAsked({ work: made, words: saying });
+          setLine("");
+          setCam((c) => (c.is === "held" ? ALL : c));
+        } else toast.show(r.says);
         setWords("");
       } else if (r.was === "waiting") {
         setWords("");
@@ -284,6 +407,24 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     } finally {
       setBusy(false);
     }
+  };
+  // Done and on the canvas: what it says about it goes on the line, and its box goes.
+  const answer = work.thing?.state?.id === "done" ? work.thing.says : "";
+  const landed = asked !== null && answer !== "" && state.mine !== null;
+  useEffect(() => {
+    if (!landed) return;
+    const t = window.setTimeout(() => {
+      setLine(answer);
+      drawing.keepTheirs();
+      setAsked(null);
+    });
+    return () => window.clearTimeout(t);
+  }, [landed, answer, drawing]);
+
+  // What couldn't be drawn is still theirs: the words come back to change or try again.
+  const close = () => {
+    if (asked && work.thing?.state?.id !== "done") setWords((now) => now || asked.words);
+    setAsked(null);
   };
 
   // ---- words said yes to, which are theirs to post
@@ -305,61 +446,77 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     if (s.yes && typeof s.input.words === "string") setPanel(null);
   };
 
-  // Out to the map, from where the drawing sits now.
-  const out = (v: View | null = view) => embed?.onOut(v ?? fitted(positions, sizes, room));
-
   // ---- keys
 
   useKeys((e) => {
-    const typing = e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable]");
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) {
+    const inField = e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable]");
+    const key = e.key.toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && key === "k") {
+      e.preventDefault();
+      typing.current?.focus();
+    } else if ((e.metaKey || e.ctrlKey) && key === "z" && !inField) {
       e.preventDefault();
       if (e.shiftKey) drawing.redo();
-      else drawing.undo();
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y" && !typing) {
+      else undo();
+    } else if ((e.metaKey || e.ctrlKey) && key === "y" && !inField) {
       e.preventDefault();
       drawing.redo();
-    } else if (e.key === "Escape" && !e.defaultPrevented && !typing) {
-      if (running) setTrying(null);
+    } else if (e.key === "Escape" && !e.defaultPrevented && !inField) {
+      // One step back at a time, and out of the business only once there's nothing left to close.
+      if (going) stop();
       else if (panel) setPanel(null);
       else if (selected) setSelected(null);
-      else out();
+      else if (cam.is !== "all") setCam(ALL);
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
     }
   });
 
   // ---- what's drawn
 
-  const sorts = useMemo(() => [...new Set([...Object.keys(SORTS), ...(signals ?? []).map((s) => String(s.values?.find((v) => v.id === "sort")?.value ?? "")).filter(Boolean)])], [signals]);
-  const lines: Line[] = flow.links.map((l) => {
-    const ifRule = l.rule !== null;
-    const walked = running ? (tried.crossed[linkKey(l)] ?? 0) : 0;
+  const sorts = useMemo(() => [...new Set([...Object.keys(SORTS).filter((s) => s !== LISTED), ...(signals ?? []).map((s) => String(s.values?.find((v) => v.id === "sort")?.value ?? "")).filter((s) => s && s !== LISTED)])], [signals]);
+  const lines: Line[] = seenFlow.links.map((l) => {
+    const key = linkKey(l);
+    const walked = ran ? (ran.crossed[key] ?? 0) : 0;
     const share = l.rate !== null && l.rate < 100 ? `${l.guess ? "~" : ""}${Math.round(l.rate)}%` : "";
     return {
       link: l,
-      says: l.tie ? "" : running ? (done && walked ? String(walked) : "") : ifRule ? (l.rule ?? "") : share,
-      busy: !l.tie && (running ? (frame?.moved.includes(linkKey(l)) ?? false) : on && numberIn(thing, `been:${l.b}`) > 0),
+      says: l.tie ? "" : ran ? (walked ? String(walked) : "") : l.rule !== null ? ruleSays(l.rule) : share,
+      busy: !l.tie && on && !same && inGroup(wakes, "box", l.b).some((w) => w.state?.id === "taken"),
+      moving: same ? run.moving[key] : live[key],
+      walked: !l.tie && (same ? (ran ? walked > 0 : run.walked.includes(key)) : on && numberIn(thing, `been:${l.b}`) > 0 && numberIn(thing, `been:${l.a}`) > 0),
     };
   });
+  const countAt = (id: string): number | null => (same ? (ran ? (ran.reached[id] ?? 0) : (run.counts[id] ?? null)) : on ? numberIn(thing, `been:${id}`) || null : null);
 
-  const card = (b: Box) => (
-    <Card
-      box={b}
-      flow={flow}
-      sorts={sorts}
-      came={(signals ?? []).filter((s) => s.values?.some((v) => v.id === "sort" && v.value === b.sort)).length}
-      here={numberIn(thing, `here:${b.id}`)}
-      been={numberIn(thing, `been:${b.id}`)}
-      paid={numberIn(thing, "paid")}
-      tried={running ? { here: frame?.at[b.id] ?? 0, reached: done ? (tried.reached[b.id] ?? 0) : 0, took: (to) => (tried.crossed[linkKey(flow.links.find((l) => l.a === b.id && l.b === to) ?? { a: b.id, b: to, rate: null, guess: false, rule: null, tie: false })] ?? 0) } : null}
-      troubles={running ? (done ? [troubleAt(tried, b.id)].filter(Boolean) : []) : found.filter((t) => t.box === b.id).map((t) => t.says)}
-      asks={asks.filter((a) => a.box === b.id).length}
-      working={inGroup(wakes, "box", b.id).filter((w) => w.state?.id === "taken" || w.state?.id === "open").length}
-      onPatch={(patch, key) => edit((f) => patchBox(f, b.id, patch), key)}
-      onRule={(to, rule) => edit((f) => ((l) => (l ? patchLink(f, l, { rule }) : f))(f.links.find((x) => !x.tie && x.a === b.id && x.b === to)))}
-      onDelete={() => remove(b.id)}
-      onOpen={() => setPanel({ is: "box", box: b.id })}
-    />
-  );
+  const face = (b: Box) => {
+    if (tiles) return <Tile box={b} flow={flow} count={countAt(b.id)} down={dir === "TD"} zoom={view.z} />;
+    const list = lists.get(b.holds ?? "");
+    return (
+      <Card
+        box={b}
+        flow={drawn}
+        sorts={sorts}
+        came={(signals ?? []).filter((s) => s.values?.some((v) => v.id === "sort" && v.value === b.sort)).length}
+        here={numberIn(thing, `here:${b.id}`)}
+        been={numberIn(thing, `been:${b.id}`)}
+        paid={numberIn(thing, "paid")}
+        run={same ? { count: countAt(b.id) ?? 0, waits: run.waits.includes(b.id), typed: run.typed[b.id] ?? null, took: ran ? (to) => flow.links.filter((l) => !l.tie && l.a === b.id && l.b === to).reduce((n, l) => n + (ran.crossed[linkKey(l)] ?? 0), 0) : null } : null}
+        troubles={ran ? [troubleAt(ran, b.id)].filter(Boolean) : found.filter((t) => t.box === b.id && !(b.sort === LISTED && !b.holds)).map((t) => t.says)}
+        asks={asks.filter((a) => a.box === b.id).length}
+        working={inGroup(wakes, "box", b.id).filter((w) => w.state?.id === "taken" || w.state?.id === "open").length}
+        list={list ? { total: list.total, names: list.rows.slice(0, 3).map((r) => r.name) } : b.holds ? { total: 0, names: [] } : null}
+        letter={b.says ? filled(flow, b.says, facts) : null}
+        onPatch={(patch, key) => edit((f) => patchBox(f, b.id, patch), key)}
+        onRule={(to, rule) => edit((f) => ((l) => (l ? patchLink(f, l, { rule }) : f))(f.links.find((x) => !x.tie && x.a === b.id && x.b === to)))}
+        onShare={(to, rate) => edit((f) => ((l) => (l ? patchLink(f, l, { rate, guess: true }) : f))(f.links.find((x) => !x.tie && x.a === b.id && x.b === to)), `share:${b.id}>${to}`)}
+        onDelete={() => remove(b.id)}
+        onOpen={() => setPanel({ is: "box", box: b.id })}
+        onYes={() => practice.yes(b.id)}
+      />
+    );
+  };
 
   // ---- the lists at a point
 
@@ -373,6 +530,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
     ];
   };
 
+  const stage = useRef<HTMLDivElement>(null);
   // ---- the tray: press to add after what's picked, or drag onto the canvas
 
   const [ghost, setGhost] = useState<{ label: string; x: number; y: number } | null>(null);
@@ -392,9 +550,9 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
         const under = document.elementFromPoint(x.clientX, x.clientY);
         if (under?.closest("[data-tray]")) return;
         const over = under?.closest<HTMLElement>("[data-box]")?.dataset.box ?? null;
-        const v = view ?? fitted(positions, sizes, room);
-        setView(v);
-        put(over, over ? null : { x: (x.clientX - v.x) / v.z - 112, y: (x.clientY - v.y) / v.z - 20 });
+        const r = stage.current?.getBoundingClientRect();
+        // Let go over tiles, it goes where the lines put it: their places aren't the cards' places.
+        put(over, over || tiles ? null : { x: (x.clientX - (r?.left ?? 0) - view.x) / view.z - 112, y: (x.clientY - (r?.top ?? 0) - view.y) / view.z - 20 });
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
@@ -405,134 +563,140 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
 
   const name = (b: Box) => {
     const to = flow.links.filter((l) => l.a === b.id && !l.tie).map((l) => boxAt(flow, l.b)?.title ?? l.b);
-    return `${KINDS[b.kind].says}: ${b.title}${b.job ? `, ${b.job}` : ""}${b.val !== null ? `, ${b.val}` : ""}. ${to.length ? `Then ${to.join(" or ")}.` : "Nothing follows."}`;
+    const n = countAt(b.id);
+    return `${KINDS[b.kind].says}: ${b.title}${b.job ? `, ${b.job}` : ""}${b.val !== null ? `, ${b.val}` : ""}. ${n !== null ? `${n} got here${same ? " in practice" : ""}. ` : ""}${to.length ? `Then ${to.join(" or ")}.` : "Nothing follows."}`;
   };
-  const faded = running && done ? (id: string) => !tried.reached[id] : null;
   const off = thing.can?.some((c) => c.act === "turn-off");
-  const productName = nameOf(addressOf(space));
   const open = panel?.is === "box" ? boxAt(flow, panel.box) : undefined;
   // What's beside the drawing on a wide screen: the drawing and what's under it move over.
   const beside = panel !== null && (panel.is !== "box" || open !== undefined);
-  // A narrow screen keeps the boxes behind one button.
+  // The boxes themselves are behind one button: saying it is quicker.
   const [adding, setAdding] = useState(false);
   const icon = "size-9 bg-background shadow-card pointer-coarse:size-11";
   const pill = "h-9 bg-background px-3.5 text-foreground shadow-card pointer-coarse:h-11";
 
+  const asking = going && run.waits.length > 0;
+  const lineNow = writing
+    ? ""
+    : going
+      ? asking
+        ? "It stops here for your yes. In practice nothing is sent."
+        : "Practice. Nothing is sent."
+      : ran && came
+        ? (wrongWith(flow, ran) ?? (came.money ? `If ${came.buyers} of ${whoWent(ran)} say yes. Change anything and watch it move.` : summary(flow, ran)))
+        : line || (on ? (thing.state?.label ?? "On") : (stops.find((t) => t.box === null)?.says ?? `${thing.state?.label ?? "Only a drawing"}. Nothing runs yet.`));
+  const real = on && !same ? numberIn(thing, "amount") : 0;
+  const money = came?.money ? { n: came.money, says: `${came.per ? `${came.per}, ` : ""}if your guesses are right` } : real ? { n: real, says: "came in" } : null;
+  const next = suggestions(flow);
+  // One thing to press next: run it, say yes, then turn it on.
+  const ready1 = everRan && ran !== null && !stops.length && (!on || redrawn);
+  const chip = "h-9 shrink-0 rounded-full bg-background px-3.5 text-sm whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11";
+
   return (
-    <main className="canvas-fill relative h-full overflow-hidden">
+    <div className="canvas-fill relative h-full overflow-hidden">
       <h1 className="sr-only">{thing.name}</h1>
-      <div className={cn("absolute inset-0", beside && "md:right-[25.5rem]")}>
-      <Canvas
-        boxes={flow.boxes}
-        dir={dir}
-        lines={lines}
-        at={positions}
-        sizes={sizes}
-        onSize={onSize}
-        view={view}
-        room={room}
-        onRoom={onRoom}
-        onView={setView}
-        selected={selected}
-        onSelect={setSelected}
-        onMove={move}
-        onJoin={(a, b) => {
-          edit((f) => join(f, a, b));
-          setSaid(`Joined ${boxAt(flow, a)?.title ?? a} to ${boxAt(flow, b)?.title ?? b}.`);
-        }}
-        onAdd={(from, world, screen) => setPick({ at: screen, after: from, world, join: world === null })}
-        onLine={(link, screen) => setPick({ at: screen, line: link })}
-        onDelete={remove}
-        name={name}
-        faded={faded}
-        {...(embed ? { onFar: out } : {})}
-      >
-        {card}
-      </Canvas>
+      <div ref={stage} className={cn("absolute inset-0", beside && "md:right-[25.5rem]")}>
+        <Canvas
+          boxes={seenFlow.boxes}
+          dir={dir}
+          lines={lines}
+          at={positions}
+          sizes={sizes}
+          onSize={onSize}
+          view={view}
+          room={room}
+          onRoom={onRoom}
+          onView={hold}
+          selected={selected}
+          onSelect={setSelected}
+          onMove={move}
+          onJoin={(a, b) => {
+            edit((f) => join(f, a, b));
+            tell(`Joined ${boxAt(flow, a)?.title ?? a} to ${boxAt(flow, b)?.title ?? b}.`);
+          }}
+          onAdd={(from, world, screen) => setPick({ at: screen, after: from, world, join: world === null })}
+          onLine={(link, screen) => setPick({ at: screen, line: link })}
+          onDelete={remove}
+          name={name}
+          faded={ran ? (id) => !ran.reached[id] : null}
+          tiles={tiles}
+          glide={glide}
+          onEnter={enter}
+          onPast={(way, id) => (way === "out" ? setCam(ALL) : id && enter(id))}
+          ring={(id) => (same && run.waits.includes(id) ? "waits" : same && run.busy.includes(id) ? "busy" : !same && asks.some((a) => a.box === id) ? "waits" : !same && inGroup(wakes, "box", id).some((w) => w.state?.id === "taken") ? "busy" : null)}
+        >
+          {face}
+        </Canvas>
       </div>
 
-      {/* On a phone the name has a line to itself, so it isn't cut to a few letters. */}
-      <div className="pointer-events-none absolute inset-x-2 top-2 z-bar flex items-start gap-1.5 max-md:flex-wrap md:inset-x-3 md:top-3 [&>*]:pointer-events-auto">
-        <nav aria-label="Where you are" className="flex h-9 min-w-0 items-center gap-1 rounded-full bg-background pr-3.5 pl-1 text-sm shadow-card pointer-coarse:h-11">
-          <Button variant="ghost" size="icon" className="size-7 shrink-0 pointer-coarse:size-9" aria-label={embed ? "Back to the map" : `Back to ${productName}`} onClick={() => (embed ? out() : goTo(hashOf(addressOf(space))))}>
-            <ChevronLeft />
-          </Button>
-          <span className="hidden max-w-32 truncate text-muted-foreground md:block">{productName}</span>
-          <span aria-hidden="true" className="hidden text-muted-foreground md:block">/</span>
-          <span className="truncate font-medium">{thing.name}</span>
-          {thing.state && (
-            <span className={cn("shrink-0 pl-1.5 text-xs max-md:hidden", thing.state.tone === "bad" ? "text-destructive" : thing.state.tone === "good" ? "text-success" : "text-muted-foreground")}>{thing.state.label}</span>
+      <div className={cn("pointer-events-none absolute inset-x-2 top-2 z-bar flex items-start gap-1.5 max-md:flex-wrap md:inset-x-3 md:top-3 [&>*]:pointer-events-auto", beside && "md:right-[25.5rem]")}>
+        <div className="min-w-0 max-w-md rounded-tile bg-background px-3 py-2 text-sm shadow-card max-md:order-last max-md:flex-1">
+          {named && <p className="truncate font-medium">{thing.name}</p>}
+          <p role="status" className="line-clamp-3 text-muted-foreground max-md:line-clamp-2">{lineNow || (writing ? "Claude is drawing." : "")}</p>
+        </div>
+        <div className="flex-1 max-md:hidden" />
+        {money && (
+          <div className="shrink-0 rounded-tile bg-background px-3 py-1.5 text-right shadow-card max-md:order-last">
+            <p className="text-2xl leading-tight font-medium tracking-tight tabular-nums"><Count to={money.n} /></p>
+            <p className="text-xs text-muted-foreground">{money.says}</p>
+          </div>
+        )}
+        <div className="flex gap-1.5 max-md:ml-auto max-md:w-full max-md:justify-end">
+          <Tooltip label="Undo" keys="⌘Z">
+            <Button variant="ghost" size="icon" className={cn(icon, !state.undo && "max-md:hidden")} aria-label="Undo" disabled={!state.undo} onClick={undo}>
+              <Undo2 />
+            </Button>
+          </Tooltip>
+          {!(cam.is === "all" && fits) && (
+            <Tooltip label={tiles ? "Look closer" : "See all of it"}>
+              <Button variant="ghost" size="icon" className={icon} aria-label={tiles ? "Look closer" : "See all of it"} onClick={() => (tiles ? ((id) => id !== undefined && enter(id))(selected ?? ids[0]) : setCam(ALL))}>
+                {tiles ? <Maximize /> : <Minimize />}
+              </Button>
+            </Tooltip>
           )}
-        </nav>
-        <div className="flex-1 max-md:basis-full" />
-        {!embed && (
-          <Button variant="ghost" className={cn(pill, "max-md:hidden")} onClick={() => goTo("#/map")}>
-            Map
-          </Button>
-        )}
-        <Button variant="ghost" className={cn(pill, running && "bg-primary text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground")} aria-pressed={running} onClick={startTry}>
-          {running ? "Stop" : "Try it"}
-        </Button>
-        <Button variant="ghost" size="icon" className={icon} aria-label="Undo" disabled={!state.undo} onClick={() => drawing.undo()}>
-          <Undo2 />
-        </Button>
-        <Button variant="ghost" size="icon" className={cn(icon, "max-md:hidden")} aria-label="Redo" disabled={!state.redo} onClick={() => drawing.redo()}>
-          <Redo2 />
-        </Button>
-        <Button variant="ghost" size="icon" className={cn(icon, "max-md:hidden")} aria-label="Fit it all in" onClick={() => setView(null)}>
-          <Maximize />
-        </Button>
-        <Button variant="ghost" className={cn(pill, "max-md:hidden")} aria-pressed={panel?.is === "text"} onClick={() => setPanel(panel?.is === "text" ? null : { is: "text" })}>
-          As text
-        </Button>
-        <Menu>
-          <MenuTrigger aria-label="More" className="grid size-9 shrink-0 place-items-center rounded-full bg-background text-muted-foreground shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
-            <Ellipsis className="size-4" aria-hidden="true" />
-          </MenuTrigger>
-          <MenuContent align="end">
-            {!embed && <MenuItem className="md:hidden" onClick={() => goTo("#/map")}>Map</MenuItem>}
-            <MenuItem className="md:hidden" onClick={() => setPanel({ is: "text" })}>As text</MenuItem>
-            <MenuItem className="md:hidden" onClick={() => setView(null)}>Fit it all in</MenuItem>
-            <MenuItem className="md:hidden" disabled={!state.redo} onClick={() => drawing.redo()}>Redo</MenuItem>
-            <MenuItem onClick={() => setPanel({ is: "also" })}>Also use on…</MenuItem>
-            <MenuItem
-              onClick={() => {
-                setView(null);
-                drawing.edit(changed(drawing.get().text, (f) => f, () => ({})));
-              }}
-            >
-              Tidy up
-            </MenuItem>
-            {thing.can?.some((c) => c.act === "put-away") && (
-              <MenuItem onClick={() => void ask("put-away", () => ({})).then((r) => r?.was === "done" && goTo(hashOf(addressOf(space))))}>Put it away</MenuItem>
-            )}
-          </MenuContent>
-        </Menu>
-        {off && (
-          <Button variant="ghost" className={pill} aria-disabled={busy} onClick={() => void ask("turn-off", () => ({}))}>
-            Turn off
-          </Button>
-        )}
-        {(!on || redrawn) && (
-          <Button className="h-9 shrink-0 shadow-card pointer-coarse:h-11" onClick={openTurn}>
-            {on ? (
-              <>
-                <span className="max-md:hidden">Turn on the changes</span>
-                <span className="md:hidden">Update</span>
-              </>
-            ) : (
-              "Turn on"
-            )}
-          </Button>
-        )}
+          <Menu>
+            <MenuTrigger aria-label="More" className="grid size-9 shrink-0 place-items-center rounded-full bg-background text-muted-foreground shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
+              <Ellipsis className="size-4" aria-hidden="true" />
+            </MenuTrigger>
+            <MenuContent align="end">
+              <MenuItem disabled={!state.redo} onClick={() => drawing.redo()}>Redo</MenuItem>
+              <MenuItem onClick={() => setPanel({ is: "text" })}>As text</MenuItem>
+              <MenuItem onClick={() => setPanel({ is: "also" })}>Also use on…</MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setCam(ALL);
+                  drawing.edit(changed(drawing.get().text, (f) => f, () => ({})));
+                }}
+              >
+                Tidy up
+              </MenuItem>
+              <MenuItem onClick={() => goTo(hashOf(addressOf(space, "flow", "new")))}>Draw another</MenuItem>
+              {thing.can?.some((c) => c.act === "put-away") && (
+                <MenuItem onClick={() => void ask("put-away", () => ({})).then((r) => r?.was === "done" && goTo(hashOf(addressOf(space))))}>Put it away</MenuItem>
+              )}
+            </MenuContent>
+          </Menu>
+          {off && (
+            <Button variant="ghost" className={pill} aria-disabled={busy} onClick={() => void ask("turn-off", () => ({}))}>
+              Turn off
+            </Button>
+          )}
+          {(!on || redrawn) && (
+            <Button variant={ready1 ? "default" : "ghost"} className={ready1 ? "h-9 shrink-0 shadow-card pointer-coarse:h-11" : pill} onClick={openTurn}>
+              {on ? (
+                <>
+                  <span className="max-md:hidden">Turn on the changes</span>
+                  <span className="md:hidden">Update</span>
+                </>
+              ) : (
+                "Turn on"
+              )}
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className={cn("pointer-events-none absolute inset-x-2 bottom-2 z-bar mx-auto flex max-w-2xl flex-col items-center gap-2 md:bottom-3 [&>*]:pointer-events-auto", beside && "md:right-[25.5rem]")}>
-        {running && (
-          <p role="status" className="max-w-full rounded-tile bg-primary px-4 py-2 text-sm text-primary-foreground">
-            {done ? summary(flow, tried) : `Day ${frame?.day ?? 1}. Twelve made-up people on their way.`}
-          </p>
-        )}
         {/* One at a time, so the drawing stays in view. */}
         {posts[0] && (
           <>
@@ -545,7 +709,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
             />
           </>
         )}
-        {asked && <Drawn work={asked.work} words={asked.words} onClose={() => setAsked(null)} />}
+        {asked && <Drawn work={asked.work} thing={work.thing} words={asked.words} onClose={close} />}
         {(state.error || state.mine !== null) && (
           <div role="alert" className="flex max-w-full flex-wrap items-center gap-2 rounded-tile bg-background px-4 py-2 text-sm shadow-float ring-1 ring-border">
             {state.error ? (
@@ -562,42 +726,59 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
             )}
           </div>
         )}
-        {!running && found.some((t) => t.box === null) && (
-          <p className="max-w-full rounded-tile bg-background px-4 py-2 text-sm text-destructive shadow-card">{found.filter((t) => t.box === null).map((t) => t.says).join(" ")}</p>
-        )}
-        {!flow.boxes.length && <p className="rounded-tile bg-background px-4 py-2 text-sm shadow-card">Pick a box below to start.</p>}
-        {!running && (!phone || adding || !talk) && (
-          <div data-tray role="toolbar" aria-label="Add a box" onClick={() => setAdding(false)} className="flex max-w-full gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] max-md:max-h-60 max-md:flex-wrap max-md:justify-center max-md:overflow-y-auto max-md:rounded-panel max-md:bg-background max-md:p-2 max-md:shadow-float max-md:ring-1 max-md:ring-border">
+        {adding && (
+          <div data-tray role="toolbar" aria-label="Add a box" onClick={() => setAdding(false)} className="flex max-h-60 w-full flex-wrap justify-center gap-1.5 overflow-y-auto rounded-panel bg-background p-2 shadow-float ring-1 ring-border">
             {Object.entries(AGENTS).map(([agent, job]) => (
-              <button key={agent} type="button" {...tray(agent, (after, world) => add("agent", { title: agent, job }, after, world))} aria-label={`Add agent ${agent}: ${job}`} className={cn("h-9 shrink-0 cursor-grab touch-pan-x rounded-tl-none rounded-tr-tile rounded-br-tile rounded-bl-tile px-3 text-xs font-medium text-primary-foreground shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11", tagOf(agent))}>
+              <button key={agent} type="button" {...tray(agent, (after, world) => add("agent", { title: agent, job }, after, world))} aria-label={`Add agent ${agent}: ${job}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-2 rounded-full bg-background pr-3 pl-1 text-xs font-medium ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
+                <Mark box={newBox(flow, "agent", { title: agent, job })} flow={flow} className="size-7 rounded-full" />
                 {agent}
               </button>
             ))}
             {(Object.keys(BOXES) as BoxKind[]).filter((k) => k !== "agent").map((k) => (
-              <button key={k} type="button" {...tray(KINDS[k].says, (after, world) => add(k, {}, k === "signal" ? null : after, world))} aria-label={`Add ${KINDS[k].says}: ${BOXES[k]}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-1.5 rounded-full bg-background px-3 text-xs font-medium whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
-                <span aria-hidden="true" className={cn("size-2 rounded-full", KINDS[k].dot)} />
+              <button key={k} type="button" {...tray(KINDS[k].says, (after, world) => add(k, {}, k === "signal" ? null : after, world))} aria-label={`Add ${KINDS[k].says}: ${BOXES[k]}`} className="flex h-9 shrink-0 cursor-grab touch-pan-x items-center gap-2 rounded-full bg-background pr-3 pl-1 text-xs font-medium whitespace-nowrap ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">
+                <Mark box={newBox(flow, k)} flow={flow} className="size-7 rounded-full" />
                 {KINDS[k].says}
               </button>
             ))}
           </div>
         )}
-        {talk && !running && (
-          <form
-            className="flex w-full items-center gap-2 rounded-full bg-background py-1 pr-1 pl-1 md:pl-4 shadow-float ring-1 ring-border focus-within:ring-2 focus-within:ring-selection"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void tell();
-            }}
-          >
-            <Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 rounded-full md:hidden pointer-coarse:size-11" aria-label="Add a box" aria-expanded={adding} onClick={() => setAdding(!adding)}>
-              <Plus className={cn("transition-transform", adding && "rotate-45")} />
-            </Button>
-            <input value={words} maxLength={500} onChange={(e) => setWords(e.target.value)} onFocus={() => setAdding(false)} aria-label="Say what should change" placeholder="Say what should change" className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none pointer-coarse:h-11 pointer-coarse:text-base" />
-            <Button type="submit" size="sm" variant="secondary" aria-disabled={!words.trim() || busy} className="aria-disabled:opacity-50 pointer-coarse:h-11">
-              Change it
-            </Button>
-          </form>
+        {!writing && !adding && (
+          <div role="group" aria-label="What to try next" className="flex w-full gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] md:justify-center">
+            {/* The card has its own, when it can be seen. */}
+            {asking && (phone || tiles || cam.is === "held" || run.waits.length > 1) ? (
+              <Button className="h-9 shrink-0 shadow-card pointer-coarse:h-11" onClick={() => practice.yes()}>{run.waits.length === 1 ? `Say yes to ${(run.counts[run.waits[0] ?? ""] ?? 0).toLocaleString()}` : "Say yes to all"}</Button>
+            ) : null}
+            {going ? (
+              <button type="button" className={chip} onClick={stop}>Stop</button>
+            ) : (
+              <>
+                {flow.links.length > 0 && <Button variant={ready1 || on ? "ghost" : "default"} className={ready1 || on ? pill : "h-9 shrink-0 shadow-card pointer-coarse:h-11"} onClick={play}>{same ? "Run it again" : on ? "Practice run" : "Run it"}</Button>}
+                {!flow.boxes.length && <p className={cn(chip, "flex items-center")}>Say what you want to sell, or press + for a box.</p>}
+                {next.map((w) => (
+                  <button key={w} type="button" className={chip} onClick={() => void build(w)}>{w}</button>
+                ))}
+                {holding.length + flow.boxes.filter((b) => b.sort === LISTED).length > 0 && (
+                  <button type="button" className={chip} onClick={() => (setWords("Also sell to "), typing.current?.focus())}>Also sell to…</button>
+                )}
+              </>
+            )}
+          </div>
         )}
+        <form
+          className="flex w-full items-center gap-2 rounded-full bg-background p-1 shadow-float ring-1 ring-border focus-within:ring-2 focus-within:ring-selection"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void build(words);
+          }}
+        >
+          <Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 rounded-full pointer-coarse:size-11" aria-label="Add a box" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            <Plus className={cn("transition-transform", adding && "rotate-45")} />
+          </Button>
+          <input ref={typing} value={words} maxLength={500} onChange={(e) => setWords(e.target.value)} onFocus={() => setAdding(false)} aria-label="Say what should change" placeholder="Say what should change" className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none pointer-coarse:h-11 pointer-coarse:text-base" />
+          <Button type="submit" size="sm" variant="secondary" aria-disabled={!words.trim() || busy} className="aria-disabled:opacity-50 pointer-coarse:h-11">
+            Build
+          </Button>
+        </form>
       </div>
 
       {panel?.is === "also" && (
@@ -612,6 +793,8 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
       )}
       {panel?.is === "box" && open && (
         <Side title={open.title} onClose={() => setPanel(null)}>
+          {open.kind === "signal" && open.sort === LISTED && <ListPanel key={open.id} space={space} flowAt={at} box={open} list={lists.get(open.holds ?? "") ?? null} saved={() => drawing.flush()} onHold={(holds) => edit((f) => patchBox(f, open.id, { holds }))} />}
+          {open.kind === "agent" && !asks.some((a) => a.box === open.id) && <LetterPanel key={open.id} flow={flow} box={open} facts={facts} real={row !== undefined} onSays={(says) => edit((f) => patchBox(f, open.id, { says }), `says:${open.id}`)} />}
           {asks.filter((a) => a.box === open.id).map((a) => (
             <Answer key={a.thing.at} thing={a.thing} onSettled={settled} />
           ))}
@@ -625,7 +808,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
           {inGroup(steps, "box", open.id).slice(0, 20).map((s) => (
             <Someone key={s.at} step={s} />
           ))}
-          {!asks.some((a) => a.box === open.id) && !inGroup(wakes, "box", open.id).length && !inGroup(steps, "box", open.id).length && <p className="text-sm text-muted-foreground">Nothing is here now.</p>}
+          {!(open.kind === "agent" || open.sort === LISTED) && !asks.some((a) => a.box === open.id) && !inGroup(wakes, "box", open.id).length && !inGroup(steps, "box", open.id).length && <p className="text-sm text-muted-foreground">Nothing is here now.</p>}
         </Side>
       )}
       {panel?.is === "turn" && (
@@ -665,7 +848,7 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
         const l = flow.links.find((x) => !x.tie && x.a === pick.line.a && x.b === pick.line.b && x.rule === pick.line.rule);
         if (!l) return null;
         return (
-          <Picker at={pick.at} label={`Line to ${boxAt(flow, l.b)?.title ?? l.b}`} onClose={() => setPick(null)} choices={[{ id: "remove", label: "Remove this line", run: () => (edit((f) => ((x) => (x ? removeLink(f, x) : f))(f.links.find((y) => !y.tie && y.a === l.a && y.b === l.b && y.rule === l.rule))), setPick(null), setSaid("Line removed.")) }]}>
+          <Picker at={pick.at} label={`Put a step before ${boxAt(flow, l.b)?.title ?? l.b}`} onClose={() => setPick(null)} choices={[...putIns(l), { id: "remove", label: "Remove this line", run: () => (edit((f) => ((x) => (x ? removeLink(f, x) : f))(f.links.find((y) => !y.tie && y.a === l.a && y.b === l.b && y.rule === l.rule))), setPick(null), setSaid("Line removed.")) }]}>
             <form
               className="space-y-1 p-1.5"
               onSubmit={(e) => {
@@ -701,6 +884,6 @@ function Board({ at, thing, groups, tick, drawing, embed }: { at: Address; thing
       </section>
       <Say>{said}</Say>
       <Toaster />
-    </main>
+    </div>
   );
 }

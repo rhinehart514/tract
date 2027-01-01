@@ -35,6 +35,11 @@ const boxes = (page: Page) => page.locator("[data-box]");
 const text = (page: Page) => page.getByRole("textbox", { name: "Drawing text" });
 const drawing = async (at: string): Promise<string> => String((await bot.look({ at })).thing?.values?.find((v) => v.id === "drawing")?.value ?? "");
 const shot = (page: Page, name: string) => page.screenshot({ path: `${RUN_DIR}flow-${name}.png` });
+// Seen whole, the boxes are tiles: pressing one goes up to it, where there's something to change.
+const near = async (page: Page, name: RegExp) => {
+  await box(page, name).click();
+  await expect(box(page, name).getByRole("button", { name: /^Remove/ })).toBeAttached();
+};
 const clean = async (page: Page) => {
   const found = await new AxeBuilder({ page }).analyze();
   expect(found.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
@@ -44,8 +49,8 @@ const URL = "/#/in/strelva?at=flow%2Fsomeone-has-the-problem";
 
 test("a new one is picked from the product and drawn", async ({ page }) => {
   await page.goto("/#/in/strelva");
-  await page.getByRole("button", { name: "Draw what should happen" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "What should happen next?" })).toBeVisible();
+  // A business with no drawing yet opens on being asked what it sells.
+  await expect(page.getByRole("heading", { level: 1, name: /sell, and to whom\?$/ })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();
   await shot(page, "new");
   await clean(page);
@@ -56,10 +61,23 @@ test("a new one is picked from the product and drawn", async ({ page }) => {
   await page.waitForTimeout(500);
   await shot(page, "drawn");
   await clean(page);
+  // From then on the business opens on it, and its numbers are a step in.
+  await page.goto("/#/in/strelva");
+  await expect(boxes(page)).toHaveCount(7);
+  await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
+  await page.getByRole("link", { name: "Where things stand" }).click();
+  await expect(page).toHaveURL(/env%2Fstand/);
+  await expect(page.getByRole("textbox", { name: "Say what you're after" })).toBeVisible();
+  // Starting another business is asked for where there's a place to type it.
+  await page.goto("/#/in/strelva");
+  await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
+  await page.getByRole("button", { name: "Start a business" }).click();
+  await expect(page.getByRole("textbox", { name: "Say what you're after" })).toHaveValue("New business: ");
 });
 
 test("changed where it is, moved, joined, undone, and by keyboard", async ({ page }) => {
   await page.goto(URL);
+  await near(page, /^Wait: /);
   await page.getByRole("button", { name: "More days to wait" }).click();
   await expect.poll(() => drawing(AT)).toContain("Give them time, 4");
   await page.keyboard.press("Escape");
@@ -68,11 +86,13 @@ test("changed where it is, moved, joined, undone, and by keyboard", async ({ pag
 
   // Moved by its name: kept in the text as a comment.
   const goal = box(page, /^Goal: /);
+  await near(page, /^Goal: /);
+  await page.waitForTimeout(800);
   const at = await goal.boundingBox();
   if (!at) throw new Error("no goal box");
-  await page.mouse.move(at.x + 80, at.y + 16);
+  await page.mouse.move(at.x + 20, at.y + 20);
   await page.mouse.down();
-  await page.mouse.move(at.x + 80, at.y + 76, { steps: 6 });
+  await page.mouse.move(at.x + 20, at.y + 80, { steps: 6 });
   await page.mouse.up();
   await expect.poll(() => drawing(AT)).toMatch(/%% at goal -?\d+ -?\d+/);
 
@@ -98,11 +118,16 @@ test("changed where it is, moved, joined, undone, and by keyboard", async ({ pag
   await box(page, /^Happens: /).focus();
   await page.keyboard.press("ArrowRight");
   await expect(box(page, /^Agent: Writer/)).toBeFocused();
+  // Once to go up to it, once more to change it.
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Agent's name" })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Agent's name" })).toBeFocused();
   await page.keyboard.press("Escape");
 
   // Words changed in place.
+  await page.getByRole("button", { name: "See all of it" }).click();
+  await near(page, /^Note: Leave them alone/);
   const name = box(page, /^Note: Leave them alone/).getByRole("textbox", { name: "Name" });
   await name.fill("Let them be");
   await name.press("Enter");
@@ -111,7 +136,8 @@ test("changed where it is, moved, joined, undone, and by keyboard", async ({ pag
 
 test("the same flow as text, both ways, with the wrong line named", async ({ page }) => {
   await page.goto(URL);
-  await page.getByRole("button", { name: "As text" }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "As text" }).click();
   const before = await text(page).inputValue();
   expect(before).toContain("flowchart LR");
   await text(page).fill(`${before}\n  extra["note: Typed in"]\n  note -> extra`);
@@ -122,19 +148,26 @@ test("the same flow as text, both ways, with the wrong line named", async ({ pag
   await expect(box(page, /^Note: Typed in/)).toBeVisible();
   await expect.poll(() => drawing(AT)).toContain("Typed in");
   await clean(page);
-  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await box(page, /^Note: Typed in/).focus();
   await page.keyboard.press("Delete");
   await expect.poll(() => drawing(AT)).not.toContain("Typed in");
 });
 
-test("tried on made-up people", async ({ page }) => {
+test("run in practice: it stops for a yes, then says what it came to", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(URL);
-  await page.getByRole("button", { name: "Try it" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "12 made-up people" })).toContainText("saying yes to everything");
-  await shot(page, "try");
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Run it", exact: true }).click();
+  const yes = page.getByRole("button", { name: /^Say yes to/ }).first();
+  for (let i = 0; i < 2; i++) {
+    await expect(yes).toBeVisible();
+    await shot(page, `stops-${i}`);
+    await yes.click();
+  }
+  await expect(page.getByRole("button", { name: "Run it again" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "12 made-up people" })).toBeVisible();
+  await shot(page, "ran");
+  await clean(page);
 });
 
 test("another client's redraw is taken in", async ({ page }) => {
@@ -163,7 +196,7 @@ test("said in a sentence: a new one opens when it lands, and a change arrives li
   await expect(boxes(page)).toHaveCount(2);
 
   const change = page.getByRole("textbox", { name: "Say what should change" });
-  await change.fill("then thank them");
+  await change.fill("make the whole thing friendlier for people who were here for years");
   await change.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Not drawn yet" })).toBeVisible();
   const at = "strelva/flow/cancelled";
@@ -267,7 +300,7 @@ test.describe("on a phone", () => {
     const second = await box(page, /^If: /).first().boundingBox();
     expect(second?.y ?? 0).toBeGreaterThan((first?.y ?? 0) + (first?.height ?? 0));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    for (const name of ["Turn on", "Try it", "Undo", "More"]) {
+    for (const name of ["Turn on", "Run it", "More"]) {
       const b = await page.getByRole("button", { name, exact: true }).boundingBox();
       expect(b, name).not.toBeNull();
       expect((b?.x ?? 0) + (b?.width ?? 0), name).toBeLessThanOrEqual(390);
@@ -296,7 +329,7 @@ test.describe("on a phone", () => {
 
     await page.getByRole("button", { name: "Turn on", exact: true }).click();
     await shot(page, "phone-turn-on");
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "As text" }).click();
     await shot(page, "phone-text");

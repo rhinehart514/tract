@@ -1,5 +1,5 @@
 // The Tract shell. The whole app is one space at different distances (lab/shell): every business, one
-// business, its bets, one intent's workspace, one thing. A flow is a canvas of its own, and settings is
+// business (its drawing, on a canvas), its numbers, its bets, one intent's workspace, one thing. Settings is
 // a sheet over any of them. A business whose file is gone gets the recovery screen. Everything has an
 // address, so Back works.
 
@@ -26,6 +26,7 @@ import { Recovery } from "@/views/Recovery";
 import { BuildNotice } from "@/views/BuildNotice";
 
 const Flow = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Flow })));
+const Front = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Front })));
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
 
@@ -105,11 +106,11 @@ export function App() {
     const query = new URLSearchParams(here.split("?")[1] ?? "");
     if (to.level === "experiments") return <Experiments key={here} space={to.space} step={query.get("step")} what={query.get("what")} />;
     if (to.level === "workspace" && to.id) return <Environment key={`${to.space}/${to.id}`} kind="saved" space={to.space} id={to.id} onSettings={onSettings} />;
-    if (to.level === "flow")
+    if (to.level === "flow" || to.level === "business")
       return (
-        <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>
+        <Suspense fallback={null}>
           <div className="flex h-full flex-col">
-            <Flow at={at} />
+            {to.level === "flow" ? <Flow at={at} /> : <Front key={to.space} space={to.space} />}
           </div>
         </Suspense>
       );

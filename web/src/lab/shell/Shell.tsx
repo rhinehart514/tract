@@ -1,18 +1,19 @@
 // The whole app's frame: one line saying where you are (which is also how you go somewhere else), the
-// place itself, Activity at the edge and the one input at the bottom. Portfolio, business and workspace
+// place itself, Activity at the edge and the one input at the bottom. A drawing takes the whole screen and
+// brings its own input. Portfolio, business and workspace
 // are the same space at different distances: going in grows toward you, Escape goes one out.
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { partsOfAddress } from "@protocol/client.ts";
+import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import { useKeys } from "@/hooks/useKeys";
 import { modalOpen } from "@/lib/focus";
-import { useStale, useLook } from "@/lib/protocol";
+import { placeQuery, useStale, useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
-import { experimentsHash, hashOf, type Level, type Place } from "@/now/where";
+import { experimentsHash, hashOf, numbersHash, onCanvas, type Level, type Place } from "@/now/where";
 import { useActivity } from "../activity/useActivity";
 import { Activity } from "../activity/Activity";
-import { Input } from "../input/Input";
+import { Input, Noted } from "../input/Input";
 import { ActSheet } from "../acts/ActSheet";
 import { ACTIVITY, askInput, getHere, pick, setHere, useHere } from "./ctx";
 import { useBusinesses } from "./data";
@@ -21,7 +22,7 @@ import { previewEnv } from "@/environment/useEnv";
 import { sentence } from "./words";
 import "./lab.css";
 
-const DEPTH: Record<Level, number> = { portfolio: 0, business: 1, experiments: 2, workspace: 2, flow: 2, thing: 2 };
+const DEPTH: Record<Level, number> = { portfolio: 0, business: 1, numbers: 2, experiments: 2, workspace: 2, flow: 2, thing: 2 };
 
 export function Shell({ place, waiting, onSettings, children }: { place: Place; waiting: boolean; onSettings: () => void; children: ReactNode }) {
   const businesses = useBusinesses();
@@ -81,6 +82,9 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
     return () => void (document.title = title);
   }, [stale, key]);
 
+  const canvas = onCanvas(place);
+  // The drawing's own look, shared with the drawing itself.
+  const flow = useLook(place.level === "flow" && place.space && place.id && place.id !== "new" ? placeQuery(addressOf(place.space, "flow", place.id)) : null).seen?.thing?.name;
   const business = businesses.find((b) => b.space === place.space)?.name ?? place.space;
   // What Activity lists as something to do, not the records folded into those.
   // With no move to make, what still waits on a yes is counted: it's never called quiet.
@@ -91,11 +95,12 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
   if (place.space && !(place.level === "workspace" && here.all)) crumbs.push({ label: business ?? "", href: hashOf(place.space) });
   if (place.level === "workspace") crumbs.push({ label: sentence(here.workspace?.name ?? here.composing?.words ?? "Workspace"), href: "" });
   if (place.level === "experiments") crumbs.push({ label: "Experiments", href: "" });
-  if (place.level === "flow") crumbs.push({ label: "What happens by itself", href: "" });
+  if (place.level === "flow") crumbs.push({ label: place.id === "new" ? "Something new" : (flow ?? "A drawing"), href: "" });
+  if (place.level === "numbers") crumbs.push({ label: "Where things stand", href: "" });
   if (place.level === "thing") crumbs.push({ label: here.selection[0]?.name ?? "One thing", href: "" });
 
   return (
-    <div className={cn("canvas-fill relative flex min-h-0 flex-1 flex-col", place.level !== "flow" && "canvas-quiet")}>
+    <div className={cn("canvas-fill relative flex min-h-0 flex-1 flex-col", canvas ? "bg-none!" : "canvas-quiet")}>
       <header className="relative z-bar flex h-12 shrink-0 items-center gap-2 px-3 sm:px-5 pointer-coarse:h-14">
         <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center text-sm">
           {crumbs.map((c, i) => {
@@ -139,13 +144,13 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
         }}
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none"
       >
-        {here.composing && place.level !== "workspace" ? (
+        {here.composing && !canvas && place.level !== "workspace" ? (
           <Making {...here.composing} />
         ) : (
-          <div key={key} className={cn(place.level === "flow" ? "h-full" : "pb-8", went.way)}>{children}</div>
+          <div key={key} className={cn(canvas ? "h-full" : "pb-8", went.way)}>{children}</div>
         )}
       </main>
-      <Input key={place.space ?? ""} space={place.space} />
+      {canvas ? <Noted className="top-14 z-toast" /> : <Input key={place.space ?? ""} space={place.space} />}
       <ActSheet />
       {/* A link to what waits on you opens it here. */}
       {(open === "activity" || waiting) && <Activity data={activity} all={waiting} onClose={() => (setOpen(null), waiting && window.location.replace("#/"))} />}
@@ -188,6 +193,7 @@ function Switcher({ businesses, place, onClose, onSettings }: { businesses: { sp
             {link(hashOf(b.space), b.name, "font-medium", place.level === "business" && place.space === b.space)}
             {place.space === b.space && (
               <>
+                <div>{link(numbersHash(b.space), "Where things stand", "pl-6", place.level === "numbers")}</div>
                 <div>{link(experimentsHash(b.space), "Experiments", "pl-6", place.level === "experiments")}</div>
                 {goals.filter((g) => g.space === b.space).slice(0, 4).map((g) => (
                   <div key={g.at}>{link(hashOf(g.at), sentence(g.name), "pl-6 text-muted-foreground", place.id === g.at)}</div>
@@ -195,7 +201,7 @@ function Switcher({ businesses, place, onClose, onSettings }: { businesses: { sp
                 {drawn.filter((w) => w.space === b.space).slice(0, 6).map((w) => (
                   <div key={w.at}>{link(hashOf(w.at), w.name, "pl-6 text-muted-foreground", place.level === "flow" && place.id === w.id)}</div>
                 ))}
-                <div>{link(hashOf(`${b.space}/flow/new`), "Have something happen by itself", "pl-6 text-muted-foreground", place.level === "flow" && place.id === "new")}</div>
+                <div>{link(hashOf(`${b.space}/flow/new`), "Draw another", "pl-6 text-muted-foreground", place.level === "flow" && place.id === "new")}</div>
               </>
             )}
             {open.filter((w) => w.space === b.space).slice(0, place.space === b.space ? 6 : 0).map((w) => (

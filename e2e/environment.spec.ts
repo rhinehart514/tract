@@ -141,7 +141,7 @@ test("a business taught what to keep has it in panes, added to by hand, and one 
   expect((await mine("north", "pack", { pack: SEALING }))[0]?.was).toBe("done");
   const saw = (kind: string, key: string, name: string, fields: Record<string, string | number | boolean> = {}) => ({ id: newId(), space: "north", is: "saw" as const, from: "seen by me", record: { kind: `sealing.example/${kind}`, key, name, fields } });
   for (const r of await you.say(saw("kit", "k1", "Kit 1"), saw("kit", "k2", "Kit 2"), saw("trial", "h1", "House 1", { kit: "k1" }))) expect(r.was).toBe("kept");
-  await page.goto("/#/in/north");
+  await page.goto("/#/in/north?at=env%2Fstand");
   const box = page.getByRole("textbox", { name: "Say what you're after" });
   await box.fill("kits and house checks as a table");
   await box.press("Enter");

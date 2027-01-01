@@ -68,6 +68,9 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --shadow-float: var(--lift-float);
+  /* A box at work, and one that has stopped for your yes. */
+  --shadow-busy: 0 0 0 2px var(--success), 0 0 0 7px color-mix(in oklch, var(--success) 20%, transparent);
+  --shadow-waits: 0 0 0 2px var(--warning), 0 0 0 8px color-mix(in oklch, var(--warning) 22%, transparent);
   /* Radius scale, one rule: what you can pick up or that floats (a box in a flow, a panel, a sheet
      section) is `panel`; what sits inside one (an input, a tool button, a menu or tooltip popup, a
      framed list) is `tile`; a row inside a tile (a menu item, a list row) is `item`. Buttons and
