@@ -5,7 +5,10 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import type { Thing } from "@protocol/types.ts";
 import { Button } from "@/components/ui/button";
+import { brandAt, brandName } from "@core/brands.ts";
 import { askFor, askId } from "@/lib/protocol";
+import { cn } from "@/lib/utils";
+import { LogoTile } from "@/logos/Logo";
 import type { Settled } from "./Answer";
 
 export interface Post {
@@ -34,7 +37,7 @@ export const sayPosted = async (space: string, t: Thing, posted: boolean): Promi
 };
 
 // `onSent`: where a person can say whether it went out, asked once they've had the words to hand.
-export function PostIt({ words, url, onDismiss, onSent }: Post & { onDismiss?: () => void; onSent?: (posted: boolean) => void }) {
+export function PostIt({ words, url, onDismiss, onSent, flat = false }: Post & { flat?: boolean; onDismiss?: () => void; onSent?: (posted: boolean) => void }) {
   const [said, setSaid] = useState("");
   // Kept, because posting means leaving this page, and often a reload on the way back.
   const key = `tract:copied:${words}`;
@@ -62,10 +65,11 @@ export function PostIt({ words, url, onDismiss, onSent }: Post & { onDismiss?: (
       () => setSaid("Couldn't copy. Select the words above."),
     );
   };
+  const there = url ? brandAt(url) : null;
   return (
-    <section aria-label="Yours to post" className="w-full space-y-2 rounded-panel bg-background p-4 text-left shadow-float ring-1 ring-border">
+    <section aria-label="Yours to post" className={cn("w-full space-y-2 text-left", flat ? "px-1" : "rounded-panel bg-background p-4 shadow-float ring-1 ring-border")}>
       <div className="flex items-start gap-2">
-        <p data-scroll className="max-h-40 min-w-0 flex-1 overflow-y-auto text-base leading-snug wrap-anywhere whitespace-pre-wrap text-foreground select-text">
+        <p data-scroll className="max-h-40 min-w-0 flex-1 overflow-y-auto text-lg leading-snug wrap-anywhere whitespace-pre-wrap text-foreground select-text">
           {words}
         </p>
         {onDismiss && (
@@ -76,7 +80,8 @@ export function PostIt({ words, url, onDismiss, onSent }: Post & { onDismiss?: (
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button data-copy="" variant={copied && onSent ? "secondary" : "default"} className="pointer-coarse:min-h-11" onClick={go}>
-          {url ? "Copy and open" : "Copy"}
+          {there && <LogoTile brand={there} size="sm" className="-ml-1" />}
+          {url ? `Copy and open${there ? ` ${brandName(there)}` : ""}` : "Copy"}
         </Button>
         <p role="status" className="text-xs text-muted-foreground">
           {said}

@@ -153,7 +153,7 @@ export function List(p: SurfaceProps) {
         )}
         {as !== "chart" && (!wide || as === "cards") && (
           <Menu>
-            <MenuTrigger aria-label="Sort" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11">
+            <MenuTrigger aria-label="Sort" className="grid size-7 shrink-0 place-items-center rounded-item text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11">
               {order?.up ? <ArrowUp className="size-3.5" aria-hidden="true" /> : <ArrowDown className="size-3.5" aria-hidden="true" />}
             </MenuTrigger>
             <MenuContent align="end">

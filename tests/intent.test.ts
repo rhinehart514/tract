@@ -120,7 +120,7 @@ describe("an intent's environment", () => {
       const receipt = await want(agent, "transform", { to: as }, `${P}/surface/${w.id}.${system.id}`);
       expect(receipt.was, `${as}: ${JSON.stringify(receipt)}`).toBe("done");
     }
-    const forked = await want(agent, "fork", {}, `${P}/system-step/visit`);
+    const forked = await want(agent, "fork", {}, `${P}/part/visit`);
     expect(forked.was, JSON.stringify(forked)).toBe("done");
   });
 

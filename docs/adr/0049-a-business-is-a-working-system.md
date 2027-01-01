@@ -1,6 +1,6 @@
 # 0049: A business is held as a working system
 
-2026-12-30. Accepted. Design: [the business laboratory](../specs/business-lab.md).
+2026-12-30. Accepted. Since [0061](0061-one-model-of-a-business.md) the steps are part of the one model of a business (`src/core/path.ts`); what's decided here about them still holds. Design: [the business laboratory](../specs/business-lab.md).
 
 Each business is read as the steps by which a stranger becomes money and stays. Which steps it has is worked out from how
 it earns (`src/core/system.ts`): a subscription, a one-off sale, job-by-job services, a marketplace, free with ads, free

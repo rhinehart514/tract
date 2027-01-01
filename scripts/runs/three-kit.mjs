@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const KINDS = ["people", "results", "rules", "work", "notes"];
+const KINDS = (process.env.KIT_KINDS ?? "people,results,rules,work,notes").split(",");
 const dir = process.env.KIT_DIR;
 mkdirSync(dir, { recursive: true });
 const [verb, kind, ...rest] = process.argv.slice(2);
@@ -14,7 +14,7 @@ const read = (k) => (existsSync(file(k)) ? readFileSync(file(k), "utf8").split("
 const show = (k) => `${k} (${read(k).length})\n${read(k).map((r) => JSON.stringify(r)).join("\n")}`;
 const bad = (s) => { console.log(s); process.exit(1); };
 if (verb === "all") console.log(KINDS.map(show).join("\n\n"));
-else if (!verb || verb === "help") console.log(`kit all                      everything kept, in full\nkit list <what>              one kind: ${KINDS.join(", ")}\nkit add <what> '<json>'      keep one, or a [list] of them\nkit change <what> <n> '<json>'  put new fields on number n\nkit remove <what> <n>        take number n out\n\nPeople: {"comment_id", "author", "words", "why"}. Results: money, replies. Work: what you're on, so others don't do it too.`);
+else if (!verb || verb === "help") console.log(`kit all                      everything kept, in full\nkit list <what>              one kind: ${KINDS.join(", ")}\nkit add <what> '<json>'      keep one, or a [list] of them\nkit change <what> <n> '<json>'  put new fields on number n\nkit remove <what> <n>        take number n out\n\n${process.env.KIT_SAYS ?? `People: {"comment_id", "author", "words", "why"}. Results: money, replies. Work: what you're on, so others don't do it too.`}`);
 else if (!KINDS.includes(kind)) bad(`What to keep is one of ${KINDS.join(", ")}.`);
 else if (verb === "list") console.log(show(kind));
 else {

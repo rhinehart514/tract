@@ -131,6 +131,8 @@ export class Drawing {
       }
       if (r.was === "refused") return this.put({ error: `Not saved. ${r.says}` });
       if (r.was === "done") {
+        // What it was until now can still arrive late, and isn't anybody putting it back.
+        this.sent.set(this.base, Date.now());
         this.base = text;
         this.version = r.now?.version;
         this.put({ error: null });

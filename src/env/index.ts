@@ -9,6 +9,7 @@ import type { AgentRunner } from "../canvas/runner.ts";
 import { briefOf, glanceOf } from "../core/brief.ts";
 import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
+import { word } from "../core/research.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical, digestOf, verifyAnswer, verifyWant } from "../protocol/sign.ts";
 import { isClock, isResult, isTracts, SORT } from "../core/signals.ts";
@@ -23,14 +24,17 @@ import { seesSaid } from "./wakes.ts";
 import { bookOf, checkRecord, isRecordKind, recordKind, recordSays } from "./records.ts";
 import { standingOf } from "./standing.ts";
 import { intentThing, possibleThing } from "./intent.ts";
-import { idOf, sayingIn, someonesIn } from "./whose.ts";
+import { pastShare } from "./portfolio.ts";
+import { calledIn, sayingIn, someonesIn } from "./whose.ts";
 import { markOf as whoseMark, sameSaying, type Someone } from "../core/whose.ts";
 import { across, inOrder, MORNING, running } from "./morning.ts";
 import type { Surface } from "../core/workspace.ts";
-import { dayOf, paneKind } from "../core/panes.ts";
+import { offerWords, readOffer } from "../core/offer.ts";
+import { dayOf, kindNow, paneKind } from "../core/panes.ts";
 import { tiedTo } from "./ties.ts";
 import { readWorkspace, knownKinds } from "./workspaces.ts";
 import { EachIn, eachRow, rowsOf } from "./bulk.ts";
+import { meant, shapeOf } from "./meant.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Kept, type Speaker } from "./said.ts";
 
@@ -74,14 +78,14 @@ const RecordIn = z.strictObject({
   quote: z.string().trim().min(1).max(1000).optional().describe("The words that show it, exactly"),
 });
 // What's asked for about everything here, and what can be asked for there or in one business.
-const TOP = new Set(["start", "bring-in", "pack", "drop-pack"]);
+const TOP = new Set(["start", "bring-in", "leave-out", "pack", "drop-pack"]);
 // A pack of kinds alone can be one product's (./acts.ts checks that's all it is).
 const ALSO_HERE = new Set(["pack", "drop-pack"]);
 const EITHER = new Set(["connect", "disconnect", "find-capability", "read-with", "do-with", "authorize", "revoke", "leave-alone", "contact-again", "each", "undo-each", "move"]);
 // What a person's own signed ask starts at once. Left out, whoever signed: anything that puts words or a
 // page out, lets others act for them, confirms money or a fact, or hands something to an outside tool.
 // Those are read first and answered, as before.
-const YOURS = new Set(["set-goal", "pick-up", "hand-off", "move", "undo-each", "start", "goal", "idea", "assume", "explore", "challenge", "try", "fork", "fork-idea", "stop-fork", "pause-fork", "resume-fork", "keep-running", "take-in", "combine", "save-play", "drop-play", "put-away", "bring-back", "work", "direct", "execute", "verify", "find", "code", "predict", "call", "branch", "hand-over", "take-back", "round", "redirect", "resume-run", "delegate", "fork-run", "stop", "pause", "set-system", "aim", "assume-step", "expect", "end-bet", "give-budget", "intend", "remove-business"]);
+const YOURS = new Set(["set-goal", "pick-up", "hand-off", "look-into", "found-out", "rule-out", "rule-in", "set-terms", "give-resources", "take-turn", "end-turn", "move", "undo-each", "start", "leave-out", "goal", "idea", "assume", "explore", "challenge", "try", "fork", "fork-idea", "stop-fork", "pause-fork", "resume-fork", "keep-running", "take-in", "combine", "save-play", "drop-play", "put-away", "bring-back", "work", "direct", "execute", "verify", "find", "code", "predict", "call", "branch", "hand-over", "take-back", "round", "redirect", "resume-run", "delegate", "fork-run", "stop", "pause", "set-system", "shape-business", "aim", "assume-step", "expect", "end-bet", "give-budget", "intend", "remove-business", "pass"]);
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 export const StatementIn = z.discriminatedUnion("is", [
   z.strictObject({
@@ -133,7 +137,7 @@ const joins = (space: string, had: Someone[], k: Kept): string => {
   const s = sayingIn(space, k);
   const p = s ? had.find((x) => x.all.some((y) => whoseMark(y) === whoseMark(s))) : undefined;
   if (!s || !p) return "";
-  return `${p.name} was already here [${addressOf(space, "person", idOf(p))}]${p.all.some((x) => sameSaying(x, s)) ? ", with these same words, so they still count once" : ", so this was added to them: still one person"}.`;
+  return `${p.name} was already here [${addressOf(space, "person", calledIn(had, p))}]${p.out ? `, and was ruled out by ${p.out.by}: ${p.out.why} They don't count unless you want \`rule-in\` on them` : p.all.some((x) => sameSaying(x, s)) ? ", with these same words, so they still count once" : ", so this was added to them: still one person"}.`;
 };
 
 class No extends Error {
@@ -177,7 +181,9 @@ const past = (v: string | number | null, x: number | string, way: 1 | -1): boole
 const matches = (t: Draft, q: Look, k?: Kind): boolean => {
   if (q.text) {
     const all = [t.name, t.says, ...(t.more ?? []), t.by?.name ?? ""].join("\n").toLowerCase();
-    if (!q.text.toLowerCase().split(/\s+/).every((w) => all.includes(w))) return false;
+    // One or many of it is the same word: "toy stores" finds what was kept about a toy store.
+    const one = all.replace(/[\p{L}\p{N}]+/gu, word);
+    if (!q.text.toLowerCase().split(/\s+/).every((w) => all.includes(w) || one.includes(word(w)))) return false;
   }
   return (q.where ?? []).every((w) => {
     if (w.field === "of") return true;
@@ -259,7 +265,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const own = new Map(packs.flatMap((g) => (g.pack.kinds ?? []).map((kind) => [kind.id, recordKind({ kind, g })] as const)));
     return [...kinds, ...own.values()];
   };
-  const kindIn = (ks: Kind[], id: string): Kind | undefined => ks.find((k) => k.id === id);
+  const kindIn = (ks: Kind[], id: string): Kind | undefined => ks.find((k) => k.id === id) ?? ks.find((k) => k.id === kindNow(id));
 
   const context = (from: Speaker, product: string, memo: Ctx["memo"] = new Map()): Ctx => {
     const had = new Map<string, Promise<Happened>>();
@@ -318,6 +324,14 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (!one) throw new GtmError(`There's no capability called ${id}. Look at ~ for what there is.`, 404, "not_found");
       return { thing: one, groups: [] };
     }
+    const over = kindOf(kind || (q.kind ?? ""));
+    if (over?.top) {
+      const all = await over.top(c);
+      if (!id) return { thing: { at: "~", kind: "about", name: "This environment", says: over.says }, groups: [[over, all]] };
+      const one = all.find((d) => partsOfAddress(d.at).id === id);
+      if (!one) throw new GtmError(`There's no ${over.one.toLowerCase()} called ${id}.`, 404, "not_found");
+      return { thing: one, groups: [] };
+    }
     // A move or a want read that's about every business is read from all of them.
     if ((kind === "next" || kind === "forks" || kind === "lineup") && id) {
       const cs = (await products(from)).map((p) => context(from, p.id));
@@ -332,7 +346,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (!one) throw new GtmError(`There's no ${kind} called ${id}. Look at ~ for what there is.`, 404, "not_found");
       return { thing: one, groups: [] };
     }
-    return { thing: { at: "~", kind: "about", name: "This environment", says: `${ks.length} kinds of thing and ${ps.length === 1 ? "1 pack" : `${ps.length} packs`}.`, can: [canDo("start"), canDo("bring-in"), canDo("connect"), canDo("find-capability"), canDo("pack"), canDo("drop-pack")] }, groups: [[{ id: "waiting", many: "Waiting on you" }, wants], [{ id: "capability", many: "What can be used" }, uses], [{ id: "pack", many: "Packs" }, ps], [{ id: "act", many: "What can be asked for" }, as], [{ id: "kind", many: "Kinds of thing" }, ks]].filter(([k]) => !q.kind || (k as { id: string }).id === q.kind) as [{ id: string; many: string }, Draft[]][] };
+    return { thing: { at: "~", kind: "about", name: "This environment", says: `${ks.length} kinds of thing and ${ps.length === 1 ? "1 pack" : `${ps.length} packs`}.`, can: [canDo("start"), canDo("bring-in"), canDo("leave-out"), canDo("connect"), canDo("find-capability"), canDo("pack"), canDo("drop-pack")] }, groups: [[{ id: "waiting", many: "Waiting on you" }, wants], [{ id: "capability", many: "What can be used" }, uses], [{ id: "pack", many: "Packs" }, ps], [{ id: "act", many: "What can be asked for" }, as], [{ id: "kind", many: "Kinds of thing" }, ks]].filter(([k]) => !q.kind || (k as { id: string }).id === q.kind) as [{ id: string; many: string }, Draft[]][] };
   };
 
   const asIntent = async (from: Speaker, space: string, kind: string, id: string, q: Look): Promise<Draft> => {
@@ -412,7 +426,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const how = paneKind(q?.kind ?? "")?.follows ?? "record";
       const kept = tied ? matched.filter((d) => tied.has(d, how)) : matched;
       const none = tied && matched.length && !kept.length ? `Nothing on record ties these to what's picked${s.follows ? ` in ${beside.find((x) => x.id === s.follows)?.name ?? s.follows}` : ""}.` : "";
-      const most = q?.count ? 0 : (q?.limit ?? 50);
+      // An offer is counted over everyone it finds, as many as one answer carries.
+      const most = q?.count ? 0 : (q?.limit ?? (s.shows === "offer" ? 200 : 50));
       const things = [...named.flat(), ...kept.slice(0, most).map((d) => k?.light?.(d) ?? d)].filter((d, i, all) => all.findIndex((x) => x.at === d.at) === i);
       // What it finds past the most it draws is counted, so nobody takes a part for the whole.
       const all = [...new Map([...named.flat(), ...kept].map((d) => [d.at, d])).values()];
@@ -455,7 +470,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     const kindOf = (id: string) => kindIn(ks, id);
     let thing: Draft;
     let groups: [{ id: string; many: string }, Draft[]][] = [];
-    const wanted = (id: string) => !q.kind || q.kind === id;
+    const wanted = (id: string) => !q.kind || kindNow(q.kind) === id;
     const path: Seen["path"] = at ? [{ as: "in", to: "", name: "Everything" }] : [];
     // An intent, or what can be done now, is worked out across every business they can read.
     if (atKind === "intent" || atKind === "possible") thing = await asIntent(from, space, atKind, partsOfAddress(at).id, q);
@@ -471,7 +486,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         if (!k) throw new GtmError(`There's no kind called ${q.kind}. There's product, ${kindsHere([...MORNING, ...ks])}.`, 404, "not_found");
         const byDay = (a: Draft, b: Draft) => ((b.day ?? "") < (a.day ?? "") ? -1 : (b.day ?? "") > (a.day ?? "") ? 1 : 0);
         // Each in the order it's read in: what waits by what it costs, the rest newest first.
-        const all = k.id === "waiting" ? await waitsAll(k) : MORNING.includes(k) ? across(k.id, await many((c) => k.list(c))) : "across" in k && k.across ? await k.across(cs, q) : (await many((c) => k.list(c))).sort(byDay);
+        const all = k.id === "waiting" ? await waitsAll(k) : MORNING.includes(k) ? across(k.id, await many((c) => k.list(c))) : "top" in k && k.top ? await k.top(context(from, "~", memo)) : "across" in k && k.across ? await k.across(cs, q) : (await many((c) => k.list(c))).sort(byDay);
         groups = [[k, all]];
         thing = { at: "", kind: "everything", name: "Everything", says: ps.length ? `${ps.length} products.` : "No product here yet.", can: [canDo("start"), canDo("pack")] };
       } else {
@@ -513,14 +528,16 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       thing = f.thing;
       if (atKind) path.push({ as: "in", to: addressOf(space), name: (await products(from)).find((p) => p.id === space)?.name ?? space });
       if (!f.kind) {
-        const shown = ks.filter((k) => wanted(k.id) && (q.kind === k.id || !k.asked));
+        const shown = ks.filter((k) => wanted(k.id) && (q.kind !== undefined || !k.asked));
         if (!shown.length) throw new GtmError(`There's no kind called ${q.kind ?? ""}. There's ${kindsHere(ks)}.`, 404, "not_found");
         groups = await Promise.all(shown.map(async (k): Promise<[Kind, Draft[]]> => [k, await k.list(f.c, q)]));
       } else if (f.kind.id === "workspace" || f.kind.id === "surface") {
         const d = f.thing.data as unknown as { surfaces?: Surface[] } & Surface;
         // One pane looked at alone still follows the others: what's picked in them is kept beside it.
         const beside = f.kind.id === "surface" ? (await readWorkspace(gtm, space, f.id.slice(0, f.id.indexOf("."))))?.surfaces : d.surfaces;
-        return laid(f.thing, path, await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? []), q.where, beside ?? []), q);
+        const shown = await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? []), q.where, beside ?? []);
+        const comes = f.kind.id === "surface" && shown[0] ? offered(d, shown[0], kindOf(d.look?.kind ?? "")?.many) : [];
+        return laid(comes.length ? { ...f.thing, more: [...(f.thing.more ?? []), ...comes] } : f.thing, path, shown, q);
       } else if (f.kind.inside) groups = (await f.kind.inside(f.c, f.id)).filter((g) => wanted(g.kind)).map((g) => [kindOf(g.kind) ?? { id: g.kind, many: g.kind }, g.things]);
       if (f.kind && f.kind.id !== "said") {
         const about = (await said.about(at)).filter((k) => seesSaid(from.people, space, k));
@@ -549,6 +566,16 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     });
     const t = versioned(thing);
     return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
+  };
+
+  // What an offer comes to for the very ones its pane draws, so an agent reads the answer the person sees.
+  const offered = (s: Surface, [, things, total]: Shown, many = "on record"): string[] => {
+    if (s.shows !== "offer" || !s.offer || !s.model || !things.length) return [];
+    try {
+      return [...offerWords(readOffer(s.offer, s.model), things, s.pick, many.toLowerCase()), ...(total > things.length ? [`Tried on the first ${things.length} of ${total}.`] : [])];
+    } catch (e) {
+      return [(e as Error).message];
+    }
   };
 
   // A workspace's answer keeps what its surfaces draw (numbers, days, steps, what waits), and leaves out
@@ -742,7 +769,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const why = unfit(raw);
       if (why) throw new No("invalid", why);
       // A bad row among numbers or payments is left out and said so: it doesn't take the others with it.
-      const sifted = sift(raw, today());
+      const sifted = sift(meant(raw), today());
       const r = StatementIn.safeParse(sifted.raw);
       if (!r.success) throw new No("invalid", issues(r.error));
       const s = r.data;
@@ -836,14 +863,14 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (forPack && from.speaks !== null) throw new No("not_allowed", "That's for every product here, and you speak for only some.");
           if (!actOf(s.act) && !g) throw new No("not_found", `Nothing here does ${s.act}. There's ${Object.keys(ACTS).join(", ")}${s.act.includes("/") ? ", and what added packs bring" : ""}.`);
           const ok = checkInput(s.act, g?.pack.acts?.find((a) => a.id === s.act)?.input, s.input);
-          if ("why" in ok) throw new No("invalid", ok.why);
+          if ("why" in ok) throw new No("invalid", `${ok.why}${actOf(s.act) ? `. ${shapeOf(s.act)}` : ""}`);
           input = ok.ok;
           const costs = g?.pack.acts?.find((a) => a.id === s.act)?.spends === true;
           if (costs && s.spends === undefined) throw new No("invalid", "This spends money. Say the most it may cost, in dollars, in `spends`.");
           if (!costs && s.spends !== undefined) throw new No("invalid", "This isn't something that spends money, so leave `spends` out. A pack says which of its acts do.");
           if (s.for !== undefined) {
             pageIn(s.space, s.for);
-            if (partsOfAddress(s.for).kind !== "goal") throw new No("invalid", `\`for\` is the goal it's done for: ${addressOf(s.space, "goal", "…")}.`);
+            if (!["goal", "idea"].includes(partsOfAddress(s.for).kind)) throw new No("invalid", `\`for\` is the goal or the idea it's done for: ${addressOf(s.space, "goal", "…")}.`);
             await find(from, s.for);
           }
           if (s.on !== undefined) {
@@ -858,6 +885,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           await actOf(s.act)?.check?.(input, doingOf(s, from));
           const never = await forbidden(gtm, await askOf(gtm, { space: s.space, act: s.act, input, key: from.key, by: from.who.name }));
           if (never) throw new No("not_allowed", never);
+          // An idea that shares a goal's money, people and decisions with others keeps to its part.
+          const past = from.who.is === "person" ? null : await pastShare(gtm, { space: s.space, act: s.act, input, on: s.on, for: s.for, spends: s.spends, key: from.key, by: from.who.name }, today());
+          if (past) throw new No("not_allowed", past);
           break;
         }
         case "unsay": {

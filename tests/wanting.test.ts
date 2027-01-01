@@ -72,7 +72,7 @@ describe("wanting something", () => {
     expect(ran[0]?.instruction).toContain("Sell bread to offices");
     // The sentence is what it is, and no aim until one is said.
     expect((await gtm.truth.offer("bread")).offer).toBe("Sell bread to offices");
-    expect((await look("bread", "system"))[0]?.data).toMatchObject({ aim: null, otherAim: null });
+    expect((await look("bread", "system"))[0]?.data).toMatchObject({ model: { path: { aim: null, otherAim: null } } });
   });
   it("says what will pick it up when no agent is there, or the day's money is spent", async () => {
     can = false;

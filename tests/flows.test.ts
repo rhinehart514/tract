@@ -1,7 +1,7 @@
 // Drawing what should happen, turning it on with a signed yes, and turning it off (docs/adr/0042).
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readFlow, troubles } from "../src/core/flow.ts";
+import { readFlow, mendable } from "../src/core/flow.ts";
 import { canDo } from "../src/env/acts.ts";
 import { readFlows } from "../src/env/flows.ts";
 import { askGoOn } from "../src/env/wakes.ts";
@@ -20,8 +20,8 @@ describe("drawing", () => {
   it("is taught by the act itself, and its example can be turned on", () => {
     const text = (canDo("draw").input as { properties: { text: { description: string } } }).properties.text.description;
     const example = text.slice(text.indexOf("Example:\n") + 9);
-    expect(troubles(readFlow(example)).filter((x) => x.stops)).toEqual([]);
-    expect(readFlow(example).boxes.map((b) => b.kind)).toEqual(["signal", "agent", "wait", "if", "agent", "note"]);
+    expect(mendable(readFlow(example))).toEqual([]);
+    expect(readFlow(example).boxes.map((b) => b.kind)).toEqual(["signal", "agent", "wait", "if", "agent", "price", "money", "note"]);
   });
   it("can be drawn from a signal, as a new one for its product", async () => {
     await t.say(t.claude, { is: "saw", from: "form", event: { sort: "waitlist", says: "Joined the list", key: "a" } });

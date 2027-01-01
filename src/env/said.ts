@@ -74,6 +74,11 @@ export const plainAddress = (at: string): string => {
   const { space, kind, id } = partsOfAddress(at);
   return id ? addressOf(space, kind, id) : kind ? addressOf(space, kind) : space ? addressOf(space) : "";
 };
+// An address in a text, and not the start of a longer one: idea/1 isn't idea/12.
+export const names = (text: string, at: string): boolean => {
+  for (let i = text.indexOf(at); i >= 0; i = text.indexOf(at, i + 1)) if (!/[\w-]/.test(text[i + at.length] ?? "")) return true;
+  return false;
+};
 // The path a page's address stands for; null when it isn't a page's.
 export const pathOfPage = (at: string): string | null => {
   const p = partsOfAddress(at);

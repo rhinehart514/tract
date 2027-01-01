@@ -10,15 +10,16 @@ import { readOrder, type Ordered } from "@core/saidact.ts";
 import { undoLast } from "../shell/undo";
 import { Commands, type Sheeted } from "./Commands.tsx";
 import { scoped } from "@/environment/starts";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import { dayWords } from "@protocol/words.ts";
 import { useKeys } from "@/hooks/useKeys";
 import { askFor, askId, sayMine, useLook, type Ask } from "@/lib/protocol";
+import { modalOpen } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { receiptWords, useBusinesses, useOnceAt } from "../shell/data";
-import { FOCUS, note, pick, setHere, useHere } from "../shell/ctx";
+import { FOCUS, note, pick, setHere, takeAsked, useHere } from "../shell/ctx";
 import { answerOf, sayingOf } from "./read";
 import { beginOf } from "./starting.ts";
 import { BeginPanel, startBusiness, startFolder } from "./Begin";
@@ -29,6 +30,23 @@ import { useUnderstood, type Understood } from "./useUnderstood";
 
 const PRODUCTS = { kind: "product", limit: 200 } as const;
 const goTo = (hash: string) => window.location.assign(hash);
+
+// What was just said, until it's read or a few seconds pass.
+export function Noted({ className }: { className: string }) {
+  const { note: said } = useHere();
+  useEffect(() => {
+    if (!said || said.bad) return;
+    const t = window.setTimeout(() => note(""), 8000);
+    return () => window.clearTimeout(t);
+  }, [said]);
+  if (!said) return null;
+  return (
+    <p role="status" className={cn("lab-rise absolute left-1/2 flex w-max max-w-full -translate-x-1/2 items-start gap-2 rounded-tile bg-background px-3.5 py-2 text-sm shadow-float", said.bad ? "text-destructive" : "text-foreground", className)}>
+      <span className="min-w-0">{said.says}</span>
+      <button type="button" aria-label="Dismiss" onClick={() => note("")} className="shrink-0 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
+    </p>
+  );
+}
 
 export const Input = ({ space }: { space: string | null }) => {
   const here = useHere();
@@ -58,7 +76,8 @@ export const Input = ({ space }: { space: string | null }) => {
   const [sheet, setSheet] = useState<Sheeted | null>(null);
   const got = useUnderstood(begin || order ? "" : text, context, selected);
   // No business on record, as opposed to none read yet.
-  const none = useLook(PRODUCTS).seen !== null && businesses.length === 0;
+  const known = useLook(PRODUCTS).seen !== null;
+  const none = known && businesses.length === 0;
   // What a sentence about panes puts up is known at once, before anything is asked.
   const early = Boolean(order) || Boolean(panes && (got?.text !== text.trim() || panes.refuses));
   const fresh = got && got.text === text.trim() ? got : null;
@@ -66,18 +85,23 @@ export const Input = ({ space }: { space: string | null }) => {
   const saying = sayingOf(text);
 
   useKeys((e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !modalOpen() && !(e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable]"))) {
       e.preventDefault();
       box.current?.focus();
       box.current?.select();
     }
   });
   useEffect(() => {
-    const on = (e: Event) => {
-      const words = (e as CustomEvent<string>).detail;
+    const put = (words: string) => {
       if (words) setText(words);
       box.current?.focus();
     };
+    const on = (e: Event) => {
+      e.preventDefault();
+      put((e as CustomEvent<string>).detail);
+    };
+    const asked = takeAsked();
+    if (asked !== null) put(asked);
     window.addEventListener(FOCUS, on);
     return () => window.removeEventListener(FOCUS, on);
   }, []);
@@ -88,11 +112,6 @@ export const Input = ({ space }: { space: string | null }) => {
     el.style.height = "auto";
     el.style.height = `${Math.min(120, el.scrollHeight)}px`;
   }, [text]);
-  useEffect(() => {
-    if (!here.note || here.note.bad) return;
-    const t = window.setTimeout(() => note(""), 8000);
-    return () => window.clearTimeout(t);
-  }, [here.note]);
 
   const done = useCallback(() => {
     setText("");
@@ -107,7 +126,7 @@ export const Input = ({ space }: { space: string | null }) => {
     const words = text.trim();
     const to = target ?? businesses[0]?.space;
     if (!words) return;
-    if (!to) return note(none ? "Start a business first: type its web address or its name. There's nothing on record to show yet." : "Still reading your record. Press Enter again in a moment.", true);
+    if (!to) return note("Start a business first: type its web address or its name. There's nothing on record to show yet.", true);
     setBusy(true);
     // Seen at once: the place takes its title while it's being put together.
     // What's on record shows at once; the server writes down the same panes.
@@ -195,8 +214,11 @@ export const Input = ({ space }: { space: string | null }) => {
     setSheet(o);
     done();
   };
+  // Enter pressed before the businesses were read isn't lost: it goes as soon as they are.
+  const held = useRef<{ words: string; agent: boolean } | null>(null);
   const enter = (agent: boolean) => {
     if (busy || !text.trim()) return;
+    if (!begin && !known) return void (held.current = { words: text, agent });
     if (begin) {
       if (begin.kind === "words" && !begin.words) return;
       const had = businesses.find((b) => b.name.toLowerCase() === name.trim().toLowerCase());
@@ -223,28 +245,32 @@ export const Input = ({ space }: { space: string | null }) => {
     void compose();
   };
 
+  const release = useEffectEvent(() => {
+    const h = held.current;
+    held.current = null;
+    if (h?.words === text) enter(h.agent);
+  });
+  useEffect(() => {
+    if (known) release();
+  }, [known]);
+
   // Once it's being put together, the place itself is the answer: the panel steps out of its way.
   const open = focused && text.trim().length >= 3 && (!busy || Boolean(begin));
   return (
     // Its own strip under the page, so nothing is ever behind it. What opens while typing rises over the page.
     <div className="relative z-bar flex shrink-0 justify-center px-3 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-linear-to-t before:from-(--canvas) sm:px-4 sm:pb-4">
       <div data-input role="region" aria-label="Ask or do" className="relative flex w-full max-w-[42rem] flex-col gap-2" onBlur={() => window.setTimeout(() => setFocused(Boolean(document.activeElement?.closest("[data-input]"))), 160)}>
-        {here.note && !open && (
-          <p role="status" className={cn("lab-rise absolute bottom-full left-1/2 mb-2 flex w-max max-w-full -translate-x-1/2 items-start gap-2 rounded-tile bg-background px-3.5 py-2 text-sm shadow-float", here.note.bad ? "text-destructive" : "text-foreground")}>
-            <span className="min-w-0">{here.note.says}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => note("")} className="shrink-0 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
-          </p>
-        )}
+        {!open && <Noted className="bottom-full mb-2" />}
         {here.selection.length > 0 && !open && <Picked />}
         {listed === on && !open && <Acts on={on} onDone={() => setListed(null)} />}
         {here.days && !open && (
-          <p className="flex items-center gap-1 self-start rounded-full bg-background py-1 pr-1 pl-3 text-sm shadow-float">
+          <p className="flex items-center gap-1 self-start rounded-item bg-background py-1 pr-1 pl-3 text-sm shadow-float">
             Looking at {dayWords(here.days.from)} to {dayWords(here.days.to)}
-            <button type="button" aria-label="Stop looking at these days" onClick={() => setHere({ days: null })} className="rounded-full p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
+            <button type="button" aria-label="Stop looking at these days" onClick={() => setHere({ days: null })} className="rounded-item p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"><X className="size-4" /></button>
           </p>
         )}
         {open && (
-          <div className="absolute inset-x-0 bottom-full mb-2 overflow-hidden rounded-[1.375rem] bg-background shadow-float ring-1 ring-border">
+          <div className="absolute inset-x-0 bottom-full mb-2 overflow-hidden rounded-panel bg-background shadow-float ring-1 ring-border">
           {/* What couldn't be done is said here too: the panel is over the note. */}
           {here.note?.bad && <p role="status" className="border-b border-border px-4 py-2 text-sm text-destructive">{here.note.says}</p>}
           {begin && (
@@ -295,7 +321,7 @@ export const Input = ({ space }: { space: string | null }) => {
           </div>
         )}
         <Commands order={sheet} space={context} businesses={businesses} close={() => setSheet(null)} />
-        <div className="rounded-[1.375rem] bg-background shadow-float ring-1 ring-border">
+        <div className="rounded-panel bg-background shadow-float ring-1 ring-border">
           <form
             className="flex items-end gap-2 py-1.5 pr-1.5 pl-2"
             onSubmit={(e) => {
@@ -303,7 +329,7 @@ export const Input = ({ space }: { space: string | null }) => {
               enter(false);
             }}
           >
-            <button type="button" aria-label="What can be done here" aria-expanded={listed === on} onClick={() => setListed(listed === on ? null : on)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
+            <button type="button" aria-label="What can be done here" aria-expanded={listed === on} onClick={() => setListed(listed === on ? null : on)} className="flex size-9 shrink-0 items-center justify-center rounded-item text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:size-11">
               <Plus className="size-4" />
             </button>
             <textarea
@@ -337,7 +363,7 @@ export const Input = ({ space }: { space: string | null }) => {
                 <ArrowUp className="size-4" />
               </button>
             ) : (
-              <kbd className="mr-2 mb-2 hidden font-sans text-xs text-muted-foreground sm:block">⌘K</kbd>
+              <kbd className="mr-2 mb-2 hidden font-sans text-xs text-muted-foreground sm:block">/</kbd>
             )}
           </form>
         </div>
@@ -360,8 +386,8 @@ const answerFor = (text: string, got: Understood | null): { says: string; more: 
   const direct = got.composed.refuses ?? (got.composed.payment ? got.composed.answer : undefined);
   if (direct) return { says: direct, more: [] };
   if (got.day && /\b(why|fell|fall|drop|happen|changed)\b/i.test(text)) return { says: got.day, more: [] };
-  if (got.system) {
-    const a = answerOf(text, got.system);
+  if (got.business) {
+    const a = answerOf(text, got.business);
     if (a) return a;
   }
   const lead = got.composed.questions[0];
@@ -404,7 +430,7 @@ function Panel({ text, got, saying, local, businesses, context, onContext, onCom
       {picking && (
         <div className="flex flex-wrap gap-1">
           {businesses.map((b) => (
-            <button key={b.space} type="button" onClick={() => { onContext(b.space); setPicking(false); }} className={cn("rounded-full px-3 py-1 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60", b.space === space ? "bg-muted text-foreground" : "text-muted-foreground")}>{b.name}</button>
+            <button key={b.space} type="button" onClick={() => { onContext(b.space); setPicking(false); }} className={cn("rounded-item px-3 py-1 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60", b.space === space ? "bg-muted text-foreground" : "text-muted-foreground")}>{b.name}</button>
           ))}
         </div>
       )}
@@ -415,7 +441,7 @@ function Panel({ text, got, saying, local, businesses, context, onContext, onCom
             <div role="group" aria-label="Which business is this for, if an agent takes it?" className="flex flex-wrap items-center gap-1 text-muted-foreground">
               <span className="pr-1">For an agent, pick the business:</span>
               {businesses.map((b) => (
-                <button key={b.space} type="button" onClick={() => onContext(b.space)} className="rounded-full px-3 py-1 text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5">{b.name}</button>
+                <button key={b.space} type="button" onClick={() => onContext(b.space)} className="rounded-item px-3 py-1 text-foreground ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5">{b.name}</button>
               ))}
             </div>
           )}

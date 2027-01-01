@@ -1,0 +1,290 @@
+[
+ {
+  "business": "cronwatch",
+  "build": "old",
+  "time": 0,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.00442505
+ },
+ {
+  "business": "cronwatch",
+  "build": "old",
+  "time": 1,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.004332720000000001
+ },
+ {
+  "business": "cronwatch",
+  "build": "old",
+  "time": 2,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.00472553
+ },
+ {
+  "business": "cronwatch",
+  "build": "old",
+  "time": 3,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.0049666499999999995
+ },
+ {
+  "business": "cronwatch",
+  "build": "old",
+  "time": 4,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.00501698
+ },
+ {
+  "business": "cronwatch",
+  "build": "old",
+  "time": 5,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.0048267100000000005
+ },
+ {
+  "business": "cronwatch",
+  "build": "new",
+  "time": 0,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.00547283
+ },
+ {
+  "business": "cronwatch",
+  "build": "new",
+  "time": 1,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.0056836000000000005
+ },
+ {
+  "business": "cronwatch",
+  "build": "new",
+  "time": 2,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.006043670000000001
+ },
+ {
+  "business": "cronwatch",
+  "build": "new",
+  "time": 3,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.00503851
+ },
+ {
+  "business": "cronwatch",
+  "build": "new",
+  "time": 4,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.005196780000000001
+ },
+ {
+  "business": "cronwatch",
+  "build": "new",
+  "time": 5,
+  "known": 15,
+  "passed": 15,
+  "usd": 0.006030550000000001
+ },
+ {
+  "business": "docdrift",
+  "build": "old",
+  "time": 0,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00475254
+ },
+ {
+  "business": "docdrift",
+  "build": "old",
+  "time": 1,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.0052476400000000005
+ },
+ {
+  "business": "docdrift",
+  "build": "old",
+  "time": 2,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00489823
+ },
+ {
+  "business": "docdrift",
+  "build": "old",
+  "time": 3,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00456473
+ },
+ {
+  "business": "docdrift",
+  "build": "old",
+  "time": 4,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.0054617699999999995
+ },
+ {
+  "business": "docdrift",
+  "build": "old",
+  "time": 5,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00521867
+ },
+ {
+  "business": "docdrift",
+  "build": "new",
+  "time": 0,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00586317
+ },
+ {
+  "business": "docdrift",
+  "build": "new",
+  "time": 1,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.005272270000000001
+ },
+ {
+  "business": "docdrift",
+  "build": "new",
+  "time": 2,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.006684840000000001
+ },
+ {
+  "business": "docdrift",
+  "build": "new",
+  "time": 3,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.0056375
+ },
+ {
+  "business": "docdrift",
+  "build": "new",
+  "time": 4,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00532115
+ },
+ {
+  "business": "docdrift",
+  "build": "new",
+  "time": 5,
+  "known": 23,
+  "passed": 19,
+  "usd": 0.00526466
+ },
+ {
+  "business": "restorecheck",
+  "build": "old",
+  "time": 0,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00529544
+ },
+ {
+  "business": "restorecheck",
+  "build": "old",
+  "time": 1,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00399708
+ },
+ {
+  "business": "restorecheck",
+  "build": "old",
+  "time": 2,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00450631
+ },
+ {
+  "business": "restorecheck",
+  "build": "old",
+  "time": 3,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00492772
+ },
+ {
+  "business": "restorecheck",
+  "build": "old",
+  "time": 4,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00475686
+ },
+ {
+  "business": "restorecheck",
+  "build": "old",
+  "time": 5,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00483375
+ },
+ {
+  "business": "restorecheck",
+  "build": "new",
+  "time": 0,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.005514430000000001
+ },
+ {
+  "business": "restorecheck",
+  "build": "new",
+  "time": 1,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00574053
+ },
+ {
+  "business": "restorecheck",
+  "build": "new",
+  "time": 2,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.0050437500000000005
+ },
+ {
+  "business": "restorecheck",
+  "build": "new",
+  "time": 3,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.0054152900000000006
+ },
+ {
+  "business": "restorecheck",
+  "build": "new",
+  "time": 4,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.00600362
+ },
+ {
+  "business": "restorecheck",
+  "build": "new",
+  "time": 5,
+  "known": 27,
+  "passed": 27,
+  "usd": 0.0058672
+ }
+]

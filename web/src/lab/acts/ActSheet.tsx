@@ -103,7 +103,11 @@ function ActForm({ request: { on, can: first, words = "", why = "" }, onAsked, o
   const [read, setRead] = useState(version);
   if (!read && version) setRead(version);
   useEffect(() => {
-    const t = window.setTimeout(() => form.current?.querySelector<HTMLElement>("input,textarea,select,button[type=submit]")?.focus(), 50);
+    const t = window.setTimeout(() => {
+      // Somebody already in a field stays there: taken back to the first, their words would land in it.
+      if (form.current?.contains(document.activeElement)) return;
+      form.current?.querySelector<HTMLElement>("input,textarea,select,button[type=submit]")?.focus();
+    }, 50);
     return () => window.clearTimeout(t);
   }, []);
   const submit = async () => {

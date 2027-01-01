@@ -51,6 +51,18 @@ export const note = (says: string, bad = false): void => setHere({ note: says ? 
 
 // The input asks to be focused, with words already in it.
 export const FOCUS = "lab:ask";
-export const askInput = (text = ""): void => void window.dispatchEvent(new CustomEvent(FOCUS, { detail: text }));
+// A drawing has no such input: the words are kept, and asked where there is one.
+let wanted: string | null = null;
+export const askInput = (text = ""): void => {
+  const heard = !window.dispatchEvent(new CustomEvent(FOCUS, { detail: text, cancelable: true }));
+  if (heard) return;
+  wanted = text;
+  window.location.hash = "#/";
+};
+export const takeAsked = (): string | null => {
+  const t = wanted;
+  wanted = null;
+  return t;
+};
 export const ACTIVITY = "lab:activity";
 export const openActivity = (): void => void window.dispatchEvent(new CustomEvent(ACTIVITY));

@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import { BETTER, sameDrawing, stillPassed } from "../core/ahead.ts";
 import { fullDay, localDay, realDay, shortDay } from "../core/dates.ts";
 import { drawAsk } from "../core/drawask.ts";
 import { takeWay, shapeOf } from "../core/growth.ts";
@@ -22,7 +23,7 @@ import { growthOf, loopsIn, lostElsewhere, TakeWinner, UseHere } from "./growth.
 import { LIVE, refOfItem, type Item, type ItemState } from "./flowstore.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { allows } from "./said.ts";
-import { aboutPerson, postValues, stopItem, wakeThings } from "./wakes.ts";
+import { aboutPerson, postValues, startedBy, stopItem, wakeThings } from "./wakes.ts";
 
 export interface TurnedOn {
   // The number of the want a person said yes to.
@@ -50,6 +51,10 @@ export interface FlowRead {
   spent: number;
   held: number;
   today: number;
+  // When what's running took over from another drawing: who started before that says nothing about it.
+  since: string | null;
+  // The changes made ready for it that the person said no to.
+  passed: string[];
   // On, and the drawing isn't the one that's running.
   changed: boolean;
   // Why nothing new starts, while it's on.
@@ -59,22 +64,30 @@ export interface FlowRead {
 const Id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/, "Use lowercase-with-dashes");
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day is YYYY-MM-DD").refine(realDay, "not a real day");
 const GRAMMAR = `The drawing, as Mermaid flowchart text: one box or link a line, each box written id["kind: words"].
-Boxes: signal (starts it: "signal: Someone signs up / signup", the word after the / is which signal: found, reply, payment, signup, cancel, fell, rose, or any event's sort), agent ("agent: Name / what it does / as they come, every morning or when I say / asks first or on its own"), if (goes different ways), wait ("wait: Hear back, 3" is up to 3 days), yes (stops until a person says so), split (tries two ways: "split: Two openings, 50"), page, price, money, goal, people, note.
+Boxes: signal (starts it, either something that happens: "signal: Someone signs up / signup", the word after the / is which signal: found, reply, payment, signup, cancel, fell, rose, or any event's sort, or everyone on a list, one by one: "signal: Hotels in Buffalo / row"), agent ("agent: Name / what it does / as they come, every morning or when I say / asks first or on its own"), if (goes different ways), wait ("wait: Hear back, 3" is up to 3 days), yes (stops until a person says so), split (tries two ways: "split: Two openings, 50"), page, price, money, goal, people, note.
 A signal box that something leads to says it happened, for other flows to start from: give it a word of your own.
-Rules go on the links out of an if: -->|"plan is pro"|, -->|"rooms over 10"|, -->|"replied"|, plain words that take judgement like -->|"asks about price"|, and one -->|"otherwise"|.
+Rules go on the links out of an if: -->|"plan is pro"|, -->|"rooms over 10"|, -->|"replied"|, plain words that take judgement like -->|"asks about price"|, and one -->|"otherwise"|. A rule can end with how many are expected to go that way, a guess with ~ in front: -->|"replied, ~20%"|. "tries over 2" ends going round.
+An agent joined to a list's box by -.- looks after the list: what it finds is added.
+Lines of their own, after the links: %% holds <box id> <list id> puts a list that was brought in on a "row" signal. %% says <agent's box id> "<the letter>" is how an agent's words go, as one JSON string (\\n for a new line), with {name}, {any column of the list} or {a price box's id} for what differs: %% says w "Hi {name},\\n\\nIt's {price} a month."
 Example:
 flowchart LR
-  s(["signal: Someone signs up / signup"])
-  w[["agent: Welcomer / write a first hello / as they come / asks first"]]
-  d["wait: Hear back, 3"]
-  q{"if: Did they reply?"}
-  t[["agent: Helper / write a second note with one tip / every morning / asks first"]]
-  n["note: They're going"]
-  s --> w
-  w --> d
-  d --> q
-  q -->|"replied"| n
-  q -->|"otherwise"| t`;
+  hotels(["signal: Hotels in Buffalo / row"])
+  write[["agent: Letter / write two lines to each / as they come / asks first"]]
+  time["wait: Give them time, 3"]
+  back{"if: Did they reply?"}
+  chase[["agent: Follow up / one short nudge / as they come / asks first"]]
+  price["price: A month, 49"]
+  money["money: Sales"]
+  bye["note: Leave them be"]
+  hotels --> write
+  write --> time
+  time --> back
+  back -->|"replied, ~20%"| price
+  back -->|"tries over 1"| bye
+  back -->|"otherwise"| chase
+  chase --> time
+  price -->|"~50%"| money
+  %% says write "Hi {name},\\n\\nWe check for rodents every month, {price} a visit. Worth a look?"`;
 const Draw = z.strictObject({ id: Id.optional().describe("Left out, it's made from the name"), name: z.string().trim().min(1).max(60).optional().describe("What to call it. A new one needs it"), text: z.string().min(1).max(MOST_TEXT).describe(GRAMMAR) });
 const TurnOn = z.strictObject({
   text: z.string().min(1).max(MOST_TEXT).describe("The drawing as it stands now"),
@@ -83,6 +96,7 @@ const TurnOn = z.strictObject({
   until: Day.describe("The last day it runs, like 2027-01-31").meta({ title: "Last day" }),
 });
 const Nothing = z.strictObject({});
+export const Pass = z.strictObject({ idea: z.enum(BETTER).describe("Which change") });
 const Describe = z.strictObject({ words: z.string().trim().min(1).max(500).describe("What should happen, like: when someone cancels, find out why and draft a reply").meta({ title: "What should happen" }) });
 
 const slug = (name: string): string => name.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "");
@@ -91,7 +105,7 @@ const idOf = (on: string | undefined, input: { id?: string | undefined; name?: s
   return p.kind === "flow" ? p.id : (input.id ?? slug(input.name ?? ""));
 };
 // Keeping a winner and copying a loop from another product are both just drawing it.
-const FLOW_WANTS = new Set(["draw", "take-winner", "use-here", "turn-on", "turn-off", "put-away"]);
+const FLOW_WANTS = new Set(["draw", "take-winner", "use-here", "turn-on", "turn-off", "put-away", "pass"]);
 const cents = (n: number): number => Math.round(n * 100) / 100;
 
 // Every flow drawn in a product, newest drawing first. Put away ones are here too, and say so.
@@ -123,9 +137,10 @@ export const readFlows = async (gtm: Gtm, product: string, today = localDay()): 
       }
       const id = idOf(on, drawn);
       const had = flows.get(id);
-      if (!had) flows.set(id, { id, at: addressOf(product, "flow", id), name: oneLine(drawn.name ?? id), text: drawn.text, was: [], by: k.by, day: k.day, away: false, on: null, last: null, spent: 0, held: 0, today: 0, changed: false, ended: null });
+      if (!had) flows.set(id, { id, at: addressOf(product, "flow", id), name: oneLine(drawn.name ?? id), text: drawn.text, was: [], by: k.by, day: k.day, away: false, on: null, last: null, spent: 0, held: 0, today: 0, since: null, passed: [], changed: false, ended: null });
       else {
         if (had.text !== drawn.text) had.was.unshift({ text: had.text, by: had.by, day: had.day });
+        if (!sameDrawing(had.text, drawn.text)) had.passed = stillPassed(had.passed);
         Object.assign(had, { name: oneLine(drawn.name ?? had.name), text: drawn.text, by: k.by, day: k.day, away: false });
       }
       continue;
@@ -136,7 +151,11 @@ export const readFlows = async (gtm: Gtm, product: string, today = localDay()): 
     if (!f) continue;
     if (s.act === "turn-on") {
       const i = TurnOn.safeParse(s.input);
+      if (i.success && f.last && f.last.text !== i.data.text) f.since = a.at;
       if (i.success) f.last = f.on = { turn: k.seq, ...i.data, by: a.by, at: a.at };
+    } else if (s.act === "pass") {
+      const i = Pass.safeParse(s.input);
+      if (i.success) f.passed.push(i.data.idea);
     } else {
       f.on = null;
       if (s.act === "put-away") f.away = true;
@@ -184,7 +203,8 @@ const stopped = (n: number): string => (n ? ` ${n} on the way ${n === 1 ? "was" 
 
 // What the drawing agent is told: everything it needs, so it looks nothing up to get the words right.
 const drawing = async (d: Doing, words: string, f: FlowRead | null): Promise<string> => {
-  const [offer, flows, { readSignals }] = await Promise.all([d.gtm.truth.offer(d.space), readFlows(d.gtm, d.space), import("./signals.ts")]);
+  const [offer, flows, { readSignals }, heads] = await Promise.all([d.gtm.truth.offer(d.space), readFlows(d.gtm, d.space), import("./signals.ts"), d.gtm.brought.list(d.space)]);
+  const lists = (await Promise.all(heads.slice(0, 12).map((h) => d.gtm.brought.read(d.space, h.id)))).flatMap((s) => (s && ["table", "thread", "issues"].includes(s.shape) ? [{ id: s.id, name: s.name, columns: s.fields.slice(0, 12).map((x) => x.label), items: s.items.length }] : []));
   // Only the sorts seen here are read off the signals: nothing about anybody goes into the words.
   const seen = (await readSignals(d.gtm, d.space)).map((s) => s.sort).filter((s) => !Object.hasOwn(SORTS, s));
   let stops: string[] = [];
@@ -204,7 +224,22 @@ const drawing = async (d: Doing, words: string, f: FlowRead | null): Promise<str
     taken: flows.filter((x) => !x.away).map((x) => x.name),
     sorts: [...Object.entries(SORTS).map(([sort, s]) => ({ sort, says: s.says })), ...[...new Set(seen)].sort().map((sort) => ({ sort, says: "Has happened here" }))],
     grammar: GRAMMAR,
+    lists,
   });
+};
+
+// Everything a yes to turning one on covers, in words.
+export const turnOnSays = (x: z.infer<typeof TurnOn>): string => {
+  const f = read(x.text);
+  // The first line is this yes's name wherever it waits, so two of them have to read apart.
+  const from = f.boxes.find((b) => b.kind === "signal")?.title;
+  return [
+    from ? `Turn on “${from}”.` : "Turn this on.",
+    ...flowWords(f),
+    `It takes at most ${x.a_day} ${x.a_day === 1 ? "thing" : "things"} in any 24 hours, ${x.spend ? `Tract's own agent spends at most ${money(x.spend)} on it in all` : "Tract's own agent spends nothing on it"}, and ${fullDay(x.until)} is its last day.`,
+    "Tract sends nothing. An agent that shows you first waits for your yes over its exact words, and posting them is yours.",
+    "An agent that doesn't show you first can read, write drafts and decide which way something goes without asking. It can't approve, send or spend your money.",
+  ].join("\n\n");
 };
 
 export const FLOW_ACTS: Record<string, Act> = {
@@ -269,19 +304,7 @@ export const FLOW_ACTS: Record<string, Act> = {
     ahead: false,
     then: "It acts on what happens from now on, inside these limits.",
     undo: "Turn it off. What was already done stays done.",
-    shows(i) {
-      const x = TurnOn.parse(i);
-      const f = read(x.text);
-      // The first line is this yes's name wherever it waits, so two of them have to read apart.
-      const from = f.boxes.find((b) => b.kind === "signal")?.title;
-      return [
-        from ? `Turn on “${from}”.` : "Turn this on.",
-        ...flowWords(f),
-        `It takes at most ${x.a_day} ${x.a_day === 1 ? "thing" : "things"} in any 24 hours, ${x.spend ? `Tract's own agent spends at most ${money(x.spend)} on it in all` : "Tract's own agent spends nothing on it"}, and ${fullDay(x.until)} is its last day.`,
-        "Tract sends nothing. An agent that shows you first waits for your yes over its exact words, and posting them is yours.",
-        "An agent that doesn't show you first can read, write drafts and decide which way something goes without asking. It can't approve, send or spend your money.",
-      ].join("\n\n");
-    },
+    shows: (i) => turnOnSays(TurnOn.parse(i)),
     async check(i, d) {
       const x = TurnOn.parse(i);
       const f = await flowOn(d);
@@ -289,6 +312,7 @@ export const FLOW_ACTS: Record<string, Act> = {
       if (x.text !== f.text) throw new GtmError("That isn't the drawing as it stands. Read it again, then ask with its text as it is now.", 409, "invalid");
       const stops = troubles(read(x.text)).filter((t) => t.stops);
       if (stops.length) throw new GtmError(stops.map((t) => t.says).join(" "), 400, "invalid");
+      for (const b of read(x.text).boxes) if (b.holds && !(await d.gtm.brought.read(d.space, b.holds))) throw new GtmError(`The list on “${b.title}” isn't here any more. Give it another.`, 400, "invalid");
       if (x.until < localDay()) throw new GtmError(`${x.until} has passed.`, 400, "invalid");
     },
     async run(i, d) {
@@ -314,6 +338,18 @@ export const FLOW_ACTS: Record<string, Act> = {
       const f = await flowOn(d);
       return `“${f.name}” is off.${stopped(await stopAll(d, f, "It was turned off"))}`;
     },
+  },
+  pass: {
+    label: "Not this",
+    input: Pass,
+    where: "a flow with a change made ready for it",
+    then: "That change isn't offered for it again.",
+    undo: "Draw it yourself.",
+    shows: () => "Leave that change out",
+    async check(_, d) {
+      await flowOn(d);
+    },
+    run: async (_, d) => `“${(await flowOn(d)).name}” stays as it is.`,
   },
   "put-away": {
     label: "Put it away",
@@ -475,7 +511,7 @@ const stepThings = async (c: Ctx, items: Item[]): Promise<Draft[]> => {
   const [moves, all, { canDo }] = await Promise.all([c.gtm.flows.moves(items.map((i) => i.id)), flowsIn(c), import("./acts.ts")]);
   return items.map((i): Draft => {
     const flow = all.flows.find((f) => f.id === i.flow);
-    const links: Link[] = [{ as: "about", to: addressOf(c.product, "signal", i.signal), name: i.name }, { as: "in", to: addressOf(c.product, "flow", i.flow), name: flow?.name ?? i.flow }];
+    const links: Link[] = [{ as: "about", to: startedBy(c.product, i.signal), name: i.name }, { as: "in", to: addressOf(c.product, "flow", i.flow), name: flow?.name ?? i.flow }];
     return {
       at: addressOf(c.product, "step", String(i.id)), kind: "step", name: i.name, says: i.why || ITEM[i.state].label, day: i.movedAt.slice(0, 10), state: ITEM[i.state],
       values: [{ id: "box", label: "Box", value: i.walker.at }, { id: "flow", label: "Flow", value: i.flow }, { id: "ref", label: "Name on its links", value: refOfItem(i.id) }, ...postValues(i), { id: "paid", label: "Paid", value: all.came.get(i.id)?.paid ? "yes" : null }, { id: "replied", label: "Replied", value: all.came.get(i.id)?.replied ? "yes" : null }, moneyValue("amount", "Came in", [all.came.get(i.id) ?? NOTHING])],
@@ -505,7 +541,7 @@ const withGrowth = async (c: Ctx, flows: FlowRead[]): Promise<Draft[]> => {
 const dot = (c: Ctx, i: Item, can: Can): Draft => ({
   at: addressOf(c.product, "step", String(i.id)), kind: "step", name: i.name, says: i.why || ITEM[i.state].label, day: i.movedAt.slice(0, 10), state: ITEM[i.state],
   values: [{ id: "box", label: "Box", value: i.walker.at }, { id: "flow", label: "Flow", value: i.flow }, { id: "since", label: "Here since", value: new Date(i.walker.since).toISOString() }, { id: "ref", label: "Name on its links", value: refOfItem(i.id) }],
-  links: [{ as: "about", to: addressOf(c.product, "signal", i.signal), name: i.name }],
+  links: [{ as: "about", to: startedBy(c.product, i.signal), name: i.name }],
   can: [can],
 });
 
@@ -523,7 +559,7 @@ export const FLOWS: Kind = {
   async inside(c, id) {
     const all = await flowsIn(c);
     const items = await visible(c, all.items.filter((i) => i.flow === id).slice(0, STEPS_SHOWN));
-    const mine = new Set(items.map((i) => addressOf(c.product, "signal", i.signal)));
+    const mine = new Set(items.map((i) => startedBy(c.product, i.signal)));
     const signals = mine.size ? (await (await import("./signals.ts")).SIGNALS.list(c)).filter((s) => mine.has(s.at)) : [];
     return [{ kind: "wake", things: await wakeThings(c, { flow: id }) }, { kind: "signal", things: signals }, { kind: "step", things: await stepThings(c, items) }];
   },

@@ -83,6 +83,8 @@ const whole = async (c: Ctx, r: AgentRequest): Promise<Draft> => {
       cost: r.costUsd,
       tokens: r.tokens ?? null,
       response: r.response,
+      // Only worth anything while it's being written: after that the flow itself is there.
+      sketch: r.status === "running" ? (r.sketch ?? "") : "",
       made: (r.made ?? []).filter((m) => !m.asks).map((m) => ({ at: m.at, says: m.says })),
       waits,
       steps: stepsOf(r, rows),

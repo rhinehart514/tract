@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { authorityInput, readAuthority, type Limits } from "./authoritysaid.ts";
 
 const INPUT = "rounded-item bg-surface px-2 py-1 text-sm ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring/60";
-const CHIP = "flex items-center gap-1 rounded-full px-2.5 py-1 text-sm ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:ring-foreground";
+const CHIP = "flex items-center gap-1 rounded-item px-2.5 py-1 text-sm ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:ring-foreground";
 
 export function Give({ space, businesses, about, said = "", done }: { space: string | null; businesses: { space: string; name: string }[]; about: string; said?: string; done: () => void }) {
   const capabilities = useLook(useMemo(() => ({ kind: "capability", limit: 100 }), []));
@@ -143,7 +143,7 @@ function Businesses({ all, chosen, change }: { all: { id: string; name: string }
           <button key={id} type="button" aria-label={`Remove ${all.find((b) => b.id === id)?.name ?? id}`} onClick={() => change(chosen.filter((x) => x !== id))} className={CHIP}>{all.find((b) => b.id === id)?.name ?? id} <X aria-hidden className="size-3" /></button>
         ))}
         {all.length > 1 && (
-          <span className="flex items-center gap-1 rounded-full px-2 ring-1 ring-border focus-within:ring-2 focus-within:ring-ring/60">
+          <span className="flex items-center gap-1 rounded-item px-2 ring-1 ring-border focus-within:ring-2 focus-within:ring-ring/60">
             <Search aria-hidden className="size-3.5 text-muted-foreground" />
             <input type="search" aria-label="Find a business" placeholder={chosen.length ? "Add another" : "Only some? Find one"} value={q} onChange={(e) => (setQ(e.target.value), setAt(0))} onKeyDown={(e) => {
               if (!["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key) || (e.key === "Escape" && !q)) return;

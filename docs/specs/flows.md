@@ -49,6 +49,11 @@ Acts (`FLOW_ACTS`, `src/env/flows.ts`):
 | `turn-on` | a flow | `{ text, a_day, spend, until }`, `text` the drawing as it stands (refused when it isn't, or when `troubles` has one that stops) | a signed yes every time (`ahead: false`). `shows` says `flowWords(readFlow(text))`, the limits, that Tract sends nothing, and what an agent that doesn't ask first may do. Never the Mermaid |
 | `turn-off` | a flow | none | nothing. Every live item stops, every wake is called off, agents Tract started are stopped |
 | `put-away` | a flow | none | nothing. Turns it off too; drawing it again brings it back |
+| `pass` | a flow | `{ idea }`: `nudge`, `rival`, `winner` or `changed` | a yes, or the person's own signed ask. A change made ready for it isn't offered again ([adr 0059](../adr/0059-a-business-is-its-drawing-and-the-next-change-is-ready.md)) |
+
+A flow with something to change has a `next` move with the change already drawn: `data.change` is `{ id, at, was, text, adds, drops, keeps, news, shows }`, and `press` says it in order
+(`draw` or `take-winner`, then `turn-on` inside what's left of the same limits). `turn-on` still waits for its yes: a client gives it only when the plan it gets back says exactly `shows`,
+and only after showing it.
 
 `readFlows(gtm, product)` gives each flow: its id, name, `text` (latest draw), its earlier texts, `on: { turn, text, a_day, spend, until, by, at } | null`,
 `spent`, `held`, `today`, and whether the drawing has changed since it was turned on.

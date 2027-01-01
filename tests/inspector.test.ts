@@ -279,6 +279,24 @@ describe("several at once", () => {
     expect(await status(b)).toBe("running");
   });
 
+  it("never keeps a drawing waiting behind work that takes minutes, only behind another drawing", async () => {
+    runner = fleet(1);
+    await start("one");
+    await press("describe", { words: "When someone pays, thank them" });
+    await until(() => calls.length === 2);
+    const first = await latest();
+    expect((await thing(first)).state?.id).toBe("running");
+    await press("describe", { words: "When someone cancels, ask why" });
+    const second = await latest();
+    expect((await thing(second)).state?.id).toBe("queued");
+    await press("direct", { how: "two" });
+    const behind = await latest();
+    calls[1]?.finish();
+    await until(() => calls.length === 3);
+    expect((await thing(second)).state?.id).toBe("running");
+    expect((await thing(behind)).state?.id).toBe("queued");
+  });
+
   it("never runs past the day's budget", async () => {
     await gtm.budget.setDaily(1);
     await start("one");

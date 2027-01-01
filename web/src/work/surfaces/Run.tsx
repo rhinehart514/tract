@@ -7,6 +7,8 @@ import type { Address, Thing } from "@protocol/types.ts";
 import { dayWords } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { LogoTile } from "@/logos/Logo";
+import { brandOf } from "@core/brands.ts";
 import { tagOf } from "@/flow/Card";
 import { useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
@@ -111,6 +113,7 @@ export function Run(p: SurfaceProps) {
                   {t.says}
                 </span>
               </span>
+              {((b) => b && <LogoTile brand={b} size="sm" />)(brandOf(agentOf(t)))}
               <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
                 <span className="block leading-5">{ms !== null ? took(ms) : t.day ? dayWords(t.day) : ""}</span>
                 {cost !== null && <span className="block">{money(cost)}</span>}
@@ -226,7 +229,7 @@ function Trail({ p, t: listed, now, say, wants, onClose }: { p: SurfaceProps; t:
         say(act, t, { words: v });
         setForking(false);
       }}
-      className="h-8 w-full min-w-0 rounded-full bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11"
+      className="h-8 w-full min-w-0 rounded-item bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11"
     />
   );
   const pill = "text-xs pointer-coarse:min-h-11";

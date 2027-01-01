@@ -1,7 +1,8 @@
 // What a person does to a drawing, as changes to its boxes and links. Pure: the screen writes the
 // result back as text, which is the drawing.
 
-import { boxAt, outs, readFlow, ruleOf, safeId, writeFlow, type Box, type BoxKind, type Flow, type Link } from "../../../src/core/flow.ts";
+import { boxAt, outs, readFlow, ruleOf, writeFlow, type Box, type Flow, type Link } from "../../../src/core/flow.ts";
+export { newBox } from "../../../src/core/ahead.ts";
 import { readPlaces, writePlaces, type Places } from "./places.ts";
 
 // The five agents in the tray: a name and what it starts out doing.
@@ -12,36 +13,6 @@ export const AGENTS = {
   Tester: "Sort out who's worth your time",
   Watcher: "Check each one before it goes",
 } as const;
-
-const NEW: Record<BoxKind, { title: string; val: number | null }> = {
-  signal: { title: "Someone signs up", val: null },
-  people: { title: "New group", val: 100 },
-  if: { title: "What happened?", val: null },
-  agent: { title: "Helper", val: null },
-  wait: { title: "Give them time", val: 3 },
-  yes: { title: "You say yes", val: null },
-  page: { title: "New page", val: null },
-  split: { title: "Old or new", val: 50 },
-  price: { title: "Price", val: 100 },
-  money: { title: "Sales", val: null },
-  goal: { title: "This month", val: 10 },
-  note: { title: "Note", val: null },
-};
-
-export const newBox = (f: Flow, kind: BoxKind, more: Partial<Box> = {}): Box => {
-  const base = kind === "if" ? "choose" : kind;
-  let n = 1;
-  let id = safeId(base);
-  while (boxAt(f, id)) id = `${base}${++n}`;
-  return {
-    id,
-    kind,
-    ...NEW[kind],
-    ...(kind === "agent" ? { job: "Do this step", when: "as they come" as const, asks: true } : {}),
-    ...(kind === "signal" ? { sort: "signup" } : {}),
-    ...more,
-  };
-};
 
 export const linked = (f: Flow, a: string, b: string): boolean => f.links.some((l) => !l.tie && l.a === a && l.b === b);
 
@@ -95,4 +66,13 @@ export const sameRun = (a: string, b: string): boolean => {
   } catch {
     return false;
   }
+};
+
+// What's being written over what's there: new boxes and lines go on at once, and nothing leaves until
+// it's all written.
+export const over = (now: Flow, sketch: Flow): Flow => {
+  const boxes = new Map(now.boxes.map((b) => [b.id, b]));
+  const fresh = new Set(sketch.boxes.filter((b) => !boxes.has(b.id)).map((b) => b.id));
+  for (const b of sketch.boxes) boxes.set(b.id, { ...boxes.get(b.id), ...b });
+  return { ...now, boxes: [...boxes.values()], links: [...now.links, ...sketch.links.filter((l) => fresh.has(l.a) || fresh.has(l.b))] };
 };

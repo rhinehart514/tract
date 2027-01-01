@@ -5,7 +5,8 @@ import { GtmError } from "../shared/errors.ts";
 import type { Budget } from "./budget.ts";
 import { createCodexRunner } from "./codex.ts";
 import type { AgentRequests } from "./requests.ts";
-import { createAgentRunner, type AgentRunner } from "./runner.ts";
+import { createAgentRunner, type AgentRunner, type Land } from "./runner.ts";
+import { drawOf } from "../core/drawask.ts";
 import type { AgentRequest } from "../core/types.ts";
 import type { Grant } from "./budget.ts";
 import type { Connectors } from "../signal/connectors.ts";
@@ -13,6 +14,9 @@ import type { Connectors } from "../signal/connectors.ts";
 // How many of Tract's own runs go at once. The rest wait their turn, first asked first; each still takes
 // its cap from the day's budget when it starts.
 export const MOST_AT_ONCE = 3;
+// A drawing is seconds of writing with nothing else to do, and a person is watching the empty canvas: it
+// never waits behind work that takes minutes, only behind other drawings.
+const laneOf = (r: AgentRequest): "draw" | "work" => (drawOf(r.instruction) ? "draw" : "work");
 const EVERY_MS = 2000;
 
 // The installed agents as one: a run goes to whoever it was given to, no more than a few at once. In the
@@ -23,7 +27,8 @@ export const createFleet = (agents: AgentRunner[], requests: AgentRequests, o: {
   if (!first) throw new GtmError("No agent here.", 409, "no_runner");
   const most = o.most ?? MOST_AT_ONCE;
   // Each one that's going, and whether its agent has taken it yet: before that it still reads as open.
-  const going = new Map<number, { taken: boolean }>();
+  const going = new Map<number, { taken: boolean; lane: "draw" | "work" }>();
+  const full = (r: AgentRequest) => [...going.values()].filter((g) => g.lane === laneOf(r)).length >= most;
   const by = (name: string | undefined) => agents.find((a) => a.name === name);
   // One thing at a time, so two asking at once can't both take the last slot.
   let line: Promise<unknown> = Promise.resolve();
@@ -33,7 +38,7 @@ export const createFleet = (agents: AgentRunner[], requests: AgentRequests, o: {
     return t;
   };
   const start = async (a: AgentRunner, r: AgentRequest, repo: string, grant?: Grant): Promise<void> => {
-    const mine = { taken: false };
+    const mine = { taken: false, lane: laneOf(r) };
     going.set(r.id, mine);
     const gone = () => {
       if (going.get(r.id) === mine) going.delete(r.id);
@@ -54,7 +59,7 @@ export const createFleet = (agents: AgentRunner[], requests: AgentRequests, o: {
   const pump = (): Promise<void> =>
     inTurn(async () => {
       for (const r of await requests.queued()) {
-        if (going.size >= most) return;
+        if (full(r)) continue;
         await requests.unqueue(r.id);
         const a = r.assignee ? by(r.assignee) : first;
         if (a) await start(a, r, r.queued ?? "").catch((e: unknown) => requests.fail(r.id, e instanceof Error ? e.message : String(e)));
@@ -84,7 +89,7 @@ export const createFleet = (agents: AgentRunner[], requests: AgentRequests, o: {
       }
       // One with its money already set aside is counted by whoever set it aside, and doesn't queue.
       await inTurn(async () => {
-        if (!grant && going.size >= most && !going.has(request.id)) await requests.queue(request.id, repo);
+        if (!grant && full(request) && !going.has(request.id)) await requests.queue(request.id, repo);
         else await start(a, request, repo, grant);
       });
     },
@@ -105,12 +110,14 @@ export interface RunnerPlace {
   budget?: Budget;
   budgetUsd?: number;
   env: Record<string, string | undefined>;
+  // Keeps a drawing a run wrote out, so it can be watched as it's written (src/env/land.ts).
+  land?: Land;
 }
 const caps = (p: RunnerPlace) => ({ ...(p.budget ? { budget: p.budget } : {}), ...(p.budgetUsd === undefined ? {} : { budgetUsd: p.budgetUsd }) });
 
 export const RUNNERS: Record<string, (p: RunnerPlace) => AgentRunner | null> = {
   // TRACT_CLAUDE and TRACT_CODEX name the program (a path, or one that isn't there to leave it out).
-  claude: (p) => createAgentRunner(p.requests, p.connectors, p.store, { bin: p.env.TRACT_CLAUDE ?? "claude", ...caps(p) }),
+  claude: (p) => createAgentRunner(p.requests, p.connectors, p.store, { bin: p.env.TRACT_CLAUDE ?? "claude", ...(p.land ? { land: p.land } : {}), ...caps(p) }),
   codex: (p) => createCodexRunner(p.requests, p.store, { bin: p.env.TRACT_CODEX ?? "codex", model: p.env.TRACT_CODEX_MODEL, ...caps(p) }),
 };
 

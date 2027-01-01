@@ -3,11 +3,17 @@
 // screen and an agent's `look` read the same ones.
 
 import { SMALLEST_RUN_USD } from "../canvas/budget.ts";
+import { brandsOn, type BrandId } from "../core/brands.ts";
 import { addDays } from "../core/dates.ts";
+import { readFlow } from "../core/flow.ts";
+import { startsFrom } from "../core/growth.ts";
 import { movesOf, isLostAsk, type Facts, type Move, type Press } from "../core/moves.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { State } from "../protocol/types.ts";
+import { builtHere } from "./business.ts";
+import { askFor } from "../core/found.ts";
+import { flowsIn } from "./flows.ts";
 import { setAside } from "./forks.ts";
 import { fixes, WORKED } from "./growth.ts";
 import { readThinking } from "./ideas.ts";
@@ -30,7 +36,7 @@ const onSomething = (requests: AgentRequest[], at: string, today: string): boole
 const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, "agents">> => {
   const P = c.product;
   const people = allows(c.from.people, P);
-  const [h, waits, asks, post, requests, thinking, sent, flows, worked, stopped, pages] = await Promise.all([
+  const [h, waits, asks, post, requests, thinking, sent, flows, worked, stopped, pages, drawn, built] = await Promise.all([
     c.happened(),
     waitingFacts(c, run),
     asksWaiting(c),
@@ -42,6 +48,8 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     WORKED.list(c),
     setAside(c),
     c.gtm.truth.pages(P),
+    flowsIn(c),
+    builtHere(c),
   ]);
   const today = h.today;
 
@@ -57,6 +65,25 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     };
   };
   const shifts = h.shifts.map(shift);
+
+  // Where whoever this is for came from, when everybody in its drawing starts at the one named place.
+  const places = new Map(drawn.flows.map((f) => {
+    try {
+      const at = startsFrom(readFlow(f.on?.text ?? f.text)).map((b) => brandsOn(b)[0] ?? null);
+      return [f.id, new Set(at).size === 1 ? (at[0] ?? null) : null] as const;
+    } catch {
+      return [f.id, null] as const; // can't be read, so it says nothing of where anybody came from
+    }
+  }));
+  const flowOf = new Map(drawn.items.map((i) => [String(i.id), i.flow]));
+  const cameFrom = (t: Draft): { place?: BrandId } => {
+    for (const at of [t.asks?.on, ...(t.links ?? []).map((l) => l.to)]) {
+      const p = at ? partsOfAddress(at) : null;
+      const place = p?.kind === "flow" ? places.get(p.id ?? "") : p?.kind === "step" ? places.get(flowOf.get(p.id ?? "") ?? "") : null;
+      if (place) return { place };
+    }
+    return {};
+  };
 
   // ---- what waits, shaped for folding
   const lostOnIt = requests.some((r) => isLostAsk(r.instruction) && (r.status === "open" || r.status === "running"));
@@ -75,10 +102,10 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     const said = a.asks?.act === "go-on" ? (a.asks.input as { words?: string; who?: string }) : {};
     return {
       space: P, business: name, at: a.at, id: "ask", kind: said.words ? "message" : "ask", title: said.words ? `To ${said.who ?? "them"}: “${said.words}”` : a.name, sub: "", shows: a.waits?.plan.shows ?? "",
-      digest: a.waits?.digest ?? null, tidy: false, people: 0, listed: 0, drafted: 0, by: a.by?.name ?? "An agent", own: a.by?.is === "person",
+      digest: a.waits?.digest ?? null, tidy: false, people: 0, listed: 0, drafted: 0, by: a.by?.name ?? "An agent", own: a.by?.is === "person", ...cameFrom(a),
     };
   });
-  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: p.says, digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false }));
+  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: String(p.values?.find((v) => v.id === "words")?.value ?? p.says), digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false, ...cameFrom(p) }));
 
   // ---- wants nothing is trying
   const versions = new Set(pages.pages.map((p) => p.id));
@@ -116,8 +143,8 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     const answer = f.on.as === "answer" ? asked.find((a) => a.at === f.on.to) : undefined;
     const props = (f.can?.input as { properties?: Record<string, { default?: unknown }> } | undefined)?.properties ?? {};
     const input = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.default === undefined ? [] : [[k, v.default]])));
-    const press: Press[] = answer?.digest ? [{ is: "answer", space: P, to: answer.at, digest: answer.digest, yes: true }] : f.can ? [{ is: "want", space: P, act: f.can.act, on: f.on.to, input }] : [];
-    return [{ space: P, business: name, fix: f.fix, name: f.name, says: f.says, weight: f.weight, at: f.on.to, press }];
+    const press: Press[] = answer?.digest ? [{ is: "answer", space: P, to: answer.at, digest: answer.digest, yes: true }] : f.press ? f.press.map((p) => ({ is: "want", space: P, on: f.on.to, ...p })) : f.can ? [{ is: "want", space: P, act: f.can.act, on: f.on.to, input }] : [];
+    return [{ space: P, business: name, fix: f.fix, name: f.name, says: f.says, weight: f.weight, at: f.on.to, press, ...(f.change ? { change: f.change } : {}) }];
   });
   // A yes a flow's money waits on is said once, by the flow's move.
   const used = new Set(flowing.flatMap((f) => f.press.flatMap((p) => (p.is === "answer" ? [p.to] : []))));
@@ -130,8 +157,12 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     return { space: P, business: name, at: w.at, name: w.name, says: w.says, press };
   });
 
+  // Until something's drawn, what its own folder lacks is the thing to do, unless it was asked for already.
+  const missing = built && !drawn.flows.length && !requests.some((r) => r.instruction.startsWith(askFor(built).ask) && r.status !== "failed") ? [{ space: P, business: name, built }] : [];
+
   return {
     today,
+    missing,
     fells: shifts.filter((s) => s.after < s.before),
     roses: shifts.filter((s) => s.after > s.before),
     waits: [...waiting, ...asked.filter((a) => !used.has(a.at)), ...toSend],
@@ -150,7 +181,7 @@ const agentsNow = async (c: Ctx, run: RunPort): Promise<Facts["agents"]> => {
 const merged = (all: Omit<Facts, "agents">[], agents: Facts["agents"], today: string): Facts => ({
   today: all[0]?.today ?? today,
   fells: all.flatMap((x) => x.fells), roses: all.flatMap((x) => x.roses), waits: all.flatMap((x) => x.waits), wants: all.flatMap((x) => x.wants),
-  judged: all.flatMap((x) => x.judged), posted: all.flatMap((x) => x.posted), flows: all.flatMap((x) => x.flows), elsewhere: all.flatMap((x) => x.elsewhere), agents,
+  judged: all.flatMap((x) => x.judged), posted: all.flatMap((x) => x.posted), flows: all.flatMap((x) => x.flows), elsewhere: all.flatMap((x) => x.elsewhere), missing: all.flatMap((x) => x.missing), agents,
 });
 
 const SURE: Record<Move["sure"]["level"], State> = {

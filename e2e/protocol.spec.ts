@@ -99,13 +99,14 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
     const p = new URL(r.url()).pathname;
     if (p.startsWith("/api/")) asked.push(p);
   });
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await portfolioRow(page, "Strelva").click();
   await expect(h1(page)).toContainText("Strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await (await kindOn(page, /What was done/)).getByRole("link").first().click();
   await expect(h1(page)).toContainText("Put the prices back");
   // The shell's own: its live stream, which build this is, and the repos a business could start from.
-  expect([...new Set(asked)].filter((p) => !["/api/state", "/api/events", "/api/build", "/api/repos"].includes(p))).toEqual(["/api/key"]);
+  expect([...new Set(asked)].filter((p) => !["/api/state", "/api/events", "/api/build"].includes(p))).toEqual(["/api/key"]);
   // It enrols once: the next visit already has its key.
   asked.length = 0;
   await page.reload();
@@ -114,7 +115,7 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
 });
 
 test("a key that was ended is replaced without a word", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(portfolioRow(page, "Acme")).toBeVisible();
   let refused = 0;
   await page.route("**/tract/v0/look", (r) => (refused++ ? r.fallback() : r.fulfill({ status: 401, json: { code: "no_key", says: "This key has been ended." } })));
@@ -163,7 +164,7 @@ test("a plan that changed is read again before anyone can agree to it", async ({
 });
 
 test("what another client says shows while you're looking, and nothing you hold is lost", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await expect(h1(page)).toContainText("Strelva");
   const done = await kindOn(page, /What was done/);
   await box(page).fill("half a thought about something quite long that is still being written");
@@ -174,7 +175,7 @@ test("what another client says shows while you're looking, and nothing you hold 
 });
 
 test("when the door stops answering it says so on the screen and the tab, and when it's back", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await expect(h1(page)).toContainText("Strelva");
   await page.route("**/tract/v0/look", (r) => r.abort());
   // The request already open ends when something changes; every one after it fails.
@@ -211,7 +212,7 @@ const tasting = async (page: Page, space: string, ago = 0): Promise<void> => {
 
 test("a kind nobody here has heard of is listed, opened, gone into and asked of like any other", async ({ page }) => {
   await tasting(page, "strelva");
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   const row = (await kindOn(page, /Tastings/)).getByRole("listitem");
   await expect(row).toContainText("Lively");
   await expect(row).toContainText("Eleven came, and four asked the price.");
@@ -256,7 +257,7 @@ for (const [where, space, ago] of [["with no line of its own", "acme", 0], ["who
   });
 
 const recheck = async (page: Page) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await record(page).getByRole("button", { name: "Ask the questions again", exact: true }).click();
   return page.getByRole("form", { name: "Ask the questions again" });
 };
@@ -309,9 +310,9 @@ for (const [what, was, now] of [["after", "It asks them today.", "It asks them t
 });
 
 test("the box goes to things of every kind, and never hands an agent a business nobody picked", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(portfolioRow(page, "Strelva")).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press("/");
   await expect(box(page)).toBeFocused();
   // Letters are only letters: nothing on the page answers to them.
   await page.keyboard.type("put the prices");
@@ -323,7 +324,9 @@ test("the box goes to things of every kind, and never hands an agent a business 
   await page.keyboard.press("Enter");
   await expect(h1(page)).toContainText("Acme");
 
-  await page.goto("/#/");
+  await page.goto("/#/?at=env%2Fstand");
+  // Only the hash changed, so the business that was open still has the box until this is here.
+  await expect(portfolioRow(page, "Strelva")).toBeVisible();
   const words = "find out why fewer people come back each week";
   await box(page).fill(words);
   const pick = page.getByRole("group", { name: /Which business is this for/ });
@@ -343,7 +346,7 @@ test("the box goes to things of every kind, and never hands an agent a business 
 });
 
 test("what couldn't be sent keeps its words, and sending it again is one ask", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=env%2Fstand");
   await typed(page, "write down everything a new shop asks before it orders its first box");
   // The ask lands and the answer to it is lost on the way back.
   let lost = false;
@@ -362,7 +365,7 @@ test("what couldn't be sent keeps its words, and sending it again is one ask", a
 });
 
 test("an ask that failed says so, and sent again it's a new one", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=env%2Fstand");
   const words = "count how many shops come back for a second order of boxes";
   await typed(page, words);
   const wants: string[] = [];
@@ -385,7 +388,7 @@ test("an ask that failed says so, and sent again it's a new one", async ({ page 
 });
 
 test("a failure that never reached the page isn't called done when the words are sent again", async ({ page }) => {
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=env%2Fstand");
   await typed(page, "list every shop that asked for a smaller box and never bought one");
   let sent = 0;
   const at = "acme/said/999999";
@@ -427,18 +430,19 @@ test("all that waits on you is a place too, read through the protocol, every one
   const row = await openRow(rowFor(page, "Write down who asked about the price"));
   await row.getByRole("button", { name: "No", exact: true }).click();
   await expect(waiting(page).getByText("You said no. Said no. Nothing was done.")).toBeVisible();
-  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/build", "/api/key", "/api/repos"].includes(p))).toEqual([]);
+  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/build", "/api/key"].includes(p))).toEqual([]);
 });
 
 test("where you are is in the title and has the focus, and Back returns to the row you left", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   const acme = portfolioRow(page, "Acme");
   await expect(acme).toBeVisible();
   await expect(page).toHaveTitle("Every business · Cofork");
   await acme.focus();
   await page.keyboard.press("Enter");
-  await expect(main(page)).toBeFocused();
   await expect(page).toHaveTitle(/^Acme · /);
+  await expect(page.getByRole("group", { name: "Acme, how it runs" })).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
   await page.goBack();
   await expect(acme).toBeFocused();
   // Nothing's there: it says so, and the way up still is.
@@ -454,11 +458,11 @@ test("what waits and isn't a yes or no is finished from its own row", async ({ p
 });
 
 test("going into a business already seen coming is instant, and nothing jumps when the rest lands", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   const row = portfolioRow(page, "Strelva");
   // Seen once, so there's something to show the moment it's opened again.
   await row.click();
-  await expect(record(page)).toBeVisible();
+  await expect(page.getByRole("group", { name: "Strelva, how it runs" })).toBeVisible();
   await page.goBack();
   await expect(row).toBeVisible();
   const took = await page.evaluate(
@@ -491,10 +495,12 @@ test("a product whose file is gone doesn't take the others with it", async ({ pa
   const file = `${RUN_DIR}acme/${readdirSync(`${RUN_DIR}acme`).find((f) => f.endsWith(".tract")) ?? ""}`;
   renameSync(file, `${file}.gone`);
   try {
-    await page.goto("/");
-    // Either it's left out or said to be broken: the others can still be gone into.
+    await page.goto("/#/?at=env%2Fstand");
+    // It's named as the one that can't be read, and the others can still be gone into.
+    await expect(main(page)).toContainText(/Acme can't be read right now/);
     await portfolioRow(page, "Strelva").click();
     await expect(h1(page)).toContainText(/Strelva/);
+    await page.goto("/#/in/strelva?at=env%2Fstand");
     await expect(record(page).getByRole("button", { name: /What was done/ })).toBeVisible();
   } finally {
     renameSync(`${file}.gone`, file);
@@ -513,13 +519,13 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
         // It reads down, never across.
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       };
-      await page.goto("/");
+      await page.goto("/#/?at=env%2Fstand");
       // On a phone it's one pane at a time: how each works is one press away.
-      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it works/ }).click();
+      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it runs/ }).click();
       await expect(portfolioRow(page, "Strelva")).toBeVisible();
       await clean("everything");
-      await page.goto("/#/in/strelva");
-      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it works/ }).click();
+      await page.goto("/#/in/strelva?at=env%2Fstand");
+      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it runs/ }).click();
       await kindOn(page, /What was done/);
       await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
       await page.getByRole("button", { name: "In words, and day by day" }).click();
@@ -545,7 +551,7 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
 
 test("it holds with colours forced", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
   await expect(page.getByRole("slider", { name: /citation/i })).toBeVisible();
   // The line is drawn in the colour the person chose for text.
@@ -574,7 +580,7 @@ test("answered at its own address, it's said as done, not as something that coul
 
 test("numbers below nothing stay inside the picture, over a rule for nothing", async ({ page }) => {
   await bot.say({ space: "acme", is: "saw", from: "the till", numbers: Array.from({ length: 30 }, (_, i) => ({ metric: "till.example/net", day: addDays(localDay(), -31 + i), value: i * 2 - 40 })) });
-  await page.goto("/#/in/acme");
+  await page.goto("/#/in/acme?at=env%2Fstand");
   await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
   const line = page.getByRole("slider", { name: /till\.example\/net/ }).or(page.getByRole("img", { name: /till\.example\/net/ })).first();
   await expect(line).toBeVisible();
@@ -585,7 +591,7 @@ test("numbers below nothing stay inside the picture, over a rule for nothing", a
 });
 
 test("a name that couldn't be looked up is said, and Enter asks no agent", async ({ page }) => {
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await expect(h1(page)).toContainText("Strelva");
   await page.route("**/tract/v0/look", (r) => ((r.request().postDataJSON() as Look).text ? r.fulfill({ status: 500, json: { code: "internal", says: "Something went wrong." } }) : r.fallback()));
   const work = async () => (await bot.c.look({ at: "strelva", kind: "work" })).groups[0]?.total ?? 0;

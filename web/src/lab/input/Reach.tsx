@@ -7,7 +7,7 @@ import { hashOf } from "@/now/where";
 import { act, offered, openAct } from "../acts/open.ts";
 import { useOnceAt } from "../shell/data";
 
-const ROW = "rounded-full px-3 py-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5";
+const ROW = "rounded-item px-3 py-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5";
 // Words short enough to be a name are looked for as one.
 const NAME = 60;
 const clean = (s: string) => s.toLowerCase().trim();

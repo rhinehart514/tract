@@ -4,6 +4,7 @@
 // Pure, and the server and the app both run it.
 
 import { ModelError, ready, run } from "./model.ts";
+import { readOffer, setOf, tally } from "./offer.ts";
 import type { Query, Surface } from "./workspace.ts";
 
 // As much of a thing as this needs to know.
@@ -106,6 +107,17 @@ const saysOf = (s: Surface, things: Told[], total: number, today: string, tells:
         const say = (n: number) => (out.unit && /^[$€£]$/.test(out.unit) ? money(n, out.unit) : `${n.toLocaleString("en-US", { maximumFractionDigits: 1 })}${out.unit === "%" ? "%" : ""}`);
         const there = g ? (g.under ? got <= g.at : got >= g.at) : null;
         return { says: `${out.name} ${say(got)}${s.model.months > 1 ? ` in month ${s.model.months}` : ""}${g ? `, ${there ? "past" : "short of"} the goal of ${say(g.at)}` : ""}.`, must: [...must, ...unsure], quiet: false };
+      } catch (e) {
+        if (!(e instanceof ModelError)) throw e;
+        return { says: "It doesn't add up yet.", must: [{ why: "failed", says: e.message }, ...must], quiet: false };
+      }
+    }
+    case "offer": {
+      if (!s.offer || !s.model) return { says: "No offer yet.", must, quiet: false };
+      try {
+        const t = tally(readOffer(s.offer, s.model), setOf(s.model, s.pick), things);
+        const way = s.model.cases?.find((c) => c.id === s.pick)?.name;
+        return { says: `${way ? `${way}: pays` : "Pays"} off for ${count(t.yes)} of ${count(things.length)}${t.unknown ? `, ${count(t.unknown)} can't be told yet` : ""}.`, must, quiet: false };
       } catch (e) {
         if (!(e instanceof ModelError)) throw e;
         return { says: "It doesn't add up yet.", must: [{ why: "failed", says: e.message }, ...must], quiet: false };

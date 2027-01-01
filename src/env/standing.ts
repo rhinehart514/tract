@@ -11,7 +11,8 @@ const byState = (of: Record<string, Standing | null>, other: Standing | null): R
 export const STANDS: Record<string, Rule> = {
   // Read somewhere, or done.
   signal: "observed", evidence: "observed", break: "observed", page: "observed", item: "observed", source: "observed", receipt: "observed", live: "observed", check: "observed",
-  "system-step": byState({ dark: null }, "observed"),
+  // A part rests on its numbers; one with none rests on nothing.
+  part: byState({ dark: null, guess: "believed" }, "observed"),
   // Money in counts only once a receipt or a person confirms it; a limit isn't money at all.
   money: byState({ in: "verified", limit: null }, "observed"),
   // What came of it is worked out from the numbers, once they can say.
@@ -19,12 +20,16 @@ export const STANDS: Record<string, Rule> = {
   fact: byState({ verified: "verified" }, "believed"),
   copy: byState({ out: "observed" }, "proposed"),
   // Somebody's view.
-  hypothesis: "believed", lesson: "believed", idea: "believed",
+  hypothesis: "believed", lesson: "believed", research: "believed", idea: "believed",
+  // Each sign names the file it was read in; what they add up to is a guess (docs/adr/0062).
+  found: "believed",
   // Not real until someone says yes or does it.
   waiting: "proposed", next: "proposed", want: byState({ done: null, failed: null, no: null }, "proposed"),
   surface: (d) => (d.data?.shows === "model" ? "simulated" : null),
+  // Each number in it says its own: counted, somebody's word, or what would be (docs/adr/0060).
+  business: null, view: (d) => ((d.data?.view as { projected?: unknown } | undefined)?.projected ? "simulated" : null),
   // Set by a person, or a part of Tract itself.
-  product: null, goal: null, approach: null, forks: null, version: null, offer: null, play: null, lineup: null, system: null, question: null, bet: null, around: null, worked: null,
+  product: null, goal: null, share: null, approach: null, forks: null, version: null, offer: null, play: null, lineup: null, question: null, bet: null, around: null, worked: null,
   work: null, flow: null, step: null, wake: null, person: null, card: null, workspace: null, capability: null, authority: null, access: null, stands: null, said: null, kind: null,
 };
 export const standingOf = (d: Draft): Standing | null => {

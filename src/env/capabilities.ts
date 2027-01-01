@@ -15,6 +15,9 @@ import { oneLine } from "../protocol/words.ts";
 import type { Can, State } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import { addressRefusal, callApi, findPrograms, findSkills, isPrivateAddress, mcpCall, mcpTools, MOST_ANSWER, onPath, readSite, readSkill, resolvable, runProgram, searchRegistry, type Checked, type Found, type McpAt, type Tool } from "../signal/capabilities.ts";
+import { localDay } from "../core/dates.ts";
+import { businessesIn } from "../core/found.ts";
+import { projectsHere } from "./found.ts";
 import { expandHome, slugOf, startFolder, startRepo } from "../truth/start.ts";
 import type { Act, Doing } from "./acts.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
@@ -90,7 +93,7 @@ export type Definition = z.infer<typeof ConnectIn>;
 const DisconnectIn = z.strictObject({ id: z.string().min(1).max(60) });
 const UseIn = z.strictObject({ capability: z.string().min(1).max(60).describe("Its id, from looking at kind capability"), tool: z.string().min(1).max(300), input: z.record(z.string(), z.unknown()).default({}).describe("What the tool takes") }).refine((u) => JSON.stringify(u.input).length <= 20_000, "That's too much to send.");
 const FindIn = z.strictObject({ words: Line(100).refine((s) => !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s), "No email addresses: these words leave this computer").describe("What you want to be able to do, in a few words. Sent as they are to the public registry") });
-const BringIn = z.strictObject({ from: Line(500).describe("A GitHub repo's address, a folder's full path, or a website"), name: Line(60).optional() });
+const BringIn = z.strictObject({ from: Line(500).describe("A GitHub repo's address, a folder's full path, or a website"), name: Line(60).optional(), site: z.url({ protocol: /^https$/ }).max(300).optional().describe("With a folder: where it's online, when its own files say") });
 
 // ---- what's connected
 
@@ -429,7 +432,12 @@ const arrive = async (d: Doing, raw: Record<string, unknown>): Promise<string> =
     dir = startFolder(name, taken);
   } else if (s.is === "folder") {
     dir = s.dir;
-    if (!hasTract(dir)) startRepo(dir, i.name ? { name: i.name } : {});
+    if (!hasTract(dir)) {
+      // What was read to show it is what it starts with, so it doesn't open empty.
+      const today = localDay();
+      const one = (await projectsHere(d, today)).find((f) => f.dir === dir) ?? ((f) => (f ? businessesIn([f], [], today)[0] : undefined))(await d.gtm.projects.one(dir));
+      startRepo(dir, { ...(i.name ? { name: i.name } : {}), ...(one ? { found: { promise: one.promise, price: one.signs.find((x) => x.is === "price")?.what ?? "", who: one.who } } : {}) });
+    }
   } else {
     const root = process.env.TRACT_FOLDER ?? join(homedir(), "Tract");
     let slug = slugOf(name).slice(0, 50);
@@ -439,9 +447,10 @@ const arrive = async (d: Doing, raw: Record<string, unknown>): Promise<string> =
     if (!hasTract(dir)) startRepo(dir, i.name ? { name: i.name } : {});
   }
   const { product } = await d.gtm.truth.register(dir);
-  if (s.is === "site") {
+  const url = s.is === "site" ? s.url.href : s.is === "folder" ? i.site : undefined;
+  if (url && !(s.is === "folder" && (await d.gtm.truth.architecture(product)).nodes.some((n) => n.url))) {
     const board = await d.gtm.truth.architecture(product);
-    await d.gtm.truth.saveProduction(product, { ...board, nodes: [...board.nodes, { id: "site", kind: "surface", surface: "human", label: name, status: "live", url: s.url.href }] });
+    await d.gtm.truth.saveProduction(product, { ...board, nodes: [...board.nodes, { id: "site", kind: "surface", surface: "human", label: name, status: "live", url }] });
   }
   return `“${name}” is in: ${product}.`;
 };
@@ -560,10 +569,10 @@ export const CAPABILITY_ACTS: Record<string, Act> = {
     shows(i) {
       const b = BringIn.parse(i);
       const s = sourceOf(b.from);
-      const KEPT = "Tract writes its .tract file there and, in a repo, a check on each commit.";
+      const KEPT = "It adds one .tract file there, a line in .ignore so coding agents skip it, a note in AGENTS.md if there is one, and in a repo a check before each commit. Your code isn't changed.";
       if (s.is === "site") return `Bring in ${b.name ?? s.name}, from its website ${s.url.href}.\n\nIt gets a folder of its own on this computer, and agents may read that site without asking.`;
       if (s.is === "github") return `Bring in ${b.name ?? s.name}: copy ${s.url} into Tract's folder on this computer, with your own git sign-in.\n\n${KEPT}`;
-      return `Bring in ${b.name ?? s.name}, the folder ${s.dir} on this computer.\n\n${KEPT}`;
+      return `Bring in ${b.name ?? s.name}, the folder ${s.dir} on this computer.${b.site ? ` Agents may read its site, ${b.site}, without asking.` : ""}\n\n${KEPT}`;
     },
     async check(i) {
       const s = sourceOf(BringIn.parse(i).from);

@@ -88,7 +88,7 @@ test("words that changed while being read are read again before anyone can agree
 test("nothing serious stands in anyone's way, wide or on a phone", async ({ page }) => {
   for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    for (const at of ["/#/", "/#/in/strelva", "/#/in/strelva?at=experiments", "/#/waiting"]) {
+    for (const at of ["/#/", "/#/in/strelva", "/#/in/strelva?at=env%2Fstand", "/#/in/strelva?at=experiments", "/#/waiting"]) {
       await page.goto(at);
       await expect(page.locator("h1, [role=dialog] h2").first()).toBeVisible();
       await page.emulateMedia({ reducedMotion: "reduce" });

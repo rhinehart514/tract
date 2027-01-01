@@ -5,7 +5,7 @@
 export const ROUND_MARK = "[tract:goal]";
 const HEAD = /^\[tract:goal\] (\S+) may (\S+)\n/;
 // What a round may always say: thinking, and words that wait for a person. None of these reaches anybody.
-export const ROUND_SAYS = ["idea", "evidence", "assume", "draft"];
+export const ROUND_SAYS = ["look-into", "found-out", "idea", "evidence", "assume", "draft"];
 
 export interface Round {
   goal: string;

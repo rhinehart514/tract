@@ -26,6 +26,8 @@ export const SORTS: Record<string, Sort> = {
   signup: { says: "Someone signs up", cost: "words", fresh: 7 },
   subscriber: { says: "Someone subscribes", cost: "click", fresh: 7 },
   install: { says: "Someone installs it", cost: "click", fresh: 7 },
+  // Somebody on a list a flow was given: there to be worked through, however long ago it was written.
+  row: { says: "Someone on your list", cost: "number", fresh: 3650 },
   day: { says: "A new day", cost: "number", fresh: 1 },
   week: { says: "A new week", cost: "number", fresh: 7 },
   visit: { says: "Someone visits", cost: "click", fresh: 2 },

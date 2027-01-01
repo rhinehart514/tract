@@ -4,6 +4,7 @@
 // Pure: the app shows a change before the server has it by running this same code.
 
 import type { Model } from "./model.ts";
+import type { Offer } from "./offer.ts";
 
 // Where a thing is, as the protocol writes it.
 type Address = string;
@@ -14,6 +15,7 @@ export const SHOWS = {
   list: "Many of one thing",
   compare: "Options side by side",
   model: "Numbers to play with",
+  offer: "An offer, tried on everyone on record as it's shaped",
   preview: "The real thing, before anyone else sees it",
   run: "Agents at work",
   proof: "What backs it, and what doesn't",
@@ -95,6 +97,8 @@ export interface Surface {
   pick?: string;
   // ---- model
   model?: Model;
+  // ---- offer: its numbers are `model`, its ways the model's cases, `pick` the way that's open.
+  offer?: Offer;
   // ---- preview, made
   html?: string;
   url?: string;
@@ -310,7 +314,7 @@ export const newIdIn = (w: Workspace, name: string): string => {
 
 // ---- the room each gets, when nobody said
 
-const ROOM: Record<Shows, [w: number, h: number]> = { canvas: [8, 7], document: [5, 5], list: [4, 5], compare: [8, 5], model: [12, 6], preview: [6, 7], run: [4, 5], proof: [4, 5], loop: [8, 5], made: [6, 6], system: [12, 5] };
+const ROOM: Record<Shows, [w: number, h: number]> = { canvas: [8, 7], document: [5, 5], list: [4, 5], compare: [8, 5], model: [12, 6], offer: [12, 8], preview: [6, 7], run: [4, 5], proof: [4, 5], loop: [8, 5], made: [6, 6], system: [12, 5] };
 export interface Placed {
   id: string;
   x: number;

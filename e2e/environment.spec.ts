@@ -66,7 +66,7 @@ test.afterAll(async () => {
 });
 
 test("the sentence makes three linked panes, and picking narrows the others until it's let go", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(page.getByRole("region", { name: "Objectives" }).getByRole("row").first()).toBeVisible();
   const box = page.getByRole("textbox", { name: "Say what you're after" });
   await box.fill("a place to plan Q1: objectives beside the money and the people who replied");
@@ -141,7 +141,7 @@ test("a business taught what to keep has it in panes, added to by hand, and one 
   expect((await mine("north", "pack", { pack: SEALING }))[0]?.was).toBe("done");
   const saw = (kind: string, key: string, name: string, fields: Record<string, string | number | boolean> = {}) => ({ id: newId(), space: "north", is: "saw" as const, from: "seen by me", record: { kind: `sealing.example/${kind}`, key, name, fields } });
   for (const r of await you.say(saw("kit", "k1", "Kit 1"), saw("kit", "k2", "Kit 2"), saw("trial", "h1", "House 1", { kit: "k1" }))) expect(r.was).toBe("kept");
-  await page.goto("/#/in/north");
+  await page.goto("/#/in/north?at=env%2Fstand");
   const box = page.getByRole("textbox", { name: "Say what you're after" });
   await box.fill("kits and house checks as a table");
   await box.press("Enter");
@@ -171,7 +171,7 @@ test("a business taught what to keep has it in panes, added to by hand, and one 
 
 test("on a phone there's one pane at a time and nothing runs off the side", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const start of ["stand", "approaches", "people", "channel", "waiting", "authority"]) {
+  for (const start of ["stand", "approaches", "bets", "people", "channel", "waiting", "authority"]) {
     await page.goto(`/#/?at=env%2F${start}`);
     await expect(page.getByRole("tablist", { name: "Panes" })).toBeVisible();
     await expect(page.locator("[data-surface]:visible")).toHaveCount(1);

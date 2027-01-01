@@ -18,6 +18,7 @@ import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
 import { BROUGHT_ACTS } from "./brought.ts";
 import { CAPABILITY_ACTS } from "./capabilities.ts";
+import { FOUND_ACTS } from "./found.ts";
 import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
 import { itemOfRef } from "./flowstore.ts";
 import { FLOW_ACTS, putAwayAct } from "./flows.ts";
@@ -30,9 +31,12 @@ import { dayIsSpent, IDEA_ACTS } from "./ideas.ts";
 import { LIVE_ACTS } from "./live.ts";
 import { EACH_ACTS } from "./bulk.ts";
 import { OBJECTIVE_ACTS } from "./objectives.ts";
+import { PEOPLE_ACTS } from "./peopleacts.ts";
+import { PORTFOLIO_ACTS } from "./portfolio.ts";
+import { RESEARCH_ACTS } from "./research.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
 import { RUN_ACTS } from "./runs.ts";
-import { SYSTEM_ACTS } from "./system.ts";
+import { BUSINESS_ACTS } from "./business.ts";
 import { INTENT_ACTS } from "./intent.ts";
 import { WAKE_ACTS } from "./wakes.ts";
 import { WORKSPACE_ACTS } from "./workspaces.ts";
@@ -103,6 +107,8 @@ export interface Doing {
 export interface Act {
   label: string;
   input: z.ZodType<Record<string, unknown>>;
+  // Another way agents say the same input, put as `input` has it (./meant.ts).
+  reads?(input: Record<string, unknown>): Record<string, unknown>;
   // What a form asks for, when that's more than every use of it needs.
   form?: z.ZodType<Record<string, unknown>>;
   // A sentence for the person: what a yes starts.
@@ -220,6 +226,12 @@ export const ACTS: Record<string, Act> = {
   // ---- objectives, and many at once (./objectives.ts, ./bulk.ts)
   ...OBJECTIVE_ACTS,
   ...EACH_ACTS,
+  // ---- what's been looked into, shared by everyone (./research.ts)
+  ...RESEARCH_ACTS,
+  // ---- what each idea has to show, and what it may use (./portfolio.ts)
+  ...PORTFOLIO_ACTS,
+  // ---- somebody who turned out not to count (./peopleacts.ts)
+  ...PEOPLE_ACTS,
   // ---- a goal agents work on by themselves, inside limits (./handover.ts)
   ...HANDOVER_ACTS,
   // ---- what should happen when something happens, and whose turn it is (./flows.ts, ./wakes.ts)
@@ -233,7 +245,7 @@ export const ACTS: Record<string, Act> = {
   ...heldWhileAside({ try: IDEA_ACTS.try as Act, challenge: IDEA_ACTS.challenge as Act, explore: IDEA_ACTS.explore as Act }),
   "bring-back": bringBackOnlyStopped(IDEA_ACTS["bring-back"] as Act),
   // ---- how the business makes money, and what would have to be true (./system.ts)
-  ...SYSTEM_ACTS,
+  ...BUSINESS_ACTS,
   // ---- an intent kept as its own workspace (./intent.ts)
   ...INTENT_ACTS,
   ...WAKE_ACTS,
@@ -245,6 +257,7 @@ export const ACTS: Record<string, Act> = {
   ...LIVE_ACTS,
   // ---- what agents can use, and bringing a business in (./capabilities.ts)
   ...CAPABILITY_ACTS,
+  ...FOUND_ACTS,
   // ---- what only the old board could do (./coveracts.ts)
   ...COVER_ACTS,
 

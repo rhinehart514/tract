@@ -187,7 +187,7 @@ describe("the acts beside work and code", () => {
     expect((await gtm.truth.offer("one")).bet).toMatchObject({ stage: "killed", says: "Shops pay", test: { pass: "5 pay", by: LATER } });
   });
   it("lists every one of them, with where and how", async () => {
-    const g = (await env.look({ at: "~", kind: "act", limit: 100 }, codex)).groups[0];
+    const g = (await env.look({ at: "~", kind: "act", limit: 200 }, codex)).groups[0];
     expect(g?.things.find((t) => t.name === "Write its prediction")?.more?.join(" ")).toMatch(/"predict", on a version.*each time.*"pass"/);
   });
 });

@@ -3,7 +3,10 @@
 // and how sure it is. Nothing here is stored or written by anyone, and no move is made up: with nothing
 // that deserves a person, there are none.
 
+import type { BrandId } from "./brands.ts";
+import type { Better } from "./ahead.ts";
 import { addDays, shortDay } from "./dates.ts";
+import { askFor, type Built } from "./found.ts";
 
 // What one press says, in order: a want (signed by the person, so it starts at once) or their yes to
 // something already waiting. An agent can say the wants; only a person's key can answer.
@@ -24,6 +27,8 @@ export interface Item {
   press: Press[];
   // What the button that says it is called.
   yes?: string | undefined;
+  // Where who it's for came from, when that's a place with a name.
+  place?: BrandId | undefined;
 }
 export type Sure = "known" | "likely" | "guess";
 export interface Cost {
@@ -31,7 +36,24 @@ export interface Cost {
   says: string;
 }
 
-export type MoveKind = "money" | "waits-on-you" | "untrue" | "keep" | "fell" | "your-ask" | "want-idle" | "due" | "post" | "read" | "answer" | "asked" | "lost-proof" | "flow" | "connect" | "changes" | "words" | "quiet" | "elsewhere" | "rose" | "paperwork";
+// A flow already redrawn, for a person to see in place before they say anything (src/core/ahead.ts).
+export interface Change {
+  id: Better;
+  at: string;
+  was: string;
+  text: string;
+  adds: string[];
+  drops: string[];
+  // What the yes leaves as it was: how many a day, how much, until when.
+  keeps: string;
+  // What each new box does (or, for a drawing of their own, each that changed), in words, and everything a yes to running it covers, which is
+  // null when it's only drawn. Turning on is a yes over words that were read, so a client shows these and
+  // answers only when what it's then asked says exactly the same.
+  news: string[];
+  shows: string | null;
+}
+
+export type MoveKind = "money" | "waits-on-you" | "untrue" | "keep" | "fell" | "your-ask" | "want-idle" | "due" | "post" | "read" | "answer" | "asked" | "lost-proof" | "flow" | "connect" | "changes" | "words" | "quiet" | "elsewhere" | "rose" | "paperwork" | "missing";
 
 export interface Move {
   id: string;
@@ -50,6 +72,7 @@ export interface Move {
   cost: Cost;
   sure: { level: Sure; says: string };
   items: Item[];
+  change?: Change | undefined;
   weight: number;
   // What doing this one takes from the others listed: the same money, or the same person's attention.
   competes?: string;
@@ -89,6 +112,7 @@ export interface Waits {
   digest: string | null;
   // What the yes does (approve, use and so on), where there is one.
   act?: string | undefined;
+  place?: BrandId | undefined;
   // Safe, undoable and no judgement needed (proof only, or a change already in place).
   tidy: boolean;
   // ("message": words a flow wrote for one person, waiting.)
@@ -139,12 +163,13 @@ export interface Posted {
 export interface Flowing {
   space: string;
   business: string;
-  fix: "money" | "winner" | "leak" | "out";
+  fix: "money" | "winner" | "price" | "leak" | "out" | "changed";
   name: string;
   says: string;
   weight: number;
   at: string;
   press: Press[];
+  change?: Change | undefined;
 }
 
 export interface Elsewhere {
@@ -154,6 +179,13 @@ export interface Elsewhere {
   name: string;
   says: string;
   press: Press[];
+}
+
+// A business with nothing drawn yet, and what its folder shows is between it and money.
+export interface Missed {
+  space: string;
+  business: string;
+  built: Pick<Built, "is" | "says" | "next">;
 }
 
 export interface Rose extends Omit<Fell, "onIt" | "shipped" | "near"> {
@@ -170,6 +202,7 @@ export interface Facts {
   posted: Posted[];
   flows: Flowing[];
   elsewhere: Elsewhere[];
+  missing: Missed[];
   // What agents' work can start on right now: whether an agent can start here, and what's left today.
   agents: { can: boolean; left: number; daily: number };
 }
@@ -203,7 +236,7 @@ const saying = (w: Waits): string => {
   const reworded = /suggests: (“.+”) now proven by /.exec(w.title)?.[1];
   return reworded ? `${w.tidy ? "Better proof for" : "New words:"} ${reworded}` : w.title;
 };
-const itemOf = (w: Waits, many: boolean): Item => ({ at: w.at, says: many ? `${w.business}: ${saying(w)}` : saying(w), shows: w.shows, press: answer(w), ...(w.act === "use" ? { yes: "Use these words" } : {}) });
+const itemOf = (w: Waits, many: boolean): Item => ({ at: w.at, says: many ? `${w.business}: ${saying(w)}` : saying(w), shows: w.shows, press: answer(w), ...(w.act === "use" ? { yes: "Use these words" } : {}), ...(w.place ? { place: w.place } : {}) });
 const restOf = (w: Waits): Rest => ({ at: w.at, name: clip(w.title, 120) });
 
 // ---- which shape each waiting thing is
@@ -235,7 +268,7 @@ const shapeOf = (w: Waits): "paperwork" | "answer" | "read" | "lost" | "facts" |
 
 const RANK: Record<MoveKind, number> = {
   money: 2000, "waits-on-you": 1900, untrue: 1800, keep: 1700, fell: 1600, "your-ask": 1500, "want-idle": 1400, due: 1300,
-  post: 1200, read: 1100, answer: 1000, asked: 900, "lost-proof": 800, flow: 700, connect: 650, changes: 600, words: 500, quiet: 400, elsewhere: 300, rose: 200, paperwork: 100,
+  post: 1200, read: 1100, answer: 1000, asked: 900, "lost-proof": 800, flow: 700, connect: 650, missing: 640, changes: 600, words: 500, quiet: 400, elsewhere: 300, rose: 200, paperwork: 100,
 };
 // How long a fall stays worth putting first, and how big it has to be.
 const RECENT = 30;
@@ -466,17 +499,17 @@ const postedMoves = (f: Facts): Move[] => {
   });
 };
 
-const FIX_KIND: Record<Flowing["fix"], MoveKind> = { money: "money", winner: "flow", leak: "flow", out: "flow" };
-const FIX_LABEL: Record<Flowing["fix"], string> = { money: "Answer them", winner: "Keep the winner", leak: "Fix it", out: "Turn it on again" };
+const FIX_KIND: Record<Flowing["fix"], MoveKind> = { money: "money", winner: "flow", price: "flow", leak: "flow", out: "flow", changed: "flow" };
+const FIX_LABEL: Record<Flowing["fix"], string> = { money: "Answer them", winner: "Keep the winner", price: "Try it", leak: "Fix it", out: "Turn it on again", changed: "Yes, run it" };
 const oneFlow = (f: Facts, x: Flowing): Move => ({
     id: `${x.fix}-${x.space}-${x.at.split("/").at(-1) ?? ""}`, space: x.space, kind: FIX_KIND[x.fix],
-    move: x.name, why: x.says, label: x.press.length ? FIX_LABEL[x.fix] : "Look", press: x.press, open: x.at,
-    rests: [{ at: x.at, name: x.name }], cost: x.fix === "leak" ? agentCost(f.agents, 1) : FREE,
-    sure: { level: "known", says: "Counted from what the flow did." }, items: [], weight: x.weight,
+    move: x.name, why: x.says, label: !x.press.length ? "Look" : x.change ? (x.press.some((p) => p.is === "want" && p.act === "turn-on") ? "Yes, run it" : "Add it") : FIX_LABEL[x.fix], press: x.press, open: x.at,
+    rests: [{ at: x.at, name: x.name }], cost: x.fix === "leak" && !x.change ? agentCost(f.agents, 1) : FREE,
+    sure: { level: "known", says: "Counted from what the flow did." }, items: [], ...(x.change ? { change: x.change } : {}), weight: x.weight,
 });
-// Several flows stalling is one thing to fix, with every one of them named.
+// Several flows stalling with nothing drawn for them is one thing to fix, with every one of them named.
 const flowMoves = (f: Facts): Move[] => {
-  const leaks = f.flows.filter((x) => x.fix === "leak").sort((a, b) => b.weight - a.weight);
+  const leaks = f.flows.filter((x) => x.fix === "leak" && !x.change).sort((a, b) => b.weight - a.weight);
   const [worst] = leaks;
   if (!worst || leaks.length < 2) return f.flows.map((x) => oneFlow(f, x));
   const spaces = [...new Set(leaks.map((x) => x.space))];
@@ -489,7 +522,7 @@ const flowMoves = (f: Facts): Move[] => {
     cost: agentCost(f.agents, leaks.length),
     items: leaks.map((x) => ({ at: x.at, says: `${x.business}: ${x.name}`, shows: x.says, press: x.press })),
   };
-  return [...f.flows.filter((x) => x.fix !== "leak").map((x) => oneFlow(f, x)), one];
+  return [...f.flows.filter((x) => !leaks.includes(x)).map((x) => oneFlow(f, x)), one];
 };
 
 const elsewhereMoves = (f: Facts): Move[] =>
@@ -498,6 +531,16 @@ const elsewhereMoves = (f: Facts): Move[] =>
     press: x.press, open: x.at, rests: [{ at: x.at, name: x.name }], cost: FREE,
     sure: { level: "guess", says: "It worked somewhere else; it may not work here." }, items: [], weight: 1,
   }));
+
+const missingMoves = (f: Facts): Move[] =>
+  f.missing.map(({ space, business, built }): Move => {
+    const { ask, does } = askFor(built);
+    return {
+      id: `missing-${space}`, space, kind: "missing", move: built.next, why: does, label: "Have it done",
+      press: [{ is: "want", space, act: "work", on: space, input: { ask } }], open: null, rests: [{ at: space, name: business }], cost: agentCost(f.agents, 1),
+      sure: { level: "likely", says: `${built.says} Read from its files, which can't show everything.` }, items: [], weight: 1,
+    };
+  });
 
 export const rankMoves = (ms: Move[]): Move[] => [...ms].sort((a, b) => RANK[b.kind] - RANK[a.kind] || b.weight - a.weight || a.id.localeCompare(b.id));
 
@@ -516,6 +559,6 @@ const contested = (ms: Move[], a: Facts["agents"]): Move[] => {
 };
 
 export const movesOf = (f: Facts): Move[] => {
-  const main = [...fellMoves(f), ...waitMoves(f), ...wantMoves(f), ...judgedMoves(f), ...postedMoves(f), ...flowMoves(f), ...elsewhereMoves(f)];
+  const main = [...fellMoves(f), ...waitMoves(f), ...wantMoves(f), ...judgedMoves(f), ...postedMoves(f), ...flowMoves(f), ...elsewhereMoves(f), ...missingMoves(f)];
   return contested(rankMoves(main.length < CROWDED ? [...main, ...roseMoves(f)] : main), f.agents);
 };

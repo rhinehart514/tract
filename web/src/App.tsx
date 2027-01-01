@@ -1,5 +1,5 @@
 // The Tract shell. The whole app is one space at different distances (lab/shell): every business, one
-// business, its bets, one intent's workspace, one thing. A flow is a canvas of its own, and settings is
+// business (its drawing, on a canvas), and over it its records, one intent's workspace or one thing. Settings is
 // a sheet over any of them. A business whose file is gone gets the recovery screen. Everything has an
 // address, so Back works.
 
@@ -13,10 +13,11 @@ import { Toaster } from "@/components/ui/toast";
 import { api, detailOf } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { oldLink, SHEET_TITLE, sheetOf, withSheet, type SheetId } from "@/lib/route";
-import { addressIn, hashOf, placeIn, spaceOf } from "@/now/where";
+import { addressIn, hashOf, oldExperiments, placeIn, spaceOf } from "@/now/where";
 import { useNotify } from "@/now/useNotify";
-import { Experiments } from "@/lab/experiments/Experiments";
-import { Portfolio } from "@/lab/portfolio/Portfolio";
+import { Record } from "@/business/Record";
+import { Desk } from "@/desk/Desk";
+import { FoundScreen } from "@/found/Found";
 import { Environment } from "@/environment/Environment";
 import { envOf, redirected } from "@/environment/route";
 import { Shell } from "@/lab/shell/Shell";
@@ -26,6 +27,7 @@ import { Recovery } from "@/views/Recovery";
 import { BuildNotice } from "@/views/BuildNotice";
 
 const Flow = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Flow })));
+const Front = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Front })));
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
 
@@ -58,7 +60,7 @@ export function App() {
 
   // A link to a screen that's gone lands on what replaced it.
   // An address of a screen that's now an environment goes to it.
-  const moved = redirected(hash);
+  const moved = redirected(hash) ?? oldExperiments(hash);
   useEffect(() => {
     if (moved) replace(moved);
   }, [moved]);
@@ -90,7 +92,12 @@ export function App() {
     const onSettings = () => openSheet("settings");
     const env = (space: string | null, hash: string) => {
       const start = envOf(hash);
-      return <Environment key={`${space ?? "*"}/${start}`} kind="start" start={start} space={space} onSettings={onSettings} />;
+      return (
+        <>
+          <Environment key={`${space ?? "*"}/${start}`} kind="start" start={start} space={space} onSettings={onSettings} />
+          {space && start === "stand" && <Record key={space} space={space} />}
+        </>
+      );
     };
     // An address that names what isn't here says so, rather than showing something else under its name.
     if ((to.space && !product) || (!to.space && /[?&]at=([^&]*(%2F|\/))?workspace(%2F|\/)/.test(here)))
@@ -100,16 +107,14 @@ export function App() {
           <a href="#/" className="mt-4 inline-block rounded-item text-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Back to every business</a>
         </div>
       );
-    // Home is always every business; a kept workspace is opened from its list.
-    if (to.level === "portfolio" || !to.space) return env(null, here);
-    const query = new URLSearchParams(here.split("?")[1] ?? "");
-    if (to.level === "experiments") return <Experiments key={here} space={to.space} step={query.get("step")} what={query.get("what")} />;
+    // Home is what's ready for the person. Every business in panes has an address of its own.
+    if (to.level === "portfolio" || !to.space) return new URLSearchParams(here.split("?")[1] ?? "").get("at") ? env(null, here) : <Desk />;
     if (to.level === "workspace" && to.id) return <Environment key={`${to.space}/${to.id}`} kind="saved" space={to.space} id={to.id} onSettings={onSettings} />;
-    if (to.level === "flow")
+    if (to.level === "flow" || to.level === "business")
       return (
-        <Suspense fallback={<Skeleton className="m-4 h-40 rounded-panel" />}>
+        <Suspense fallback={null}>
           <div className="flex h-full flex-col">
-            <Flow at={at} />
+            {to.level === "flow" ? <Flow at={at} /> : <Front key={to.space} space={to.space} words={to.id} part={to.part ?? null} whole={to.whole ?? false} />}
           </div>
         </Suspense>
       );
@@ -144,7 +149,7 @@ export function App() {
         </Lost>
       ) : (
         <Shell place={to} waiting={/^#\/waiting/.test(here)} onSettings={() => openSheet("settings")}>
-          {products.length === 0 ? <Portfolio onSettings={() => openSheet("settings")} /> : screen()}
+          {products.length === 0 ? <FoundScreen first id={to.id} /> : to.level === "found" ? <FoundScreen id={to.id} /> : screen()}
         </Shell>
       )}
 

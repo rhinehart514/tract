@@ -1,12 +1,12 @@
 // Starting a business from the input: an address, a repository or a sentence, and its system appears.
 // A repository is read by Claude where there is one; a site is read in; a sentence sets agents looking.
 
-import { useQuery } from "@tanstack/react-query";
+import { beginWith } from "@/flow/begun";
 import { useState } from "react";
 import { CATCH_UP_ASKED, catchUpAsk } from "@core/asks.ts";
-import { api, type Repo } from "@/lib/api";
+import { api } from "@/lib/api";
+import { foundOf, useFound, type Project } from "@/found/useFound";
 import { HOSTED } from "@/lib/hosted";
-import { keys } from "@/lib/queries";
 import { sayMine } from "@/lib/protocol";
 import { tildeDir } from "@/lib/utils";
 import { hashOf } from "@/now/where";
@@ -25,7 +25,11 @@ export const startFromWords = async (name: string, goal: string): Promise<string
 };
 
 export const startBusiness = async (b: Begin, name: string, say: (s: string) => void, selling: boolean): Promise<void> => {
-  if (b.kind === "words") return goTo(await startFromWords(name, b.words));
+  if (b.kind === "words") {
+    const id = await startFromWords(name, b.words);
+    beginWith(id, b.words);
+    return goTo(id);
+  }
   if (b.kind === "site") {
     say(`Starting ${name}`);
     const id = await startFromWords(name, "");
@@ -38,8 +42,7 @@ export const startBusiness = async (b: Begin, name: string, say: (s: string) => 
 };
 
 // Already selling it: once it exists, one ask for Claude to read what's out there is filed.
-export const startFolder = async (dir: string, say: (s: string) => void, selling: boolean, repo?: Repo): Promise<void> => {
-  if (repo?.product) return goTo(repo.product);
+export const startFolder = async (dir: string, say: (s: string) => void, selling: boolean, repo?: Project): Promise<void> => {
   const opened = async (product: string) => {
     if (selling) await api.request(product, [], catchUpAsk(), CATCH_UP_ASKED).catch(() => undefined);
     goTo(product);
@@ -65,12 +68,12 @@ export const startFolder = async (dir: string, say: (s: string) => void, selling
   return opened(at.product);
 };
 
-export function BeginPanel({ begin, businesses, busy, progress, name, onName, onStart, onRepo, selling, onSelling }: { selling: boolean; onSelling: (yes: boolean) => void; begin: Begin; businesses: { space: string; name: string }[]; busy: boolean; progress: string; name: string; onName: (n: string) => void; onStart: () => void; onRepo: (r: Repo) => void }) {
-  const repos = useQuery({ queryKey: keys.repos, queryFn: api.repos, enabled: !HOSTED && begin.kind === "words" });
+export function BeginPanel({ begin, businesses, busy, progress, name, onName, onStart, onRepo, selling, onSelling }: { selling: boolean; onSelling: (yes: boolean) => void; begin: Begin; businesses: { space: string; name: string }[]; busy: boolean; progress: string; name: string; onName: (n: string) => void; onStart: () => void; onRepo: (r: Project) => void }) {
+  const found = useFound(begin.kind === "words");
   const [all, setAll] = useState(false);
   const had = businesses.find((b) => b.name.toLowerCase() === name.trim().toLowerCase());
   const words = begin.kind === "words" ? begin.words : "";
-  const fits = (repos.data ?? []).filter((r) => !r.product && (!words || r.name.toLowerCase().includes(words.toLowerCase())));
+  const fits = foundOf(found.all).filter((r) => (!words || r.name.toLowerCase().includes(words.toLowerCase())));
   const key = "rounded-item bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground";
   const does =
     begin.kind === "site"
@@ -93,7 +96,7 @@ export function BeginPanel({ begin, businesses, busy, progress, name, onName, on
               called
               <input value={name} onChange={(e) => onName(e.target.value)} maxLength={60} className="w-44 rounded-tile bg-surface px-2.5 py-1.5 text-foreground ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring/60" />
             </label>
-            <button type="button" disabled={busy || !name.trim()} onClick={onStart} className="rounded-full bg-primary px-4 py-1.5 text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40">{busy ? "Starting" : "Start it"}</button>
+            <button type="button" disabled={busy || !name.trim()} onClick={onStart} className="rounded-item bg-primary px-4 py-1.5 text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40">{busy ? "Starting" : "Start it"}</button>
             <kbd className={key}>Enter</kbd>
           </p>
         )
@@ -106,7 +109,7 @@ export function BeginPanel({ begin, businesses, busy, progress, name, onName, on
       )}
       {begin.kind === "words" && fits.length > 0 && (
         <div>
-          <p className="mt-1 text-muted-foreground">Or one of your repos</p>
+          <p className="mt-1 text-muted-foreground">Or one of your projects</p>
           <ul>
             {fits.slice(0, all ? 30 : 4).map((r) => (
               <li key={r.dir}>

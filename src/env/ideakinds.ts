@@ -105,7 +105,7 @@ const ideaThing = (x: IdeaRead, all: All): Draft => {
       ] : []),
     ],
     ...(links.length ? { links } : {}),
-    can: x.away ? [canDo("bring-back")] : [...(tried ? [canDo("challenge")] : b.for ? [canDo("try"), canDo("challenge")] : [canDo("challenge"), canDo("try")]), canDo("evidence"), canDo("assume"), canDo("idea"), canDo("put-away")],
+    can: x.away ? [canDo("bring-back")] : [...(tried ? [canDo("challenge")] : b.for ? [canDo("try"), canDo("challenge")] : [canDo("challenge"), canDo("try")]), canDo("evidence"), canDo("assume"), canDo("set-terms"), canDo("idea"), canDo("put-away")],
   };
 };
 const objectiveValues = (g: GoalRead, holder: string | undefined): Value[] => [
@@ -138,7 +138,7 @@ const goalThing = (g: GoalRead, all: All): Draft => {
     more: [...(g.says.length > 140 ? [g.says] : []), ...(waits.length ? [`Waits for: ${waits.join(", ")}`] : []), ...(g.phase !== "open" && g.why ? [`${g.phaseBy}: ${g.why}`] : []), ...(g.handTo && g.handTo.until > now ? [`Handed to ${g.handTo.name}.`] : []), ...g.notes.slice(-3).map((n) => `Left by ${n.by}, ${shortDay(n.day)}: ${n.note}`), ...(h && !g.away ? handedMore(h, all.packs) : []), ...(g.away ? [`Put away by ${g.away.by}: ${g.away.why}`] : []), ...(!busy && last?.response ? [last.response] : [])],
     values: [...objectiveValues(g, holder?.name), ...(h ? handedValues(h) : [])],
     ...(busy ? { links: doing(g, busy) } : {}),
-    can: g.away ? [canDo("bring-back")] : [...(going ? [...(busy ? [] : [canDo("round")]), canDo("take-back")] : mine.length || h ? [handOver] : []), canDo("explore"), ...(going || mine.length || h ? [] : [handOver]), canDo("idea"), canDo("put-away"), canDo("set-goal"), ...(g.phase === "open" ? [canDo(holder ? "hand-off" : "pick-up")] : [])],
+    can: g.away ? [canDo("bring-back")] : [...(going ? [...(busy ? [] : [canDo("round")]), canDo("take-back")] : mine.length || h ? [handOver] : []), canDo("explore"), ...(going || mine.length || h ? [] : [handOver]), canDo("idea"), canDo("put-away"), canDo("set-goal"), canDo("give-resources"), ...(g.phase === "open" ? [canDo(holder ? "hand-off" : "pick-up")] : [])],
   };
 };
 // What's in front of you first, what was put away last.

@@ -2,6 +2,7 @@
 // people at every stage, then serves it, so anyone can see the map full:
 //
 //   pnpm build && pnpm build:node && node scripts/demo.ts            a new temp folder, port 4455
+//   node scripts/demo.ts --new          somebody's first time: no business, and projects to find
 //   node scripts/demo.ts --port 4460 --dir /tmp/my-demo --no-serve
 //
 // Everything goes through the protocol, as the agents and as the person. It only ever writes to a folder
@@ -37,11 +38,30 @@ const env = {
   TRACT_YOU: join(root, "you.tract"),
   TRACT_FOLDER: join(root, "businesses"),
   TRACT_STORE_IDLE_MS: "5000",
+  // Only made-up projects are found here, never the ones on this computer.
+  TRACT_HOME: join(root, "home"),
   // Programs that aren't there: nothing here may start a real agent.
   TRACT_CLAUDE: "tract-demo-no-agent",
   TRACT_CODEX: "tract-demo-no-agent",
 };
 Object.assign(process.env, env);
+
+const { makeHome } = await import("./demohome.ts");
+makeHome(env.TRACT_HOME);
+const app = fileURLToPath(new URL("..", import.meta.url));
+const serve = (): void => {
+  // From an empty folder, so no product file where it starts is put beside the made-up ones.
+  const empty = join(root, "empty");
+  mkdirSync(empty);
+  const server = spawn(process.execPath, [join(app, "bin/tract.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => server.kill());
+  server.on("exit", (code) => process.exit(code ?? 0));
+};
+if (process.argv.includes("--new")) {
+  serve();
+  console.log(`Nobody's been here: http://127.0.0.1:${port}/ (Ctrl-C to stop; the folder is ${root})`);
+  await new Promise(() => undefined);
+}
 
 const { createGtm } = await import("../src/app.ts");
 const { flowsOnce } = await import("../src/env/engine.ts");
@@ -109,12 +129,13 @@ interface Business {
   id: string;
   name: string;
   what: string;
+  who: string;
   loops: Plan[];
 }
 const w = (s: string) => `${s}.example`;
 const BUSINESSES: Business[] = [
   {
-    id: "demo-bakery", name: "Demo Bakery", what: "Celebration cakes made to order",
+    id: "demo-bakery", name: "Demo Bakery", what: "Party cakes, ready by Saturday", who: "Parents planning a party",
     loops: [
       { id: "market", name: "Market stall sign-ups", people: 50, answers: 4, text: meet("Signs up at the stall", "waitlist", "Say hello and ask the date", "Wants a cake", `${w("bakery")}/wants`) },
       { id: "quote", name: "Cake quotes", people: 0, answers: 6, price: 85, text: sell("Wants a cake", `${w("bakery")}/wants`, "Send one price and a date", "Bought a cake", `${w("bakery")}/bought`) },
@@ -122,7 +143,7 @@ const BUSINESSES: Business[] = [
     ],
   },
   {
-    id: "demo-walks", name: "Demo Dog Walks", what: "Lunchtime dog walks",
+    id: "demo-walks", name: "Demo Dog Walks", what: "Your dog, walked by noon", who: "People with a dog and a job",
     loops: [
       { id: "flyer", name: "Flyer scans", people: 56, answers: { a: 6, b: 1 }, text: race("Scans the flyer", `${w("walks")}/scanned`, "Ask the dog's name", "Send the full price list", "Wants a trial", `${w("walks")}/trial`) },
       { id: "trial", name: "Trial walk", people: 0, answers: 4, price: 18, text: sell("Wants a trial", `${w("walks")}/trial`, "Offer a day for the trial", "Took a trial", `${w("walks")}/walked`) },
@@ -130,15 +151,15 @@ const BUSINESSES: Business[] = [
     ],
   },
   {
-    id: "demo-books", name: "Demo Books", what: "Monthly bookkeeping for trades",
+    id: "demo-books", name: "Demo Books", what: "Your books, done by the 5th", who: "Plumbers, roofers and electricians",
     loops: [
-      { id: "asked", name: "Tax questions", people: 40, answers: 5, text: meet("Asks a tax question", "asked", "Answer it in two lines", "Has messy books", `${w("books")}/messy`) },
+      { id: "asked", name: "Tax questions", people: 40, answers: 5, text: meet("Asks a tax question on Reddit", "reddit.com/asked", "Answer it in two lines", "Has messy books", `${w("books")}/messy`) },
       { id: "tidy", name: "Books tidy-up", people: 0, answers: 4, price: 240, text: sell("Has messy books", `${w("books")}/messy`, "Price a one-off tidy", "Books tidied", `${w("books")}/tidied`) },
       { id: "monthly", name: "Stay monthly", people: 6, answers: { a: 6, b: 4 }, text: race("Books tidied", `${w("books")}/tidied`, "Offer monthly", "Offer a free month", "Stays on", `${w("books")}/monthly`) },
     ],
   },
   {
-    id: "demo-lessons", name: "Demo Lessons", what: "Piano lessons at home",
+    id: "demo-lessons", name: "Demo Lessons", what: "A first piano lesson this week", who: "Parents of beginners",
     loops: [
       { id: "recital", name: "Recital sign-ups", people: 36, answers: 2, text: meet("Signs up at the recital", "waitlist", "Ask who it's for", "Wants a lesson", `${w("lessons")}/wants`) },
       { id: "first", name: "First lesson", people: 0, answers: 6, price: 40, text: sell("Wants a lesson", `${w("lessons")}/wants`, "Offer two times", "Had a lesson", `${w("lessons")}/had`) },
@@ -147,10 +168,19 @@ const BUSINESSES: Business[] = [
   },
 ];
 
+const made = (name: string, ...on: string[]) => JSON.stringify({ name, dependencies: Object.fromEntries(on.map((p) => [p, "1"])) });
+const BUILT: Record<string, Record<string, string>> = {
+  "demo-bakery": { "package.json": made("demo-bakery", "next", "stripe", "@vercel/analytics", "resend", "@supabase/supabase-js"), "vercel.json": "{}" },
+  "demo-walks": { "package.json": made("demo-walks", "astro", "@lemonsqueezy/lemonsqueezy.js", "posthog-js"), "netlify.toml": "" },
+  "demo-books": { "package.json": made("demo-books", "react", "@paypal/react-paypal-js", "@clerk/clerk-react"), "wrangler.toml": "" },
+  "demo-lessons": { "package.json": made("demo-lessons", "next", "stripe", "firebase"), "firebase.json": "{}" },
+};
 for (const b of BUSINESSES) {
   const dir = join(root, b.id);
   mkdirSync(dir);
-  writeFileSync(join(dir, `${b.id}.tract`), `tract: 1\nproduct: ${b.id}\nname: ${b.name}\npromise: ${b.what}\nbuyer: People nearby (made up)\noffer: ${b.what}\naudiences:\n  - id: nearby\n    who: People nearby\n`);
+  writeFileSync(join(dir, `${b.id}.tract`), `tract: 1\nproduct: ${b.id}\nname: ${b.name}\npromise: ${b.what}\noffer: ${b.what}\nprice: $${b.loops.find((l) => l.price)?.price ?? 0}\naudiences:\n  - id: nearby\n    who: ${b.who}\n`);
+  // What each is built with, as its own folder would say it.
+  for (const [path, text] of Object.entries(BUILT[b.id] ?? {})) writeFileSync(join(dir, path), text);
   await gtm.truth.register(dir);
 }
 const LATER = addDays(localDay(), 45);
@@ -162,6 +192,11 @@ for (const b of BUSINESSES)
     await yes(b.id, r.at, r.digest);
   }
 console.log("12 loops on.");
+// What nothing counts: one business has said what a cake costs and how many fit in the oven, one has only
+// an agent's guess, and two have said nothing, so what they keep is a gap.
+await want(person, "demo-bakery", "shape-business", { say: [{ is: "each", value: 31 }, { is: "month", name: "Market pitch", value: 120 }, { is: "limit", name: "Oven space", value: 12, per: "week" }] });
+await want(bot, "demo-walks", "shape-business", { say: [{ is: "each", value: 6 }, { is: "needs", name: "Somebody free at noon" }] });
+await want(person, "demo-bakery", "branch", { name: "Offices in town", buyer: "Offices with 20 to 200 people", find: "Office managers who say they forgot a birthday at work" });
 
 // ---- people
 
@@ -174,7 +209,7 @@ for (const b of BUSINESSES)
     const sort = /signal: [^"]*? \/ ([^"]+)"/.exec(l.text)?.[1] ?? "";
     for (let i = 0; i < l.people; i++, n++) {
       const who = nameOf(n);
-      await say(bot, b.id, { is: "saw", from: "demo.example", event: { sort, says: `${who} ${sort === "asked" ? "asked about tax" : "signed up"}`, who, key: newId() } });
+      await say(bot, b.id, { is: "saw", from: "demo.example", event: { sort, says: `${who} ${sort === "reddit.com/asked" ? "asked about tax" : "signed up"}`, who, key: newId() } });
     }
   }
 await pass();
@@ -277,7 +312,7 @@ for (let round = 0; round < 3; round++) {
 const fresh: [string, string, string, number][] = [
   ["demo-bakery", "waitlist", "signed up", 8],
   ["demo-walks", "walks.example/scanned", "scanned the flyer", 9],
-  ["demo-books", "asked", "asked about tax", 7],
+  ["demo-books", "reddit.com/asked", "asked about tax", 7],
   ["demo-lessons", "waitlist", "signed up", 6],
 ];
 for (const [space, sort, did, count] of fresh)
@@ -328,16 +363,10 @@ await fillWorkspace(want, async (at, kind) => (await tract.look({ at, kind }, pe
 await gtm.close();
 await stopHost(env.TRACT_STORE);
 
-const app = fileURLToPath(new URL("..", import.meta.url));
 if (process.argv.includes("--no-serve")) {
   console.log(`Kept in ${root}.`);
   process.exit(0);
 }
-// From an empty folder, so no product file where it starts is put beside the made-up ones.
-const empty = join(root, "empty");
-mkdirSync(empty);
-const server = spawn(process.execPath, [join(app, "bin/tract.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
-for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => server.kill());
-server.on("exit", (code) => process.exit(code ?? 0));
+serve();
 console.log(`A workspace: http://127.0.0.1:${port}/#/in/demo-bakery?at=workspace%2Ffive-thousand-a-month`);
 console.log(`The map: http://127.0.0.1:${port}/#/map (Ctrl-C to stop; the folder is ${root})`);

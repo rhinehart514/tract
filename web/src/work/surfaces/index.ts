@@ -11,6 +11,7 @@ export const VIEWS: Record<Shows, SurfaceView> = {
   list: lazy(() => import("./List").then((m) => ({ default: m.List }))),
   compare: lazy(() => import("./Compare").then((m) => ({ default: m.Compare }))),
   model: lazy(() => import("./Model").then((m) => ({ default: m.Model }))),
+  offer: lazy(() => import("./Offer").then((m) => ({ default: m.Offer }))),
   preview: lazy(() => import("./Preview").then((m) => ({ default: m.Preview }))),
   run: lazy(() => import("./Run").then((m) => ({ default: m.Run }))),
   proof: lazy(() => import("./Proof").then((m) => ({ default: m.Proof }))),

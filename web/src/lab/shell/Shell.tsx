@@ -1,34 +1,65 @@
-// The whole app's frame: one line saying where you are (which is also how you go somewhere else), the
-// place itself, Activity at the edge and the one input at the bottom. Portfolio, business and workspace
-// are the same space at different distances: going in grows toward you, Escape goes one out.
+// The whole app's frame, after Linear: the places down the side, one panel holding the place itself, a line
+// over it saying where you are, and the one input at the foot. A drawing fills the panel and brings its own
+// input. Everything answers to the keyboard: ⌘K finds anything, G then a letter goes, [ folds the side
+// away, and Escape goes one out.
 
-import { ChevronDown } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { partsOfAddress } from "@protocol/client.ts";
+import { Dialog } from "@base-ui/react/dialog";
+import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { addressOf } from "@protocol/client.ts";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useKeys } from "@/hooks/useKeys";
+import { useMedia } from "@/hooks/useMedia";
 import { modalOpen } from "@/lib/focus";
-import { useStale, useLook } from "@/lib/protocol";
+import { placeQuery, useStale, useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
-import { experimentsHash, hashOf, type Level, type Place } from "@/now/where";
+import { hashOf, onCanvas, type Level, type Place } from "@/now/where";
 import { useActivity } from "../activity/useActivity";
 import { Activity } from "../activity/Activity";
-import { Input } from "../input/Input";
+import { Input, Noted } from "../input/Input";
 import { ActSheet } from "../acts/ActSheet";
-import { ACTIVITY, askInput, getHere, pick, setHere, useHere } from "./ctx";
-import { useBusinesses } from "./data";
+import { ACTIVITY, getHere, pick, setHere, useHere } from "./ctx";
+import { deckOf } from "@/desk/deck";
+import { moveOf, useBusinesses } from "./data";
+import { Find } from "./Find";
+import { standHash } from "./places";
+import { Counts, Sidebar } from "./Sidebar";
 import { Bench } from "@/environment/Environment";
 import { previewEnv } from "@/environment/useEnv";
 import { sentence } from "./words";
 import "./lab.css";
 
-const DEPTH: Record<Level, number> = { portfolio: 0, business: 1, experiments: 2, workspace: 2, flow: 2, thing: 2 };
+const SHUT = "cofork:places";
+const folded = (): boolean => {
+  try {
+    return window.localStorage.getItem(SHUT) === "shut";
+  } catch {
+    return false;
+  }
+};
+// G, then one of these, within a second.
+const THEN = 1000;
+
+const DEPTH: Record<Level, number> = { portfolio: 0, found: 1, business: 1, numbers: 2, workspace: 2, flow: 2, thing: 2 };
 
 export function Shell({ place, waiting, onSettings, children }: { place: Place; waiting: boolean; onSettings: () => void; children: ReactNode }) {
   const businesses = useBusinesses();
   const here = useHere();
   const activity = useActivity();
-  const [open, setOpen] = useState<"switch" | "activity" | null>(null);
-  const key = `${place.level}/${place.space ?? ""}/${place.id ?? ""}`;
+  const [open, setOpen] = useState<"places" | "find" | "activity" | null>(null);
+  const wide = useMedia("(min-width: 768px)");
+  const [shut, setShut] = useState(folded);
+  const fold = () => {
+    setShut(!shut);
+    try {
+      window.localStorage.setItem(SHUT, shut ? "" : "shut");
+    } catch {
+      // Kept for as long as this page is open.
+    }
+  };
+  const g = useRef(0);
+  // Asking a business something else moves what's there. It isn't another place.
+  const key = `${place.level}/${place.space ?? ""}/${place.level === "business" ? "" : (place.id ?? "")}`;
   // Which way we just went, so the new place arrives from there.
   const [went, setWent] = useState({ key, depth: DEPTH[place.level], way: "lab-zoom-in" });
   if (went.key !== key) {
@@ -65,6 +96,16 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
     return () => window.removeEventListener(ACTIVITY, on);
   }, []);
   useKeys((e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && (open === "find" || !modalOpen())) return e.preventDefault(), setOpen(open === "find" ? null : "find");
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || modalOpen() || (e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable],[role=menu]"))) return;
+    if (e.key === "[" && wide) return fold();
+    const after = Date.now() - g.current < THEN;
+    g.current = e.key === "g" && !after ? Date.now() : 0;
+    if (!after) return;
+    const go = { h: () => (window.location.hash = "#/"), a: () => setOpen("activity"), s: () => (window.location.hash = standHash(null)) }[e.key];
+    if (go) return e.preventDefault(), void go();
+  });
+  useKeys((e) => {
     if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
     if (e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable],[role=menu]")) return;
     if (open) return setOpen(null);
@@ -81,72 +122,94 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
     return () => void (document.title = title);
   }, [stale, key]);
 
+  const canvas = onCanvas(place);
+  // Home is a list beside what it opens: each keeps its own place.
+  const home = place.level === "portfolio" && !/[?&]at=/.test(window.location.hash) && businesses.length > 0 || place.level === "found";
+  // The drawing's own look, shared with the drawing itself.
+  const flow = useLook(place.level === "flow" && place.space && place.id && place.id !== "new" ? placeQuery(addressOf(place.space, "flow", place.id)) : null).seen?.thing?.name;
   const business = businesses.find((b) => b.space === place.space)?.name ?? place.space;
-  // What Activity lists as something to do, not the records folded into those.
+  // Counted as Home counts them: one for each yes.
   // With no move to make, what still waits on a yes is counted: it's never called quiet.
-  const needs = activity.moves.length || activity.waiting.filter((w) => w.waits).length;
+  const needs = deckOf(activity.moves.map(moveOf)).length || activity.waiting.filter((w) => w.waits).length;
   const live = activity.running.filter((w) => w.state?.id === "running").length;
-  const crumbs: { label: string; href: string }[] = [{ label: "Portfolio", href: "#/" }];
+  const crumbs: { label: string; href: string }[] = [{ label: "Home", href: "#/" }];
   // An environment over every business is kept in one, and isn't "in" it.
   if (place.space && !(place.level === "workspace" && here.all)) crumbs.push({ label: business ?? "", href: hashOf(place.space) });
+  if (!place.space && /[?&]at=env/.test(window.location.hash)) crumbs.push({ label: "Every business", href: "" });
+  if (place.level === "found") crumbs.push({ label: "On this computer", href: "" });
   if (place.level === "workspace") crumbs.push({ label: sentence(here.workspace?.name ?? here.composing?.words ?? "Workspace"), href: "" });
-  if (place.level === "experiments") crumbs.push({ label: "Experiments", href: "" });
-  if (place.level === "flow") crumbs.push({ label: "What happens by itself", href: "" });
+  if (place.level === "flow") crumbs.push({ label: place.id === "new" ? "Something new" : (flow ?? "A drawing"), href: "" });
+  if (place.level === "numbers") crumbs.push({ label: "On record", href: "" });
   if (place.level === "thing") crumbs.push({ label: here.selection[0]?.name ?? "One thing", href: "" });
 
+  const side = (
+    <Sidebar businesses={businesses} place={place} needs={needs} live={live} ready={activity.ready} activity={open === "activity"} onActivity={() => setOpen(open === "activity" ? null : "activity")} onFind={() => setOpen("find")} onSettings={onSettings} onGone={wide ? undefined : () => setOpen(null)} />
+  );
+  const back = place.level === "portfolio" && !place.space ? null : crumbs.at(-2);
+  const ICON = "grid size-7 shrink-0 place-items-center rounded-item text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
+
   return (
-    <div className={cn("canvas-fill relative flex min-h-0 flex-1 flex-col", place.level !== "flow" && "canvas-quiet")}>
-      <header className="relative z-bar flex h-12 shrink-0 items-center gap-2 px-3 sm:px-5 pointer-coarse:h-14">
-        <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center text-sm">
-          {crumbs.map((c, i) => {
-            const last = i === crumbs.length - 1;
-            return (
-              <span key={c.label} className={cn("flex min-w-0 items-center", !last && "max-sm:hidden")}>
-                {i > 0 && <span aria-hidden className="px-1 text-muted-foreground/60 max-sm:hidden">/</span>}
-                {last ? (
-                  <button type="button" aria-expanded={open === "switch"} onClick={() => setOpen(open === "switch" ? null : "switch")} className="flex min-w-0 items-center gap-1 rounded-item px-1.5 py-1 font-medium outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">
-                    <span className="truncate">{c.label}</span>
-                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-                  </button>
-                ) : (
-                  <a href={c.href} className="truncate rounded-item px-1.5 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">{c.label}</a>
-                )}
-              </span>
-            );
-          })}
-        </nav>
-        {stale && (
-          <p role="status" className="flex shrink-0 items-center gap-2 text-sm text-destructive">
-            <span className="max-sm:sr-only">Not up to date. Tract stopped answering.</span>
-            <button type="button" onClick={retry} className="rounded-item underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2">Try now</button>
-          </p>
-        )}
-        <button type="button" onClick={() => setOpen(open === "activity" ? null : "activity")} aria-expanded={open === "activity"} className="flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">
-          <span aria-hidden className={cn("size-1.5 rounded-full", live ? "lab-live bg-claude" : needs ? "bg-foreground" : "bg-border")} />
-          <span className={needs || live ? "text-foreground" : "text-muted-foreground"}>{live ? `${live} working` : needs ? `${needs} need you` : activity.ready ? "Quiet" : "Activity"}</span>
-          <span className="sr-only">Activity:</span>
-          {live > 0 && needs > 0 && <span className="text-muted-foreground max-sm:hidden">{needs} need you</span>}
-        </button>
-        {open === "switch" && <Switcher businesses={businesses} place={place} onClose={() => setOpen(null)} onSettings={onSettings} />}
-      </header>
-      <main
-        id="main"
-        ref={main}
-        tabIndex={-1}
-        onClickCapture={(e) => {
-          const href = (e.target as HTMLElement).closest("a")?.getAttribute("href");
-          if (href?.startsWith("#")) left.current.set(key, href);
-        }}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none"
-      >
-        {here.composing && place.level !== "workspace" ? (
-          <Making {...here.composing} />
-        ) : (
-          <div key={key} className={cn(place.level === "flow" ? "h-full" : "pb-8", went.way)}>{children}</div>
-        )}
-      </main>
-      <Input key={place.space ?? ""} space={place.space} />
+    <div className="relative flex min-h-0 flex-1 bg-frame">
+      {wide && !shut && <aside className="w-58 shrink-0">{side}</aside>}
+      <div className={cn("flex min-w-0 flex-1 flex-col md:py-2 md:pr-2", shut && "md:pl-2")}>
+        <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas md:rounded-panel md:shadow-card", !canvas && "canvas-quiet")}>
+          <header className="relative z-bar flex h-11 shrink-0 items-center gap-1 border-b border-border bg-canvas px-2 md:px-3 pointer-coarse:h-14">
+            {wide ? (
+              <Tooltip label={shut ? "Show the places" : "Hide the places"} keys="["><button type="button" aria-label={shut ? "Show the places" : "Hide the places"} aria-expanded={!shut} onClick={fold} className={ICON}><PanelLeft aria-hidden="true" className="size-4" /></button></Tooltip>
+            ) : (
+              <button type="button" aria-label="Places" aria-expanded={open === "places"} onClick={() => setOpen("places")} className={ICON}><PanelLeft aria-hidden="true" className="size-5" /></button>
+            )}
+            <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center text-sm">
+              {back && !wide && <a href={back.href} aria-label={`Back to ${back.label}`} className={ICON}><ChevronLeft aria-hidden="true" className="size-5" /></a>}
+              {crumbs.map((c, i) => {
+                const last = i === crumbs.length - 1;
+                return (
+                  <span key={c.label} className={cn("flex min-w-0 items-center", !last && "max-md:hidden")}>
+                    {i > 0 && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60 max-md:hidden" />}
+                    {last ? <span aria-current="page" className="truncate px-1.5 font-medium">{c.label}</span> : <a href={c.href} className="truncate rounded-item px-1.5 py-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection">{c.label}</a>}
+                  </span>
+                );
+              })}
+            </nav>
+            {stale && (
+              <p role="status" className="flex shrink-0 items-center gap-2 text-sm text-destructive">
+                <span className="max-sm:sr-only">Not up to date. Tract stopped answering.</span>
+                <button type="button" onClick={retry} className="rounded-item underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2">Try now</button>
+              </p>
+            )}
+            {!wide && (
+              <button type="button" onClick={() => setOpen(open === "activity" ? null : "activity")} aria-expanded={open === "activity"} className="flex h-11 shrink-0 items-center gap-2 rounded-item px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection">
+                <span className={needs || live ? "sr-only" : "text-muted-foreground"}>{needs || live ? "Activity: " : activity.ready ? "Quiet" : "Activity"}</span>
+                <Counts needs={needs} live={live} ready={activity.ready} />
+              </button>
+            )}
+          </header>
+          <main
+            id="main"
+            ref={main}
+            tabIndex={-1}
+            onClickCapture={(e) => {
+              const href = (e.target as HTMLElement).closest("a")?.getAttribute("href");
+              if (href?.startsWith("#")) left.current.set(key, href);
+            }}
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none"
+          >
+            {here.composing && !canvas && place.level !== "workspace" ? <Making {...here.composing} /> : <div key={key} className={cn(canvas || home ? "h-full" : "pt-2 pb-8", went.way)}>{children}</div>}
+          </main>
+          {canvas ? <Noted className={cn("top-14 z-toast", place.level === "business" && "md:right-3 md:left-auto md:max-w-sm md:translate-x-0")} /> : <Input key={place.space ?? ""} space={place.space} />}
+        </div>
+      </div>
       <ActSheet />
+      <Find open={open === "find"} onOpen={(o) => setOpen(o ? "find" : null)} space={place.space} businesses={businesses} onActivity={() => setOpen("activity")} onSettings={onSettings} />
+      <Dialog.Root open={open === "places" && !wide} onOpenChange={(o) => setOpen(o ? "places" : null)}>
+        <Dialog.Portal>
+          <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/15 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+          <Dialog.Popup className="fixed inset-y-0 left-0 z-sheet w-72 max-w-[85vw] bg-frame shadow-float outline-none transition-transform duration-200 ease-out data-ending-style:-translate-x-full data-starting-style:-translate-x-full">
+            <Dialog.Title className="sr-only">Places</Dialog.Title>
+            {side}
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
       {/* A link to what waits on you opens it here. */}
       {(open === "activity" || waiting) && <Activity data={activity} all={waiting} onClose={() => (setOpen(null), waiting && window.location.replace("#/"))} />}
     </div>
@@ -162,52 +225,5 @@ function Making({ words, panes, space }: NonNullable<ReturnType<typeof getHere>[
       <h1 className="text-lg font-medium tracking-tight">{sentence(words)}</h1>
       <p role="status" className="text-sm text-muted-foreground">Putting it together from your record…</p>
     </div>
-  );
-}
-
-function Switcher({ businesses, place, onClose, onSettings }: { businesses: { space: string; name: string }[]; place: Place; onClose: () => void; onSettings: () => void }) {
-  const flows = useLook(useMemo(() => ({ kind: "flow", limit: 100 }), []));
-  const drawn = useMemo(() => (flows.seen?.groups.flatMap((g) => g.things) ?? []).map((t) => ({ ...partsOfAddress(t.at), at: t.at, name: t.name })), [flows.seen]);
-  const looked = useLook(useMemo(() => ({ kind: "workspace", limit: 100 }), []));
-  const open = useMemo(() => (looked.seen?.groups.flatMap((g) => g.things) ?? []).map((t) => ({ ...partsOfAddress(t.at), at: t.at, name: t.name })).filter((w) => w.id !== "main"), [looked.seen]);
-  const wanted = useLook(useMemo(() => ({ kind: "goal", limit: 200 }), []));
-  const goals = useMemo(() => (wanted.seen?.groups.flatMap((g) => g.things) ?? []).filter((g) => g.state?.id !== "away").map((t) => ({ ...partsOfAddress(t.at), at: t.at, name: t.name })), [wanted.seen]);
-  const row = "flex w-full items-center rounded-item px-2.5 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3";
-  const link = (href: string, label: string, cls: string, current: boolean) => (
-    <a href={href} onClick={onClose} aria-current={current ? "page" : undefined} className={cn(row, cls, current && "bg-muted")}>
-      <span className="truncate">{label}</span>
-    </a>
-  );
-  return (
-    <>
-      <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 cursor-default" onClick={onClose} />
-      <div className="lab-rise absolute top-12 left-3 z-popover max-h-[70vh] w-[min(22rem,calc(100%-1.5rem))] overflow-y-auto rounded-panel bg-background p-1.5 shadow-float sm:left-5">
-        {link("#/", "Portfolio", "font-medium", place.level === "portfolio")}
-        {businesses.map((b) => (
-          <div key={b.space} className="mt-1">
-            {link(hashOf(b.space), b.name, "font-medium", place.level === "business" && place.space === b.space)}
-            {place.space === b.space && (
-              <>
-                <div>{link(experimentsHash(b.space), "Experiments", "pl-6", place.level === "experiments")}</div>
-                {goals.filter((g) => g.space === b.space).slice(0, 4).map((g) => (
-                  <div key={g.at}>{link(hashOf(g.at), sentence(g.name), "pl-6 text-muted-foreground", place.id === g.at)}</div>
-                ))}
-                {drawn.filter((w) => w.space === b.space).slice(0, 6).map((w) => (
-                  <div key={w.at}>{link(hashOf(w.at), w.name, "pl-6 text-muted-foreground", place.level === "flow" && place.id === w.id)}</div>
-                ))}
-                <div>{link(hashOf(`${b.space}/flow/new`), "Have something happen by itself", "pl-6 text-muted-foreground", place.level === "flow" && place.id === "new")}</div>
-              </>
-            )}
-            {open.filter((w) => w.space === b.space).slice(0, place.space === b.space ? 6 : 0).map((w) => (
-              <div key={w.at}>{link(hashOf(w.at), sentence(w.name), "pl-6 text-muted-foreground", place.space === w.space && place.id === w.id)}</div>
-            ))}
-          </div>
-        ))}
-        <div className="mt-1.5 border-t border-border pt-1.5">
-          <button type="button" className={row} onClick={() => { onClose(); askInput("New business: "); }}>Start a business</button>
-          <button type="button" className={row} onClick={() => { onClose(); onSettings(); }}>Settings</button>
-        </div>
-      </div>
-    </>
   );
 }

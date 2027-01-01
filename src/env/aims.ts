@@ -1,14 +1,14 @@
 // An aim set on a business is an objective, shown with the objectives and never typed twice
 // (docs/adr/0055): the number the bet has to pass, and the last one said with `aim`. Where it stands is
-// the system's own number for the step it counts, read when somebody looks.
+// the business's own number for the step it counts, read when somebody looks.
 
 import { localDay } from "../core/dates.ts";
-import { parseAim } from "../core/systemaim.ts";
+import { parseAim } from "../core/aim.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { State, Value } from "../protocol/types.ts";
 import { canDo } from "./acts.ts";
 import type { Ctx, Draft } from "./kinds.ts";
-import { systemIn } from "./system.ts";
+import { modelIn } from "./business.ts";
 
 export const isAimId = (id: string): boolean => id === "aim-test" || id === "aim-said";
 
@@ -37,11 +37,11 @@ export const aimThings = async (c: Ctx, goals: Draft[]): Promise<Draft[]> => {
     return !(is && aims.slice(0, i).some((b) => counts(b.says) === is));
   });
   if (!fresh.length) return [];
-  const { system } = await systemIn(c);
+  const { model: { name, path: system } } = await modelIn(c);
   const merged = new Set<Draft>();
   const rows = fresh.map((a): Draft => {
     const p = parseAim(a.says, a.due || null, today);
-    // The system works back from one aim; another counts on the step the same words would.
+    // The business is worked back from one aim; another counts on the step the same words would.
     const step = system.aim && system.aim.says === a.says ? system.steps.find((s) => s.id === system.aim?.step) : p.kind === "money" || p.kind === "customers" ? system.steps.find((s) => s.route === "main" && s.role === "pay") : p.kind === "people" ? system.steps.find((s) => s.route === "main" && s.role === (/users?\b/i.test(a.says) ? "try" : "visit")) : undefined;
     const n = step?.number ?? null;
     // An aim said by the week or day is compared by the week or day: 400 in 28 days isn't 500 a week.
@@ -58,7 +58,7 @@ export const aimThings = async (c: Ctx, goals: Draft[]): Promise<Draft[]> => {
     return {
       at: addressOf(c.product, "goal", a.id), kind: "goal", name: a.says, state, values,
       says: `An aim from ${a.by}. ${n ? `${step?.label}: ${stands}.` : `Nothing counts ${step ? step.label.toLowerCase() : "it"} yet.`}`,
-      links: [{ as: "in", to: addressOf(c.product, "system", "main"), name: system.name }],
+      links: [{ as: "in", to: addressOf(c.product, "business", "now"), name }],
       data: { aim: true },
       can: [canDo("aim")],
     };

@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEY, PORT, RUN_DIR as run } from "../playwright.config.ts";
+import { makeHome } from "../scripts/demohome.ts";
 import { stopHost } from "../src/shared/storehost.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -20,10 +21,17 @@ writeFileSync(`${run}you.tract`, "");
 mkdirSync(`${run}bin`);
 for (const p of ["gh", "vercel", "wrangler"]) writeFileSync(`${run}bin/${p}`, "#!/bin/sh\necho \"No account here.\"\nexit 1\n", { mode: 0o755 });
 
-const server = spawn(process.execPath, ["bin/tract.mjs", "open", "--no-open"], {
-  cwd: root,
+// Projects to find, only where a spec is about finding them: everywhere else this computer has none.
+mkdirSync(`${run}home`);
+// That one starts from an empty folder too: where it starts is brought in by itself, and nobody new has any.
+const fresh = process.env.E2E_SLOT === "found";
+if (fresh) makeHome(`${run}home`);
+mkdirSync(`${run}empty`);
+
+const server = spawn(process.execPath, [`${root}bin/tract.mjs`, "open", "--no-open"], {
+  cwd: fresh ? `${run}empty` : root,
   stdio: "inherit",
-  env: { ...process.env, PATH: `${run}bin${delimiter}${process.env.PATH ?? ""}`, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_FOLDER: `${run}businesses`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY },
+  env: { ...process.env, PATH: `${run}bin${delimiter}${process.env.PATH ?? ""}`, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_FOLDER: `${run}businesses`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY, TRACT_HOME: `${run}home` },
 });
 const stop = () => server.kill();
 process.on("SIGTERM", stop);

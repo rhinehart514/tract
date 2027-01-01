@@ -4,11 +4,13 @@
 
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import { aheadOf, between as apart, nextPrice, priceAhead, sameDrawing, type Better } from "../core/ahead.ts";
 import { addDays, localDay, shortDay } from "../core/dates.ts";
 import type { Facts, Flow } from "../core/flow.ts";
-import { boxAt, MOST_TEXT, readFlow } from "../core/flow.ts";
-import { announces, between, feeds, leakOf, leakSays, quietSays, raceSays, sameTest, shapeOf, startingHere, startsFrom, takeWay, tallyOf, triedAndLost, worthOffering, type FixKind, type Gone, type Tally, type Won } from "../core/growth.ts";
-import { moneyWords } from "../core/outcomes.ts";
+import { boxAt, flowWords, MOST_TEXT, readFlow, troubles } from "../core/flow.ts";
+import { announces, between, FEW, feeds, leakOf, leakSays, quietSays, raceSays, sameTest, shapeOf, startingHere, startsFrom, takeWay, tallyOf, triedAndLost, worthOffering, type FixKind, type Gone, type Tally, type Won } from "../core/growth.ts";
+import type { Change } from "../core/moves.ts";
+import { MONEY_KINDS, moneyWords } from "../core/outcomes.ts";
 import { sortOf } from "../core/signals.ts";
 import { STARTERS } from "../core/starters.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
@@ -16,10 +18,10 @@ import { oneLine } from "../protocol/words.ts";
 import type { Can, Link, Value } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { Act, Doing } from "./acts.ts";
-import { flowsIn, readFlows, type FlowRead } from "./flows.ts";
+import { flowsIn, readFlows, turnOnSays, type FlowRead } from "./flows.ts";
 import { cameBack, type Came } from "./came.ts";
 import { workedFor } from "./carry.ts";
-import { LIVE, refOfItem, TRACTS, type Item } from "./flowstore.ts";
+import { itemOfRef, LIVE, refOfItem, TRACTS, type Item } from "./flowstore.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { allows, saidAt, type Speaker } from "./said.ts";
 
@@ -83,6 +85,10 @@ export interface Loop1 {
   tally: Tally | null;
   gone: Gone[];
   cost: number | null;
+  // Money that came back through its own links, and not through those of a loop further on.
+  own: { id: number; item: number; day: string; value: number }[];
+  // And words that came back the same way.
+  heard: { item: number; day: string }[];
   // The loops it feeds, and how many it has started in each.
   starts: { id: string; name: string; n: number }[];
 }
@@ -118,6 +124,16 @@ export const loopsOf = async (gtm: Gtm, product: string, o: { today?: string; fl
     else byFlow.set(i.flow, [i]);
   }
   const flowOf = new Map(items.map((i) => [refOfItem(i.id), i.flow]));
+  const own = new Map<string, Loop1["own"]>();
+  const heard = new Map<string, Loop1["heard"]>();
+  for (const o of items.length ? await gtm.outcomes.list(product) : []) {
+    const item = itemOfRef(o.ref);
+    const flow = item === null ? undefined : flowOf.get(refOfItem(item));
+    if (item === null || flow === undefined) continue;
+    if (o.kind === "reply") heard.set(flow, [...(heard.get(flow) ?? []), { item, day: o.observedAt.slice(0, 10) }]);
+    if (o.currency !== currency || !MONEY_KINDS.includes(o.kind)) continue;
+    own.set(flow, [...(own.get(flow) ?? []), { id: o.id, item, day: o.observedAt.slice(0, 10), value: o.value }]);
+  }
   const drawn = new Map(flows.map((f) => [f.id, drawnOf(f.on?.text ?? f.last?.text ?? f.text)]));
   const links = feeds(flows.flatMap((f) => ((d) => (d && !f.away ? [{ at: f.id, space: product, flow: d }] : []))(drawn.get(f.id))));
   const started = new Map<string, number>();
@@ -142,7 +158,7 @@ export const loopsOf = async (gtm: Gtm, product: string, o: { today?: string; fl
       if (from === f.id && into) to.set(into, n);
     }
     const cost = costs.get(f.id) ?? 0;
-    by.set(f.id, { f, drawn: d, ran: f.on?.text ?? f.last?.text ?? f.text, items: its, gone, tally: d && (its.length || f.last) ? tallyOf(d, gone, today) : null, cost: cost > 0 ? Math.round(cost * 100) / 100 : null, starts: [...to].map(([id, n]) => ({ id, name: flows.find((x) => x.id === id)?.name ?? id, n })) });
+    by.set(f.id, { f, drawn: d, ran: f.on?.text ?? f.last?.text ?? f.text, items: its, gone, tally: d && (its.length || f.last) ? tallyOf(d, gone, today) : null, cost: cost > 0 ? Math.round(cost * 100) / 100 : null, own: own.get(f.id) ?? [], heard: heard.get(f.id) ?? [], starts: [...to].map(([id, n]) => ({ id, name: flows.find((x) => x.id === id)?.name ?? id, n })) });
   }
   return { by, unit: currency === "USD" ? "$" : currency };
 };
@@ -373,7 +389,37 @@ export interface Fix {
   // Where its can is asked. A yes is never a can: then it's the thing to answer.
   on: Link;
   can: Can | null;
+  // A change already drawn, and what a yes to it says, in order.
+  change?: Change;
+  press?: { act: string; input: Record<string, unknown> }[];
 }
+// What a loop that sells has been paid, when enough were asked and most of them paid one price.
+const pricedAt = (l: Loop1, t: Tally): { price: number; paid: number; of: number } | null => {
+  const [first] = l.own;
+  if (t.as !== "paid" || !first || l.own.some((m) => m.value !== first.value)) return null;
+  const paid = new Set(l.own.map((m) => m.item));
+  const of = l.items.filter((i, n) => paid.has(i.id) || !(l.gone[n]?.live || l.gone[n]?.left)).length;
+  return of >= FEW && paid.size * 2 >= of ? { price: first.value, paid: paid.size, of } : null;
+};
+// A redraw as one yes: drawn, and running inside the limits the person already said yes to. Null when it
+// couldn't be turned on, so nothing is offered that a yes wouldn't finish.
+export const ready = (l: Loop1, x: { id: Better; was: string; text: string }): { change: Change; press: { act: string; input: Record<string, unknown> }[]; runs: boolean } | null => {
+  const { f } = l;
+  const d = drawnOf(x.text);
+  if (!d || troubles(d).some((t) => t.stops)) return null;
+  const left = f.on ? Math.round((f.on.spend - f.spent - f.held) * 100) / 100 : 0;
+  const runs = f.on !== null && !f.ended && (f.on.spend === 0 || left > 0);
+  const on = runs && f.on ? { text: x.text, a_day: f.on.a_day, spend: f.on.spend === 0 ? 0 : left, until: f.on.until } : null;
+  const before = ((w) => (w ? flowWords(w) : []))(drawnOf(x.was));
+  const { adds, drops } = apart(x.was, x.text);
+  return {
+    runs,
+    change: { id: x.id, at: f.at, was: x.was, text: x.text, adds, drops, keeps: on ? `Same limits: ${on.a_day} a day, ${on.spend ? `$${on.spend} left` : "nothing spent"}, until ${shortDay(on.until)}.` : "Nothing runs until you turn it on.", news: flowWords(d).filter((w, i) => (x.id === "changed" ? !before.includes(w) : adds.includes(d.boxes[i]?.id ?? ""))), shows: on ? turnOnSays(on) : null },
+    press: [...(x.text === f.text ? [] : [{ act: "draw", input: { text: x.text } }]), ...(on ? [{ act: "turn-on", input: on }] : [])],
+  };
+};
+// Kept to the second, in UTC, with or without saying so.
+const inSec = (at: string | null | undefined): number => Math.floor(Date.parse(at ? (/Z|[+-]\d\d:?\d\d$/.test(at) ? at : `${at.replace(" ", "T")}Z`) : "") / 1000) || 0;
 const inFlow = (c: Ctx, id: string, name: string, as = "on"): Link => ({ as, to: addressOf(c.product, "flow", id), name });
 
 export const fixes = async (c: Ctx): Promise<Fix[]> => {
@@ -394,11 +440,38 @@ export const fixes = async (c: Ctx): Promise<Fix[]> => {
   for (const l of loops.by.values()) {
     const { f, drawn, tally: t } = l;
     if (!drawn || f.away) continue;
+    if (f.on && !f.ended && !sameDrawing(f.on.text, f.text)) {
+      const change = ready(l, { id: "changed", was: f.on.text, text: f.text });
+      if (change?.runs && !f.passed.includes("changed")) out.push({ fix: "changed", weight: l.items.length, name: `“${f.name}” has a change that isn't running`, says: "The old one still is.", on: inFlow(c, f.id, f.name), can: null, ...change });
+      continue;
+    }
     const win = winnerCan(l, canDo);
     const race = t?.races.find((r) => r.race.is === "won");
-    if (win && race) out.push({ fix: "winner", weight: race.ways[0].n + race.ways[1].n, name: raceSays(drawn, race.race), says: `In “${f.name}”. Keep it and drop the other.${((n) => (n ? ` ${n === 1 ? "1 reply is" : `${n} replies are`} only an agent's word.` : ""))(race.ways.reduce((n, w) => n + (w.told ?? 0), 0))}`, on: inFlow(c, f.id, f.name), can: win });
-    const leak = t ? leakOf(drawn, t.counts) : null;
-    if (leak && "leak" in leak) out.push({ fix: "leak", weight: leak.leak.lost, name: leakSays(drawn, leak) ?? "", says: `In “${f.name}”.`, on: inFlow(c, f.id, f.name), can: { ...filled(canDo("describe"), {}, { words: `Fix where people stop at “${boxAt(drawn, leak.leak.box)?.title ?? leak.leak.box}”: ${leakSays(drawn, leak) ?? ""}` }), label: "Fix it" } });
+    if (win && race?.race.is === "won") {
+      const way = takeWay(f.text, race.box, race.race.winner);
+      const made = way === null ? null : ready(l, { id: "winner", was: f.text, text: way });
+      if (!f.passed.includes("winner")) out.push({ fix: "winner", weight: race.ways[0].n + race.ways[1].n, name: raceSays(drawn, race.race), says: `${((w, o) => `${w.won} of ${w.n} against ${o.won} of ${o.n}`)(...((r) => (r[0].to === race.race.winner ? r : ([r[1], r[0]] as const)))(race.ways))} in “${f.name}”. Keep it and drop the other.${((n) => (n ? ` ${n === 1 ? "1 reply is" : `${n} replies are`} only an agent's word.` : ""))(race.ways.reduce((n, w) => n + (w.told ?? 0), 0))}`, on: inFlow(c, f.id, f.name), can: win, ...(made ? { change: made.change, press: [{ act: "take-winner", input: { box: race.box, winner: race.race.winner } }, ...made.press.slice(1)] } : {}) });
+      // One change at a time: the next is worked out from the drawing this one leaves.
+      if (!f.passed.includes("winner")) continue;
+    }
+    // Only whoever went through the drawing that's running says anything about it: a change just made is
+    // given its chance before the next one is offered.
+    const fresh = t && f.since !== null ? tallyOf(drawn, l.gone.filter((_, i) => inSec(l.items[i]?.startedAt) > inSec(f.since)), localDay()) : t;
+    // Most say yes to what it asks: that's worth finding out about before whoever said no.
+    const asked = fresh && f.on && !f.ended && !f.passed.includes("price") ? pricedAt(l, fresh) : null;
+    const dearer = asked && priceAhead(f.text, asked.price, nextPrice(asked.price), `${asked.paid} of ${asked.of} paid ${moneyWords("USD", asked.price)}, and nobody has been asked for more.`);
+    const priced = dearer ? ready(l, dearer) : null;
+    if (dearer && asked && priced) {
+      out.push({ fix: "price", weight: asked.of, name: dearer.says, says: dearer.why, on: inFlow(c, f.id, f.name), can: null, ...priced });
+      continue;
+    }
+    const leak = fresh && !f.ended ? leakOf(drawn, fresh.counts) : null;
+    if (leak && "leak" in leak) {
+      const idea = aheadOf(f.text, leak.leak, f.passed);
+      const made = idea ? ready(l, idea) : null;
+      if (idea && made) out.push({ fix: "leak", weight: leak.leak.lost, name: idea.says, says: idea.why, on: inFlow(c, f.id, f.name), can: null, ...made });
+      else if (!f.passed.length) out.push({ fix: "leak", weight: leak.leak.lost, name: leakSays(drawn, leak) ?? "", says: `In “${f.name}”.`, on: inFlow(c, f.id, f.name), can: { ...filled(canDo("describe"), {}, { words: `Fix where people stop at “${boxAt(drawn, leak.leak.box)?.title ?? leak.leak.box}”: ${leakSays(drawn, leak) ?? ""}` }), label: "Fix it" } });
+    }
     if (f.on && f.ended) {
       const live = l.items.filter((i) => LIVE.includes(i.state)).length;
       // The same limits again, a month on: theirs to change before the yes.

@@ -70,6 +70,8 @@ export interface Back {
   words?: string;
   url?: string;
   facts?: Record<string, string | number | boolean>;
+  // Who to add to the list this box looks after.
+  rows?: Record<string, string | number>[];
   // Which of the rules asked about hold.
   fits?: string[];
   failed?: true;

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BOXES, FlowError, readFlow, type BoxKind } from "@core/flow.ts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { KINDS } from "./Card";
+import { KINDS } from "./looks";
 import type { Point } from "./Canvas";
 
 export function Side({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {

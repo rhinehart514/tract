@@ -205,7 +205,9 @@ export const readPanes = (text: string, businesses: readonly Named[] = [], own: 
   const laid = !low.endsWith("?") && BESIDE.test(low) && new Set([...all.filter((k) => k.words.some((w) => find(w.re, low).length)).map((k) => k.kind), ...LONG.filter((l) => find(l.re, low).length).map((l) => l.kind)]).size > 1;
   // "how much did we spend" is answered by the money itself.
   const spent = !low.endsWith("?") && /^how much (did|have|has|do|does|is) .*\b(spen[dt]|spending)\b/.test(low);
-  if (QUESTION.test(low) && !laid && !spent) return null;
+  // "How it's shared out" names a list; "how is it shared out" asks.
+  const listed = !low.endsWith("?") && /^(how (?!(do|does|did|are|is|can|could|should|would|much|many|to)\b)|what( has| is|'?s)? )/.test(low) && PANE_KINDS.some((k) => ["share", "research"].includes(k.kind) && k.words.some((w) => find(w.re, low).length));
+  if (QUESTION.test(low) && !laid && !spent && !listed) return null;
   // Drafts waiting for a yes haven't gone: that's what's asked of them, not the list of what waits.
   if (/\b(drafts?|e-?mails?|messages?|posts?|replies|copy)\b/.test(low)) low = low.replace(/\b(that |which )?(are |is )?(waiting|need(s|ing)?)( to be| for)? (approv(ed|al)|my (ok|okay|yes|approval))\b/g, (m) => "unsent".padEnd(m.length));
   // A paid invoice is money that came in.
@@ -461,9 +463,9 @@ export const readPanes = (text: string, businesses: readonly Named[] = [], own: 
       tags: p.tags,
       where,
       w: room[i] ?? 4,
-      ...(group && !(group === "business" && p.k.kind === "system") ? { group } : {}),
+      ...(group && !(group === "business" && p.k.kind === "business") ? { group } : {}),
       ...(by ? { order: { by, up: order?.up ?? false } } : {}),
-      ...(form && p.k.kind !== "system" ? { as: form } : byMonth && p.k.kind === "goal" ? { as: "timeline" } : {}),
+      ...(form && p.k.kind !== "business" ? { as: form } : byMonth && p.k.kind === "goal" ? { as: "timeline" } : {}),
       ...(p.k.kind === "goal" && byMonth && spans[0] ? { span: spans[0] } : {}),
       ...(i > 0 && p.k !== led.k ? { follows: paneId(led.k.kind) } : {}),
     };
@@ -487,7 +489,7 @@ export const surfacesOf = (p: PanesSaid): Surface[] =>
     const space = p.on && p.on !== "*" ? p.on : p.on === "*" ? "*" : undefined;
     return {
       id: x.id,
-      shows: x.kind === "system" ? "system" : "list",
+      shows: x.kind === "business" ? "system" : "list",
       name: x.name,
       look: { kind: x.kind, ...(space ? { space } : {}), ...(where.length ? { where } : {}), ...(x.group ? { group: x.group } : {}), ...(x.order ? { order: x.order } : {}), limit: 200 },
       ...(x.as ? { as: x.as } : {}),

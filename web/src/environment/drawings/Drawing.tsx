@@ -1,7 +1,7 @@
 // Which drawing a surface gets, from what it shows and what's in it. Anything without one of its own is
 // drawn by the surface views the workspace already has.
 
-import { Suspense, useCallback } from "react";
+import { Suspense, useCallback, useMemo } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import { ErrorBoundary } from "@/components/patterns/ErrorBoundary";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -16,31 +16,26 @@ import { Open } from "./Open";
 import { People } from "./People";
 import { Timeline } from "./Timeline";
 import { Ways } from "./Ways";
-import { SystemPicture } from "../../lab/shell/theirs";
+import { Picture } from "../../business/Picture";
 import type { DrawProps } from "./draw";
 
 function Old(p: DrawProps & { old: Omit<SurfaceProps, "surface" | "at" | "space" | "things" | "total" | "picked" | "change"> }) {
   const View = VIEWS[p.surface.shows];
-  return <View surface={p.surface} at={p.at} space={p.space} things={p.things} total={p.total} picked={p.picked} change={(patch, o) => p.change(patch, o?.key)} {...p.old} />;
+  // A whole thing is picked as its address here, and as its address and no part over there.
+  const picked = useMemo(() => new Set([...p.picked].map((k) => k.replace(/#$/, ""))), [p.picked]);
+  return <View surface={p.surface} at={p.at} space={p.space} things={p.things} total={p.total} picked={picked} change={(patch, o) => p.change(patch, o?.key)} {...p.old} />;
 }
 
 export function Drawing(p: DrawProps & { role: "lead" | "support"; old: Omit<SurfaceProps, "surface" | "at" | "space" | "things" | "total" | "picked" | "change">; height: number }) {
   const { surface: s, things } = p;
   const kinds = new Set(things.map((t) => t.kind));
   const rows = new Set((s.rows ?? []).map((r) => r.id));
-  // A step pressed in the picture is picked like anything else.
-  const steps = (things.find((t) => t.kind === "system")?.data as { space: string; steps: { id: string; label: string }[] } | undefined) ?? null;
-  const chosen = [...p.picked].map((k) => k.replace(/#$/, "")).find((a) => partsOfAddress(a).kind === "system-step") ?? null;
-  const select = useCallback(
-    (id: string | null) => {
-      if (id) p.onPick(addressOf(steps?.space ?? p.space, "system-step", id), steps?.steps.find((x) => x.id === id)?.label ?? id);
-      else if (chosen) p.onPick(chosen, "");
-    },
-    [p, steps, chosen],
-  );
+  // A part pressed in the picture is picked like anything else.
+  const space = s.at?.[0] ? partsOfAddress(s.at[0]).space : p.space;
+  const chosen = [...p.picked].map((k) => k.replace(/#$/, "")).find((a) => partsOfAddress(a).kind === "part") ?? null;
+  const select = useCallback((id: string | null, name: string) => (id ? p.onPick(addressOf(space, "part", id), name) : chosen && p.onPick(chosen, "")), [p, space, chosen]);
   const drawn = () => {
-    // Beside something else, a system is one thin line: enough to see where the work sits.
-    if (s.shows === "system" && s.at?.[0]) return <SystemPicture at={s.at[0]} {...(s.steps ? { steps: s.steps } : {})} size={p.role === "lead" ? "part" : "line"} big={p.role === "lead"} selected={chosen} onSelect={select} />;
+    if (s.shows === "system" && s.at?.[0]) return <Picture space={space} steps={s.steps} picked={chosen && partsOfAddress(chosen).id} onPick={select} quiet={p.role === "lead"} />;
     if (s.shows === "model" && s.model) {
       const channel = channelOf(s.model);
       if (channel) return <Backwards {...p} channel={channel} model={s.model} />;
@@ -59,10 +54,12 @@ export function Drawing(p: DrawProps & { role: "lead" | "support"; old: Omit<Sur
       if (rows.has("need") && rows.has("today")) return <Routes {...p} />;
       if (rows.has("needs") && rows.has("read")) return <Tests {...p} />;
       if (rows.has("agents")) return <Costs {...p} />;
-      if (s.at?.length && s.at.every((a) => partsOfAddress(a).kind === "system")) return <Where {...p} />;
+      if (s.at?.length && s.at.every((a) => ["business", "system"].includes(partsOfAddress(a).kind))) return <Where {...p} />;
       return <Sides {...p} />;
     }
     if (s.shows === "proof" && kinds.has("hypothesis")) return <Claims {...p} />;
+    // As tall as the companies it's tried on.
+    if (s.shows === "offer") return <Old {...p} />;
     return (
       // Words take the room they need; a surface that is drawn into needs a room of a set size.
       <div style={s.shows === "document" ? { maxHeight: p.height } : { height: p.height }} className={s.shows === "document" ? "min-h-0 overflow-y-auto" : "min-h-0 overflow-hidden"}>

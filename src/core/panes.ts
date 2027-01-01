@@ -59,8 +59,20 @@ export const PANE_KINDS: PaneKind[] = [
   {
     kind: "evidence", label: "Evidence", rank: 3, day: "day", follows: "record",
     by: "the idea it's for or against",
-    words: [{ re: /\b(evidence|proof|research|quotes?|sources?|findings)\b/g }],
+    words: [{ re: /\b(evidence|proof|quotes?|sources?|(research|findings)(?=,? (and|&|with) (the )?(evidence|proof|quotes?|sources?)))\b/g }],
     takes: {},
+  },
+  {
+    kind: "share", label: "Who gets what", rank: 3, day: "until", follows: "record",
+    by: "the objective it was given to",
+    words: [{ re: /\b(who gets what|allocat(ions?|ed|ing)|resources?|what (each|every) (one|bet|idea|approach|experiment) (gets|has|may use|can use)|how (it|everything|the (money|budget|work|effort)) is (split|shared|divided)( out| up)?|(shared|split|divided) (out|up|between)|where the (effort|budget) goes)\b/g }],
+    takes: {},
+  },
+  {
+    kind: "research", label: "What's been looked into", rank: 2, day: "day", follows: "record",
+    by: "what it was looked into for",
+    words: [{ re: /\b(researched|(research|findings)(?!,? (and|&|with) (the )?(evidence|proof|quotes?|sources?))|(been |being |already )?(looked|looking) (into|up)|investigat(ed|ions?|ing)|(open|unanswered) questions|what (we|agents) (already )?(know|found out)|(still )?(unknowns?|uncertain)|found out)\b/g }],
+    takes: { ...state("open", "held", "known", "changed", "old", "nothing") },
   },
   {
     kind: "money", label: "Money", rank: 5, money: "amount", day: "day", follows: "record",
@@ -86,7 +98,7 @@ export const PANE_KINDS: PaneKind[] = [
     takes: { "state:unproven": { field: "state", not: "verified" }, ...state("verified") },
   },
   {
-    kind: "system-step", label: "What was measured", rank: 1, follows: "business",
+    kind: "part", label: "What was measured", rank: 1, follows: "business",
     by: "the business it was measured on",
     words: [{ re: /\b(numbers|metrics?|measure(d|ments?)|stats|statistics|analytics|kpis?|conversion( rates?)?|broken steps?|steps?(?= (that )?(broke|fell)))\b/g }],
     takes: { ...state("broke", "measured", "dark") },
@@ -98,7 +110,7 @@ export const PANE_KINDS: PaneKind[] = [
     takes: {},
   },
   {
-    kind: "system", label: "How it works", rank: 6, follows: "business",
+    kind: "business", label: "How it runs", rank: 6, follows: "business",
     by: "the business it draws",
     words: [{ re: /\b(channels?( drawing)?|drawing|diagram|funnel|how (it|the business|[a-z]+) works?)\b/g }],
     takes: {},
@@ -178,7 +190,11 @@ export const ownPane = (k: { id: string; one: string; many: string }): PaneKind 
 };
 // What a pane of it is called inside its workspace.
 export const paneId = (kind: string): string => kind.replace(/[^a-z0-9]+/g, "-");
-export const paneKind = (kind: string): PaneKind | undefined => PANE_KINDS.find((k) => k.kind === kind);
+// What two kinds were called before there was one model of a business (docs/adr/0061): a pane or a link
+// saved under the old name opens the same thing.
+const WAS: Record<string, string> = { system: "business", "system-step": "part" };
+export const kindNow = (kind: string): string => (Object.hasOwn(WAS, kind) ? (WAS[kind] ?? kind) : kind);
+export const paneKind = (kind: string): PaneKind | undefined => PANE_KINDS.find((k) => k.kind === kindNow(kind));
 
 // ---- relative days, kept as words so a saved pane stays right
 

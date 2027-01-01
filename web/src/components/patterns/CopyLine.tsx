@@ -26,7 +26,7 @@ export function CopyLine({ text, label, className }: { text: string; label?: str
           )
         }
         aria-label={copied ? "Copied" : `Copy ${label ?? text}`}
-        className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection"
+        className="flex h-7 shrink-0 items-center gap-1 rounded-item px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection"
       >
         {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
         {copied ? "Copied" : "Copy"}

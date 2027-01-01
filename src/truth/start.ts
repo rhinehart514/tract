@@ -145,8 +145,12 @@ export const readmeSays = (text: string): { title: string | null; paragraph: str
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   let title: string | null = null;
   let at = 0;
+  let inCode = false;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
+    // "# Install it" inside a block of commands is a comment, not its title.
+    if (/^\s*(```|~~~)/.test(l)) inCode = !inCode;
+    if (inCode) continue;
     const h1 = /^#\s+(.+?)\s*#*\s*$/.exec(l) ?? (i + 1 < lines.length && /^=+\s*$/.test(lines[i + 1] ?? "") && l.trim() ? [l, l] : null);
     if (h1) {
       const words = plainMarkdown(h1[1] ?? "");
@@ -272,7 +276,7 @@ const DEFAULT_RULES: TractDoc["rules"] = [
 
 // `hook`: whether commits in this repo are now checked against the facts (false outside git).
 // `says`: what a blank start read from the repo (null for a draft).
-export const startRepo = (dir: string, opts: { slug?: string; name?: string; draft?: Draft; about?: string } = {}): { dir: string; slug: string; name: string; file: string; hook: boolean; says: RepoSays | null } => {
+export const startRepo = (dir: string, opts: { slug?: string; name?: string; draft?: Draft; about?: string; found?: { promise: string; price: string; who: string } } = {}): { dir: string; slug: string; name: string; file: string; hook: boolean; says: RepoSays | null } => {
   checkStartable(dir);
   const d = opts.draft;
   // A blank start still says what the repo already says about itself.
@@ -294,11 +298,11 @@ export const startRepo = (dir: string, opts: { slug?: string; name?: string; dra
     name,
     // What the repo doesn't say stays empty: hints belong in the app's empty fields, never in the
     // file, where agents and `tract context` would read them as the product's words.
-    promise: d ? line(d.promise) : (says?.promise ?? ""),
+    promise: d ? line(d.promise) : line(opts.found?.promise ?? "") || (says?.promise ?? ""),
     buyer: d ? line(d.buyer) : "",
     offer: d ? line(d.offer) : opts.about ? line(opts.about) : (says?.offer ?? ""),
-    ...(says?.price ? { price: says.price } : {}),
-    audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : [],
+    ...(((p) => (p ? { price: p } : {}))(says?.price ?? line(opts.found?.price ?? ""))),
+    audiences: d ? d.audiences.map((a) => ({ id: slugOf(a.id), who: line(a.who) })) : opts.found?.who ? [{ id: slugOf(opts.found.who), who: line(opts.found.who) }] : [],
     bet: { stage: "testing", says: "", primary: "", log: [] },
     facts: d ? d.claims.map((c) => ({ id: slugOf(c.id), says: line(c.text), proof: c.source.trim() })) : [],
     rules: DEFAULT_RULES,

@@ -85,7 +85,10 @@ const setUp = async (b: Business, w: Way, prefix: string, dir: string): Promise<
   const env = { ...own, ...theirs, PATH: `${bin}:${w === "cofork" ? `${p.env.PATH ?? ""}:` : ""}${own.PATH ?? ""}`, HOME: own.HOME ?? homedir(), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", POSTS_KEPT: kept, POSTS_LOG: log, KIT_DIR: join(p.dir, "shared") };
   const config = join(p.dir, "mcp.json");
   writeFileSync(config, JSON.stringify({ mcpServers: w === "cofork" ? { tract: { type: "stdio", command: p.tract, args: ["mcp"], env: p.env } } : {} }));
-  return { p, env, config, log, tools: [...SHELL, ...(w === "shared" ? ["Bash(kit:*)"] : []), ...(w === "cofork" ? ["mcp__tract"] : [])] };
+  // By its path too: on 31 December 2026 two sessions looked up where `posts` is, were refused by that name
+  // and told nothing like it would run again, and finished without a search.
+  const byPath = ["posts", ...(w === "shared" ? ["kit"] : [])].map((c) => `Bash(${join(bin, c)}:*)`);
+  return { p, env, config, log, tools: [...SHELL, ...byPath, ...(w === "shared" ? ["Bash(kit:*)"] : []), ...(w === "cofork" ? ["mcp__tract"] : [])] };
 };
 type Half = { cell: Cell; answer: Record<string, unknown> | null };
 const run = async (b: Business, w: Way, prefix: string, dir: string): Promise<Half> => {

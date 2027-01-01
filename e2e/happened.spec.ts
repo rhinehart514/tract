@@ -10,7 +10,7 @@ import { connectStore } from "../src/shared/storehost.ts";
 
 test("a site that broke heads the home, and opens to the day it broke", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   const says = page.getByRole("heading", { level: 1 });
   // What the fixture asks for on its own is counted over everything; with nothing read, no calm is claimed.
   await expect(page.getByRole("button", { name: /need(s)? you/ })).toBeVisible();
@@ -18,7 +18,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await page.getByText("Read numbers your agents already found").click();
   await expect(page.getByText("tract overhear --past")).toBeVisible();
   // With nothing read, your products are still here to go into.
-  await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 
   const gtm = await createGtm(await connectStore(`${RUN_DIR}tract.pg`, { sqlite: `${RUN_DIR}tract.db` }));
   try {
@@ -40,6 +40,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(page).toHaveURL(/#\/in\/strelva$/);
   await expect(says).toContainText("Strelva");
   const record = page.getByRole("region", { name: "On record" });
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await record.getByRole("button", { name: /^Parts of the site/ }).click();
   await record.getByRole("link", { name: "/prices" }).click();
   await expect(page).toHaveURL(/#\/in\/strelva\?at=%2Fprices$/);
@@ -53,7 +54,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(page.getByText(/1 day wasn't read/)).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(/#\/in\/strelva$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fstand$/);
 });
 
 test("days are picked by dragging, from the keyboard, or by their dates", async ({ page, request }) => {
@@ -91,10 +92,13 @@ test("days are picked by dragging, from the keyboard, or by their dates", async 
 test("numbers that can't be read say so and offer another try, never a calm sentence", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   await page.route("**/tract/v0/look", (r) => r.fulfill({ status: 500, json: { code: "internal", says: "The store is busy." } }));
-  await page.goto("/#/in/strelva");
+  await page.goto("/#/in/strelva?at=env%2Fstand");
   await expect(page.getByRole("main")).toContainText("Can't read how it works: The store is busy.");
   await expect(page.getByRole("main")).not.toContainText("Nothing broke");
   await page.goto("/#/");
+  await expect(page.getByRole("status").filter({ hasText: "Can't read your businesses: The store is busy." })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("Nothing needs you");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(page.getByRole("main")).toContainText("Can't read your businesses: The store is busy.");
   await page.unroute("**/tract/v0/look");
   // Each pane asks again for itself.
@@ -104,5 +108,5 @@ test("numbers that can't be read say so and offer another try, never a calm sent
     if (await again.count()) await again.first().click({ timeout: 1000 });
     await expect(again).toHaveCount(0, { timeout: 1000 });
   }).toPass();
-  await expect(page.getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Strelva", exact: true })).toBeVisible();
 });

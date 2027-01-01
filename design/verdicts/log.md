@@ -2,6 +2,31 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2027-01-01 · outside tools named in gray words (Cofork) · wants their real logos, in the pictures
+![](shots/2027-01-01-linear-business.png)
+> "Can we use actual visualizations and icons from these from external different things? UIUX, we should have components using 24 staff, build these other things where we understand and use their logos in visualizations that make it more coherence for the user that is using this tool."
+What he reacted to: the business picture and the first screen, where Stripe, Reddit or Vercel was a word or a plain icon. "24 staff" was taken to mean 21st. Answered with each tool's own logo inside the picture, on the steps to money and in every list that names one ([first screen](shots/2027-01-01-logos-first.png), [a business](shots/2027-01-01-logos-business.png), [adr 0063](../../docs/adr/0063-a-tool-is-shown-by-its-own-logo.md)). He hasn't judged it yet.
+
+## 2027-01-01 · the whole app, in the soft gray pen.dev look (Cofork) · wants Linear instead
+![](shots/2027-01-01-home-ready.png)
+> "i want linear like ux and ui"
+What he reacted to: said while the business picture and the card-at-a-time home were being joined into one app. It's the last shot before. Answered with Linear's frame: a sidebar, one panel, thin lines, `⌘K`, a key for everything, and a home that's an inbox, with the business picture still the main view ([after](shots/2027-01-01-linear-business.png), [home](shots/2027-01-01-linear-home.png)). He hasn't judged the new one yet.
+
+## 2027-01-01 · one place: a business as a picture you go into (Cofork) · accept the direction
+![](shots/2027-01-01-one-place.png)
+> "This is the first Cofork direction that genuinely feels like a new category of software to me" · "You're looking at the actual commercial system, not a dashboard about it." · "Do not make this a prettier funnel builder" · "I'd pursue this aggressively"
+What he reacted to: a clickable sketch of one business as a picture, with a change splitting the part it touches. He scored it 9 for difference, looks and how it works with AI, 5 for scale and 6 for commercial use, as a concept and not as a proven product. He asked for parts you can change or fork, agents that propose, numbers that say what they stand on, costs beside money in, folding, going back in time, and control over agents; and for the picture to rebuild itself around what you're trying to do. Built for real after ([adr 0060](../../docs/adr/0060-the-business-is-a-model-and-the-canvas-is-a-view.md)). He hasn't judged that build yet.
+
+## 2027-01-01 · home and every page but the canvas (Cofork) · reject
+![](shots/2027-01-01-home-panes.png)
+> "all these ux are too manual for ai native protocol - ux should be proactive"
+What he reacted to: pages that wait to be worked: panes of numbers, add forms, rows of buttons to pick from. Answered with a home that opens on moves already made, one card at a time, with the change drawn in place ([after](shots/2027-01-01-home-ready.png)). He hasn't judged the new one yet.
+
+## 2026-12-31 · a business as a canvas you run (Cofork) · accept the direction
+![](shots/2027-01-01-business-canvas.png)
+> "no i want it to be addicting like vibe coding with pipelines and n8n like visuals and canvas spatial" · "yes fully please"
+What he reacted to: the plan for it, before it was built: the business is a drawing on a full canvas, icons from far off and real cards up close, top to bottom on a phone, always stopping for a yes before anything is sent. The picture is what was built from it, which he hasn't judged yet.
+
 ## 2026-12-31 · the business drawn as one channel, and workspaces from a sentence (Tract) · direction, with limits
 No shot kept: he was shown the running app and pictures of his own private numbers.
 > "The direction is substantially better. Do not converge prematurely on the fork visualization or the single-next-move interface." · "Do not turn simplicity into a restriction on founder agency. Collapse complexity when it is unnecessary. Expose depth when it is useful." · "Do not build another beautiful visualization of agent activity."

@@ -2,22 +2,24 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* The only place colors are defined. After pen.dev: a cool light-gray canvas, white panels and
-   white cards with a soft shadow, small quiet type, and the ink near-black. Colour is rare: a
-   pastel dot per kind of box in a flow, the blue of a selection, and three statuses. */
+/* The only place colors are defined. After Linear: a quiet gray frame holding one near-white panel,
+   hairlines instead of shadows, small tight type and square-ish corners, so what's on screen is the
+   work and not its container. Colour is rare: a business's own, a pastel per kind of box in a flow,
+   the blue of a selection, and three statuses. */
 :root {
   color-scheme: light;
   --background: #ffffff;
-  --canvas: #eceef1;
-  --canvas-dot: #d5d8dd;
+  --frame: #f3f3f5;
+  --canvas: #fbfbfc;
+  --canvas-dot: #dfe0e5;
   --frame-line: #b9bec6;
-  --surface: #f7f8fa;
-  --foreground: #111214;
-  --muted: #f0f1f4;
-  --muted-foreground: #5a5e65;
-  --border: #e3e5e9;
+  --surface: #f8f8fa;
+  --foreground: #1a1b1e;
+  --muted: #f0f0f3;
+  --muted-foreground: #5f6169;
+  --border: #e6e6ea;
   --ring: #3a3d42;
-  --primary: #111214;
+  --primary: #1a1b1e;
   --primary-foreground: #ffffff;
   --selection: #3d7bf7;
   /* The same blue, dark enough to read as small text. */
@@ -29,13 +31,20 @@
   --agent-2: #5b5bd6;
   --agent-3: #a15c9a;
   --agent-4: #8a6d1f;
+  /* A business's own colour: its poster, its people and its money. Each passes on white and under white. */
+  --ink-1: #b8326a;
+  --ink-2: #1f6ba6;
+  --ink-3: #2f6f58;
+  --ink-4: #6a4bb5;
+  --ink-5: #a8501f;
+  --ink-6: #1f7378;
   --destructive: oklch(0.55 0.18 25);
-  --success: oklch(0.55 0.12 155);
+  --success: oklch(0.5 0.12 155);
   --warning: oklch(0.62 0.12 70);
-  /* Cards on the canvas sit on a soft shadow, like objects on a design canvas. */
-  --lift-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -10px rgb(0 0 0 / 0.14);
+  /* A card is a hairline and barely a shadow. */
+  --lift-card: 0 0 0 1px rgb(20 20 30 / 0.08), 0 1px 2px rgb(20 20 30 / 0.05);
   /* Menus, sheets and panels that float over the canvas. */
-  --lift-float: 0 1px 2px rgb(0 0 0 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.18);
+  --lift-float: 0 0 0 1px rgb(20 20 30 / 0.08), 0 3px 8px rgb(20 20 30 / 0.06), 0 16px 32px -12px rgb(20 20 30 / 0.16);
   /* Pastels for dots and tags, with ink text on top. */
   --area-portfolio: #d4d7dd;
   --area-intelligence: #a7d3f2;
@@ -48,10 +57,21 @@
   --area-operations: #bfc8d4;
 }
 
+/* Rows are read at 13px with a mouse, and a size up under a finger. */
+@theme {
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+}
+@media (pointer: coarse) {
+  :root { --text-sm: 0.9375rem; --text-sm--line-height: 1.375rem; }
+}
+
 @theme inline {
+  --color-frame: var(--frame);
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-background: var(--background);
+  --color-canvas: var(--canvas);
   --color-selection: var(--selection);
   --color-selection-ink: var(--selection-ink);
   --color-claude: var(--claude);
@@ -68,13 +88,15 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --shadow-float: var(--lift-float);
+  /* A box at work, and one that has stopped for your yes. */
+  --shadow-busy: 0 0 0 2px var(--success), 0 0 0 7px color-mix(in oklch, var(--success) 20%, transparent);
+  --shadow-waits: 0 0 0 2px var(--warning), 0 0 0 8px color-mix(in oklch, var(--warning) 22%, transparent);
   /* Radius scale, one rule: what you can pick up or that floats (a box in a flow, a panel, a sheet
      section) is `panel`; what sits inside one (an input, a tool button, a menu or tooltip popup, a
-     framed list) is `tile`; a row inside a tile (a menu item, a list row) is `item`. Buttons and
-     status chips are pills (`full`). */
-  --radius-item: 0.5rem;
-  --radius-tile: 0.875rem;
-  --radius-panel: 1.125rem;
+     framed list) is `tile`; a row, a button or a chip is `item`. Only dots and counts are round. */
+  --radius-item: 0.375rem;
+  --radius-tile: 0.5rem;
+  --radius-panel: 0.625rem;
   /* Stacking, bottom to top. Nothing uses a raw z number: in-component layering is `raised`. */
   --z-index-raised: 1;
   --z-index-card-selected: 5;
@@ -97,7 +119,9 @@
   ::selection { background: color-mix(in oklch, var(--primary) 35%, transparent); }
 }
 
+/* A part that isn't what's being looked at: its colour and its lift go, its words stay readable. */
+.stepped-back { --ink: #71747d; --foreground: var(--muted-foreground); --lift-card: 0 0 0 1px var(--border); color: var(--muted-foreground); }
 /* A canvas: a faint dot grid says it can be moved around. */
 .canvas-fill { height: 100%; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 16px 16px; }
-/* The laboratory is read, not panned: its grid stays far behind the small text on it. */
-.canvas-quiet, .canvas-quiet .canvas-fill { background-image: radial-gradient(color-mix(in oklch, var(--canvas-dot) 45%, transparent) 1px, transparent 1px); background-size: 24px 24px; }
+/* What's read and not panned has no grid behind its text. */
+.canvas-quiet .canvas-fill { background-image: none; }

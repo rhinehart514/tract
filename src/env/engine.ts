@@ -12,7 +12,7 @@ import type { AgentRunner } from "../canvas/runner.ts";
 import { BUDGETS_USD, doing } from "../canvas/runner.ts";
 import { noteJob } from "../canvas/schedule.ts";
 import { addDays, daysFrom, localDay, shortDay } from "../core/dates.ts";
-import { boxAt, next, outs, readFlow, ruleOf, setOff, walk, type Box, type Facts, type Flow, type Link, type Next, type Walker } from "../core/flow.ts";
+import { boxAt, filled, LISTED, next, outs, readFlow, ruleOf, setOff, walk, type Box, type Facts, type Flow, type Link, type Next, type Walker } from "../core/flow.ts";
 import { atMs, type OutcomeKind } from "../core/outcomes.ts";
 import { announces, startsFrom } from "../core/growth.ts";
 import { isClock, isResult, sortOf, type Cost } from "../core/signals.ts";
@@ -24,8 +24,9 @@ import { itemOfRef, LIVE, refOfItem, TRACTS, type Item, type ItemState, type Wak
 import { announce, MOST_HOPS } from "./growth.ts";
 import type { Env } from "./index.ts";
 import { saidAt, type Kept, type Speaker } from "./said.ts";
+import { readRows } from "./rows.ts";
 import { readSignals, type Sig } from "./signals.ts";
-import { askGoOn, opensUp, postAfter, signalsOf, stopItem } from "./wakes.ts";
+import { askGoOn, listAt, opensUp, postAfter, signalsOf, stopItem } from "./wakes.ts";
 
 export interface FlowTick {
   product: string;
@@ -63,6 +64,8 @@ const without = (f: Facts | undefined, keys: Set<string>): Facts => Object.fromE
 const agentFacts = (f: Facts | undefined): Facts => without(f, OWN);
 
 const startFacts = (s: Sig): Facts => {
+  // What a list says of somebody is never proof that they answered or paid.
+  if (s.sort === LISTED) return { ...agentFacts(s.facts), sort: s.sort, from: s.from, ...(s.who ? { who: s.who } : {}), ...(s.url ? { url: s.url } : {}) };
   // An event's own facts can say what it likes, except that money came: that takes a receipt.
   const facts = isResult(s.sort) ? { ...s.facts } : without(s.facts, MONEY);
   if (isResult(s.sort)) for (const f of FACT_OF[s.sort] ?? []) facts[f] = true;
@@ -230,9 +233,17 @@ const takeIn = async (p: Pass, id: number): Promise<void> => {
       const why = `${by} couldn't do it: ${w.back.says}`;
       if (await move(p, item, { state: "stopped", why, walker, due: null }, by)) p.out.push({ product: p.product, flow: item.flow, did: "stopped", says: `${item.name}: ${why}` });
     } else if ("judge" in w.ask) await move(p, item, { state: "going", why: w.back.says, walker: { ...walker, judged: w.back.fits ?? [] }, due: null }, by);
-    else if (box?.asks === false) await move(p, item, { state: "going", why: w.back.says, walker: { ...walker, ready: true }, due: null }, by);
+    else if (box?.asks === false) {
+      if (await move(p, item, { state: "going", why: w.back.says, walker: { ...walker, ready: true }, due: null }, by)) await grow(p, on.drawn, w);
+    }
     else await move(p, item, { state: "person", why: w.back.says, walker, due: null }, by);
   });
+};
+
+// Who was found goes on the list the box looks after, and through the flow from there like anybody else.
+const grow = async (p: Pass, drawn: Flow, w: Wake | undefined): Promise<void> => {
+  const list = w?.back?.rows?.length ? listAt(drawn, w.box) : null;
+  if (list !== null && w?.back?.rows) await p.gtm.brought.add(p.product, list, w.back.rows, p.today);
 };
 
 // Tract's standing ask over the step it's at.
@@ -256,11 +267,12 @@ const answered = async (p: Pass, item: Item): Promise<void> => {
   const over = askFor(await said.wants(p.product, ["go-on"], [item.id]), item)?.s;
   await p.gtm.store.tx(async () => {
     const now = await p.gtm.flows.item(item.id);
-    if (now?.state !== "person" || now.step !== item.step || !(await running(p, now))) return;
+    const on = await running(p, now ?? item);
+    if (now?.state !== "person" || now.step !== item.step || !on) return;
     // A yes on words isn't them going out: they stay at this box until a person says they posted them.
     const post = await postAfter(p.gtm, now, over?.is === "want" ? over.input : undefined);
     if (post) await move(p, now, { state: "post", why: "Yours to post.", walker: { ...now.walker, post }, due: null }, a.by);
-    else await move(p, now, { state: "going", why: "You said yes.", walker: { ...now.walker, ready: true }, due: null }, a.by);
+    else if (await move(p, now, { state: "going", why: "You said yes.", walker: { ...now.walker, ready: true }, due: null }, a.by)) await grow(p, on.drawn, (await p.gtm.flows.wakes(p.product, { items: [now.id], state: ["back"] })).filter((w) => w.box === now.walker.at).at(-1));
   });
 };
 
@@ -344,11 +356,11 @@ const intake = async (p: Pass, flows: FlowRead[], sigs: Sig[]): Promise<void> =>
     const starts = startsFrom(drawn);
     const due = sigs
       .flatMap((s) => {
-        const box = starts.find((b) => b.sort?.toLowerCase() === s.sort);
+        const box = starts.find((b) => b.sort?.toLowerCase() === s.sort && b.holds === s.list);
         // What this flow's own link brought back is about the one that's already in it.
         const ours = s.ref === null ? null : itemOfRef(s.ref);
         // Too old to matter isn't acted on, however late it's read.
-        return box && !had.has(s.id) && (isClock(s.sort) || atMs(s.recordedAt) >= since) && daysFrom(s.day, p.today) <= sortOf(s.sort).fresh ? [{ s, box, ours }] : [];
+        return box && !had.has(s.id) && (isClock(s.sort) || s.list !== undefined || atMs(s.recordedAt) >= since) && daysFrom(s.day, p.today) <= sortOf(s.sort).fresh ? [{ s, box, ours }] : [];
       })
       // What cost the sender most goes first, then whatever has waited longest.
       .sort((a, b) => COST[sortOf(a.s.sort).cost] - COST[sortOf(b.s.sort).cost] || a.s.recordedAt.localeCompare(b.s.recordedAt));
@@ -476,7 +488,9 @@ const startOne = async (p: Pass): Promise<void> => {
     const open = opensUp(item, (await signalsOf(p.gtm, p.product)).get(item.signal));
     // What it said the last time this box ran, so "what changed since" has something to go by.
     const past = isClock(item.sort) ? (await p.gtm.flows.wakes(p.product, { flow: w.flow, state: ["back"] })).filter((x) => x.box === w.box && x.id < w.id && x.back && !x.back.failed).at(-1)?.back?.says : undefined;
-    const instruction = wakeAsk({ ...(past ? { past } : {}), open, sent: (item.walker.posted ?? []).map((x) => x.words), space: p.product, wake: addressOf(p.product, "wake", String(w.id)), flow: on.f.name, who: box.title, work: w.ask, signal: item.name, words: typeof item.walker.facts.said === "string" ? item.walker.facts.said : "" });
+    const held = drawn && listAt(drawn, w.box);
+    const list = held ? await p.gtm.brought.read(p.product, held) : null;
+    const instruction = wakeAsk({ ...(past ? { past } : {}), open, sent: (item.walker.posted ?? []).map((x) => x.words), space: p.product, wake: addressOf(p.product, "wake", String(w.id)), flow: on.f.name, who: box.title, work: w.ask, signal: item.name, words: typeof item.walker.facts.said === "string" ? item.walker.facts.said : "", row: typeof item.walker.facts.row === "string" ? item.walker.facts.row : "", ...(box.says && drawn ? { says: filled(drawn, box.says) } : {}), ...(list ? { list: { name: list.name, columns: list.fields.map((x) => x.label) } } : {}) });
     const job = "job" in w.ask ? w.ask.job : "say which way it goes";
     // Filed and taken together, with the money counted as it's taken: all of it or none.
     const taken = await p.gtm.store
@@ -560,7 +574,7 @@ const passOne = async (p: Pass, flows: FlowRead[]): Promise<void> => {
     // Since the oldest turn-on or the oldest still on the way, whichever is earlier.
     const [since] = [...on.map((f) => f.on?.at ?? ""), ...live.map((i) => i.startedAt)].sort((a, b) => atMs(a) - atMs(b));
     const starts = new Set(on.flatMap((f) => ((d) => (d ? startsFrom(d).flatMap((b) => (b.sort ? [b.sort.toLowerCase()] : [])) : []))(drawing(f.on?.text ?? ""))));
-    const sigs = [...ticks(p.product, p.now, starts), ...(await readSignals(p.gtm, p.product, { ...(since ? { since } : {}), today: p.today, starts }))];
+    const sigs = [...ticks(p.product, p.now, starts), ...(await readSignals(p.gtm, p.product, { ...(since ? { since } : {}), today: p.today, starts })), ...(await readRows(p.gtm, p.product, on.map((f) => f.on?.text ?? ""), p.today))];
     await intake(p, on, sigs);
     for (const id of await dueNow(p, on, sigs)) await moveOn(p, id, sigs);
   }

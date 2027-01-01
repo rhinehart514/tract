@@ -94,7 +94,7 @@ export interface Tied {
 }
 
 // An objective that's a business's aim holds everything in the business, and so does the business itself.
-const isWhole = (address: string): boolean => ((p) => !p.kind || (p.kind === "goal" && p.id.startsWith("aim-")) || p.kind === "system")(partsOfAddress(address));
+const isWhole = (address: string): boolean => ((p) => !p.kind || (p.kind === "goal" && p.id.startsWith("aim-")) || p.kind === "business" || p.kind === "system")(partsOfAddress(address));
 
 export const tiedTo = async (cOf: (space: string) => Promise<Ctx | null>, picked: string[]): Promise<Tied> => {
   const records = new Map<string, Promise<Record_>>();

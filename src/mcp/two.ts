@@ -2,6 +2,7 @@
 // what every other client reads and says (src/env); an answer can't be given here, because no person's
 // key ever is.
 
+import { createHash } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
@@ -11,10 +12,14 @@ import { harnessOf } from "../core/guardrails.ts";
 import { OWN_WAKE } from "../core/wakes.ts";
 import { TRACTS } from "../env/flowstore.ts";
 import { createEnv, LookIn, StatementIn, type Env } from "../env/index.ts";
+import { checkEvidence } from "../env/ideas.ts";
+import { meant } from "../env/meant.ts";
 import { plainAddress, type Speaker } from "../env/said.ts";
+import { pagesOf } from "../env/whose.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { tell } from "../protocol/words.ts";
-import type { Receipt } from "../protocol/types.ts";
+import { canonical } from "../protocol/sign.ts";
+import type { Receipt, Statement } from "../protocol/types.ts";
 import { build } from "../shared/build.ts";
 import { registerEvents } from "./events.ts";
 import { peopleGroups, peopleScope } from "./scope.ts";
@@ -30,7 +35,10 @@ say adds statements, each with an id you make up (the same id again is never kep
 - think: your view about one address, or about the product when you leave \`about\` out. Shown as yours, never as fact. What you only think a record's field is goes in \`fields\` here, never in saw.
 - want: an act from \`can\` in a look, with its input (look at ~ with kind "act" for every one). Most wait for the person's yes; tell them where. Only a person can answer. If you keep asking for the same thing, ask once for \`allow\` with a limit. Working on a goal the person handed over, put its address in \`for\`: inside its limits nothing waits.
 - unsay: take back one of your own.
-Objectives are kind "goal": each has a measure, day, money, who's on it and what it waits for. Make one with want \`set-goal\`; take the next free one with \`pick-up\` on the product, so no two agents do the same; \`hand-off\` with a note when you stop. Many at once is want \`each\` in one call, and look takes \`group\` or \`count\` instead of reading them all.
+Before you go and find something out (a search, a page, the code, a rival, a sum), want \`look-into\`, input {"ask":["…","…"]}: all of it at once, in the words you'd search. You're told which are yours, which somebody is on, and what's known already, and only yours are worth the time. When you're done, want \`found-out\` once, input {"rows":[{"ask":"…","says":"what came of it","came":3}]}: nothing there counts too, and so does what you still don't know. Once is enough: don't keep the same answer again with saw. To get back what's known about one thing, look at your product with kind "research" and \`text\`, a word or two of it ("dentists"): it finds it however much is known, where "stands" shows the latest.
+Somebody kept by mistake, or looked at and no good, gets want \`rule-out\` with why, not a second list.
+When several ideas go after one goal, each says what it has to show before it begins: want \`set-terms\` on the idea, with what would be counted for that kind of bet (replies, payments, clicks, signups), how many, by when, and what would end it. If the goal was given something to work with (kind "share"), want \`take-turn\` on it instead of choosing yourself: you're told which idea is next and what it may use. \`end-turn\` on the idea when you stop, with what it cost.
+Objectives are kind "goal": each has a measure, day, money, who's on it and what it waits for. Make one with want \`goal\`, change it with \`set-goal\`; take the next free one with \`pick-up\` on the product, so no two agents do the same; \`hand-off\` with a note when you stop. Many at once is want \`each\` in one call, and look takes \`group\` or \`count\` instead of reading them all.
 When the work needs something kept that no kind here covers (companies to ring, trials, equipment there's only so much of), teach it instead of keeping a file: want \`pack\` in the product's space with \`kinds\` and nothing else, and it needs no yes. Say the fields and the rules its state follows from; the state is then worked out, and nobody can write one. Look at kind "kind" first: it may be here already.
 After an address, (believed) is somebody's view, (simulated) a model's answer, (proposed) asked for and not real yet, (verified) worked out only from what a person or a source they trust read. With none of these it was read somewhere or done. Never repeat one as another, and narrow by it with where: field "standing".
 Approaches are ways of doing something that run beside others: kind "idea", and kind "forks" for how far each got. Start one with want \`idea\` on the business, a goal or another approach, then \`pause-fork\`, \`resume-fork\`, \`keep-running\`, \`stop-fork\`, \`take-in\` (all or chosen parts), \`combine\`, or \`reuse\` to bring one from another business. Not every task needs one.
@@ -63,6 +71,26 @@ const receiptWords = (r: Receipt): string => {
       return `Not kept: ${r.says} Now: ${r.now.name}. ${r.now.says} version ${r.now.version}`;
     case "refused":
       return `Refused (${r.code}): ${r.says}`;
+  }
+};
+
+// The words in what was just said that a page has to have, and who has to be named there.
+const toOpen = (s: { is: string; words?: unknown; event?: unknown; act?: string | undefined; input?: unknown }): { url: string; words: string }[] => {
+  const evidence = s.is === "want" && s.act === "evidence" ? (s.input as { url?: unknown; words?: unknown } | undefined) : undefined;
+  if (typeof evidence?.url === "string" && typeof evidence.words === "string") return [{ url: evidence.url, words: evidence.words }];
+  return s.is === "saw" ? pagesOf("", { seq: 0, key: "", by: { name: "", is: "agent" }, day: "", at: "", s: s as unknown as Statement }) : [];
+};
+const opening: { url: string; words: string }[] = [];
+let hands = 0;
+const openPages = (gtm: Gtm, pages: { url: string; words: string }[]): void => {
+  opening.push(...pages);
+  const next = async (): Promise<void> => {
+    for (let p = opening.shift(); p; p = opening.shift()) await gtm.quotes.check(p.url, p.words).catch(() => undefined);
+    hands--;
+  };
+  while (hands < 3 && hands < opening.length) {
+    hands++;
+    next().catch(() => undefined);
   }
 };
 
@@ -127,7 +155,7 @@ export interface Reached {
   // Who they are now. Throws once their key has been ended, so nothing long-lived outlasts it.
   still: () => Promise<Speaker>;
 }
-export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnType<typeof peopleScope>, "bound">, says = process.env.TRACT_SAYS, goal = process.env.TRACT_FOR, wake = process.env.TRACT_WAKE, request = process.env.TRACT_REQUEST, draw = process.env.TRACT_DRAW, reached?: Reached): void => {
+export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnType<typeof peopleScope>, "bound">, says = process.env.TRACT_SAYS, goal = process.env.TRACT_FOR, wake = process.env.TRACT_WAKE, request = process.env.TRACT_REQUEST, draw = process.env.TRACT_DRAW, reached?: Reached, opens = false): void => {
   const env = reached?.env ?? createEnv(gtm);
   // A turn in a flow, and a drawing, read and speak in their own product only. A drawing sees no people.
   const at = wake ?? draw;
@@ -142,14 +170,27 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   // Both servers that have the two verbs also say when there's work to take (events.ts).
   registerEvents(server, gtm, from);
   // Listing one kind of a product, the product itself is told in a line. One thing looked at is told whole.
-  server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
+  server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. What's been found out already is kind \"research\" with `text`, a word or two of it. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
     try {
+      // Words nobody has looked for on their page yet are looked for now, so whoever reads this next isn't
+      // told to do it. Waited on a little: the rest is said to be on its way.
+      if (opens && (q.kind === "stands" || q.kind === "person" || q.kind === "evidence") && q.at) await Promise.race([checkEvidence(gtm, Date.now(), partsOfAddress(q.at).space).catch(() => 0), new Promise((r) => setTimeout(r, 6000))]);
       const seen = await env.look(q, await from());
       // It may have waited a while for this.
       await reached?.still();
       // An intent's words say all of it: its data is for whoever draws it, and would double what's read here.
       const said = seen.thing?.kind === "intent" || seen.thing?.kind === "possible" ? { ...seen, thing: Object.fromEntries(Object.entries(seen.thing).filter(([k]) => k !== "data")) as typeof seen.thing } : seen;
-      return answer(tell(said, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
+      const words = tell(said, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true });
+      // A first look with nothing asked for shows no work: an agent took that for nothing being known.
+      const first = !q.at && !q.kind && !q.text && !q.where;
+      // "Fact" here is what the product says of itself, and the first word an agent tries for anything known.
+      // Told only the product's own, it went and found out what was already on record.
+      if (q.kind === "fact" && !q.after && !q.count && !partsOfAddress(q.at ?? "").kind) {
+        const known = await env.look({ ...(q.at ? { at: q.at } : {}), ...(q.text ? { text: q.text } : {}), kind: "research", limit: q.text ? 40 : 12, brief: true }, await from());
+        const total = known.groups[0]?.total ?? 0;
+        if (total) return answer(`${words}\n\nThose are only what the product says of itself. What's been found out is kind "research"${q.text ? "" : `, ${total} so far: give \`text\`, a word or two, for only what's known about that. The latest`}:\n${tell(known, { length: "line", addresses: true })}`);
+      }
+      return answer(first ? `${words}\n\nThis leaves out what's been done and found out. To pick a product up, look at it with kind "stands". For what's known about one thing, kind "research" with \`text\`, a word or two of it.` : words);
     } catch (e) {
       return answer((e as Error).message, true);
     }
@@ -178,8 +219,8 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
     }
     return { ...s, space: named || space?.[0] || ((await scope.bound()) ?? "") };
   };
-  server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(z.union([Sayable, Unread])).min(1).max(100) }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say: given }) => {
-    const say = await Promise.all(given.map(placed));
+  server.registerTool("say", { title: "Say", description: "Put on record something you did, saw, think or want done: a post that went up, a price that changed, numbers or words you read, a view, an ask. Code changes are read from git; don't say those. Each gets its own receipt. A want waits for the person unless they allowed it ahead; nothing here approves or sends.", inputSchema: z.object({ say: z.array(z.union([Sayable, Unread])).min(1).max(100), space: z.string().max(100).optional().describe("The same product for all of them, when it isn't your own") }), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ say: given, space: all }) => {
+    const say = await Promise.all(given.map((g) => meant(g) as typeof g).map((s) => placed(all !== undefined && (s.space as string | undefined) === undefined ? { ...s, space: all } : s)));
     if (!say.every((s) => heldTo(says, s, wake, draw, made))) return answer(`Refused, all of it: this run can only ask for ${says?.split(",").join(", ")}, each as a want${wake ? `, and hand back or let go of ${wake} alone` : ""}${draw ? `, on ${draw}` : ""}.`, true);
     const me = await from();
     // Only the statements about its own wake are Tract's, and only for the run the wake was taken for.
@@ -194,7 +235,12 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
         if (goal) sent.for = goal;
         else delete sent.for;
       }
-      const got = await env.say([sent], who);
+      let got = await env.say([sent], who);
+      // Agents working side by side are one key here and make up the same short ids. With other words under
+      // it, it's another statement: it goes in under an id of its own, the same one if it's sent again.
+      if (got.some((r) => r.was === "refused" && r.code === "same_id")) got = (await env.say([{ ...sent, id: `${sent.id.slice(0, 40)}:${createHash("sha256").update(canonical({ ...sent, id: "" })).digest("hex").slice(0, 12)}` }], who)).map((r) => ({ ...r, id: sent.id }));
+      // Opened in the background, as they're said: by the time anybody reads them, they're checked.
+      if (opens) openPages(gtm, got.flatMap((r, i) => (r.was === "kept" || r.was === "done" ? (i === 0 ? toOpen(sent) : []) : [])));
       if (got.some((r) => r.was !== "refused")) await noted(gtm, me, request, s, got);
       // The new flow this run just drew in its product is its own to fix. Read from the start of Tract's
       // line only: what follows quotes the drawing, which could name any flow.
@@ -211,9 +257,9 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
     return answer(rs.map(receiptWords).join("\n"), rs.every((r) => r.was === "refused"));
   });
 };
-export const buildTwo = (gtm: Gtm, o: { product?: string | undefined; cwd?: string } = {}): McpServer => {
+export const buildTwo = (gtm: Gtm, o: { product?: string | undefined; cwd?: string; opens?: boolean } = {}): McpServer => {
   const server = new McpServer({ name: "tract", version: build().version }, { instructions: HOW });
-  registerVerbs(server, gtm, peopleScope(gtm, { ...(o.product ? { product: o.product } : {}), ...(o.cwd ? { cwd: o.cwd } : {}) }));
+  registerVerbs(server, gtm, peopleScope(gtm, { ...(o.product ? { product: o.product } : {}), ...(o.cwd ? { cwd: o.cwd } : {}) }), undefined, undefined, undefined, undefined, undefined, undefined, o.opens);
   return server;
 };
 // The two verbs over HTTP (docs/adr/0048): a fresh server for each request, as whoever's key came with it.
@@ -229,5 +275,5 @@ export const remoteMcp = (gtm: Gtm, env: Env): ((req: Request, from: Speaker, st
   return (req, from, still) => handler.fetch(req, { authInfo: { token: "", clientId: from.key, scopes: [], extra: { from, still } } });
 };
 export const startTwo = (gtm: Gtm): void => {
-  serveStdio(() => buildTwo(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd() }));
+  serveStdio(() => buildTwo(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), opens: true }));
 };

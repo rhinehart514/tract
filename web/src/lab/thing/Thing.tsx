@@ -57,7 +57,7 @@ function Predict({ space, at, onSaved }: { space: string; at: Address; onSaved: 
       <label className="block">What has to happen<input required placeholder="3 reply" value={pass} onChange={(e) => setPass(e.target.value)} className={field} /></label>
       <label className="block">By when<input required type="date" value={by} onChange={(e) => setBy(e.target.value)} className={field} /></label>
       {out && <p role="status" className={out.bad ? "text-destructive" : "text-muted-foreground"}>{out.says}</p>}
-      <button type="submit" className="rounded-full bg-primary px-4 py-2 text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Save the prediction</button>
+      <button type="submit" className="rounded-item bg-primary px-4 py-2 text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Save the prediction</button>
     </form>
   );
 }

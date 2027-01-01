@@ -22,7 +22,7 @@ export const isVerb = (s: string): s is Verb => Object.hasOwn(VERBS, s);
 
 // All a run like this may say. None of it approves, sends, spends or turns anything on: the ones that
 // need a yes wait for one, exactly as if any other agent had asked.
-export const WORK_SAYS = ["workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse", "import", "read-again", "go-live", "check-live"];
+export const WORK_SAYS = ["look-into", "found-out", "workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse", "import", "read-again", "go-live", "check-live"];
 export const workOf = (instruction: string): { says: string[]; into: string } | null => {
   const m = /^\[tract:work\] into (\S+)/.exec(instruction);
   return m?.[1] ? { says: WORK_SAYS, into: m[1] } : null;
@@ -84,6 +84,7 @@ shows is one of: ${Object.entries(SHOWS).map(([k, v]) => `${k} (${v.toLowerCase(
 - document: text, in Markdown. An address in [[double brackets]] shows as that thing. To change text somebody may be writing in, send the words you read beside it: { set: { id, text }, over: "the text as you read it" }, and both changes are kept.
 - compare: at for things Tract has and options [{ id, name, url? }] for others; rows [{ id, name, good?: "up"|"down", unit? }]; cells { "option.row": { value, why?, url? } } (for a thing in at, option is its address); pick.
 - model: model { months, inputs [{ id, name, value, min, max, unit?, from? }], outputs [{ id, name, is, unit?, start? }], goal? { out, at, under? }, cases? [{ id, name, set }] }. A formula has + - * / ^, comparisons, min, max, round, floor, ceil, abs, sqrt, if(test, a, b), month, and was.x for x the month before. Ids are letters, numbers and _.
+- offer: an offer tried on everyone on record as it's shaped. look { kind: one of the business's own kinds of record }, model { months: 1, inputs, outputs, cases: one per way of selling it }, pick: the case that's open, offer { yours: [inputs the person sets], fits: "left > 0", by: "left", mine?, shows?: [fields], words?: { all: { title, body } } with blanks like {name} and {price}, page?: html with the same blanks, steps?: [{ id, name, is: "known.written_on" }] in order, the first being written to, passes?: { step, n, by } }. Formulas here may also use the record's fields by id and known.field. Give every guess an honest range, and \`from\` only where you read the number. What nobody has read stays unknown: never fill it in.
 - preview: html (one self-contained page), or url, or at one piece of copy.
 - run: look { kind: "work" }. proof: at one thing. loop: at one flow.
 - list: look, and as: rows, cards or chart.

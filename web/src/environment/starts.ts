@@ -17,7 +17,7 @@ export const paneOf = (kind: string, o: Partial<Surface> & { where?: Where[] } =
   const { where, ...rest } = o;
   return {
     id: paneId(kind),
-    shows: kind === "system" ? "system" : "list",
+    shows: kind === "business" ? "system" : "list",
     name: paneKind(kind)?.label ?? kind,
     look: { kind, ...(where ? { where } : {}), limit: 200 },
     w: 6,
@@ -30,13 +30,19 @@ export const STARTS: Start[] = [
     id: "stand",
     name: "Where things stand",
     says: "What it's all for, the money in and out against it, and where it breaks.",
-    panes: [paneOf("goal", { w: 7 }), paneOf("money", { w: 5, follows: "goal" }), paneOf("system", { w: 12, follows: "goal" })],
+    panes: [paneOf("goal", { w: 7 }), paneOf("money", { w: 5, follows: "goal" }), paneOf("business", { w: 12, follows: "goal" })],
   },
   {
     id: "approaches",
     name: "Approaches side by side",
     says: "Each way being tried, what it has shown, and the evidence behind it.",
     panes: [paneOf("approach", { w: 12, as: "side" }), paneOf("evidence", { w: 4, follows: "approach" }), paneOf("offer", { w: 4, follows: "approach" }), paneOf("person", { w: 4, follows: "approach" })],
+  },
+  {
+    id: "bets",
+    name: "Who gets what",
+    says: "What each approach has shown, what it may use next, and what's known already.",
+    panes: [paneOf("share", { w: 12 }), paneOf("research", { w: 6 }), paneOf("waiting", { w: 6 })],
   },
   {
     id: "people",
@@ -48,7 +54,7 @@ export const STARTS: Start[] = [
     id: "channel",
     name: "How it works",
     says: "The channel from strangers to money, the next moves and what was done.",
-    panes: [paneOf("system", { w: 12 }), paneOf("next", { w: 6 }), paneOf("change", { w: 6 })],
+    panes: [paneOf("business", { w: 12 }), paneOf("next", { w: 6 }), paneOf("change", { w: 6 })],
   },
   {
     id: "waiting",

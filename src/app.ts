@@ -59,6 +59,7 @@ import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "
 import { FROM_PEOPLE, looseNotes, unsaidFacts, type Openings } from "./core/think.ts";
 import { findLost } from "./truth/lost.ts";
 import { hookInstalled, online } from "./truth/start.ts";
+import { createProjects, type Projects } from "./truth/found.ts";
 import { startFiles } from "./truth/landing.ts";
 import { judgeStart, startInputOf, type StartVerdict } from "./core/started.ts";
 import { claimsUsed, quoted, renderCitations, writtenOnly } from "./core/claimtext.ts";
@@ -171,6 +172,8 @@ export interface Gtm {
   quotes: Quotes;
   // What agents connected, and the calls Tract makes with it (src/signal/capabilities.ts).
   reach: Reach;
+  // Projects on this computer, whether or not they're a business here (src/truth/found.ts).
+  projects: Projects;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -1701,6 +1704,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     live: createLiveStore(db, pages.hosting),
     quotes: createQuotes(db, pages.quotes),
     reach: createReach(db, pages.reach),
+    projects: createProjects(),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

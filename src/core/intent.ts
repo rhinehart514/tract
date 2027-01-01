@@ -4,7 +4,7 @@
 // read. Plain code, no model, so it's there before anybody answers. Pure.
 
 import { addDays } from "./dates.ts";
-import { parseAim } from "./systemaim.ts";
+import { parseAim } from "./aim.ts";
 
 export const QUESTIONS = {
   stuck: "What's holding it back?",

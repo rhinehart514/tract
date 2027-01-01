@@ -29,7 +29,7 @@ import { expandHome, hookInstalled, hookLine, installHook, startRepo } from "../
 import { movedTo, parseAnchor, readAnchor } from "../src/truth/anchors.ts";
 import { unannounced } from "../src/truth/shipped.ts";
 import { execFileSync } from "node:child_process";
-import { findRepos } from "../src/server/repos.ts";
+import { findRepos } from "../src/truth/repos.ts";
 import { checkOffer } from "../src/truth/check.ts";
 import { readYou, writeYou } from "../src/truth/portfolio.ts";
 import { layout, problems } from "../src/core/architecture.ts";
@@ -842,7 +842,7 @@ describe("The .tract file", () => {
 });
 
 describe("Finding your repos", () => {
-  it("lists real repos from Claude Code's history and your code folders, newest first, skipping worktrees and scratch", async () => {
+  it("lists real repos from where agents were opened and your code folders, newest first, skipping worktrees and scratch", async () => {
     const home = mkdtempSync(join(tmpdir(), "gtm-home-"));
     const repo = (p: string) => {
       mkdirSync(join(home, p, ".git", "hooks"), { recursive: true });
@@ -856,12 +856,15 @@ describe("Finding your repos", () => {
     mkdirSync(wt, { recursive: true });
     writeFileSync(join(wt, ".git"), "gitdir: elsewhere"); // a worktree
     const side = repo("side/tool");
-    const proj = join(home, ".claude", "projects", "-side-tool");
-    mkdirSync(proj, { recursive: true });
-    writeFileSync(join(proj, "s.jsonl"), `{"type":"x"}\n{"cwd":"${side}","type":"user"}\n`);
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ projects: { [side]: {}, [wt]: {} } }));
+    const deep = repo("work/clients/shop");
+    mkdirSync(join(home, ".codex"));
+    writeFileSync(join(home, ".codex", "config.toml"), `[projects."${deep}"]\ntrust_level = "trusted"\n`);
+    mkdirSync(join(home, "Projects", "clients", "acme"), { recursive: true });
+    writeFileSync(join(home, "Projects", "clients", "acme", "index.html"), "<title>Acme</title>"); // downloaded, never under git, one folder down
     writeFileSync(join(app, "app.tract"), "tract: 1\n");
     const found = findRepos(home);
-    expect(found.map((r) => r.name).sort()).toEqual(["app", "old", "tool"]);
+    expect(found.map((r) => r.name).sort()).toEqual(["acme", "app", "old", "shop", "tool"]);
     expect(found.find((r) => r.name === "app")?.tract).toBe(true);
     expect(installHook(app)).toBe("added");
     expect(installHook(app)).toBe("already");

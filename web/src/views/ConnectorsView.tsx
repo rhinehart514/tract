@@ -18,7 +18,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { askId, client, useLook } from "@/lib/protocol";
 import { keys } from "@/lib/queries";
+import { brandAt, brandOf, type BrandId } from "@core/brands.ts";
 import { cn } from "@/lib/utils";
+import { LogoTile } from "@/logos/Logo";
 
 const ADD_URL = "https://claude.ai/settings/connectors";
 
@@ -94,6 +96,8 @@ interface Data {
   tools?: { name: string; reads: boolean; could?: boolean }[];
 }
 const dataOf = (t: Thing): Data => t.data as unknown as Data;
+// By what it was named, then by where it is.
+const brandFor = (name: string, where: unknown): BrandId | null => brandOf(name) ?? (typeof where === "string" ? brandAt(where) : null);
 const KIND: Record<string, string> = { mcp: "Server", api: "API", cli: "Program", skill: "Skill", site: "Site", pack: "Pack", claude: "From Claude", tract: "Built in" };
 
 function SecretField({ id, name, set }: { id: string; name: string; set: boolean }) {
@@ -178,6 +182,7 @@ function Capability({ t }: { t: Thing }) {
   return (
     <li>
       <button type="button" className="flex w-full items-center gap-3 rounded-item py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+        <LogoTile brand={brandFor(t.name, d.definition?.url ?? d.from)} name={KIND[d.type] ?? d.type} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-foreground">{t.name}</span>
           <span className="block truncate text-xs text-muted-foreground">
@@ -219,6 +224,7 @@ function ClaudeTools({ product, onChanged }: { product: string; onChanged: () =>
       <ul className="divide-y divide-border">
         {query.data?.map((c) => (
           <li key={c.name} className="flex items-center gap-3 py-2.5">
+            <LogoTile brand={brandOf(c.label) ?? brandOf(c.name)} name={c.label} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-foreground">{c.label}</span>
               <span className="block text-xs text-muted-foreground">{c.on && c.says ? c.says : noteOf(c)}</span>
@@ -390,6 +396,7 @@ function Find({ product, onPick }: { product: string; onPick: (d: Draft) => void
         <ul className="divide-y divide-border">
           {found.map((m) => (
             <li key={`${m.type} ${m.name}`} className="flex items-center gap-3 py-2">
+              <LogoTile brand={brandFor(m.name.split("/").at(-1) ?? m.name, m.connect.url)} name={KIND[m.type] ?? m.type} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-foreground">{m.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
