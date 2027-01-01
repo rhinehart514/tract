@@ -2,7 +2,7 @@
 // said of it, laid together when someone looks, by the rules the pack gave (./recordrules.ts).
 
 import { localDay, shortDay } from "../core/dates.ts";
-import { fold, valueWhy, type Folded, type Guess, type ReadOnce } from "./recordrules.ts";
+import { fold, fromPrivate, valueWhy, type Folded, type Guess, type ReadOnce } from "./recordrules.ts";
 import { webLink } from "../core/ref.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { FieldValue, Link, PackField, PackKind, RecordRead, Value } from "../protocol/types.ts";
@@ -32,8 +32,12 @@ export interface Holder {
   kind: string;
   key: string;
   name: string;
+  // Held through a private link: that it's held may be said, and by what only to whoever may see people.
+  closed: boolean;
 }
 export interface Book {
+  // What holds an address, whichever kind it is and whatever kind it leads to.
+  holding(to: string): Holder[];
   defs: Map<string, Def>;
   of(kind: string): { key: string; rec: Rec; f: Folded; holders: Holder[] }[];
   one(kind: string, key: string): { key: string; rec: Rec; f: Folded; holders: Holder[] } | undefined;
@@ -67,7 +71,7 @@ export const bookOf = async (said: Said, space: string, today: string): Promise<
         const f = defs.get(p.kind)?.kind.fields.find((x) => x.id === id);
         if (!r || !f || valueWhy(f, v)) continue;
         if (v === null) r.guesses.delete(id);
-        else r.guesses.set(id, { value: v, by: k.by, day: k.day, says: k.s.says });
+        else r.guesses.set(id, { value: v, by: k.by, day: k.day, says: k.s.says, closed: defs.get(p.kind)?.kind.fields.some((y) => y.private && y.id in (k.s as { fields: object }).fields) ?? false });
       }
     }
   }
@@ -87,7 +91,7 @@ export const bookOf = async (said: Said, space: string, today: string): Promise<
         const c = f.cells.get(x.id);
         if (!c) continue;
         const to = linkTo(space, x, String(c.value));
-        held.set(to, [...(held.get(to) ?? []), { kind: kind.id, key: r.key, name: f.name }]);
+        held.set(to, [...(held.get(to) ?? []), { kind: kind.id, key: r.key, name: f.name, closed: x.private === true }]);
       }
     }
     done.set(kind.id, here);
@@ -95,6 +99,7 @@ export const bookOf = async (said: Said, space: string, today: string): Promise<
   const row = (kind: string, rec: Rec) => ({ key: rec.key, rec, f: done.get(kind)?.get(rec.key) as Folded, holders: held.get(addressOf(space, kind, rec.key)) ?? [] });
   return {
     defs,
+    holding: (to) => held.get(to) ?? [],
     of: (kind) => [...(recs.get(kind)?.values() ?? [])].map((r) => row(kind, r)),
     one: (kind, key) => ((r) => r && row(kind, r))(recs.get(kind)?.get(key)),
   };
@@ -123,7 +128,12 @@ const namer = async (c: Ctx, b: Book, kinds: PackKind[]): Promise<(at: string) =
 
 const thing = (c: Ctx, b: Book, { kind, g }: Def, r: ReturnType<Book["of"]>[number], nameOf: (at: string) => string): Draft => {
   const people = allows(c.from.people, c.product);
-  const { f, rec, holders } = r;
+  const { rec } = r;
+  const holders = r.holders.filter((h) => people || !h.closed);
+  const closed = people ? { values: new Set<string>(), state: false } : fromPrivate(kind);
+  const f: Folded = closed.state ? { ...r.f, state: null, missing: [], rests: [], standing: "observed" } : r.f;
+  // Where a reading came from and its words can tell what a private field in it holds.
+  const open = (seq: number) => people || !rec.readings.some((x) => x.seq === seq && kind.fields.some((y) => y.private && y.id in x.fields));
   const fields = kind.fields.filter((x) => people || !x.private);
   const at = addressOf(c.product, kind.id, r.key);
   // A link is read by the name of what it leads to; its address is in `links`.
@@ -149,11 +159,12 @@ const thing = (c: Ctx, b: Book, { kind, g }: Def, r: ReturnType<Book["of"]>[numb
     ...[...new Set(fields.flatMap((x) => f.cells.get(x.id)?.seq ?? []))].map((seq) => {
       const these = fields.flatMap((x) => ((cell) => (cell?.seq === seq ? [{ x, cell }] : []))(f.cells.get(x.id)));
       const { cell } = these[0] as (typeof these)[number];
+      if (!open(seq)) return `${these.map(({ x, cell: y }) => `${x.label}: ${told(asValue(x, y.value, named(x)))}`).join(", ")}. Read by ${oneLine(cell.by.name)}, ${shortDay(cell.day)}. The rest of it is about a person.`;
       const url = cell.url ? webLink(cell.url) : null;
       const read = these.map(({ x, cell: y }) => `${x.label}: ${told(asValue(x, y.value, named(x)))}${y.was ? ` (it was ${told(asValue(x, y.was.value, named(x)))} on ${shortDay(y.was.day)})` : ""}`).join(", ");
       return `${read}. ${/^seen by me$/i.test(cell.from.trim()) ? `Seen by ${oneLine(cell.by.name)}` : `Read by ${oneLine(cell.by.name)} in ${oneLine(cell.from)}`}, ${shortDay(cell.day)}${url ? ` (${url})` : ""}.${cell.quote ? ` “${oneLine(cell.quote)}”` : ""}`;
     }),
-    ...fields.flatMap((x) => ((y) => (y ? [`${oneLine(y.by.name)} thinks ${x.label} is ${told(asValue(x, y.value, named(x)))}: ${oneLine(y.says)}`] : []))(rec.guesses.get(x.id))),
+    ...fields.flatMap((x) => ((y) => (y ? [`${oneLine(y.by.name)} thinks ${x.label} is ${told(asValue(x, y.value, named(x)))}${people || !y.closed ? `: ${oneLine(y.says)}` : "."}`] : []))(rec.guesses.get(x.id))),
     // Two can only hold the same thing when one that had ended came back: said, never settled quietly.
     ...(holders.length > 1 ? [`Held by more than one: ${holders.map((h) => h.name).join(", ")}. Only one can be right.`] : []),
   ];
@@ -163,7 +174,7 @@ const thing = (c: Ctx, b: Book, { kind, g }: Def, r: ReturnType<Book["of"]>[numb
     ...(f.state ? { state: f.state } : {}),
     standing: f.standing,
     day: f.day,
-    values: [...values, ...(kind.values ?? []).map((v): Value => ({ id: v.id, label: v.label, value: f.worked.get(v.id) ?? null, ...(v.unit ? { unit: v.unit } : {}) })), ...(holder ? [{ id: "held", label: "Held by", value: holder.name }] : [])],
+    values: [...values, ...(kind.values ?? []).filter((v) => !closed.values.has(v.id)).map((v): Value => ({ id: v.id, label: v.label, value: f.worked.get(v.id) ?? null, ...(v.unit ? { unit: v.unit } : {}) })), ...(holder ? [{ id: "held", label: "Held by", value: holder.name }] : [])],
     links: [...links, ...holders.map((h) => ({ as: "held by", to: addressOf(c.product, h.kind, h.key), name: h.name }))],
     can: packActs([g], kind.id),
   };
@@ -200,7 +211,8 @@ export const recordKind = ({ kind, g }: Def): Kind => {
 // What ties records to what they name, for whoever narrows by it (./ties.ts): what's named, then what names it.
 export const recordTies = async (c: Ctx): Promise<[string, string][]> => {
   const b = await book(c);
-  return [...b.defs.values()].flatMap(({ kind }) => b.of(kind.id).flatMap((r) => kind.fields.flatMap((x): [string, string][] => ((cell) => (x.is === "link" && cell ? [[linkTo(c.product, x, String(cell.value)), addressOf(c.product, kind.id, r.key)]] : []))(r.f.cells.get(x.id)))));
+  const people = allows(c.from.people, c.product);
+  return [...b.defs.values()].flatMap(({ kind }) => b.of(kind.id).flatMap((r) => kind.fields.filter((x) => people || !x.private).flatMap((x): [string, string][] => ((cell) => (x.is === "link" && cell ? [[linkTo(c.product, x, String(cell.value)), addressOf(c.product, kind.id, r.key)]] : []))(r.f.cells.get(x.id)))));
 };
 
 // ---- the kinds themselves, so anyone can find out what's kept here and how to add to it
@@ -252,15 +264,16 @@ export const checkRecord = async (b: Book, space: string, r: Pick<RecordRead, "k
     if (to === addressOf(space, r.kind, r.key)) no(`${id} can't lead to itself.`);
     if (isRecordKind(p.kind) ? !b.one(p.kind, p.id) : !(await there(to))) no(`There's no ${f.of} called “${p.id}” yet. Say that one first.`, "not_found");
     if (!f.only || guess) continue;
-    const other = b.one(p.kind, p.id)?.holders.find((h) => h.kind !== r.kind || h.key !== r.key) ?? b.of(r.kind).filter((x) => x.key !== r.key && !x.f.ended).map((x): Holder & { to: string } => ({ kind: r.kind, key: x.key, name: x.f.name, to: ((c) => (c ? linkTo(space, f, String(c.value)) : ""))(x.f.cells.get(f.id)) })).find((h) => h.to === to);
-    if (other) no(`${b.one(p.kind, p.id)?.f.name ?? p.id} is already held by ${other.name} [${addressOf(space, other.kind, other.key)}]. It's free once that ends, or its ${f.label} is cleared.`);
+    const other = b.holding(to).find((h) => h.kind !== r.kind || h.key !== r.key);
+    if (other) no(`${b.one(p.kind, p.id)?.f.name ?? p.id} is already held by ${other.closed ? "another record" : `${other.name} [${addressOf(space, other.kind, other.key)}]`}. It's free once that ends, or its ${f.label} is cleared.`);
   }
 };
 // How it stands now that this was said, in a line for whoever said it.
-export const recordSays = (b: Book, space: string, kind: string, key: string): string => {
+export const recordSays = (b: Book, space: string, kind: string, key: string, people: boolean): string => {
   const r = b.one(kind, key);
   const d = b.defs.get(kind);
   if (!r || !d) return "";
+  if (!people && fromPrivate(d.kind).state) return `${r.f.name} [${addressOf(space, kind, key)}].`;
   const waits = r.f.missing.map((id) => d.kind.fields.find((x) => x.id === id)?.label ?? id);
   return `${r.f.name} [${addressOf(space, kind, key)}]${r.f.state ? ` is now: ${r.f.state.label}${waits.length ? `, until somebody reads “${waits.join("” or “")}”` : ""}` : ""}.`;
 };

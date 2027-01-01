@@ -883,7 +883,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           }))
         : await said.keep(from, s, today());
       const at = saidAt(s.space, seq);
-      const stands = record && !had ? recordSays(await bookOf(said, s.space, today()), s.space, record.kind, record.key) : "";
+      const stands = record && !had ? recordSays(await bookOf(said, s.space, today()), s.space, record.kind, record.key, allows(from.people, s.space)) : "";
       const joined = theirs.length && !had ? joins(s.space, theirs, { seq, key: from.key, by: from.who, day: today(), at: "", s }) : "";
       if (doing && s.is === "did") await said.became(doing.seq, s.failed ? "failed" : "done", s.says);
       // Taken back, it stands as whatever was last said of it, or as still to do.

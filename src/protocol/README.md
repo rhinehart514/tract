@@ -139,7 +139,7 @@ To change a pack, ask for it again under the same `id`: a yes replaces the old o
              { "id": "here", "label": "Being worked on", "tone": "wait" }] }
 ```
 
-- A field `is` `text`, `number`, `day`, `yes`, `choice` (with `options`) or `link` (with `of`, a kind the pack teaches or one already here). `private` ones are about a person, and only whoever may see people sees them.
+- A field `is` `text`, `number`, `day`, `yes`, `choice` (with `options`) or `link` (with `of`, a kind the pack teaches or one already here). `private` ones are about a person, and only whoever may see people sees them, or anything worked out from them or said with them.
 - Rules are arithmetic over the fields: `+ - * /`, comparisons (1 or 0), `if(a, b, c)`, `min`, `max`, `round`, `floor`, `ceil`, `abs`, `sqrt`. Days count as days. `today` is today, `known.x` whether x has been read, `read.x` the day it was, `step.agreed` whether the choice `step` is `agreed`, and `held` whether another record holds this one.
 - The first state whose `if` holds is the record's. One that needs a field nobody has read stops there, and the state is `unknown`. Ask `known.x` first where not knowing has an answer of its own.
 - An `only` link holds what it leads to. Another record naming the same one is refused until the first lets go (send the field as `null`) or reaches a state that `ends`.

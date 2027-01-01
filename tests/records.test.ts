@@ -185,6 +185,47 @@ describe("a business that checks contractors' work", () => {
     expect(JSON.stringify(await thing(COMPANY, "north"))).toContain("Sam Example");
   });
 
+  it("gives nothing of a private field away by its source, a sum, a state, a guess or what it holds", async () => {
+    const pack = {
+      id: "crew.example", version: "1", name: "Crew", says: "Who works here.",
+      kinds: [
+        { id: "crew.example/van", one: "Van", many: "Vans", says: "A van.", fields: [{ id: "note", label: "Note", is: "text" }] },
+        {
+          id: "crew.example/hand", one: "Hand", many: "Hands", says: "Someone who works here.",
+          fields: [{ id: "town", label: "Town", is: "text" }, { id: "pay", label: "Pay", is: "number", private: true }, { id: "van", label: "Van", is: "link", of: "crew.example/van", only: true, private: true }],
+          values: [{ id: "year", label: "A year", is: "pay * 12" }, { id: "twice", label: "Two years", is: "year * 2" }, { id: "one", label: "One", is: "1" }],
+          states: [{ id: "high", label: "Paid well", tone: "good", if: "if(known.pay, twice > 100, 0)" }, { id: "ok", label: "Here", tone: "quiet" }],
+        },
+        { id: "crew.example/hire", one: "Hire", many: "Hires", says: "A van lent out.", fields: [{ id: "van", label: "Van", is: "link", of: "crew.example/van", only: true }, { id: "for", label: "For", is: "link", of: "idea", only: true }] },
+        { id: "crew.example/trip", one: "Trip", many: "Trips", says: "A trip.", fields: [{ id: "plan", label: "Plan", is: "link", of: "idea", only: true }] },
+      ],
+    };
+    expect((await one(bound, { is: "want", act: "pack", input: { pack } })).was).toBe("done");
+    const [HAND, VAN] = ["crew.example/hand", "crew.example/van"];
+    await read(bound, VAN, "v1", {}, { name: "White van" });
+    await read(bound, HAND, "m1", { town: "Northfield", pay: 7321, van: "v1" }, { name: "Member 1", quote: "Northfield, on 7321 a month", url: "https://crew.example/secret" });
+    await read(bound, HAND, "m2", { town: "Lakeside" }, { name: "Member 2" });
+    await one(bound, { is: "think", about: at(HAND, "m2"), says: "Same as the 7321 one", fields: { town: "Lakeside", pay: 7321 } });
+    await read(bound, HAND, "m3", {}, { name: "Member 3" });
+    await one(bound, { is: "think", about: at(HAND, "m3"), says: "On 7321 and local", fields: { town: "Northfield", pay: 7321 } });
+    const seen = JSON.stringify([
+      await env.look({ at: P, kind: HAND }, blind), await env.look({ at: at(HAND, "m1") }, blind), await env.look({ at: at(HAND, "m3") }, blind), await env.look({ at: at(VAN, "v1") }, blind),
+      await env.look({ at: P, kind: HAND, where: [{ field: "of", is: at(VAN, "v1") }] }, blind), await env.look({ at: P, kind: VAN }, blind),
+    ]);
+    for (const x of ["7321", String(7321 * 12), String(7321 * 24), "crew.example/secret", "Paid well", "Held by", "held by"]) expect(seen).not.toContain(x);
+    expect(seen).toContain("Northfield");
+    expect((await env.look({ at: P, kind: HAND, where: [{ field: "of", is: at(VAN, "v1") }] }, blind)).groups[0]?.things ?? []).toEqual([]);
+    expect(await thing(HAND, "m1")).toMatchObject({ state: { id: "high" } });
+    // Held through a private link is still held, and whoever asks isn't told by whom.
+    const taken = await read(bound, "crew.example/hire", "h1", { van: "v1" });
+    expect(taken).toMatchObject({ was: "refused", says: expect.stringContaining("already held by another record") as string });
+    // One thing Tract already has is in one place too, whichever kind of record asks for it.
+    const made = await one(bound, { is: "want", act: "idea", input: { name: "Lend vans", says: "Lend vans", who: "Movers" } });
+    const idea = made.was === "done" ? made.at.replace("/said/", "/idea/") : "";
+    expect((await read(bound, "crew.example/hire", "h2", { for: idea })).was).toBe("kept");
+    expect(await read(bound, "crew.example/trip", "t1", { plan: idea })).toMatchObject({ was: "refused", says: expect.stringContaining("already held by h2") as string });
+  });
+
   it("is taken back like anything else said, and what it held is free", async () => {
     const r = await read(bound, COMPANY, "typo", { town: "Nowhere" });
     if (r.was !== "kept") throw new Error(JSON.stringify(r));

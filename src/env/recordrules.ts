@@ -86,6 +86,17 @@ export const kindWhy = (k: PackKind): string => {
   return "";
 };
 
+// What would tell somebody about a private field without naming it: the values worked out from one, through
+// others too, and whether the state is.
+export const fromPrivate = (k: PackKind): { values: Set<string>; state: boolean } => {
+  const closed = new Set(k.fields.filter((f) => f.private).map((f) => f.id));
+  const rests = (text: string) => [...formula(text).uses].some((u) => u.split(".").some((x) => closed.has(x)));
+  const values = new Set<string>();
+  // A value only reads ones before it, so once through is enough.
+  for (const v of closed.size ? (k.values ?? []) : []) if (rests(v.is)) { closed.add(v.id); values.add(v.id); }
+  return { values, state: closed.size > 0 && (k.states ?? []).some((x) => x.if !== undefined && rests(x.if)) };
+};
+
 // What's wrong with a value for a field, or "".
 export const valueWhy = (f: PackField, v: FieldValue): string => {
   if (v === null) return "";
@@ -127,6 +138,8 @@ export interface Guess {
   by: Who;
   day: Day;
   says: string;
+  // Said together with a guess at a private field, so its words may give that away.
+  closed: boolean;
 }
 export interface Folded {
   name: string;
