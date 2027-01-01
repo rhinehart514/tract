@@ -540,7 +540,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
           </p>
         )}
         {answer && <p className="mt-1 max-w-3xl text-base leading-snug text-balance">{answer}</p>}
-        {!answer && intent?.unread?.length ? <p className="text-[0.8125rem] text-muted-foreground">Didn't read “{intent.unread.join(", ")}”.</p> : null}
+        {!answer && lead?.shows !== "offer" && intent?.unread?.length ? <p className="text-[0.8125rem] text-muted-foreground">Didn't read “{intent.unread.join(", ")}”.</p> : null}
         {working.map((w: Thing) => (
           <p key={w.at} role="status" className="mt-1 flex flex-wrap items-center gap-2 text-sm">
             <span aria-hidden className={cn("size-1.5 rounded-full bg-claude", w.state?.id === "running" && "lab-live")} />
@@ -589,7 +589,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
                 form={s.as ?? "rows"}
                 style={{ gridColumn: phone ? "1 / -1" : `span ${spans[i]} / span ${spans[i]}` }}
                 className={cn(phone && s.id !== onPhone && "hidden")}
-                bodyStyle={phone || full === s.id || !isKind(s) ? undefined : { maxHeight: `max(16rem, min(${(s.h ?? 6) * 80}px, calc(100dvh - 17rem)))` }}
+                bodyStyle={s.shows === "offer" ? { overflow: "visible" } : phone || full === s.id || !isKind(s) ? undefined : { maxHeight: `max(16rem, min(${(s.h ?? 6) * 80}px, calc(100dvh - 17rem)))` }}
                 onPick={(more) => pickHere({ at: surfaceAt(s.id), name: s.name }, more)}
                 onGrip={env.preview ? null : grip(s)}
                 onSpan={(w) => arrange([{ set: { id: s.id, w } }], `span:${s.id}`)}

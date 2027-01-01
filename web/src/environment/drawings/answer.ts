@@ -25,7 +25,7 @@ export const answerOver = (lead: Surface | undefined, questions: Composed["quest
     return unasked && claims ? `${claims}, and ${unasked}.` : says;
   }
   if (lead.shows === "compare" && /^Nobody has said/.test(says)) return `${lead.name}, and nobody has said yet what any of them will come to.`;
-  if (lead.shows === "list") return says;
+  if (lead.shows === "list" || lead.shows === "offer") return says;
   // What a change should move, and whether anything would show that it did.
   if (lead.shows === "preview") return unmeasured ? `${last(says).replace(/\.$/, "")}, which nothing measures yet.` : last(says);
   return holds || first(says);

@@ -70,6 +70,9 @@ export const turnInto = (to: Surface["shows"], things: Turnable[], from: Surface
       return { shows: "document", name, at: at.slice(0, 40), text: at.slice(0, 40).map((a) => `[[${a}]]`).join("\n\n") };
     case "proof":
       return { shows: "proof", name, at: at.slice(0, 8) };
+    // What's offered is worked out by somebody, never by turning a thing over.
+    case "offer":
+      return null;
     case "model": {
       const model = system ? modelOfSystem(system, today) : (from?.model ?? numbersOf(things));
       return model ? { shows: "model", name: clip(`${name} in numbers`, 80), model, ...(system ? { at: [only?.at ?? ""] } : {}), says: "Drag one and see what follows. A number with no source is a guess." } : null;

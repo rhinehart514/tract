@@ -362,10 +362,13 @@ const blockedOn = async (c: Ctx, asset: string): Promise<string[]> => {
   return a && !a.approved ? (await c.gtm.assets.verdict(c.product, a)).blocking.map((b) => b.value) : [];
 };
 
+// Words only suggested so far are what there is to read: until somebody takes them, there are no others.
+const wordsIn = (a: Asset): { title: string; body: string } => (a.shown.title.trim() || a.shown.body.trim() || !a.suggested ? a.shown : (a.suggested.shown ?? a.suggested));
 // A draft is told apart by who it's to and how it starts, never by the id it's filed under.
 const draftName = async (c: Ctx, a: Asset): Promise<string> => {
-  if (a.shown.title.trim()) return a.shown.title.trim();
-  const first = clip(a.shown.body.trim().split("\n")[0] ?? "", 80);
+  const words = wordsIn(a);
+  if (words.title.trim()) return words.title.trim();
+  const first = clip(words.body.trim().split("\n")[0] ?? "", 80);
   if (!a.to && !a.replies.length) return first || "Nothing written yet";
   const who = await whoFor(c, a);
   return clip(`To ${who.split(/ (?:at|on) /)[0] ?? who}${first ? `: ${first}` : ""}`, 110);
@@ -636,7 +639,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   },
   {
     id: "copy", one: "Piece of copy", many: "Words that go out", says: "Copy that speaks for the product. Tract never sends it.",
-    list: async (c) => allows(c.from.people, c.product) ? Promise.all((await c.gtm.assets.list(c.product)).map(async (a): Promise<Draft> => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: await draftName(c, a), says: clip(a.shown.body.replace(/\s+/g, " "), 200), more: [a.shown.body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), prefill("draft", { id: a.id, kind: a.kind }, { title: a.shown.title, body: a.body }), ...(a.approved ? [canDo("publish")] : []), ...(a.items.some((i) => i.state === "approved") ? [prefill("mark-sent", {}, {}, { item: a.items.filter((i) => i.state === "approved").map((i) => i.key) })] : []), canDo("rule"), canDo("drop-copy")] }))) : [],
+    list: async (c) => allows(c.from.people, c.product) ? Promise.all((await c.gtm.assets.list(c.product)).map(async (a): Promise<Draft> => ({ at: addressOf(c.product, "copy", a.id), kind: "copy", name: await draftName(c, a), says: clip(wordsIn(a).body.replace(/\s+/g, " "), 200), more: [wordsIn(a).body], state: a.delivered || a.published ? { id: "out", label: "Out", tone: "good" } : a.approved ? { id: "approved", label: "Approved, not out yet", tone: "wait" } : { id: "draft", label: "A draft", tone: "quiet" }, can: [canDo("work"), prefill("draft", { id: a.id, kind: a.kind }, { title: a.shown.title, body: a.body }), ...(a.approved ? [canDo("publish")] : []), ...(a.items.some((i) => i.state === "approved") ? [prefill("mark-sent", {}, {}, { item: a.items.filter((i) => i.state === "approved").map((i) => i.key) })] : []), canDo("rule"), canDo("drop-copy")] }))) : [],
   },
   {
     id: "lesson", one: "Lesson", many: "Learned elsewhere", says: "What was concluded about the other products here, the ones closest to this one first. A view, never a fact, and it may not hold here.",

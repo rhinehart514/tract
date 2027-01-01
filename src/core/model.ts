@@ -152,7 +152,8 @@ export interface Ready {
 }
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // Reads a model, or says in words what's wrong with it.
-export const ready = (m: Model): Ready => {
+// `also`: names it may use that are read somewhere else (./offer.ts).
+export const ready = (m: Model, also?: ReadonlySet<string>): Ready => {
   const ins = new Set(m.inputs.map((x) => x.id));
   const outs = new Map(m.outputs.map((x) => [x.id, x]));
   for (const id of [...ins, ...outs.keys()]) if (!NAME.test(id) || id === "month" || id === "was" || Object.hasOwn(FNS, id)) throw new ModelError(`“${id}” can't be a name. Use letters, numbers and _.`);
@@ -166,7 +167,7 @@ export const ready = (m: Model): Ready => {
     state.set(id, "on");
     const r = read.get(id) as Read;
     for (const u of r.uses) {
-      if (u === "month" || ins.has(u)) continue;
+      if (u === "month" || ins.has(u) || also?.has(u)) continue;
       if (u.startsWith("was.") ? ins.has(u.slice(4)) || outs.has(u.slice(4)) : outs.has(u)) {
         if (!u.startsWith("was.")) add(u);
         continue;

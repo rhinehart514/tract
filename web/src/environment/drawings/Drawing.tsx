@@ -1,7 +1,7 @@
 // Which drawing a surface gets, from what it shows and what's in it. Anything without one of its own is
 // drawn by the surface views the workspace already has.
 
-import { Suspense, useCallback } from "react";
+import { Suspense, useCallback, useMemo } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import { ErrorBoundary } from "@/components/patterns/ErrorBoundary";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -21,7 +21,9 @@ import type { DrawProps } from "./draw";
 
 function Old(p: DrawProps & { old: Omit<SurfaceProps, "surface" | "at" | "space" | "things" | "total" | "picked" | "change"> }) {
   const View = VIEWS[p.surface.shows];
-  return <View surface={p.surface} at={p.at} space={p.space} things={p.things} total={p.total} picked={p.picked} change={(patch, o) => p.change(patch, o?.key)} {...p.old} />;
+  // A whole thing is picked as its address here, and as its address and no part over there.
+  const picked = useMemo(() => new Set([...p.picked].map((k) => k.replace(/#$/, ""))), [p.picked]);
+  return <View surface={p.surface} at={p.at} space={p.space} things={p.things} total={p.total} picked={picked} change={(patch, o) => p.change(patch, o?.key)} {...p.old} />;
 }
 
 export function Drawing(p: DrawProps & { role: "lead" | "support"; old: Omit<SurfaceProps, "surface" | "at" | "space" | "things" | "total" | "picked" | "change">; height: number }) {
@@ -63,6 +65,8 @@ export function Drawing(p: DrawProps & { role: "lead" | "support"; old: Omit<Sur
       return <Sides {...p} />;
     }
     if (s.shows === "proof" && kinds.has("hypothesis")) return <Claims {...p} />;
+    // As tall as the companies it's tried on.
+    if (s.shows === "offer") return <Old {...p} />;
     return (
       // Words take the room they need; a surface that is drawn into needs a room of a set size.
       <div style={s.shows === "document" ? { maxHeight: p.height } : { height: p.height }} className={s.shows === "document" ? "min-h-0 overflow-y-auto" : "min-h-0 overflow-hidden"}>

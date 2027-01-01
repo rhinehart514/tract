@@ -32,3 +32,7 @@ export const readNumber = (s: string): number | null => {
 };
 export const span = (x: Input, at: number, range: { min: number; max: number; step: number }) => ({ min: Math.min(range.min, at), max: Math.max(range.max, at), step: range.step });
 
+
+// The line and thumb of every slider.
+export const RANGE =
+  "block h-5 w-full cursor-ew-resize appearance-none bg-transparent outline-none pointer-coarse:h-11 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground [&::-moz-range-track]:h-0.5 [&::-moz-range-track]:bg-border [&::-webkit-slider-runnable-track]:h-0.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-border [&::-webkit-slider-thumb]:-mt-1.5 [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground [&::-webkit-slider-thumb]:ring-2 [&::-webkit-slider-thumb]:ring-background focus-visible:[&::-webkit-slider-thumb]:ring-selection pointer-coarse:[&::-webkit-slider-thumb]:-mt-2.5 pointer-coarse:[&::-webkit-slider-thumb]:size-5.5";

@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { localDay } from "../core/dates.ts";
 import { ModelError, modelWords, MOST_MONTHS, MOST_RUNS, ready, type Model } from "../core/model.ts";
+import { offerWords, readOffer } from "../core/offer.ts";
 import { firstWorkspace, MOST_SURFACES, newIdIn, SHOWS, type Op, type Shows, type Surface, type Workspace } from "../core/workspace.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Address, Can } from "../protocol/types.ts";
@@ -15,7 +16,7 @@ import { readFlows } from "./flows.ts";
 import { readThinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { handOff, mayPoint, pointed } from "./runs.ts";
-import { isRecordKind } from "./records.ts";
+import { isRecordKind, recordsIn } from "./records.ts";
 import { allows, plainAddress } from "./said.ts";
 import type { KeptWorkspace, WorkspaceChange } from "./workstore.ts";
 
@@ -46,6 +47,18 @@ const ModelIn = z.strictObject({
   cases: z.array(z.strictObject({ id: Id, name: Name, set: z.record(Var, Finite) })).max(40).optional(),
 });
 const MOST_HTML = 400_000;
+const Blank = z.string().trim().max(20_000);
+const OfferIn = z.strictObject({
+  yours: z.array(Var).max(30).describe("The model's inputs that are the person's to set. The rest are guesses about who it's for"),
+  fits: z.string().min(1).max(500).describe("Whether it pays off for one of them: a formula over inputs, outputs and the record's fields"),
+  by: Var.describe("The output that says how well"),
+  mine: Var.optional().describe("The output that's the business's own when one of them takes it"),
+  shows: z.array(z.string().min(1).max(60)).max(4).optional().describe("Fields worth showing beside a name"),
+  words: z.record(Id, z.strictObject({ title: z.string().trim().max(300), body: Blank })).optional().describe("What goes to one of them, by way, or under `all`. Blanks: {name}, {an_input}, {a_field}"),
+  page: z.string().max(60_000).optional().describe("The page they'd land on, as HTML with the same blanks"),
+  steps: z.array(z.strictObject({ id: Id, name: Name, is: z.string().min(1).max(500) })).max(10).optional().describe("What can happen with one of them, in order, read from the record: the first is being written to"),
+  passes: z.strictObject({ step: z.string().min(1).max(60), n: z.number().int().min(1).max(1_000_000), by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).optional(),
+});
 export const SurfaceIn = z.strictObject({
   id: Id,
   shows: z.enum(Object.keys(SHOWS) as [Shows, ...Shows[]]),
@@ -65,6 +78,7 @@ export const SurfaceIn = z.strictObject({
   cells: z.record(Key, z.strictObject({ value: z.union([z.string().max(300), Finite]), why: Line.optional(), url: z.url({ protocol: /^https?$/ }).max(600).optional() })).optional(),
   pick: z.string().max(600).optional(),
   model: ModelIn.optional(),
+  offer: OfferIn.optional(),
   html: z.string().max(MOST_HTML).optional(),
   url: z.url({ protocol: /^https?$/ }).max(600).optional(),
   reads: z.array(QueryIn).max(12).optional(),
@@ -131,6 +145,16 @@ export const checkSurface = (s: Surface): void => {
         throw e;
       }
   }
+  if (s.shows === "offer") {
+    if (!s.offer || !s.model || !s.look) fail("an offer needs `offer`, its numbers in `model`, and who it's for in `look`.");
+    else
+      try {
+        readOffer(s.offer, s.model);
+      } catch (e) {
+        if (e instanceof ModelError) fail(e.message);
+        throw e;
+      }
+  }
   if (s.shows === "made" && !s.html) fail("a made surface needs `html`.");
   if (s.shows === "loop" && partsOfAddress(s.at?.[0] ?? "").kind !== "flow") fail("say which flow, in `at`.");
 };
@@ -192,6 +216,14 @@ const surfaceThing = async (c: Ctx, w: Workspace, s: Surface): Promise<Draft> =>
   if (s.shows === "model" && s.model)
     try {
       more.push(...modelWords(ready(s.model)));
+    } catch (e) {
+      more.push((e as Error).message);
+    }
+  // What it comes to for everyone on record, so an agent reads the answer the person sees.
+  if (s.shows === "offer" && s.offer && s.model && s.look && isRecordKind(s.look.kind) && (s.look.space ?? c.product) === c.product)
+    try {
+      const { rows, fields, many } = await recordsIn(c, s.look.kind);
+      more.push(...offerWords(readOffer(s.offer, s.model, fields), rows, s.pick, many.toLowerCase()));
     } catch (e) {
       more.push((e as Error).message);
     }
@@ -485,8 +517,8 @@ const freeId = async (d: Doing, base: string): Promise<string> => {
 // business they came from. Numbers come along as guesses, because here that's all they are.
 const carried = (s: Surface, from: string, to: string): Surface => {
   const query = <Q extends { space?: string }>(q: Q): Q => (!q.space || q.space === from ? without(q, "space") : { ...q, space: to });
-  const { look, reads, text, html, model } = s;
-  const setUp = without(s, "at", "selected", "why", "notes", "lines", "place", "options", "cells", "pick", "keeps", "url", "look", "reads", "text", "html", "model");
+  const { look, reads, text, html, model, offer } = s;
+  const setUp = without(s, "at", "selected", "why", "notes", "lines", "place", "options", "cells", "pick", "keeps", "url", "look", "reads", "text", "html", "model", "offer");
   return {
     ...setUp,
     ...(look ? { look: query(look) } : s.at?.length ? { look: { kind: partsOfAddress(s.at[0] ?? "").kind || "idea", limit: 30 } } : {}),
@@ -494,6 +526,8 @@ const carried = (s: Surface, from: string, to: string): Surface => {
     ...(text ? { text: text.split("\n").filter((l) => /^#{1,3} /.test(l)).join("\n\n") } : {}),
     ...(s.shows === "made" && html ? { html } : {}),
     ...(model ? { model: { ...model, inputs: model.inputs.map((x) => without(x, "from")) } } : {}),
+    // The sums travel. What was written to these people, and what was promised about them, stays.
+    ...(offer ? { offer: without(offer, "words", "page", "passes") } : {}),
     ...(s.shows === "loop" ? { shows: "list", look: { kind: "flow", limit: 30 } } : {}),
   };
 };

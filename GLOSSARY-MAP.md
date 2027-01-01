@@ -38,7 +38,7 @@ Before there's a product (adr 0038): a **goal** is **what you want**; an **idea*
 
 A goal agents work on by themselves (adr 0039) is **handed over**, and a person can **take it back**. One go at it is a **round**, shown as **Work on it now**. Money it could still cost is **set aside**.
 
-A **workspace** (adr 0043) is what's on screen around one thing somebody is trying to do. What's in it is a **surface**: ideas laid out, a comparison, a model, a preview, agents at work, what backs it. A **fork** is a copy that goes its own way, of a workspace, a surface or a loop.
+A **workspace** (adr 0043) is what's on screen around one thing somebody is trying to do. What's in it is a **surface**: ideas laid out, a comparison, a model, a preview, agents at work, what backs it. A **fork** is a copy that goes its own way, of a workspace, a surface or a loop. An **offer** surface (adr 0057) is one offer tried on everyone on record: its **ways** are the ways of selling it, and somebody **comes out ahead** when it pays off for them. Never say they would buy.
 
 On screen a workspace is an **environment** (adr 0055): surfaces shown as **panes**, side by side. A pane of one kind of thing is narrowed by what is **picked** in another. The environments a person starts from (where things stand, approaches, people, how it works, waiting, authority) are **starting environments**; one that is kept is **theirs**, under "Yours". The word "workspace" and "surface" stay in code.
 
