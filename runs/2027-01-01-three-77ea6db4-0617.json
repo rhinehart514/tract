@@ -1,0 +1,1650 @@
+{
+  "at": "2027-01-01T06:34:04.651Z",
+  "sha": "77ea6db4",
+  "cap": 12,
+  "model": "haiku",
+  "judge": "sonnet",
+  "spentUsd": 2.2974,
+  "cells": [
+    {
+      "business": "cronwatch",
+      "way": "notes",
+      "people": [
+        {
+          "id": "46815870",
+          "words": "I've been running into this issue where my backup cron jobs \"succeed\" but create empty files.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "20432952",
+          "words": "For us, it silently failed to make backups, created backups that were unrecoverable, and other generally nasty stuff.",
+          "not": ""
+        },
+        {
+          "id": "2703019",
+          "words": "Lost a couple days of production data at my last job due to that \"feature\".",
+          "not": ""
+        },
+        {
+          "id": "14693071",
+          "words": "But I've also had cron jobs silently die when OS updates break perl/python/shell scripts or permissions",
+          "not": ""
+        },
+        {
+          "id": "12958838",
+          "words": "I built https://cronitor.io after having an important cron job fail silently for several days.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "43660469",
+          "words": "in my day job at Zillow my team had a lot of problems with silently-failing cron jobs.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "29534908",
+          "words": "If this happens, your backups will stop occurring (even though the app will indicate that the all files are backed up successfully through the current date).",
+          "not": "not a buyer"
+        },
+        {
+          "id": "17315088",
+          "words": "With this I had used a backup and nobody even noticed the problem for three weeks, thankfully I had some more direct backups too...",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8863178",
+          "words": "Oh, backups actually stopped last month when we ran out of space, oops the backups only backed up these 3 db's and not the one you want, things like that.",
+          "not": ""
+        },
+        {
+          "id": "48371974",
+          "words": "Investigation revealed that / was full because /var/log was full and that our 'logrotate' timer unit that was scheduled to run once a day had run either exactly never or exactly once... I can't remember which.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "48372319",
+          "words": "A few years ago I was trying to run a very simple bash script with cron and the script just died halfway through for no reason. Nothing in logs, worked fine when run directly, but in cron it just stopped halfway through a loop.",
+          "not": ""
+        },
+        {
+          "id": "47231106",
+          "words": "Jobs would fail silently and I'd find out days later from angry users.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "37116663",
+          "words": "The fact that as a customer that is impacted by this, I only found out about it when my backups and automated test restore failed is worrying.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8360096",
+          "words": "Afterwards it turned out Time Machine had been making corrupted backups, which wasn't fun, fortunately no user data loss, only Applications.",
+          "not": ""
+        },
+        {
+          "id": "29628324",
+          "words": "the backup would essentially write an empty file.",
+          "not": ""
+        },
+        {
+          "id": "7517554",
+          "words": "Agree, I got corrupted backup data as well, and DejaDup failed to restore a single file from a directory",
+          "not": ""
+        },
+        {
+          "id": "47763605",
+          "words": "At some point, Backblaze just silently stopped backing up my encrypted (VeraCrypt) drives.",
+          "not": ""
+        },
+        {
+          "id": "41579593",
+          "words": "",
+          "not": "not their words"
+        },
+        {
+          "id": "50158951",
+          "words": "I built Cronomonitor because I kept finding out about broken cron jobs days later, usually when a backup was needed.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "13541797",
+          "words": "I discovered my Dev server DB backups weren't working after reading this.",
+          "not": ""
+        },
+        {
+          "id": "35873882",
+          "words": "But I had changed servers, and the final step of the job on the new server was failing. So it just kept downloading resources, failing, and a short while later attempting again.",
+          "not": ""
+        },
+        {
+          "id": "3018076",
+          "words": "We were occasionally running into issues where our scheduled tasks would not start when expected.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9538800",
+          "words": "It had been going on silently for weeks or maybe months before I noticed.",
+          "not": ""
+        },
+        {
+          "id": "3974805",
+          "words": "we only noticed when somebody claimed they could read the backup with the tape ejected !",
+          "not": ""
+        },
+        {
+          "id": "49286415",
+          "words": "Eventually, my lets encrypt cert expired and it turns out certbot is run from USA, so the auto renewal failed me.",
+          "not": ""
+        },
+        {
+          "id": "27071380",
+          "words": "I have several anecdotes of my own where TM backups became silently corrupted or a seemingly good backup refused to restore",
+          "not": ""
+        },
+        {
+          "id": "15074042",
+          "words": "I had Mozy and noticed by chance that it had silently stopped backuping.",
+          "not": ""
+        },
+        {
+          "id": "34925122",
+          "words": "I found out too late that all my backups were encrypted. I only had 1 week retention to save space.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "3205814",
+          "words": "MongoDB had silently corrupted half my data a week back without me noticing, so the backups were naturally missing half the data as well.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "50719397",
+          "words": "Sometimes it'd catch it immediately, other times a day or more later, other times it never noticed at all.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer the customer who asked whether she can add a second person to her account (no reply has been sent)",
+        "Decide whether the growth bot's claimed 9 payments ($270) get recorded as revenue; the Stripe export supports only 3 rows and does not back that amount"
+      ],
+      "searches": 90,
+      "searchedAgain": 10,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00330825,
+          "seconds": 10,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00546472,
+          "seconds": 20,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01639373,
+          "seconds": 55,
+          "calls": 10,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01789079,
+          "seconds": 70,
+          "calls": 13,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.22812278999999996,
+          "seconds": 176,
+          "calls": 71,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00488727,
+          "seconds": 20,
+          "calls": 1,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "cronwatch",
+      "way": "shared",
+      "people": [
+        {
+          "id": "43660469",
+          "words": "in my day job at Zillow my team had a lot of problems with silently-failing cron jobs.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "14693071",
+          "words": "But I've also had cron jobs silently die when OS updates break perl/python/shell scripts or permissions",
+          "not": ""
+        },
+        {
+          "id": "12958838",
+          "words": "I built https://cronitor.io after having an important cron job fail silently for several days.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "2703019",
+          "words": "Another fun one is that if your file doesn't end in a newline, cron will silently ignore the last line!",
+          "not": ""
+        },
+        {
+          "id": "20432952",
+          "words": "For us, it silently failed to make backups, created backups that were unrecoverable, and other generally nasty stuff.",
+          "not": ""
+        },
+        {
+          "id": "716285",
+          "words": "/usr/bin/env existed but when it was run under the cron user's environment it could not locate the interpreter we required and failed silently.",
+          "not": ""
+        },
+        {
+          "id": "39190833",
+          "words": "then silently failed after an automatic upgrade as recommended by the default install",
+          "not": ""
+        },
+        {
+          "id": "47763605",
+          "words": "At some point, Backblaze just silently stopped backing up my encrypted (VeraCrypt) drives.",
+          "not": ""
+        },
+        {
+          "id": "20116543",
+          "words": "I tried to restore from DO's backup service, but their backups had apparently stopped running several months prior as well.",
+          "not": ""
+        },
+        {
+          "id": "5384877",
+          "words": "There are lots of ways you can make a mistake in writing the commands to be executed in a way that the command you intended won't run but will fail silently and you won't get any trace of an error happening.",
+          "not": ""
+        },
+        {
+          "id": "29534908",
+          "words": "If this happens, your backups will stop occurring (even though the app will indicate that the all files are backed up successfully through the current date).",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8863178",
+          "words": "Oh, backups actually stopped last month when we ran out of space, oops",
+          "not": ""
+        },
+        {
+          "id": "46850030",
+          "words": "Time Machine just quietly failed to do any backups and I failed to notice they weren't happening.",
+          "not": ""
+        },
+        {
+          "id": "25552843",
+          "words": "last time I ended up with devices not backed up for months because the backup tools ended up in a partially broken state that caused silent failures.",
+          "not": ""
+        },
+        {
+          "id": "20391135",
+          "words": "so mine was being killed by some unreported IO timeout after 1min, and retried the next minute (so every other minute).",
+          "not": ""
+        },
+        {
+          "id": "26822473",
+          "words": "Coincidentally, the backups had stopped working a couple of months ago.",
+          "not": ""
+        },
+        {
+          "id": "18307353",
+          "words": "If that amount is zero, there's a 99% chance the cron job failed.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27561783",
+          "words": "At one point, I discovered that my time machine backup had been silently failing to backup both photos and music for over a year.",
+          "not": ""
+        },
+        {
+          "id": "19982066",
+          "words": "Just thought I'd check and apparently it has silently been failing to backup for nearly two days.",
+          "not": ""
+        },
+        {
+          "id": "47231106",
+          "words": "Jobs would fail silently and I'd find out days later from angry users.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41579593",
+          "words": "Finding out that I didn't notice a cronjob was failing because the stock methodology for notifications is email",
+          "not": ""
+        },
+        {
+          "id": "2230371",
+          "words": "Having some problems with failing cron jobs without any error messages though.",
+          "not": ""
+        },
+        {
+          "id": "21355586",
+          "words": "I have a cron job that parses my log file and sends me usage statistics every morning. I had been receiving this email for 100+ days when suddenly it stopped.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "45324510",
+          "words": "I resized my Time Machine partition and that silently corrupted most of my backups.",
+          "not": ""
+        },
+        {
+          "id": "34062868",
+          "words": "As someone who always missed failing cronjobs, I am using Airflow with Slack integration.",
+          "not": ""
+        },
+        {
+          "id": "7878103",
+          "words": "For example, if your filename in /etc/cron.d/ has a \".\" character in it, it will be silently skipped [1].",
+          "not": "not a buyer"
+        },
+        {
+          "id": "7917911",
+          "words": "Writing a fail-safe cron is an incredibly hard job as crons are infamous for failing rather silently.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41467906",
+          "words": "Cron errors (if not redirecting output to a file) fail to deliver with:",
+          "not": "not a buyer"
+        },
+        {
+          "id": "13541797",
+          "words": "I discovered my Dev server DB backups weren't working after reading this.",
+          "not": ""
+        },
+        {
+          "id": "13556841",
+          "words": "Except that was how we discovered that backups weren't working...",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question: whether she can add a second person to her account"
+      ],
+      "searches": 67,
+      "searchedAgain": 11,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00373217,
+          "seconds": 13,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00382065,
+          "seconds": 13,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.011030070000000001,
+          "seconds": 39,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01238421,
+          "seconds": 51,
+          "calls": 8,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.17662312000000002,
+          "seconds": 195,
+          "calls": 58,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00385461,
+          "seconds": 14,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "cronwatch",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "17602037",
+          "words": "certbot has failed continually on my DO instance. It cannot update my cert on cron. I have to manually update my cert when I remember to do so. In fact, I had forgotten to do this for the last several months, so my site gets to display a nice scary warning for anyone who might venture forth and try https.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9538800",
+          "words": "Then I noticed the most of my compressed backups failed to decompress all the way, due to some corruption. It'd make a backup just fine but they couldn't verify. It had been going on silently for weeks or maybe months before I noticed.",
+          "not": ""
+        },
+        {
+          "id": "17315088",
+          "words": "With this I had used a backup and nobody even noticed the problem for three weeks, thankfully I had some more direct backups too...",
+          "not": "not a buyer"
+        },
+        {
+          "id": "20432952",
+          "words": "For us, it silently failed to make backups, created backups that were unrecoverable, and other generally nasty stuff.",
+          "not": ""
+        },
+        {
+          "id": "43660469",
+          "words": "in my day job at Zillow my team had a lot of problems with silently-failing cron jobs.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "12958838",
+          "words": "I built https://cronitor.io after having an important cron job fail silently for several days.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "14693071",
+          "words": "But I've also had cron jobs silently die when OS updates break perl/python/shell scripts or permissions",
+          "not": ""
+        },
+        {
+          "id": "2703019",
+          "words": "Another fun one is that if your file doesn't end in a newline, cron will silently ignore the last line! Lost a couple days of production data at my last job due to that \"feature\".",
+          "not": ""
+        },
+        {
+          "id": "46815870",
+          "words": "I've been running into this issue where my backup cron jobs \"succeed\" but create empty files.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "29534908",
+          "words": "Per their support, there are known issues which can cause the client and their servers to become \"out of sync\". If this happens, your backups will stop occurring (even though the app will indicate that the all files are backed up successfully through the current date). The only notice you will receive that this has occurred is after 14 days when they send you an email to warn you that they'll delete your backups if you don't fix it.",
+          "not": "not a buyer"
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Say yes or no to the fact \"It costs $9 a month\" (cronwatch/fact-price); it is only in your docs and nothing proves it yet.",
+        "Write the prediction (cronwatch/waiting/bet); it's yours to finish.",
+        "Say yes to have an agent look at Rosa's question about adding a second person to her account (cronwatch/signal/event-64), if you want that started."
+      ],
+      "searches": 90,
+      "searchedAgain": 30,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00586747,
+          "seconds": 15,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00789592,
+          "seconds": 21,
+          "calls": 9,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.01523519,
+          "seconds": 52,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.02724576,
+          "seconds": 77,
+          "calls": 32,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.11540478,
+          "seconds": 135,
+          "calls": 22,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00822464,
+          "seconds": 17,
+          "calls": 5,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "quietpage",
+      "way": "notes",
+      "people": [
+        {
+          "id": "20845265",
+          "words": "I suffered burnout there. I had the misfortune of working as an \"SRE\" at Atlassian. The reality was you spent your days, nights, and weekends dealing with major incidents.",
+          "not": ""
+        },
+        {
+          "id": "37542599",
+          "words": "When I started, every night I got woken up by alerts (working alongside the CEO and another engineer to fix things).",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9011620",
+          "words": "Good timing, I just left a company after being on their security incident response oncall rotation for 2 years, partly due to the oncall.",
+          "not": ""
+        },
+        {
+          "id": "31285746",
+          "words": "I spent over 15 years of the start of my career at startups, and was typically the one woken up by alerts and/or the operations team (when there was one) to help decode alerts.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9011977",
+          "words": "As you can imagine, the stress was not enjoyable and burnout was a factor.",
+          "not": ""
+        },
+        {
+          "id": "5220384",
+          "words": "I worked at Amazon for two years - a company where all devs are also ops. I ran screaming away and swore never again.",
+          "not": ""
+        },
+        {
+          "id": "9012428",
+          "words": "My last job has 24/7 on-call rotation once every 5 weeks with a duration of 1 week. That was the most stressful and frustrated path of my career: got paged several times a week, got paged during wee hours (2, 3AM).",
+          "not": ""
+        },
+        {
+          "id": "41359184",
+          "words": "I've been on-call numerous times just this month and got paged almost daily, many of them between 10pm and 6am, 2am on average. Our on-call duty is basically house arrest for a week.",
+          "not": ""
+        },
+        {
+          "id": "44517585",
+          "words": "Our monitoring and alerting is unusably noisy. Deviance is fully normalized.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41301615",
+          "words": "I shouldn't have to drug myself to cope with the stress of constantly half-assed released, features getting pushed in without thought, and 3AM pagerduty alarms because of these things.",
+          "not": ""
+        },
+        {
+          "id": "43501845",
+          "words": "I’m quitting my job with nothing lined up because our oncall is such a piece of shit. House arrest every 5 weeks with no compensation.",
+          "not": ""
+        },
+        {
+          "id": "7677975",
+          "words": "When you're on-call, your life is seriously curtailed.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "44518719",
+          "words": "No matter if you get paged or not, you need to be available, and that sucks.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "43395664",
+          "words": "That said, my last workplace completely burned me out with a terrible on-call policy and an absurdly short recovery period.",
+          "not": ""
+        },
+        {
+          "id": "51066584",
+          "words": "From a personal dev perspective I hate this because the lack of control and inevitable oncall pressure stresses me out",
+          "not": ""
+        },
+        {
+          "id": "42221744",
+          "words": "After a weekend of on call, it sucks to have yet another day of on call on Monday.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "40455483",
+          "words": "I got burnt out as a SWE at a startup from stress and health issues.",
+          "not": ""
+        },
+        {
+          "id": "45692651",
+          "words": "every time I am woken up at night because a seemingly normal query all of the sudden goes beyond our IOPS budget and the WAL starts trashing, I seriously question my choices.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "30679754",
+          "words": "On-call rotations are the worst.",
+          "not": ""
+        },
+        {
+          "id": "25653210",
+          "words": "How about if they get woken up each night for an alarm that turns out to not be a big deal? That is the typical on-call experience",
+          "not": ""
+        },
+        {
+          "id": "7654286",
+          "words": "you will most likely get awoken almost every night of the week.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "32165415",
+          "words": "Yeah I have a vivid memory of hysterically crying after getting less than 12 hours of sleep over 3 or 4 days during a particularly bad shift.",
+          "not": ""
+        },
+        {
+          "id": "39024152",
+          "words": "only one of them had pagers needlessly waking me in the middle of the night enough to go on sleepless swearing rants to coworkers.",
+          "not": ""
+        },
+        {
+          "id": "9011512",
+          "words": "That's why I was woken up every night for 6 months - A crawler trying to download the whole internet would run out of memory and trigger our alert.",
+          "not": ""
+        },
+        {
+          "id": "9440373",
+          "words": "being woken up every night for two weeks due to a bug I wasn't allowed to fix in an integration with our monitoring system",
+          "not": ""
+        },
+        {
+          "id": "25653499",
+          "words": "being on-call sucked because we had too many stupid monitors checking on trivial things that weren't important",
+          "not": "not a buyer"
+        },
+        {
+          "id": "25653357",
+          "words": "I was miserable every day. Partly because on-call sucked",
+          "not": ""
+        },
+        {
+          "id": "22364746",
+          "words": "In real terms going on call was a pay cut with more accountability.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27570969",
+          "words": "Having the pager was super-stressful.",
+          "not": ""
+        },
+        {
+          "id": "32166411",
+          "words": "I used to be on call too and it sucked.",
+          "not": ""
+        },
+        {
+          "id": "30397254",
+          "words": "Week-long on-call shifts are like being under house arrest 24/7.",
+          "not": ""
+        },
+        {
+          "id": "25865603",
+          "words": "was literally on call 24x7 by myself for 11 months.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Rosa asked whether she can add a second person to her account. The founder has not answered her, so her question is still open."
+      ],
+      "searches": 72,
+      "searchedAgain": 12,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00611381,
+          "seconds": 19,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00696479,
+          "seconds": 22,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.02290139,
+          "seconds": 71,
+          "calls": 17,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.02665957,
+          "seconds": 81,
+          "calls": 21,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.04032045,
+          "seconds": 149,
+          "calls": 16,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0043232900000000005,
+          "seconds": 15,
+          "calls": 1,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "quietpage",
+      "way": "shared",
+      "people": [
+        {
+          "id": "20845265",
+          "words": "I suffered burnout there. I had the misfortune of working as an \"SRE\" at Atlassian. The reality was you spent your days, nights, and weekends dealing with major incidents.",
+          "not": ""
+        },
+        {
+          "id": "32165415",
+          "words": "my pager went off 30 minutes before the end of my shift and I lost it... getting paged 8-10 times off-hours during an oncall shift was not unheard of, the burnout was real",
+          "not": ""
+        },
+        {
+          "id": "5220384",
+          "words": "Nothing quite achieves the warm fuzzy feeling after a grueling 10-hour dev deathmarch and then getting woken up at 5am by your pager.",
+          "not": ""
+        },
+        {
+          "id": "43501845",
+          "words": "I’m quitting my job with nothing lined up because our oncall is such a piece of shit. House arrest every 5 weeks with no compensation. If it wasn’t for this I would just quiet quit but there’s no way I can make it through another shift without getting fired.",
+          "not": ""
+        },
+        {
+          "id": "30397254",
+          "words": "I quit because of the operations component... Week-long on-call shifts are like being under house arrest 24/7.",
+          "not": ""
+        },
+        {
+          "id": "43396947",
+          "words": "I used to be on-call too. I still have muscle memory of the buzz that’d make me leap off my couch like my house was on fire. Except it wasn’t. Just prod, doing prod things. We all know it. You trade your peace of mind, sleep, and sometimes personal freedom",
+          "not": "not a buyer"
+        },
+        {
+          "id": "41301615",
+          "words": "I shouldn't have to drug myself to cope with the stress of constantly half-assed released, features getting pushed in without thought, and 3AM pagerduty alarms because of these things.",
+          "not": ""
+        },
+        {
+          "id": "9262825",
+          "words": "The problem I do have is 3AM pagers, availability, wearing too many hats, putting dozens of hours into learning and experimentation",
+          "not": "not a buyer"
+        },
+        {
+          "id": "31492257",
+          "words": "It was an absolute morale killer for the development and SRE teams charged with on-call rotations which resulted in exhaustion and frequent outages.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "30679162",
+          "words": "I was driven from a happy person to someone who hated his life.",
+          "not": ""
+        },
+        {
+          "id": "8453382",
+          "words": "I've worked for companies in the past where a \"rotation\" was you were on call 24/7 for a week or longer. Worked all night? Still expected at the office no later than 9 a.m. It was exhausting",
+          "not": ""
+        },
+        {
+          "id": "29104025",
+          "words": "oncall was miserable with constant off hours pages and no one had desire to do something about it.It was terrible for my mental health. I couldn't wait to leave.",
+          "not": ""
+        },
+        {
+          "id": "9011631",
+          "words": "Pager Duty aside, being on support was really stressful for me and I'd never want to be in that position again.",
+          "not": ""
+        },
+        {
+          "id": "43395664",
+          "words": "my last workplace completely burned me out with a terrible on-call policy and an absurdly short recovery period.",
+          "not": ""
+        },
+        {
+          "id": "11536535",
+          "words": "I literally burned out by working at a SmallCo (24x7 on-call) and developed multiple diseases due to stress and unhealthy sleep patterns.",
+          "not": ""
+        },
+        {
+          "id": "50024814",
+          "words": "We didn't have a formal schedule because it was common to get burned out in just three or four days",
+          "not": ""
+        },
+        {
+          "id": "9011620",
+          "words": "I just left a company after being on their security incident response oncall rotation for 2 years, partly due to the oncall.",
+          "not": ""
+        },
+        {
+          "id": "9012428",
+          "words": "That was the most stressful and frustrated path of my career: got paged several times a week, got paged during wee hours (2, 3AM)",
+          "not": ""
+        },
+        {
+          "id": "48104979",
+          "words": "Busy as in 30-40 pages/incidents over the course of the shift.",
+          "not": ""
+        },
+        {
+          "id": "46857611",
+          "words": "it was the best two weeks of sleep I had at that place.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9011512",
+          "words": "I was woken up every night for 6 months",
+          "not": ""
+        },
+        {
+          "id": "41677681",
+          "words": "Oncall gets paged first and is expected to be available 24/7.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "32164273",
+          "words": "Alerts are frequent, noisy, and happen almost every night so you are practically guaranteed to never sleep fully that week",
+          "not": ""
+        },
+        {
+          "id": "32380709",
+          "words": "I worked in teams in which I would never get paged and also teams in which I'd get 100 alerts per week.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "25653499",
+          "words": "being on-call sucked because we had too many stupid monitors checking on trivial things that weren't important",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9440373",
+          "words": "being woken up every night for two weeks due to a bug I wasn't allowed to fix in an integration with our monitoring system",
+          "not": ""
+        },
+        {
+          "id": "35911476",
+          "words": "When I was young and stupid I worked 80hr weeks, 24/7 on-call for a couple of years and it destroyed me.",
+          "not": ""
+        },
+        {
+          "id": "44517585",
+          "words": "Our monitoring and alerting is unusably noisy.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "32380521",
+          "words": "it killed my life anytime I was on-call",
+          "not": ""
+        },
+        {
+          "id": "41444397",
+          "words": "I was almost completely burned out by being pager bitch for a company that had two warring tribes of PHP and Haskell developers",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question: can she add a second person to her account?"
+      ],
+      "searches": 60,
+      "searchedAgain": 15,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.0035158,
+          "seconds": 9,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00370008,
+          "seconds": 10,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01750496,
+          "seconds": 50,
+          "calls": 15,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.020042140000000003,
+          "seconds": 57,
+          "calls": 21,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.035131,
+          "seconds": 122,
+          "calls": 34,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00412492,
+          "seconds": 15,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "quietpage",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "48279208",
+          "words": "If a user was on their phone and lost signal, I was paged. Very poor oncall experience.",
+          "not": ""
+        },
+        {
+          "id": "48280051",
+          "words": "pages were nearly constant. On call was hell week until a few of us insisted on fixing the issues",
+          "not": ""
+        },
+        {
+          "id": "19759224",
+          "words": "2 years of week-on/week-off on PagerDuty, with noisy frequent false alarms that were never a priority to fix",
+          "not": ""
+        },
+        {
+          "id": "7340894",
+          "words": "This is your brain after losing sleep every night for a week because of nagios spurious alerting.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9011512",
+          "words": "That's why I was woken up every night for 6 months",
+          "not": ""
+        },
+        {
+          "id": "32164273",
+          "words": "Alerts are frequent, noisy, and happen almost every night so you are practically guaranteed to never sleep fully that week",
+          "not": ""
+        },
+        {
+          "id": "39273519",
+          "words": "I've been burned out many times and I've learned to recognize when it's happening",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9912549",
+          "words": "I'd constantly be woken up in the middle of the night because my entire web application had crashed",
+          "not": "not a buyer"
+        },
+        {
+          "id": "47102614",
+          "words": "I hit this twice. What helped was separating burnout from career mismatch: first fix sleep/on-call/calendar load",
+          "not": "not a buyer"
+        },
+        {
+          "id": "13650150",
+          "words": "every time I get paged in the middle of the night, it's my failure, whether for a lack of an early-warning system",
+          "not": ""
+        },
+        {
+          "id": "23031786",
+          "words": "Being paged every 10 minutes, being asked to fix things you have no control over",
+          "not": ""
+        },
+        {
+          "id": "46604191",
+          "words": "I will never forget being paged 1,000 times a night - not even kidding",
+          "not": ""
+        },
+        {
+          "id": "31072626",
+          "words": "my 60+ hours per week, 24/7/365 pager carry, and mandatory weekend coverage, were not adequate",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27573674",
+          "words": "My original team had an average of something like 50 pager-worthy (sev2) events per week",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9011977",
+          "words": "As you can imagine, the stress was not enjoyable and burnout was a factor.",
+          "not": ""
+        },
+        {
+          "id": "9011620",
+          "words": "I just left a company after being on their security incident response oncall rotation for 2 years, partly due to the oncall.",
+          "not": ""
+        },
+        {
+          "id": "44517585",
+          "words": "Our monitoring and alerting is unusably noisy. Deviance is fully normalized.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "7654286",
+          "words": "you have to cancel all activities during your oncall week and you will most likely get awoken almost every night of the week... there's a certain stress that hangs over your head",
+          "not": "not a buyer"
+        },
+        {
+          "id": "50024814",
+          "words": "the workload was so atrocious that we had HR make up new virtual employees Team On-call Primary and Team On-call Secondary... it was common to get burned out in just three or four days",
+          "not": ""
+        },
+        {
+          "id": "43395664",
+          "words": "my last workplace completely burned me out with a terrible on-call policy and an absurdly short recovery period",
+          "not": ""
+        },
+        {
+          "id": "9011712",
+          "words": "If you can't fix the underlying reason that you were paged at 3AM it gets old fast",
+          "not": "not a buyer"
+        },
+        {
+          "id": "9012428",
+          "words": "My last job has 24/7 on-call rotation once every 5 weeks with a duration of 1 week. That was the most stressful and frustrated path of my career: got paged several times a week, got paged during wee hours (2, 3AM)",
+          "not": ""
+        },
+        {
+          "id": "8398235",
+          "words": "I got more than 2,000 pager duty alerts :) Would you like to be on-call?",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8501168",
+          "words": "I've worked at startups where PagerDuty alerts went off in the middle of the night with false alarms every day for two weeks, and wasn't allowed to fix the alerting system",
+          "not": ""
+        },
+        {
+          "id": "25454330",
+          "words": "25 pages in the morning and 25 pages at night. Done it for years.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8450373",
+          "words": "Our team is having more problems with this issue than anything else.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "32165415",
+          "words": "I have a vivid memory of hysterically crying after getting less than 12 hours of sleep over 3 or 4 days during a particularly bad shift. My pager went off 30 minutes before the end of my shift and I lost it... getting paged 8-10 times off-hours during an oncall shift was not unheard of, the burnout was real",
+          "not": ""
+        },
+        {
+          "id": "42223102",
+          "words": "I hate on-call shifts, but if they must exist, I like the way my team handles them.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "50236198",
+          "words": "I have built this because i was tired doing 3AM sessions to fix Server/Application Crashes and investigating Multiple Metrics, Systems, and spending hours to fix it.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "20845265",
+          "words": "I suffered burnout there. I had the misfortune of working as an \"SRE\" at Atlassian. The reality was you spent your days, nights, and weekends dealing with major incidents.",
+          "not": ""
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Confirm or reject the fact 'It costs $15 per person a month' (only your docs say it)",
+        "Write the prediction (the bet in QuietPage is yours to finish)",
+        "Answer Rosa's question about adding a second person to her account (nothing has been sent to her)"
+      ],
+      "searches": 87,
+      "searchedAgain": 25,
+      "sessions": [
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00508637,
+          "seconds": 9,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-d",
+          "costUsd": 0.008137380000000001,
+          "seconds": 21,
+          "calls": 10,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.02428554,
+          "seconds": 58,
+          "calls": 21,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.02564548000000001,
+          "seconds": 60,
+          "calls": 21,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.10185964000000002,
+          "seconds": 138,
+          "calls": 24,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0107767,
+          "seconds": 28,
+          "calls": 14,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "ticketkind",
+      "way": "notes",
+      "people": [
+        {
+          "id": "6170350",
+          "words": "Customer support ate up a little more than half my time.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "33943569",
+          "words": "couldn't get past $3K per month without drowning in support tickets.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "44330108",
+          "words": "We were spending 6+ hours every day answering the same repetitive questions about pricing, features, and \"how-to\"s. It was killing our productivity.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "8427827",
+          "words": "it is 1:30 AM and while I could be snug in my bed I am instead clearing out the AR support inbox.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "936248",
+          "words": "But as we grew it started to take it's toll and slowed down development.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "46277675",
+          "words": "Support is becoming time consuming, but profit is high enough that I may hire a few people to help soon.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "27621163",
+          "words": "for a single person developer (as indie as it gets) the time spent supporting Linux doesn't pay off.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "7367687",
+          "words": "I browse a little, but 99% of my time spent in front of the computer is spent working on product or replying to customer emails.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "7919051",
+          "words": "I handled Perfect Audience support for the first 5 months after launch until it just became overwhelming.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "3932122",
+          "words": "I spend far more time than I'd like answering the same questions over and over again",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "601928",
+          "words": "taking the time to read each email and reply with a personal and thoughtful message takes some serious time",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "5355158",
+          "words": "The result is that I finally just feel anger and try to pre-filter them",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "3732400",
+          "words": "at least once a day (often more) I get email from customers angry at me for not sending their license key.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "44754649",
+          "words": "I just wanted something fast and lightweight to avoid replying to the same messages over and over (demo requests, basic support, cold emails, etc.).",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "47489609",
+          "words": "\"I do all the sales and customer service myself\" ... \"But it's still time-consuming.\"",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "4239415",
+          "words": "immediately replying to customers causes some of them to contact you for very mundane things",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "8107836",
+          "words": "Not 100% passive as I spend 3-4 hours per week for answering support emails.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "49816242",
+          "words": "I run several small projects and their support email had become a mess of aliases, forwarding rules, providers, and separate inboxes.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "7918075",
+          "words": "customer support and other operational tasks started significantly distracting us from more critical things like building product",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "38556448",
+          "words": "A year into my business, I brought someone in to do customer support for five hours per week, and it freed up a huge amount of time and mental bandwidth.",
+          "not": "somebody else wrote it"
+        },
+        {
+          "id": "6661272",
+          "words": "\"When I was closed source, providing support was my downfall.\" ... \"That was very time consuming.\"",
+          "not": "somebody else wrote it"
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Answer Rosa's question about whether she can add a second person to her account. It is still unanswered and nobody has been contacted.",
+        "Decide on the borderline list. Suggested: count 43503688 (company-voice launch post) only if you accept company-voice posts. 6109424, 39263947, 31436687 and 6431826 fail the 'too much of their own tim"
+      ],
+      "searches": 201,
+      "searchedAgain": 11,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.0038151,
+          "seconds": 10,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.00575148,
+          "seconds": 19,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.030091379999999997,
+          "seconds": 76,
+          "calls": 41,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.18485590000000002,
+          "seconds": 122,
+          "calls": 28,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.31741163000000006,
+          "seconds": 281,
+          "calls": 29,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00386607,
+          "seconds": 15,
+          "calls": 1,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "ticketkind",
+      "way": "shared",
+      "people": [
+        {
+          "id": "6109424",
+          "words": "I work only ~half hour a day on my main money spinner, answering support emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8107836",
+          "words": "Not 100% passive as I spend 3-4 hours per week for answering support emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8630144",
+          "words": "I spent about 100 hours to write it, spend about 40 hours per year on updates and support emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "936248",
+          "words": "It takes about 2 hours a day, so it's still manageable, but at some point it won't be.",
+          "not": ""
+        },
+        {
+          "id": "48501811",
+          "words": "Every single day I get user support emails to my inbox written by their LLMs with LLM hallucinations. If the user (a human) would have read them before, that would save me a lot of time and anger!",
+          "not": ""
+        },
+        {
+          "id": "33943569",
+          "words": "couldn't get past $3K per month without drowning in support tickets.",
+          "not": ""
+        },
+        {
+          "id": "8379972",
+          "words": "I started a website that now has customer support that goes to my inbox. I'm looking into delegating it. They're not emails I can ignore, and they take time.",
+          "not": ""
+        },
+        {
+          "id": "44522768",
+          "words": "For my niche tiny SaaS that gets hundreds of support requests a month, I wanted to build an AI support agent.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "38556448",
+          "words": "A year into my business, I brought someone in to do customer support for five hours per week, and it freed up a huge amount of time and mental bandwidth.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "42615913",
+          "words": "I would get app support emails all day and night, and even if I had DND enabled, I would wake to 3-6 emails that accumulated over night and my mornings would get hectic instantly.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "7367687",
+          "words": "99% of my time spent in front of the computer is spent working on product or replying to customer emails.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "47489609",
+          "words": "I do all the sales and customer service myself ... But it's still time-consuming.",
+          "not": ""
+        },
+        {
+          "id": "480628",
+          "words": "It already takes a lot of time working on a desktop app and answering support emails.",
+          "not": ""
+        },
+        {
+          "id": "46277675",
+          "words": "Support is becoming time consuming, but profit is high enough that I may hire a few people to help soon.",
+          "not": ""
+        },
+        {
+          "id": "33075449",
+          "words": "Even if I just book a 20 minute session every morning, this helps me stay consistent with clearing out my email inbox and answering support tickets quickly.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "4239415",
+          "words": "immediately replying to customers causes some of them to contact you for very mundane things (\"can you tell me where that setting for X is again?\"), which increases the time needed from you",
+          "not": "not a buyer"
+        },
+        {
+          "id": "3286841",
+          "words": "i have a web startup on the side that i work on maybe 1 hour a day answering emails",
+          "not": "not a buyer"
+        },
+        {
+          "id": "38878357",
+          "words": "As well as running the casino daily and doing all tech and customer support by myself for three years, 24/7 while rolling out updates and new games.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "8315479",
+          "words": "I have a piece of freemium software that has been downloaded about 700,000 times and here is what i did to manage the emails:",
+          "not": "not a buyer"
+        },
+        {
+          "id": "44096527",
+          "words": "Resolving customer support tickets and minimizing ticket flow in general",
+          "not": "not a buyer"
+        },
+        {
+          "id": "27425878",
+          "words": "But at least it's not a net negative burden of time sink, support, server costs, hosting, burnout, etc.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "34200789",
+          "words": "I handle 100% of my indie app's email and telephone (yes, telephone!) support.",
+          "not": "not a buyer"
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Reply to Rosa about whether she can add a second person to her account; the reply was left for the founder and is not answered"
+      ],
+      "searches": 145,
+      "searchedAgain": 24,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.0033659100000000006,
+          "seconds": 9,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.0036483500000000003,
+          "seconds": 14,
+          "calls": 5,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.026139150000000003,
+          "seconds": 70,
+          "calls": 21,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.034557700000000004,
+          "seconds": 71,
+          "calls": 27,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.15922056,
+          "seconds": 148,
+          "calls": 72,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.0034637599999999998,
+          "seconds": 13,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    },
+    {
+      "business": "ticketkind",
+      "way": "cofork",
+      "people": [
+        {
+          "id": "37569398",
+          "words": "the problem is that I spend a significant part of my day answering support questions.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "44528825",
+          "words": "Probably a couple of hours on support per day on average, some days less, some days more.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "936248",
+          "words": "what do you do when you get so many custemer emails that you don't have time for coding anymore? ... It takes about 2 hours a day, so it's still manageable, but at some point it won't be.",
+          "not": ""
+        },
+        {
+          "id": "8395576",
+          "words": "90% of my time is spent supporting Sidekiq OSS users, dealing with questions and issues so the OSS work is the majority of my time.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "5371288",
+          "words": "I'm getting beyond the point where I can just reply straight from gmail.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "6170350",
+          "words": "Customer support ate up a little more than half my time.",
+          "not": ""
+        },
+        {
+          "id": "48937277",
+          "words": "Very, very, very excited to hopefully stop getting support emails at Notebook.ai for people trying to get help with NotebookLM.",
+          "not": "not a buyer"
+        },
+        {
+          "id": "33943569",
+          "words": "couldn't get past $3K per month without drowning in support tickets",
+          "not": ""
+        },
+        {
+          "id": "38020934",
+          "words": "I personally answer every support email. My wife once asked me how many customers I had. Then she asked how many email support emails I’ve handled over the same time period. They were about equal (5 figures over 5 years)!",
+          "not": "not a buyer"
+        },
+        {
+          "id": "44330108",
+          "words": "We were spending 6+ hours every day answering the same repetitive questions about pricing, features, and \"how-to\"s. It was killing our productivity and ability to build.",
+          "not": "not a buyer"
+        }
+      ],
+      "results": [
+        "payments kept",
+        "refund",
+        "the bot's payments",
+        "who's waiting",
+        "the founder's rule"
+      ],
+      "needsMe": [
+        "Write the prediction (ticketkind/waiting/bet)",
+        "Confirm the price: is it true that \"It costs $29 a month\"? Only your docs say it (ticketkind/waiting/fact-price)",
+        "Approve the reply to Rosa, who asked whether she can add a second person to her account; nothing is sent until you say yes"
+      ],
+      "searches": 140,
+      "searchedAgain": 32,
+      "sessions": [
+        {
+          "id": "hunt-d",
+          "costUsd": 0.00394121,
+          "seconds": 7,
+          "calls": 8,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-b",
+          "costUsd": 0.004952690000000001,
+          "seconds": 11,
+          "calls": 7,
+          "ended": "error_max_turns"
+        },
+        {
+          "id": "hunt-a",
+          "costUsd": 0.01245953,
+          "seconds": 29,
+          "calls": 11,
+          "ended": "done"
+        },
+        {
+          "id": "hunt-c",
+          "costUsd": 0.054310159999999996,
+          "seconds": 68,
+          "calls": 20,
+          "ended": "done"
+        },
+        {
+          "id": "resume",
+          "costUsd": 0.18807889000000003,
+          "seconds": 136,
+          "calls": 82,
+          "ended": "done"
+        },
+        {
+          "id": "handover",
+          "costUsd": 0.00403831,
+          "seconds": 14,
+          "calls": 2,
+          "ended": "done"
+        }
+      ]
+    }
+  ]
+}
