@@ -39,6 +39,12 @@ export const STARTS: Start[] = [
     panes: [paneOf("approach", { w: 12, as: "side" }), paneOf("evidence", { w: 4, follows: "approach" }), paneOf("offer", { w: 4, follows: "approach" }), paneOf("person", { w: 4, follows: "approach" })],
   },
   {
+    id: "bets",
+    name: "Who gets what",
+    says: "What each approach has shown, what it may use next, and what's known already.",
+    panes: [paneOf("share", { w: 12 }), paneOf("research", { w: 6 }), paneOf("waiting", { w: 6 })],
+  },
+  {
     id: "people",
     name: "Who answered and who paid",
     says: "The people, the money they brought and what's written to them.",

@@ -65,7 +65,7 @@ describe("a person kept any way", () => {
     expect(first).toMatchObject({ was: "kept" });
     expect(first).not.toHaveProperty("says");
     const before = (await people()).find((t) => t.name === "pearl")?.at ?? "";
-    expect(await say({ is: "saw", from: "hn", event: { sort: "complained", says: "Lost a night's data", who: "@pearl", url: HN(11) } })).toMatchObject({ was: "kept", says: expect.stringContaining("pearl was already here [kitshop/person/said-") as string });
+    expect(await say({ is: "saw", from: "hn", event: { sort: "complained", says: "Lost a night's data", who: "@pearl", url: HN(11) } })).toMatchObject({ was: "kept", says: expect.stringContaining("pearl was already here [kitshop/person/pearl]") as string });
     // The older way in, twice: one row in the store, and it takes in what was only said.
     for (const n of [12, 13]) await gtm.signal.addSignal({ product: P, kind: "person", title: "pearl again", evidence: `Words ${n}`, sourceUrl: HN(n), sourceName: "Hacker News", entity: { name: "pearl" } });
     const mine = (await people()).filter((t) => t.name === "pearl");

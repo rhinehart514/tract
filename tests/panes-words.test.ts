@@ -56,6 +56,11 @@ describe("more ways of saying a condition or a kind", () => {
     for (const s of ["things we did outside this month", "what we sent outside", "stuff agents did outside", "what went outside", "things i did out there"]) expect(kinds(s), s).toEqual(["receipt"]);
     for (const s of ["stuff that needs my ok", "things waiting on my approval", "what needs my sign-off", "anything that is waiting for my yes", "everything needing my approval".replace("needing", "that needs")]) expect(kinds(s), s).toEqual(["waiting"]);
   });
+  it("who gets what, and what's been looked into", () => {
+    for (const s of ["who gets what", "how the budget is split", "show me how everything is shared out", "what each approach gets", "allocations", "how resources are allocated"]) expect(kinds(s)?.[0], s).toBe("share");
+    for (const s of ["what's been looked into", "what we already know", "everything agents researched", "show our research", "open questions", "what agents found out", "what is still uncertain"]) expect(kinds(s), s).toEqual(["research"]);
+    expect(kinds("show research and quotes")).toEqual(["evidence"]);
+  });
   it("still being tried", () => {
     for (const s of ["approaches i'm still testing", "experiments we're testing", "approaches still being tried", "ideas we are still trying", "approaches i am testing"]) expect(spec(s), s).toEqual(["approach:state=going"]);
   });

@@ -59,8 +59,20 @@ export const PANE_KINDS: PaneKind[] = [
   {
     kind: "evidence", label: "Evidence", rank: 3, day: "day", follows: "record",
     by: "the idea it's for or against",
-    words: [{ re: /\b(evidence|proof|research|quotes?|sources?|findings)\b/g }],
+    words: [{ re: /\b(evidence|proof|quotes?|sources?|(research|findings)(?=,? (and|&|with) (the )?(evidence|proof|quotes?|sources?)))\b/g }],
     takes: {},
+  },
+  {
+    kind: "share", label: "Who gets what", rank: 3, day: "until", follows: "record",
+    by: "the objective it was given to",
+    words: [{ re: /\b(who gets what|allocat(ions?|ed|ing)|resources?|what (each|every) (one|bet|idea|approach|experiment) (gets|has|may use|can use)|how (it|everything|the (money|budget|work|effort)) is (split|shared|divided)( out| up)?|(shared|split|divided) (out|up|between)|where the (effort|budget) goes)\b/g }],
+    takes: {},
+  },
+  {
+    kind: "research", label: "What's been looked into", rank: 2, day: "day", follows: "record",
+    by: "what it was looked into for",
+    words: [{ re: /\b(researched|(research|findings)(?!,? (and|&|with) (the )?(evidence|proof|quotes?|sources?))|(been |being |already )?(looked|looking) (into|up)|investigat(ed|ions?|ing)|(open|unanswered) questions|what (we|agents) (already )?(know|found out)|(still )?(unknowns?|uncertain)|found out)\b/g }],
+    takes: { ...state("open", "held", "known", "changed", "old", "nothing") },
   },
   {
     kind: "money", label: "Money", rank: 5, money: "amount", day: "day", follows: "record",

@@ -267,8 +267,8 @@ describe("a round a day", () => {
     await roundsOnce(gtm, env, runner);
     const r = ran[0];
     const v = r ? verbsFor(r.instruction) : null;
-    expect(v).toEqual({ goal, says: ["idea", "evidence", "assume", "draft", "work", "ads.example/run"] });
-    expect(verbsEnv(v ?? {})).toEqual({ TRACT_FOR: goal, TRACT_SAYS: "idea,evidence,assume,draft,work,ads.example/run" });
+    expect(v).toEqual({ goal, says: ["look-into", "found-out", "idea", "evidence", "assume", "draft", "work", "ads.example/run"] });
+    expect(verbsEnv(v ?? {})).toEqual({ TRACT_FOR: goal, TRACT_SAYS: "look-into,found-out,idea,evidence,assume,draft,work,ads.example/run" });
     const says = v?.says.join(",");
     expect(["result", "hand-over", "code", "pack"].map((act) => heldTo(says, { is: "want", act }))).toEqual([false, false, false, false]);
     expect(heldTo(says, { is: "did" })).toBe(false);

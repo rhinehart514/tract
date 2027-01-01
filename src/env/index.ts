@@ -23,7 +23,8 @@ import { seesSaid } from "./wakes.ts";
 import { bookOf, checkRecord, isRecordKind, recordKind, recordSays } from "./records.ts";
 import { standingOf } from "./standing.ts";
 import { intentThing, possibleThing } from "./intent.ts";
-import { idOf, sayingIn, someonesIn } from "./whose.ts";
+import { pastShare } from "./portfolio.ts";
+import { calledIn, sayingIn, someonesIn } from "./whose.ts";
 import { markOf as whoseMark, sameSaying, type Someone } from "../core/whose.ts";
 import { across, inOrder, MORNING, running } from "./morning.ts";
 import type { Surface } from "../core/workspace.ts";
@@ -31,6 +32,7 @@ import { dayOf, paneKind } from "../core/panes.ts";
 import { tiedTo } from "./ties.ts";
 import { readWorkspace, knownKinds } from "./workspaces.ts";
 import { EachIn, eachRow, rowsOf } from "./bulk.ts";
+import { meant, shapeOf } from "./meant.ts";
 import { createKinds, packActs, planOf, productThing, saidThing, waitingItem, type Ctx, type Draft, type Kind } from "./kinds.ts";
 import { allows, pathOfPage, plainAddress, saidAt, seqOf, type GrantedPack, type Kept, type Speaker } from "./said.ts";
 
@@ -81,7 +83,7 @@ const EITHER = new Set(["connect", "disconnect", "find-capability", "read-with",
 // What a person's own signed ask starts at once. Left out, whoever signed: anything that puts words or a
 // page out, lets others act for them, confirms money or a fact, or hands something to an outside tool.
 // Those are read first and answered, as before.
-const YOURS = new Set(["set-goal", "pick-up", "hand-off", "move", "undo-each", "start", "goal", "idea", "assume", "explore", "challenge", "try", "fork", "fork-idea", "stop-fork", "pause-fork", "resume-fork", "keep-running", "take-in", "combine", "save-play", "drop-play", "put-away", "bring-back", "work", "direct", "execute", "verify", "find", "code", "predict", "call", "branch", "hand-over", "take-back", "round", "redirect", "resume-run", "delegate", "fork-run", "stop", "pause", "set-system", "aim", "assume-step", "expect", "end-bet", "give-budget", "intend", "remove-business"]);
+const YOURS = new Set(["set-goal", "pick-up", "hand-off", "look-into", "found-out", "rule-out", "rule-in", "set-terms", "give-resources", "take-turn", "end-turn", "move", "undo-each", "start", "goal", "idea", "assume", "explore", "challenge", "try", "fork", "fork-idea", "stop-fork", "pause-fork", "resume-fork", "keep-running", "take-in", "combine", "save-play", "drop-play", "put-away", "bring-back", "work", "direct", "execute", "verify", "find", "code", "predict", "call", "branch", "hand-over", "take-back", "round", "redirect", "resume-run", "delegate", "fork-run", "stop", "pause", "set-system", "aim", "assume-step", "expect", "end-bet", "give-budget", "intend", "remove-business"]);
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 export const StatementIn = z.discriminatedUnion("is", [
   z.strictObject({
@@ -133,7 +135,7 @@ const joins = (space: string, had: Someone[], k: Kept): string => {
   const s = sayingIn(space, k);
   const p = s ? had.find((x) => x.all.some((y) => whoseMark(y) === whoseMark(s))) : undefined;
   if (!s || !p) return "";
-  return `${p.name} was already here [${addressOf(space, "person", idOf(p))}]${p.all.some((x) => sameSaying(x, s)) ? ", with these same words, so they still count once" : ", so this was added to them: still one person"}.`;
+  return `${p.name} was already here [${addressOf(space, "person", calledIn(had, p))}]${p.out ? `, and was ruled out by ${p.out.by}: ${p.out.why} They don't count unless you want \`rule-in\` on them` : p.all.some((x) => sameSaying(x, s)) ? ", with these same words, so they still count once" : ", so this was added to them: still one person"}.`;
 };
 
 class No extends Error {
@@ -742,7 +744,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const why = unfit(raw);
       if (why) throw new No("invalid", why);
       // A bad row among numbers or payments is left out and said so: it doesn't take the others with it.
-      const sifted = sift(raw, today());
+      const sifted = sift(meant(raw), today());
       const r = StatementIn.safeParse(sifted.raw);
       if (!r.success) throw new No("invalid", issues(r.error));
       const s = r.data;
@@ -836,14 +838,14 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           if (forPack && from.speaks !== null) throw new No("not_allowed", "That's for every product here, and you speak for only some.");
           if (!actOf(s.act) && !g) throw new No("not_found", `Nothing here does ${s.act}. There's ${Object.keys(ACTS).join(", ")}${s.act.includes("/") ? ", and what added packs bring" : ""}.`);
           const ok = checkInput(s.act, g?.pack.acts?.find((a) => a.id === s.act)?.input, s.input);
-          if ("why" in ok) throw new No("invalid", ok.why);
+          if ("why" in ok) throw new No("invalid", `${ok.why}${actOf(s.act) ? `. ${shapeOf(s.act)}` : ""}`);
           input = ok.ok;
           const costs = g?.pack.acts?.find((a) => a.id === s.act)?.spends === true;
           if (costs && s.spends === undefined) throw new No("invalid", "This spends money. Say the most it may cost, in dollars, in `spends`.");
           if (!costs && s.spends !== undefined) throw new No("invalid", "This isn't something that spends money, so leave `spends` out. A pack says which of its acts do.");
           if (s.for !== undefined) {
             pageIn(s.space, s.for);
-            if (partsOfAddress(s.for).kind !== "goal") throw new No("invalid", `\`for\` is the goal it's done for: ${addressOf(s.space, "goal", "…")}.`);
+            if (!["goal", "idea"].includes(partsOfAddress(s.for).kind)) throw new No("invalid", `\`for\` is the goal or the idea it's done for: ${addressOf(s.space, "goal", "…")}.`);
             await find(from, s.for);
           }
           if (s.on !== undefined) {
@@ -858,6 +860,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
           await actOf(s.act)?.check?.(input, doingOf(s, from));
           const never = await forbidden(gtm, await askOf(gtm, { space: s.space, act: s.act, input, key: from.key, by: from.who.name }));
           if (never) throw new No("not_allowed", never);
+          // An idea that shares a goal's money, people and decisions with others keeps to its part.
+          const past = from.who.is === "person" ? null : await pastShare(gtm, { space: s.space, act: s.act, input, on: s.on, for: s.for, spends: s.spends, key: from.key, by: from.who.name }, today());
+          if (past) throw new No("not_allowed", past);
           break;
         }
         case "unsay": {

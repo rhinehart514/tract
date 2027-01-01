@@ -2,10 +2,10 @@
 // things that happened, wherever they were said. Worked out on read, so nothing kept is ever merged away.
 
 import type { Gtm } from "../app.ts";
-import { nameOf, someonesOf, type Held, type Saying, type Someone } from "../core/whose.ts";
+import { isHandle, nameOf, someonesOf, type Held, type Saying, type Someone } from "../core/whose.ts";
 import { quoteId, type QuoteCheck } from "../signal/quotes.ts";
 import type { Signal } from "../core/types.ts";
-import { addressOf } from "../protocol/client.ts";
+import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { oneLine, plainText } from "../protocol/words.ts";
 import { ANNOUNCER } from "./growth.ts";
 import { saidAt, type Kept } from "./said.ts";
@@ -37,6 +37,29 @@ const checked = async (gtm: Gtm, all: Someone[]): Promise<void> => {
 // Every page somebody's words were said to be on, for whoever opens them (./ideas.ts).
 export const pagesToCheck = async (gtm: Gtm, products: string[]): Promise<{ url: string; words: string }[]> =>
   [...(await someonesInAll(gtm, products)).values()].flatMap((x) => x.people.flatMap((p) => p.all.flatMap(pageChecks)));
+// Whoever was ruled out, and not counted again since, by their address.
+const outsIn = async (gtm: Gtm, products: string[]): Promise<Map<string, NonNullable<Someone["out"]>>> => {
+  const wants = await gtm.statements.wantsIn(products, ["rule-out", "rule-in"]);
+  const settled = await gtm.statements.settledBy(wants.map((k) => k.seq));
+  const done = wants.flatMap((k) => ((s) => (k.s.is === "want" && s?.state === "done" ? [{ k, s: k.s, done: s }] : []))(settled.get(k.seq))).sort((a, b) => a.done.order - b.done.order);
+  const out = new Map<string, NonNullable<Someone["out"]>>();
+  for (const { k, s, done: d } of done) {
+    // The line it left has their one address, whichever way they were named when it was asked.
+    const at = /(\S+\/person\/\S+)\.$/.exec(d.says)?.[1];
+    if (!at) continue;
+    if (s.act === "rule-in") out.delete(at);
+    else out.set(at, { why: typeof s.input?.why === "string" ? s.input.why : "", by: k.by.name, day: k.day });
+  }
+  return out;
+};
+const ruled = (product: string, people: Someone[], outs: Map<string, NonNullable<Someone["out"]>>): Someone[] => {
+  if (outs.size)
+    for (const p of people) {
+      const o = [idOf(p), ...p.all.map((s) => `said-${partsOfAddress(s.at).id}`)].map((id) => outs.get(addressOf(product, "person", id))).find(Boolean);
+      if (o) p.out = o;
+    }
+  return people;
+};
 const from = (product: string, said: Kept[], finds: Signal[], names: Map<number, string>): Someone[] => {
   const found = finds.filter((f) => FOUND.has(f.kind) && f.status !== "dismissed").flatMap((f): Saying[] => {
     const who = f.entityId === null ? undefined : names.get(f.entityId);
@@ -46,18 +69,18 @@ const from = (product: string, said: Kept[], finds: Signal[], names: Map<number,
 };
 const namesOf = async (gtm: Gtm): Promise<Map<number, string>> => new Map((await gtm.signal.entities()).filter((e) => e.kind === "person" || e.kind === "company").map((e) => [e.id, e.name]));
 export const someonesIn = async (gtm: Gtm, product: string): Promise<Someone[]> => {
-  const [said, finds, names] = await Promise.all([gtm.statements.list(product, { is: ["saw"], named: true }), gtm.signal.signals({ product, newest: 20_000 }), namesOf(gtm)]);
-  const people = from(product, said, finds, names);
+  const [said, finds, names, outs] = await Promise.all([gtm.statements.list(product, { is: ["saw"], named: true }), gtm.signal.signals({ product, newest: 20_000 }), namesOf(gtm), outsIn(gtm, [product])]);
+  const people = ruled(product, from(product, said, finds, names), outs);
   await checked(gtm, people);
   return people;
 };
 // Every business asked for, read once: who's in each, and which have people the store itself knows.
 export const someonesInAll = async (gtm: Gtm, products: string[]): Promise<Map<string, { people: Someone[]; tied: boolean }>> => {
-  const [said, finds, names] = await Promise.all([gtm.statements.namedIn(products), gtm.signal.signals({ newest: 200_000 }), namesOf(gtm)]);
+  const [said, finds, names, outs] = await Promise.all([gtm.statements.namedIn(products), gtm.signal.signals({ newest: 200_000 }), namesOf(gtm), outsIn(gtm, products)]);
   const all = new Map(
     products.map((p) => {
       const mine = finds.filter((f) => f.product === p);
-      return [p, { people: from(p, said.filter((k) => k.s.space === p), mine, names), tied: mine.some((f) => f.entityId !== null) }];
+      return [p, { people: ruled(p, from(p, said.filter((k) => k.s.space === p), mine, names), outs), tied: mine.some((f) => f.entityId !== null) }];
     }),
   );
   await checked(gtm, [...all.values()].flatMap((x) => x.people));
@@ -65,3 +88,17 @@ export const someonesInAll = async (gtm: Gtm, products: string[]): Promise<Map<s
 };
 // Somebody the store has no row for is known by the first thing kept about them.
 export const idOf = (p: Someone): string => (p.entity === null ? `said-${p.all[0]?.at.split("/").at(-1) ?? ""}` : String(p.entity));
+// Told to an agent by their own handle where only one person here has it: a number of ours beside a page's
+// own gets taken for the page's.
+const byHandle = (p: Someone): string | null => (isHandle(p.name) && /^[\w.-]*[a-z][\w.-]*$/i.test(p.name) && !/^said-\d+$/i.test(p.name) ? p.name : null);
+export const calledIn = (people: Someone[], p: Someone): string => {
+  const h = byHandle(p);
+  return h && people.filter((x) => x.name.toLowerCase() === h.toLowerCase()).length === 1 ? h : idOf(p);
+};
+// Any address they were ever given finds them: their number, the first thing kept, or a handle only they have.
+export const matching = (people: Someone[], product: string, id: string): Someone | undefined => {
+  const named = people.filter((p) => byHandle(p)?.toLowerCase() === id.replace(/^@/, "").toLowerCase());
+  return people.find((p) => idOf(p) === id) ?? (/^said-\d+$/.test(id) ? people.find((p) => p.all.some((s) => s.at === addressOf(product, "said", id.slice(5)))) : named.length === 1 ? named[0] : undefined);
+};
+// The pages one thing said would have to be on, for whoever said it to have them opened.
+export const pagesOf = (product: string, k: Kept): { url: string; words: string }[] => ((s) => (s ? pageChecks(s) : []))(sayingIn(product, k));

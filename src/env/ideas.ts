@@ -411,6 +411,8 @@ export const IDEA_ACTS: Record<string, Act> = {
       const x = await on(d, "idea");
       if (x.away) throw new GtmError("It was put away. Bring it back first.", 409, "invalid");
       if (await triedNow(d.gtm, d.space, x)) throw new GtmError(`It's being tried already: ${x.tried ?? ""}.`, 409, "invalid");
+      // Said before it begins, or anything that comes back can be called a success.
+      if (!d.person && !(await (await import("./portfolio.ts")).termsOf(d.gtm, d.space)).has(x.at)) throw new GtmError("Say what it has to show to go on first: want `set-terms` on it, with what would be counted, how many, by when, and what would end it.", 409, "invalid");
     },
     async run(i, d) {
       const x = await on(d, "idea");
@@ -462,9 +464,9 @@ const TRIES = 3;
 const AT_ONCE = 4;
 // Opens every page nobody has looked at yet, and the ones that didn't open again a day later, three
 // times at most. Says how many it looked at.
-export const checkEvidence = async (gtm: Gtm, now = Date.now()): Promise<number> => {
+export const checkEvidence = async (gtm: Gtm, now = Date.now(), only?: string): Promise<number> => {
   const due = new Map<string, { url: string; words: string }>();
-  const products = await gtm.truth.list();
+  const products = (await gtm.truth.list()).filter((p) => only === undefined || p.id === only);
   for (const p of products)
     for (const i of (await readThinking(gtm, p.id)).ideas)
       for (const e of i.evidence)

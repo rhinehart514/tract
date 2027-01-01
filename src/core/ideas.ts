@@ -76,9 +76,11 @@ export const IDEAS_MARK = "[tract:ideas]";
 export const isIdeas = (instruction: string): boolean => instruction.startsWith(IDEAS_MARK);
 // All an agent reading the open web for ideas may put on record. A page that talks it into saying a
 // payment came in, or that something worked, is refused by Tract and not by the agent's good sense.
-export const IDEAS_SAYS = ["idea", "evidence", "assume"];
+export const IDEAS_SAYS = ["look-into", "found-out", "idea", "evidence", "assume"];
 const HOW = (space: string) => `The two tools for this are look and say, from Tract. Read "${space}" with look first: its goals, its ideas (kind "idea", the ones put away too, with why) and what was learned elsewhere (kind "lesson"). Never bring back one that's already there.
 Everything goes in with say, as wants in the space "${space}", each with an id you make up. Look at ~ with kind "act" for each act's exact input. None of these waits for a yes.
+- look-into: before you search or read, every search and question you mean to run, all at once (ask). You're told which are yours and what's known already: only run yours.
+- found-out: at the end, once, what came of each, nothing there included, so nobody runs it again.
 - idea: one way to do it. Plain words a stranger would understand. who: the people, narrow enough to go and find. pays: why they'd pay, or what they pay for today instead. wrong_if: what would show this is wrong, which somebody could go and check.
 - evidence: what a page shows, with the idea's address as \`on\`. words: copied exactly from the page, never reworded. url: that page. Tract opens the link and looks for the words, and evidence it can't find doesn't count, so only quote what you have read yourself in this run. What the business already knows about itself may be brought in (kind "source", its rows kind "item"): read that first, and quote it with record, its address, in place of url. It's counted apart from pages.
 - assume: the sum it rests on, with where each number comes from. A number nobody published is a guess: say so.

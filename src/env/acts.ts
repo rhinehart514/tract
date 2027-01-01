@@ -30,6 +30,9 @@ import { dayIsSpent, IDEA_ACTS } from "./ideas.ts";
 import { LIVE_ACTS } from "./live.ts";
 import { EACH_ACTS } from "./bulk.ts";
 import { OBJECTIVE_ACTS } from "./objectives.ts";
+import { PEOPLE_ACTS } from "./peopleacts.ts";
+import { PORTFOLIO_ACTS } from "./portfolio.ts";
+import { RESEARCH_ACTS } from "./research.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
 import { RUN_ACTS } from "./runs.ts";
 import { SYSTEM_ACTS } from "./system.ts";
@@ -103,6 +106,8 @@ export interface Doing {
 export interface Act {
   label: string;
   input: z.ZodType<Record<string, unknown>>;
+  // Another way agents say the same input, put as `input` has it (./meant.ts).
+  reads?(input: Record<string, unknown>): Record<string, unknown>;
   // What a form asks for, when that's more than every use of it needs.
   form?: z.ZodType<Record<string, unknown>>;
   // A sentence for the person: what a yes starts.
@@ -220,6 +225,12 @@ export const ACTS: Record<string, Act> = {
   // ---- objectives, and many at once (./objectives.ts, ./bulk.ts)
   ...OBJECTIVE_ACTS,
   ...EACH_ACTS,
+  // ---- what's been looked into, shared by everyone (./research.ts)
+  ...RESEARCH_ACTS,
+  // ---- what each idea has to show, and what it may use (./portfolio.ts)
+  ...PORTFOLIO_ACTS,
+  // ---- somebody who turned out not to count (./peopleacts.ts)
+  ...PEOPLE_ACTS,
   // ---- a goal agents work on by themselves, inside limits (./handover.ts)
   ...HANDOVER_ACTS,
   // ---- what should happen when something happens, and whose turn it is (./flows.ts, ./wakes.ts)

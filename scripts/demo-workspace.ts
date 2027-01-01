@@ -1,6 +1,7 @@
 // One made-up business worked on for a while, so the demo opens on a workspace in use: ideas laid out,
 // numbers to drag, prices compared, a page to look at, a tool an agent built, and agents at work.
 
+import { addDays, localDay } from "../src/core/dates.ts";
 import type { Speaker } from "../src/env/said.ts";
 import type { Receipt } from "../src/protocol/types.ts";
 
@@ -103,4 +104,35 @@ export const fillWorkspace = async (want: Want, look: (at: string, kind: string)
   await step(claude, second, "Looking at who ordered from the stall", { kind: "tool", tool: "look", input: `${B}/person` });
   await step(claude, second, "Writing the first two notes", { cost: 0.06 });
   await hand("Is $42 too much for an office of ten?", "verify", `${B}/surface/five-thousand-a-month.takes`);
+
+  // One objective's money, work, decisions and people shared out between four ways of getting there.
+  const day = (n: number) => addDays(localDay(), n);
+  await want(person, B, "goal", { goal: "Ten offices on a birthday list", measure: "10 paying offices", due: day(45) });
+  const goal = (await look(B, "goal"))[0] ?? "";
+  const bets = [
+    { name: "Ask offices near the stall", says: "Walk in with a cake and ask who keeps the birthdays.", who: "Offices within ten minutes of the stall", terms: { steps: [{ if: [{ of: "reply", at_least: 3 }], by: day(10) }, { if: [{ of: "payment", at_least: 2 }], by: day(30) }], stop: [{ of: "reply", at_most: 1, out_of: { of: "reached", at_least: 20 } }] } },
+    { name: "A page for “office birthday cake”", says: "One page that answers the search, with the price on it.", who: "Office managers searching the week before", terms: { steps: [{ if: [{ of: "clicks", at_least: 20 }], by: day(21) }, { if: [{ of: "signup", at_least: 5 }], by: day(40) }], stop: [] } },
+    { name: "Through two coworking spaces", says: "They offer it to their members and keep a tenth.", who: "Coworking spaces with a front desk", terms: { steps: [{ if: [{ of: "intro_made", at_least: 1 }], by: day(14) }], stop: [] } },
+    { name: "Ads to office managers", says: "A small paid test on one job title.", who: "Office managers in town", terms: null },
+  ];
+  for (const { terms, ...x } of bets) {
+    await want(claude, B, "idea", x, goal);
+    const at = (await look(B, "idea"))[0] ?? "";
+    if (terms) await want(claude, B, "set-terms", terms, at);
+  }
+  const give = await want(person, B, "give-resources", { work: 12, money: 60, decisions: 6, people: 40, at_once: 3, until: day(45) }, goal);
+  if (give.was === "waiting") await yes(B, give.at, give.digest);
+  const turn = async (from: Speaker, end?: Record<string, unknown>) => {
+    const r = await want(from, B, "take-turn", {}, goal);
+    const at = /^Yours: (\S+), with/.exec("says" in r ? (r.says ?? "") : "")?.[1] ?? "";
+    if (end) await want(from, B, "end-turn", end, at);
+    return at;
+  };
+  const asked = await turn(claude, { spent: 0.62, note: "Three of five wrote back. Ask for the dates, not the order." });
+  const ref = `idea-${asked.split("/").at(-1) ?? ""}`;
+  await want(claude, B, "result", { ref, kind: "reply", value: 3, on: localDay(), source: "Gmail", source_ref: "demo-thread-1" }, undefined);
+  await turn(codex, { spent: 0.35, note: "The page is drafted. Nobody local ranks for it." });
+  await turn(codex);
+  await want(claude, B, "look-into", { ask: ["what offices near the stall pay for cakes", "who ranks for office birthday cake", "coworking spaces with a front desk in town"], decides: "Which way goes first" });
+  await want(claude, B, "found-out", { rows: [{ ask: "what offices near the stall pay for cakes", says: "$18 to $30 at the supermarket, bought on the day.", came: 4 }, { ask: "who ranks for office birthday cake", says: "Two national delivery firms. Nobody local.", came: 2 }] });
 };

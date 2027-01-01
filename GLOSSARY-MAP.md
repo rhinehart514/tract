@@ -52,6 +52,8 @@ An **intent** (`src/core/intent.ts`) is what somebody says they're trying to do;
 
 An **objective** (kind `goal`) is something to accomplish, with its measure, day, money and who has it; it needs no approach. An **approach** (kind `idea` or a version; `forks` in code) is one way of doing something, which can run beside others, be paused, stopped, **taken in** or **combined**. A **play** is an approach saved with what it has to be allowed to do. **Authority** (on screen too) is what may happen without asking, inside limits, until a day; a **receipt** (**done outside**) is what was done under it.
 
+What was set out to be learned (adr 0058) is a **question looked into** (kind `research`): open, somebody is on it, known, looked and nothing there, out of date, or changed underneath. What an approach **has to show** is its **terms** in code: steps, each by a day, and what ends it. What an objective was given is **shared out** (kind `share`, on screen **who gets what**) between its approaches, and an agent takes a **turn** on whichever is next.
+
 ## Retired words
 
 The app's controlled vocabulary: one word per thing. A retired word still means what it meant in old

@@ -39,6 +39,8 @@ import { APPROACHES, MONEY, OFFERS } from "./panekinds.ts";
 import { ACCESS } from "./access.ts";
 import { standsKind } from "./stands.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
+import { SHARES } from "./portfolio.ts";
+import { RESEARCH } from "./research.ts";
 import { WORK_KIND } from "./workkind.ts";
 import { lessonsFor } from "./lessons.ts";
 import { OWN_KINDS } from "./records.ts";
@@ -594,6 +596,8 @@ export const createKinds = (run: RunPort): Kind[] => [
   GOALS,
   IDEAS,
   EVIDENCE,
+  RESEARCH,
+  SHARES,
   SIGNALS,
   FLOWS,
   WAKES,

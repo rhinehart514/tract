@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
-import type { Look, Receipt, Thing } from "@protocol/types.ts";
+import type { Can, Look, Receipt, Thing } from "@protocol/types.ts";
 import type { Surface } from "@core/workspace.ts";
 import { client, sayMine, useLook } from "@/lib/protocol";
 import { note } from "@/lab/shell/ctx";
@@ -23,6 +23,8 @@ export interface Row {
   data: Record<string, unknown>;
   links: { as: string; to: string; name: string }[];
   can: string[];
+  // The same, with what each takes, to ask for one where the row is.
+  acts?: Can[];
 }
 
 // Authority is kept in one business's records and may hold in others: it's listed under where it holds.
@@ -30,7 +32,7 @@ const holdsIn = (t: Thing): string => {
   const where = t.kind === "authority" ? (t.data?.where as string[] | null | undefined) : undefined;
   return where === undefined ? partsOfAddress(t.at).space : where?.length === 1 ? (where[0] ?? "~") : "~";
 };
-export const rowOf = (t: Thing): Row => ({ at: t.at, space: holdsIn(t), name: t.name, says: t.says, more: t.more ?? [], state: t.state ?? null, day: t.day ?? "", values: t.values ?? [], data: t.data ?? {}, links: t.links ?? [], can: (t.can ?? []).map((c) => c.act) });
+export const rowOf = (t: Thing): Row => ({ at: t.at, space: holdsIn(t), name: t.name, says: t.says, more: t.more ?? [], state: t.state ?? null, day: t.day ?? "", values: t.values ?? [], data: t.data ?? {}, links: t.links ?? [], can: (t.can ?? []).map((c) => c.act), acts: t.can ?? [] });
 export const valueOf = (r: Row, id: string) => r.values.find((v) => v.id === id)?.value ?? null;
 
 // ---- looking

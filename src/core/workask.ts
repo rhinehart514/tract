@@ -22,7 +22,7 @@ export const isVerb = (s: string): s is Verb => Object.hasOwn(VERBS, s);
 
 // All a run like this may say. None of it approves, sends, spends or turns anything on: the ones that
 // need a yes wait for one, exactly as if any other agent had asked.
-export const WORK_SAYS = ["workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse", "import", "read-again", "go-live", "check-live"];
+export const WORK_SAYS = ["look-into", "found-out", "workspace", "arrange", "simulate", "goal", "idea", "evidence", "assume", "describe", "draw", "draft", "code", "bet", "branch", "connect", "read-with", "do-with", "find-capability", "undo-change", "compare", "fork", "transform", "reuse", "import", "read-again", "go-live", "check-live"];
 export const workOf = (instruction: string): { says: string[]; into: string } | null => {
   const m = /^\[tract:work\] into (\S+)/.exec(instruction);
   return m?.[1] ? { says: WORK_SAYS, into: m[1] } : null;

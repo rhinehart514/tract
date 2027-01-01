@@ -12,7 +12,7 @@ import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Address } from "../protocol/types.ts";
 import { backing, made, readThinking, type IdeaRead, type Thinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
-import { allows } from "./said.ts";
+import { allows, names } from "./said.ts";
 
 // What counts as somebody answering: a visit only says a page was opened.
 const HEARD: OutcomeKind[] = ["reply", "signup", "booking", "call", "subscriber", "listing", "install"];
@@ -116,7 +116,7 @@ const live = (r: AgentRequest) => r.status === "running" || r.status === "open";
 const workAt = (space: string, id: number) => addressOf(space, "work", String(id));
 // Runs that are about these addresses: asked on them, or filling their list.
 const runsOn = (f: Facts, ids: number[], ats: Address[], card: string): AgentRequest[] =>
-  f.requests.filter((r) => ids.includes(r.id) || (card && r.instruction.startsWith(fillPrefix(card))) || ats.some((a) => r.instruction.includes(a)));
+  f.requests.filter((r) => ids.includes(r.id) || (card && r.instruction.startsWith(fillPrefix(card))) || ats.some((a) => names(r.instruction, a)));
 
 const seenOn = (f: Facts, idea: IdeaRead | null, b: Branch | null, runs: AgentRequest[]): Partial<Record<StepId, Seen>> => {
   const space = f.c.product;

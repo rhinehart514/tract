@@ -13,6 +13,7 @@ import { editGoal, run, useRows, valueOf, type Row } from "./data.ts";
 import { Doc, Side, Steps, Table, Time } from "./forms.tsx";
 import { Instruments } from "./instruments.tsx";
 import { AddRecord, useOwnKinds } from "./records.tsx";
+import { Shares, StartShare } from "./Shares.tsx";
 import { FOCUS_RING, type FormProps, type How } from "./parts.tsx";
 import { daysFrom, isDay } from "./words.ts";
 
@@ -127,7 +128,7 @@ export function KindBody({ surface: s, space, focus, setFocus, ticked, setTicked
     ...(s.span ? { span: s.span } : {}),
     wide,
   };
-  const Form = FORM[s.as as keyof typeof FORM] ?? Instruments;
+  const Form = kind === "share" && (!s.as || s.as === "rows") ? Shares : (FORM[s.as as keyof typeof FORM] ?? Instruments);
   const kept = useOwnKinds(at).find((k) => k.id === kind);
   const words = paneKind(kind)?.label.toLowerCase() ?? kept?.many.toLowerCase() ?? "records";
   const chips = Object.entries(only);
@@ -161,6 +162,7 @@ export function KindBody({ surface: s, space, focus, setFocus, ticked, setTicked
         <Form {...props} />
       )}
       {adds && !of && <AddGoal space={adds} every={at === "*"} />}
+      {kind === "share" && !of && rows && <StartShare space={at} taken={rows} business={business} />}
       {kept && !of && <AddRecord def={kept} space={at === "*" ? kept.space : at} />}
     </div>
   );
@@ -176,6 +178,8 @@ const EMPTY: Record<string, string> = {
   waiting: "Nothing waits on you.",
   work: "No work under way.",
   evidence: "No evidence on record yet.",
+  share: "Nothing is shared out yet. Pick an objective and say what its approaches may use.",
+  research: "Nothing has been looked into yet. What agents find out shows here, so none of them looks twice.",
 };
 
 // New objectives, one or a pasted list of them.

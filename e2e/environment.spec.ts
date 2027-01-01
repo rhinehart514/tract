@@ -171,7 +171,7 @@ test("a business taught what to keep has it in panes, added to by hand, and one 
 
 test("on a phone there's one pane at a time and nothing runs off the side", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const start of ["stand", "approaches", "people", "channel", "waiting", "authority"]) {
+  for (const start of ["stand", "approaches", "bets", "people", "channel", "waiting", "authority"]) {
     await page.goto(`/#/?at=env%2F${start}`);
     await expect(page.getByRole("tablist", { name: "Panes" })).toBeVisible();
     await expect(page.locator("[data-surface]:visible")).toHaveCount(1);

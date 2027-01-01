@@ -34,6 +34,8 @@ export interface Someone {
   sayings: Saying[];
   // Everything kept about them, repeats too: any of these addresses finds them.
   all: Saying[];
+  // Looked at and not one that counts, by whom and why. Kept, so nobody finds them again as new.
+  out?: { why: string; by: string; day: string };
 }
 
 const SAME_SITE: Record<string, string> = { "twitter.com": "x.com" };

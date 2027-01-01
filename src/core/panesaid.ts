@@ -205,7 +205,9 @@ export const readPanes = (text: string, businesses: readonly Named[] = [], own: 
   const laid = !low.endsWith("?") && BESIDE.test(low) && new Set([...all.filter((k) => k.words.some((w) => find(w.re, low).length)).map((k) => k.kind), ...LONG.filter((l) => find(l.re, low).length).map((l) => l.kind)]).size > 1;
   // "how much did we spend" is answered by the money itself.
   const spent = !low.endsWith("?") && /^how much (did|have|has|do|does|is) .*\b(spen[dt]|spending)\b/.test(low);
-  if (QUESTION.test(low) && !laid && !spent) return null;
+  // "How it's shared out" names a list; "how is it shared out" asks.
+  const listed = !low.endsWith("?") && /^(how (?!(do|does|did|are|is|can|could|should|would|much|many|to)\b)|what( has| is|'?s)? )/.test(low) && PANE_KINDS.some((k) => ["share", "research"].includes(k.kind) && k.words.some((w) => find(w.re, low).length));
+  if (QUESTION.test(low) && !laid && !spent && !listed) return null;
   // Drafts waiting for a yes haven't gone: that's what's asked of them, not the list of what waits.
   if (/\b(drafts?|e-?mails?|messages?|posts?|replies|copy)\b/.test(low)) low = low.replace(/\b(that |which )?(are |is )?(waiting|need(s|ing)?)( to be| for)? (approv(ed|al)|my (ok|okay|yes|approval))\b/g, (m) => "unsent".padEnd(m.length));
   // A paid invoice is money that came in.

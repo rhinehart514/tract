@@ -11,7 +11,7 @@ import { prefill } from "./coveracts.ts";
 import { allows } from "./said.ts";
 import { heldOf, type Saying, type Someone } from "../core/whose.ts";
 import { oneLine } from "../protocol/words.ts";
-import { idOf, someonesIn, someonesInAll } from "./whose.ts";
+import { idOf, matching, someonesIn, someonesInAll } from "./whose.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 
 const STAGE: Record<RelationshipStage, string> = { asked: "Asked", told: "Told", tried: "Tried it", paid: "Paid", left: "Left" };
@@ -35,6 +35,8 @@ const onFile = (p: Someone): NonNullable<Draft["state"]> => {
   // Lists write a business's name their own way, so a name that isn't there word for word isn't a made-up one.
   return { id: "unproven", label: p.all.some((s) => !s.check) ? "Not checked yet" : "On file, not confirmed", tone: "quiet" };
 };
+const RULED: State = { id: "ruled-out", label: "Ruled out", tone: "quiet" };
+const ruledRow = (p: Someone | undefined): string[] => (p?.out ? [`Ruled out by ${p.out.by}, ${shortDay(p.out.day)}: ${p.out.why}`] : []);
 const holds = (p: Someone): boolean => heldOf(p)?.state === "found";
 // Somebody whose words were kept, and who nothing has gone to or come from.
 const someoneThing = (c: Ctx, p: Someone): Draft => {
@@ -45,10 +47,11 @@ const someoneThing = (c: Ctx, p: Someone): Draft => {
     name: p.name,
     says: `Said ${shortDay(last?.day ?? "")}: “${clip(oneLine(last?.words ?? ""), 90)}”`,
     day: last?.day ?? "",
-    state: askedState(p),
-    more: p.sayings.map(saidRow),
+    state: p.out ? RULED : askedState(p),
+    more: [...p.sayings.map(saidRow), ...ruledRow(p)],
+    can: [canDo(p.out ? "rule-in" : "rule-out")],
     // Saying something isn't answering: nothing has gone to them.
-    data: { said: saidItThemselves("person", p.sayings.map((s) => s.from)), found: holds(p), replied: false, paid: false },
+    data: { said: saidItThemselves("person", p.sayings.map((s) => s.from)), found: !p.out && holds(p), replied: false, paid: false },
     links: p.sayings.map((s) => ({ as: "kept as", to: s.at, name: s.from })),
   };
 };
@@ -67,7 +70,7 @@ const personThing = (c: Ctx, r: Relationship, themes: Set<string>, p: Someone | 
   const sent = [...r.thread].reverse().find((t) => t.ref.asset)?.ref.asset;
   // Once something has gone between you, that's what's known about them; before it, only what a page shows.
   const doubt = p && r.stage === "asked" && !r.thread.some((t) => t.side !== "said") && (!holds(p) || !r.said) ? (r.said ? askedState(p) : onFile(p)) : null;
-  const state: State = doubt ?? { id: waits ? "waiting-on-you" : r.stage, label: waits ? "Waiting on you" : STAGE[r.stage], tone: waits ? "wait" : r.stage === "paid" ? "good" : "quiet" };
+  const state: State = p?.out ? RULED : doubt ?? { id: waits ? "waiting-on-you" : r.stage, label: waits ? "Waiting on you" : STAGE[r.stage], tone: waits ? "wait" : r.stage === "paid" ? "good" : "quiet" };
   return {
     at: addressOf(c.product, "person", String(r.entity.id)),
     kind: "person",
@@ -75,14 +78,15 @@ const personThing = (c: Ctx, r: Relationship, themes: Set<string>, p: Someone | 
     says: last ? `${r.said || last.side !== "said" ? SIDE[last.side] : "Found"} ${shortDay(last.on.slice(0, 10))}: ${r.said || last.side !== "said" ? last.what : last.what.replace(/^“|”$/g, "")}` : (r.steps.at(-1)?.what ?? STAGE[r.stage]),
     day: r.last.slice(0, 10),
     state,
-    data: { said: r.said, found: !doubt || doubt.id === "on-file", replied: replied(r), paid: r.steps.some((x) => x.stage === "paid") },
+    data: { said: r.said, found: !p?.out && (!doubt || doubt.id === "on-file"), replied: replied(r), paid: r.steps.some((x) => x.stage === "paid") },
     more: [
       `${doubt ? doubt.label + ", kept" : STAGE[r.stage]} since ${shortDay(r.since.slice(0, 10))}.${r.quiet ? " Quiet lately." : ""}`,
       ...(r.entity.email ? [r.entity.email] : []),
       ...told.map((t) => t.row),
+      ...ruledRow(p),
       ...r.promises.map((p) => `${p.late ? "Late" : "Due"} ${shortDay(p.due)}: you promised “${p.says}”`),
     ],
-    can: [prefill("result", { person: r.entity.id }, sent ? { ref: sent } : {}), ...(theirs ? [prefill("build-ask", { theme: theirs.toLowerCase() })] : [])],
+    can: [prefill("result", { person: r.entity.id }, sent ? { ref: sent } : {}), ...(theirs ? [prefill("build-ask", { theme: theirs.toLowerCase() })] : []), canDo(p?.out ? "rule-in" : "rule-out")],
   };
 };
 
@@ -95,7 +99,8 @@ function peopleThings(c: Parameters<Kind["list"]>[0], rels: Relationship[], asks
     .sort((a, b) => weight(a) - weight(b) || RELATIONSHIP_STAGES.indexOf(a.stage) - RELATIONSHIP_STAGES.indexOf(b.stage) || (a.last < b.last ? 1 : -1))
     .map((r) => personThing(c, r, themes, by.get(r.entity.id)));
   const shown = new Set(rels.map((r) => r.entity.id));
-  return [...known, ...all.filter((p) => p.entity === null || !shown.has(p.entity)).map((p) => someoneThing(c, p)).reverse()];
+  const everyone = [...known, ...all.filter((p) => p.entity === null || !shown.has(p.entity)).map((p) => someoneThing(c, p)).reverse()];
+  return [...everyone.filter((d) => d.state?.id !== RULED.id), ...everyone.filter((d) => d.state?.id === RULED.id)];
 }
 
 export const PEOPLE: Kind = {
@@ -125,8 +130,8 @@ export const PEOPLE: Kind = {
   },
   // Any address they were ever given still finds them.
   async get(c, id) {
-    if (!/^said-\d+$/.test(id) || !allows(c.from.people, c.product)) return null;
-    const p = (await someonesIn(c.gtm, c.product)).find((x) => x.all.some((s) => s.at === addressOf(c.product, "said", id.slice(5))));
+    if (/^\d+$/.test(id) || !allows(c.from.people, c.product)) return null;
+    const p = matching(await someonesIn(c.gtm, c.product), c.product, id);
     return p ? ((await PEOPLE.list(c)).find((d) => d.at === addressOf(c.product, "person", idOf(p))) ?? null) : null;
   },
 };
