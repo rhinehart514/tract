@@ -18,3 +18,7 @@
 @media (prefers-reduced-motion: reduce) {
   .lab-zoom-in, .lab-zoom-out, .lab-rise, .lab-touched, .lab-live { animation: none; }
 }
+
+/* Somebody on their way from one part of a business to another. */
+.biz-go { animation: biz-go linear infinite; offset-rotate: 0deg; }
+@keyframes biz-go { 0% { offset-distance: 0%; opacity: 0; } 8%, 92% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }

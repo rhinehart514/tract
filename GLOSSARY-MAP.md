@@ -54,6 +54,8 @@ An **objective** (kind `goal`) is something to accomplish, with its measure, day
 
 What was set out to be learned (adr 0058) is a **question looked into** (kind `research`): open, somebody is on it, known, looked and nothing there, out of date, or changed underneath. What an approach **has to show** is its **terms** in code: steps, each by a day, and what ends it. What an objective was given is **shared out** (kind `share`, on screen **who gets what**) between its approaches, and an agent takes a **turn** on whichever is next.
 
+A business as it works (`src/core/operating.ts`, adr 0060) is its **model** in code: **parts** joined by **ties**, and the **rounds** they make (on screen, it goes round). Nobody reads "model" on screen; it's the business's own name. A number **stands on** something: counted, **as you set it**, **someone's number**, **would be**, or **nobody knows yet**. What somebody is after picks a **view** of it (`lens` in code). A change said in words is a **tweak**, and what would come of it a **projection** (on screen, **would come in**). Many parts shown as one are **folded**.
+
 ## Retired words
 
 The app's controlled vocabulary: one word per thing. A retired word still means what it meant in old

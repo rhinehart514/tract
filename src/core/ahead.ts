@@ -64,7 +64,7 @@ export const chase = (f: Flow, asks: Box, o: { days?: number | null; many?: numb
 
 // ---- what the counts ask for
 
-export const BETTER = ["nudge", "rival", "winner", "changed"] as const;
+export const BETTER = ["nudge", "rival", "price", "winner", "changed"] as const;
 export type Better = (typeof BETTER)[number];
 export interface Ahead {
   id: Better;
@@ -130,6 +130,44 @@ export const aheadOf = (text: string, leak: Leak, passed: readonly string[] = []
     return { id: "rival", text: rewritten(text, next), was: text, adds: [split.id, other.id], drops: [], says: "Try a shorter opener on half, and see which wins", why: `${lost}, and they all got the same opener.` };
   }
   return null;
+};
+
+// ---- a price nobody has been asked
+
+// Half of whoever's asked to pay is asked another price, and what each half pays is counted apart. The
+// one who writes to them says the new one; everybody else hears what they heard before. Null where nobody
+// is asked to pay, where two ways are being tried already, or where the price can't be found in a letter.
+const moneyIn = (n: number): string => `$${n.toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+// Every time a sentence says this price, and not one that only starts the same.
+const AMOUNT = /\$\s?(\d[\d,]*(?:\.\d+)?)/g;
+const repriced = (s: string, was: number, now: string): string => s.replace(AMOUNT, (all, n: string) => (Number(n.replace(/,/g, "")) === was ? now : all));
+export const priceAhead = (text: string, was: number, now: number, why: string): Ahead | null => {
+  let f: Flow;
+  try {
+    f = readFlow(text);
+  } catch {
+    return null;
+  }
+  if (!(now > 0) || now === was || f.boxes.some((b) => b.kind === "split")) return null;
+  const asks = f.boxes.find((b) => b.kind === "if" && outs(f, b.id).some((l) => ((r) => r.is === "same" && r.fact === "paid")(ruleOf(l.rule ?? "", b.title))));
+  const writer = asks && before(f, asks.id).map((id) => boxAt(f, id)).find((b) => b?.kind === "agent" && !f.links.some((l) => l.tie && l.a === b.id));
+  if (!writer) return null;
+  const next = moneyIn(now);
+  const job = repriced(writer.job ?? "", was, next);
+  const says = writer.says ? repriced(writer.says, was, next) : undefined;
+  // A letter that doesn't say the price in figures would go out the same to both halves.
+  if (writer.says && says === writer.says) return null;
+  const split = newBox(f, "split", { title: "Which price", val: 50 });
+  const other = newBox(f, "agent", { ...writer, id: newBox(f, "agent").id, title: `Asks ${next}`, job: job === (writer.job ?? "") ? `${job}. The price is ${next}` : job, says });
+  const back = goesBack(f);
+  const links = f.links.map((l) => (!l.tie && l.b === writer.id && !back.has(l) ? { ...l, b: split.id } : l));
+  const drawn: Flow = { ...f, boxes: [...f.boxes, split, other], links: [...links, link(split.id, writer.id, { rate: 50 }), link(split.id, other.id, { rate: 50 }), ...outs(f, writer.id).map((l) => ({ ...l, a: other.id }))] };
+  return { id: "price", text: rewritten(text, drawn), was: text, adds: [split.id, other.id], drops: [], says: `Ask half of new buyers ${next}, and keep ${moneyIn(was)} for the rest`, why };
+};
+// What to ask when most say yes: about a sixth more, in a number people price things at.
+export const nextPrice = (was: number): number => {
+  const n = was * 1.17;
+  return n < 30 ? Math.max(Math.floor(was) + 1, Math.round(n)) : n < 200 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10;
 };
 
 // What's different between two drawings of the same thing.

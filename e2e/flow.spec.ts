@@ -61,9 +61,9 @@ test("a new one is picked from the product and drawn", async ({ page }) => {
   await page.waitForTimeout(500);
   await shot(page, "drawn");
   await clean(page);
-  // From then on the business opens on it, and its numbers are a step in.
+  // From then on the business opens on all of it, with this as a part, and its numbers are a step in.
   await page.goto("/#/in/strelva");
-  await expect(boxes(page)).toHaveCount(7);
+  await expect(page.locator('[data-part^="loop:"]')).toHaveCount(1);
   await page.getByRole("navigation", { name: "Where you are" }).getByRole("button").click();
   await page.getByRole("link", { name: "Where things stand" }).click();
   await expect(page).toHaveURL(/env%2Fstand/);

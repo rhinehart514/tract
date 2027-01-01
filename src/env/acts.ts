@@ -36,6 +36,7 @@ import { RESEARCH_ACTS } from "./research.ts";
 import { packActWords, type GrantedPack } from "./said.ts";
 import { RUN_ACTS } from "./runs.ts";
 import { SYSTEM_ACTS } from "./system.ts";
+import { BUSINESS_ACTS } from "./business.ts";
 import { INTENT_ACTS } from "./intent.ts";
 import { WAKE_ACTS } from "./wakes.ts";
 import { WORKSPACE_ACTS } from "./workspaces.ts";
@@ -245,6 +246,7 @@ export const ACTS: Record<string, Act> = {
   "bring-back": bringBackOnlyStopped(IDEA_ACTS["bring-back"] as Act),
   // ---- how the business makes money, and what would have to be true (./system.ts)
   ...SYSTEM_ACTS,
+  ...BUSINESS_ACTS,
   // ---- an intent kept as its own workspace (./intent.ts)
   ...INTENT_ACTS,
   ...WAKE_ACTS,

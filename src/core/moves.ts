@@ -158,7 +158,7 @@ export interface Posted {
 export interface Flowing {
   space: string;
   business: string;
-  fix: "money" | "winner" | "leak" | "out" | "changed";
+  fix: "money" | "winner" | "price" | "leak" | "out" | "changed";
   name: string;
   says: string;
   weight: number;
@@ -486,8 +486,8 @@ const postedMoves = (f: Facts): Move[] => {
   });
 };
 
-const FIX_KIND: Record<Flowing["fix"], MoveKind> = { money: "money", winner: "flow", leak: "flow", out: "flow", changed: "flow" };
-const FIX_LABEL: Record<Flowing["fix"], string> = { money: "Answer them", winner: "Keep the winner", leak: "Fix it", out: "Turn it on again", changed: "Yes, run it" };
+const FIX_KIND: Record<Flowing["fix"], MoveKind> = { money: "money", winner: "flow", price: "flow", leak: "flow", out: "flow", changed: "flow" };
+const FIX_LABEL: Record<Flowing["fix"], string> = { money: "Answer them", winner: "Keep the winner", price: "Try it", leak: "Fix it", out: "Turn it on again", changed: "Yes, run it" };
 const oneFlow = (f: Facts, x: Flowing): Move => ({
     id: `${x.fix}-${x.space}-${x.at.split("/").at(-1) ?? ""}`, space: x.space, kind: FIX_KIND[x.fix],
     move: x.name, why: x.says, label: !x.press.length ? "Look" : x.change ? (x.press.some((p) => p.is === "want" && p.act === "turn-on") ? "Yes, run it" : "Add it") : FIX_LABEL[x.fix], press: x.press, open: x.at,

@@ -58,6 +58,9 @@ export const placeIn = (hash: string): Place => {
   const { kind, id } = partsOfAddress(at);
   if (kind === "workspace") return { level: "workspace", space, id, out: hashOf(space) };
   if (kind === "flow") return { level: "flow", space, id, out: hashOf(space) };
+  // The business itself, asked something: the words are the address, so Back and a link both work.
+  if (kind === "view") return { level: "business", space, id, out: hashOf(space) };
+  if (kind === "business") return { level: "business", space, id: null, out: "#/" };
   if (kind === "env" || kind === "system") return { level: "numbers", space, id: null, out: hashOf(space) };
   // Anything written as nothing in particular is the business itself.
   if (!kind) return { level: "business", space, id: null, out: "#/" };

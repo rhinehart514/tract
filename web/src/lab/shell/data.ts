@@ -30,7 +30,7 @@ export const useLineup = (): Lineup | null => {
 };
 
 export const receiptWords = (r: Receipt): { says: string; bad: boolean } => {
-  if (r.was === "done") return { says: r.says.replace(/\s+(?:as|to)\s+[^\s:/]+\/(?:workspace|surface|work|flow)\/[^\s]+?(?=\.?(?:\s|$))/g, "").replace(/:?\s+[^\s:/]+\/(?:workspace|surface|work|flow)\/[^\s]+/g, ".").replace(/\.{2,}/g, "."), bad: false };
+  if (r.was === "done") return { says: r.says.replace(/\s+(?:as|to)\s+[^\s:/]+\/(?:workspace|surface|work|flow|version|idea|business)\/[^\s]+?(?=\.?(?:\s|$))/g, "").replace(/:?\s+[^\s:/]+\/(?:workspace|surface|work|flow|version|idea|business)\/[^\s]+/g, ".").replace(/\.{2,}/g, "."), bad: false };
   if (r.was === "refused") return { says: r.says, bad: true };
   if (r.was === "stale") return { says: r.says, bad: true };
   if (r.was === "waiting") return { says: "It's waiting for your yes, in Activity.", bad: false };
@@ -44,7 +44,7 @@ export const useOnceAt = (at: string | null) => useOnce(useMemo(() => (at ? { at
 
 // A yes to a change that's ready. Turning on waits for a yes over its own words (docs/adr/0042), and those
 // words were on the card: it's given only when what's asked is exactly what was read.
-export const sayChange = async (m: Move, presses: Press[] = m.press): Promise<{ says: string; bad: boolean }> => {
+export const sayChange = async (m: Pick<Move, "change" | "press">, presses: Press[] = m.press): Promise<{ says: string; bad: boolean }> => {
   let last = { says: "It's in.", bad: false };
   for (const p of presses) {
     if (p.is !== "want") continue;

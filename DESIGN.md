@@ -17,7 +17,11 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 - **What waits on you** (`web/src/now/`): a list beside whatever is open. A line, a thing (a name and its line),
   a list of what was done, one box to type in. Red and green mean a number fell or rose.
 - **Home** (`web/src/desk/`): a pile of what's ready, one card in front. Under it, each business as a small drawing.
-- **Signature:** home's pile, an environment's panes (`web/src/environment/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
+- **A business** (`web/src/business/`): one canvas whose parts move to answer what's asked. What's sold is a filled poster in the
+  business's own colour (`--ink-1` to `--ink-6`, picked from its name), the one place a colour fills anything. People are dots,
+  each sale is a coin, a line is as wide as what goes along it. Solid is counted, a dashed underline is someone's number, blue
+  is what would be, a dashed outline is not known. Cards open at the side, away from what's picked.
+- **Signature:** a business's canvas, home's pile, an environment's panes (`web/src/environment/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
@@ -47,7 +51,7 @@ they open. Your own drags follow the hand with no easing. `prefers-reduced-motio
 
 ## Type
 
-Five steps, four per screen at most: `text-xs` (meta), `text-sm` (body, rows), `text-base` (panel titles), `text-2xl` (one page title, weight 500,
+Five steps, four per screen at most, and `text-4xl` for the one sum of money a business's canvas is about: `text-xs` (meta), `text-sm` (body, rows), `text-base` (panel titles), `text-2xl` (one page title, weight 500,
 `tracking-tight`). No arbitrary sizes. Numbers are `tabular-nums`. Section labels are plain
 `text-sm` muted sentences, never all caps.
 

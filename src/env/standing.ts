@@ -23,6 +23,8 @@ export const STANDS: Record<string, Rule> = {
   // Not real until someone says yes or does it.
   waiting: "proposed", next: "proposed", want: byState({ done: null, failed: null, no: null }, "proposed"),
   surface: (d) => (d.data?.shows === "model" ? "simulated" : null),
+  // Each number in it says its own: counted, somebody's word, or what would be (docs/adr/0060).
+  business: null, view: (d) => ((d.data?.view as { projected?: unknown } | undefined)?.projected ? "simulated" : null),
   // Set by a person, or a part of Tract itself.
   product: null, goal: null, share: null, approach: null, forks: null, version: null, offer: null, play: null, lineup: null, system: null, question: null, bet: null, around: null, worked: null,
   work: null, flow: null, step: null, wake: null, person: null, card: null, workspace: null, capability: null, authority: null, access: null, stands: null, said: null, kind: null,

@@ -111,7 +111,7 @@ export function App() {
       return (
         <Suspense fallback={null}>
           <div className="flex h-full flex-col">
-            {to.level === "flow" ? <Flow at={at} /> : <Front key={to.space} space={to.space} />}
+            {to.level === "flow" ? <Flow at={at} /> : <Front key={to.space} space={to.space} words={to.id} />}
           </div>
         </Suspense>
       );

@@ -81,11 +81,11 @@ test("a no by keyboard is kept, and what runs stays as it was", async ({ page })
   await expect(ready(page)).toContainText("Write a short letter");
 });
 
-test("each business is its own drawing, and opens on it", async ({ page }) => {
+test("each business is its own drawing, and opens on all of it", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("region", { name: "Your businesses" }).getByRole("link", { name: /Strelva/ }).click();
   await expect(page).toHaveURL(/#\/in\/strelva$/);
-  await expect(page.locator("[data-box]")).toHaveCount(3);
+  await expect(page.locator('[data-part="loop:demo-asked"]')).toBeVisible();
 });
 
 test.describe("on a phone", () => {

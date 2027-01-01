@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2027-01-01 · one place: a business as a picture you go into (Cofork) · accept the direction
+![](shots/2027-01-01-one-place.png)
+> "This is the first Cofork direction that genuinely feels like a new category of software to me" · "You're looking at the actual commercial system, not a dashboard about it." · "Do not make this a prettier funnel builder" · "I'd pursue this aggressively"
+What he reacted to: a clickable sketch of one business as a picture, with a change splitting the part it touches. He scored it 9 for difference, looks and how it works with AI, 5 for scale and 6 for commercial use, as a concept and not as a proven product. He asked for parts you can change or fork, agents that propose, numbers that say what they stand on, costs beside money in, folding, going back in time, and control over agents; and for the picture to rebuild itself around what you're trying to do. Built for real after ([adr 0060](../../docs/adr/0060-the-business-is-a-model-and-the-canvas-is-a-view.md)). He hasn't judged that build yet.
+
 ## 2027-01-01 · home and every page but the canvas (Cofork) · reject
 ![](shots/2027-01-01-home-panes.png)
 > "all these ux are too manual for ai native protocol - ux should be proactive"

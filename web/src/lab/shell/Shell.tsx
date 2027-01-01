@@ -29,7 +29,8 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
   const here = useHere();
   const activity = useActivity();
   const [open, setOpen] = useState<"switch" | "activity" | null>(null);
-  const key = `${place.level}/${place.space ?? ""}/${place.id ?? ""}`;
+  // Asking a business something else moves what's there. It isn't another place.
+  const key = `${place.level}/${place.space ?? ""}/${place.level === "business" ? "" : (place.id ?? "")}`;
   // Which way we just went, so the new place arrives from there.
   const [went, setWent] = useState({ key, depth: DEPTH[place.level], way: "lab-zoom-in" });
   if (went.key !== key) {
@@ -150,7 +151,7 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
           <div key={key} className={cn(canvas ? "h-full" : "pb-8", went.way)}>{children}</div>
         )}
       </main>
-      {canvas ? <Noted className="top-14 z-toast" /> : <Input key={place.space ?? ""} space={place.space} />}
+      {canvas ? <Noted className={cn("top-14 z-toast", place.level === "business" && "md:right-3 md:left-auto md:max-w-sm md:translate-x-0")} /> : <Input key={place.space ?? ""} space={place.space} />}
       <ActSheet />
       {/* A link to what waits on you opens it here. */}
       {(open === "activity" || waiting) && <Activity data={activity} all={waiting} onClose={() => (setOpen(null), waiting && window.location.replace("#/"))} />}

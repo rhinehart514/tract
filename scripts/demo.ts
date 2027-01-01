@@ -109,12 +109,13 @@ interface Business {
   id: string;
   name: string;
   what: string;
+  who: string;
   loops: Plan[];
 }
 const w = (s: string) => `${s}.example`;
 const BUSINESSES: Business[] = [
   {
-    id: "demo-bakery", name: "Demo Bakery", what: "Celebration cakes made to order",
+    id: "demo-bakery", name: "Demo Bakery", what: "Party cakes, ready by Saturday", who: "Parents planning a party",
     loops: [
       { id: "market", name: "Market stall sign-ups", people: 50, answers: 4, text: meet("Signs up at the stall", "waitlist", "Say hello and ask the date", "Wants a cake", `${w("bakery")}/wants`) },
       { id: "quote", name: "Cake quotes", people: 0, answers: 6, price: 85, text: sell("Wants a cake", `${w("bakery")}/wants`, "Send one price and a date", "Bought a cake", `${w("bakery")}/bought`) },
@@ -122,7 +123,7 @@ const BUSINESSES: Business[] = [
     ],
   },
   {
-    id: "demo-walks", name: "Demo Dog Walks", what: "Lunchtime dog walks",
+    id: "demo-walks", name: "Demo Dog Walks", what: "Your dog, walked by noon", who: "People with a dog and a job",
     loops: [
       { id: "flyer", name: "Flyer scans", people: 56, answers: { a: 6, b: 1 }, text: race("Scans the flyer", `${w("walks")}/scanned`, "Ask the dog's name", "Send the full price list", "Wants a trial", `${w("walks")}/trial`) },
       { id: "trial", name: "Trial walk", people: 0, answers: 4, price: 18, text: sell("Wants a trial", `${w("walks")}/trial`, "Offer a day for the trial", "Took a trial", `${w("walks")}/walked`) },
@@ -130,7 +131,7 @@ const BUSINESSES: Business[] = [
     ],
   },
   {
-    id: "demo-books", name: "Demo Books", what: "Monthly bookkeeping for trades",
+    id: "demo-books", name: "Demo Books", what: "Your books, done by the 5th", who: "Plumbers, roofers and electricians",
     loops: [
       { id: "asked", name: "Tax questions", people: 40, answers: 5, text: meet("Asks a tax question", "asked", "Answer it in two lines", "Has messy books", `${w("books")}/messy`) },
       { id: "tidy", name: "Books tidy-up", people: 0, answers: 4, price: 240, text: sell("Has messy books", `${w("books")}/messy`, "Price a one-off tidy", "Books tidied", `${w("books")}/tidied`) },
@@ -138,7 +139,7 @@ const BUSINESSES: Business[] = [
     ],
   },
   {
-    id: "demo-lessons", name: "Demo Lessons", what: "Piano lessons at home",
+    id: "demo-lessons", name: "Demo Lessons", what: "A first piano lesson this week", who: "Parents of beginners",
     loops: [
       { id: "recital", name: "Recital sign-ups", people: 36, answers: 2, text: meet("Signs up at the recital", "waitlist", "Ask who it's for", "Wants a lesson", `${w("lessons")}/wants`) },
       { id: "first", name: "First lesson", people: 0, answers: 6, price: 40, text: sell("Wants a lesson", `${w("lessons")}/wants`, "Offer two times", "Had a lesson", `${w("lessons")}/had`) },
@@ -150,7 +151,7 @@ const BUSINESSES: Business[] = [
 for (const b of BUSINESSES) {
   const dir = join(root, b.id);
   mkdirSync(dir);
-  writeFileSync(join(dir, `${b.id}.tract`), `tract: 1\nproduct: ${b.id}\nname: ${b.name}\npromise: ${b.what}\nbuyer: People nearby (made up)\noffer: ${b.what}\naudiences:\n  - id: nearby\n    who: People nearby\n`);
+  writeFileSync(join(dir, `${b.id}.tract`), `tract: 1\nproduct: ${b.id}\nname: ${b.name}\npromise: ${b.what}\noffer: ${b.what}\nprice: $${b.loops.find((l) => l.price)?.price ?? 0}\naudiences:\n  - id: nearby\n    who: ${b.who}\n`);
   await gtm.truth.register(dir);
 }
 const LATER = addDays(localDay(), 45);
@@ -162,6 +163,11 @@ for (const b of BUSINESSES)
     await yes(b.id, r.at, r.digest);
   }
 console.log("12 loops on.");
+// What nothing counts: one business has said what a cake costs and how many fit in the oven, one has only
+// an agent's guess, and two have said nothing, so what they keep is a gap.
+await want(person, "demo-bakery", "shape-business", { say: [{ is: "each", value: 31 }, { is: "month", name: "Market pitch", value: 120 }, { is: "limit", name: "Oven space", value: 12, per: "week" }] });
+await want(bot, "demo-walks", "shape-business", { say: [{ is: "each", value: 6 }, { is: "needs", name: "Somebody free at noon" }] });
+await want(person, "demo-bakery", "branch", { name: "Offices in town", buyer: "Offices with 20 to 200 people", find: "Office managers who say they forgot a birthday at work" });
 
 // ---- people
 
