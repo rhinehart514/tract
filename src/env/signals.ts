@@ -46,6 +46,8 @@ export interface Sig {
   person: boolean;
   // Another loop said it: who it came through. Only Tract's own announcing can set this.
   up?: { hops: number; refs: string[]; person: boolean };
+  // On a list a flow was given: which one (rows.ts).
+  list?: string;
 }
 
 // How far back results are read. Older ones are long past acting on.
@@ -71,7 +73,7 @@ const factsOf = (s: Omit<Sig, "facts" | "person" | "proven" | "at">, own: Facts 
 type Bare = Omit<Sig, "facts" | "at">;
 // Much of this was written by strangers: a line stays one line, nothing is unseen, and a link is one
 // that can be opened.
-const sig = (product: string, raw: Bare, own: Facts = {}, amount?: number): Sig => {
+export const sig = (product: string, raw: Bare, own: Facts = {}, amount?: number): Sig => {
   const line = (x: string | null) => (x === null ? null : oneLine(x));
   const s: Bare = { ...raw, name: oneLine(raw.name), says: oneLine(raw.says), words: plainText(raw.words), who: line(raw.who), ref: line(raw.ref), from: oneLine(raw.from), url: raw.url === null ? null : webLink(raw.url) };
   const facts = Object.fromEntries(Object.entries(own).map(([k, v]) => [oneLine(k), typeof v === "string" ? plainText(v) : v]));

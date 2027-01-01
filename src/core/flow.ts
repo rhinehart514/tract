@@ -38,6 +38,11 @@ export interface Box {
   job?: string;
   when?: When;
   asks?: boolean;
+  // signal: the list it starts with, by the id it was brought in under.
+  holds?: string;
+  // agent: how its words go, with blanks: {name}, any column of the list, or a price box's id, so changing
+  // the price changes the letter.
+  says?: string;
 }
 export interface Link {
   a: string;
@@ -57,6 +62,9 @@ export interface Flow {
 }
 export const MOST_BOXES = 60;
 export const MOST_TEXT = 12_000;
+export const MOST_SAYS = 2000;
+// The sort of a box that starts with a list, instead of waiting for something to happen.
+export const LISTED = "row";
 
 export class FlowError extends Error {
   readonly line: number;
@@ -100,7 +108,22 @@ const linkText = (l: Link): string => {
   const says = l.rule === null ? rate : `"${[inRule(l.rule) || "otherwise", rate].filter(Boolean).join(", ")}"`;
   return `${l.a} -->${says ? `|${says}|` : ""} ${l.b}`;
 };
-export const writeFlow = (f: Flow): string => [`flowchart ${f.dir}`, ...f.boxes.map((b) => `  ${b.id}${boxText(b)}`), ...f.links.map((l) => `  ${linkText(l)}`)].join("\n");
+// What a box holds and how its words go are comment lines, like where it sits: every other reader of
+// Mermaid leaves them be.
+const inside = (b: Box): string[] => [...(b.holds ? [`  %% holds ${b.id} ${b.holds}`] : []), ...(b.says ? [`  %% says ${b.id} ${JSON.stringify(b.says)}`] : [])];
+export const writeFlow = (f: Flow): string => [`flowchart ${f.dir}`, ...f.boxes.map((b) => `  ${b.id}${boxText(b)}`), ...f.links.map((l) => `  ${linkText(l)}`), ...f.boxes.flatMap(inside)].join("\n");
+const HOLDS = /^%%\s*holds\s+(\S+)\s+([a-z0-9][a-z0-9-]{0,79})$/;
+const SAYS = /^%%\s*says\s+(\S+)\s+(".*")$/;
+export const letter = (s: string): string => s.split("\n").map((l) => seen(l).trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, MOST_SAYS);
+const saysIn = (json: string): string => {
+  try {
+    const says: unknown = JSON.parse(json);
+    return typeof says === "string" ? letter(says) : "";
+  } catch {
+    // A line nobody can read is only a comment.
+    return "";
+  }
+};
 
 // Read before the codes are turned back into characters, so a slash that was typed stays put.
 const agentOf = (s: string): Pick<Box, "title" | "job" | "when" | "asks"> => {
@@ -122,6 +145,9 @@ const numbered = (kind: BoxKind, says: string, base: number): Pick<Box, "title" 
   const alone = new RegExp(`^${NUM}$`, "i").exec(says);
   const after = alone ? null : new RegExp(String.raw`^(.*?),\s*${NUM}$`, "is").exec(says);
   if (after?.[2]) return { title: unesc((after[1] ?? "").trim()), val: value(after[2], after[3], after[4]) };
+  // "$89 a month": the amount wherever it's written, and the rest is what it's called.
+  const priced = kind === "price" && !alone ? /\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(k\b)?/i.exec(says) : null;
+  if (priced?.[1]) return { title: unesc(`${says.slice(0, priced.index)} ${says.slice(priced.index + priced[0].length)}`.replace(/^[\s/:,-]+|[\s/:,-]+$/g, "").replace(/\s+/g, " ")).replace(/^./, (c) => c.toUpperCase()) || "Price", val: value(priced[1], priced[2], undefined) };
   const only = alone ?? (kind === "wait" ? /(\d+)\s*()(days?|weeks?)\b/i.exec(says) : null);
   return { title: unesc(says), val: only?.[1] ? value(only[1], only[2], only[3]) : base };
 };
@@ -190,10 +216,15 @@ export const readFlow = (text: string): Flow => {
   if (text.length > MOST_TEXT) throw new FlowError(0, `That's more than ${MOST_TEXT} characters. Make two flows of it.`);
   const boxes = new Map<string, Box>();
   const links: (Omit<Link, "rule"> & { says: string })[] = [];
+  const held: { id: string; holds?: string; says?: string }[] = [];
   let dir: Flow["dir"] = "LR";
   text.split("\n").forEach((raw, i) => {
     const line = i + 1;
     let rest = raw.trim().replace(/;$/, "");
+    const holds = HOLDS.exec(rest);
+    const says = SAYS.exec(rest);
+    if (holds?.[1] && holds[2]) held.push({ id: safeId(holds[1]), holds: holds[2] });
+    if (says?.[1] && says[2]) held.push({ id: safeId(says[1]), says: saysIn(says[2]) });
     if (!rest || SKIP.test(rest)) return;
     if (OTHER.test(rest)) throw new FlowError(line, "this is another kind of drawing. It has to start with “flowchart”.");
     const head = /^(?:flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?\s*(?:;|$)/i.exec(rest);
@@ -241,6 +272,11 @@ export const readFlow = (text: string): Flow => {
       if (!rest) throw new FlowError(line, "what does it lead to?");
     }
   });
+  for (const x of held) {
+    const b = boxes.get(x.id);
+    if (b?.kind === "signal" && b.sort === LISTED && x.holds) b.holds = x.holds;
+    if (b?.kind === "agent" && x.says) b.says = x.says;
+  }
   if (boxes.size > MOST_BOXES) throw new FlowError(0, `That's more than ${MOST_BOXES} boxes. Make two flows of it.`);
   return {
     dir,
@@ -252,6 +288,39 @@ export const readFlow = (text: string): Flow => {
     }),
   };
 };
+
+// As much of a drawing as is written so far, while somebody is still writing it: whole lines only. A line
+// naming a box whose own line hasn't come waits for it, so nothing is drawn as one thing and turns into another.
+export const soFar = (text: string): Flow => {
+  const kept: string[] = [];
+  let f: Flow = { dir: "LR", boxes: [], links: [] };
+  const take = (line: string): boolean => {
+    try {
+      const more = readFlow([...kept, line].join("\n"));
+      if (more.boxes.some((b) => b.kind === "note" && b.title === b.id)) return false;
+      f = more;
+      kept.push(line);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  text.split("\n").slice(0, -1).filter((l) => !take(l)).forEach(take);
+  return f;
+};
+
+// What a blank in somebody's words stands for: a price by its box, or a column of the row they're about.
+// One nobody can fill is left showing.
+const BLANK = /\{([\p{L}_][\p{L}\p{N} _-]{0,59})\}/gu;
+const loose = (k: string): string => k.toLowerCase().replace(/[\s_-]/g, "");
+export const dollars = (n: number): string => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+export const filled = (f: Flow, says: string, row: Facts = {}): string =>
+  says.replace(BLANK, (all: string, key: string) => {
+    const b = boxAt(f, key);
+    if (b && b.val !== null) return b.kind === "price" ? dollars(b.val) : String(b.val);
+    const v = Object.entries(row).find(([k]) => loose(k) === loose(key))?.[1];
+    return v === undefined || v === "" ? all : String(v);
+  });
 
 // ---- rules -----------------------------------------------------------------------------------
 
@@ -489,8 +558,8 @@ export const next = (f: Flow, w: Walker, now: number, morning: (after: number) =
       const r = ruleOf(l.rule ?? "", box.title);
       if (r.is === "else") last ??= l;
       else if (r.is === "judge") {
-        // There's nothing to judge until they've said something.
-        if (!facts.said) continue;
+        // There's nothing to judge until they've said something, or a list says something of them.
+        if (!facts.said && !facts.row) continue;
         if (w.judged === null) return { do: "judge", box, says: out.flatMap((x) => ((y) => (y.is === "judge" ? [y.says] : []))(ruleOf(x.rule ?? "", box.title))) };
         if (w.judged.includes(r.says)) return { do: "go", link: l };
       } else if (holds(r, facts)) return { do: "go", link: l };
@@ -529,6 +598,7 @@ export const troubles = (f: Flow): Trouble[] => {
   if (!signals.length) out.push({ box: null, says: "Nothing starts it. Add a signal: what has to happen first.", stops: true });
   for (const b of signals) {
     if (!b.sort) out.push({ box: b.id, says: `“${b.title}” doesn't say which signal it means.`, stops: true });
+    if (b.sort === LISTED && !b.holds) out.push({ box: b.id, says: `“${b.title}” has nobody on it yet. Give it a list.`, stops: true });
     if (!outs(f, b.id).length) out.push({ box: b.id, says: `Nothing happens after “${b.title}”.`, stops: true });
   }
   for (const b of f.boxes) {
@@ -539,8 +609,10 @@ export const troubles = (f: Flow): Trouble[] => {
     }
     if (b.kind === "split" && o.length !== 2) out.push({ box: b.id, says: `“${b.title}” tries two ways, so it needs two links out.`, stops: true });
   }
+  // Two lists are two starts. The same one twice isn't.
+  const starts = (b: Box) => `${b.sort?.toLowerCase() ?? ""} ${b.sort === LISTED ? (b.holds ?? b.id) : ""}`;
   for (const [i, b] of signals.entries())
-    if (b.sort && signals.findIndex((x) => x.sort?.toLowerCase() === b.sort?.toLowerCase()) < i) out.push({ box: b.id, says: `“${b.title}” starts on the same signal as another box, so only the first one is used.`, stops: false });
+    if (b.sort && signals.findIndex((x) => starts(x) === starts(b)) < i) out.push({ box: b.id, says: `“${b.title}” starts on the same signal as another box, so only the first one is used.`, stops: false });
   // A loop nobody can leave: every way out of the boxes on it stays on it.
   const back = goesBack(f);
   for (const l of back) {
@@ -557,6 +629,9 @@ export const troubles = (f: Flow): Trouble[] => {
   return out;
 };
 
+// What would stop it that drawing again can fix. A list is the person's to give.
+export const mendable = (f: Flow): string[] => troubles(f).filter((t) => t.stops && !(t.box !== null && boxAt(f, t.box)?.sort === LISTED && !boxAt(f, t.box)?.holds)).map((t) => t.says);
+
 // ---- in words --------------------------------------------------------------------------------
 
 // Every box and link said plainly: what a person reads before they turn it on.
@@ -564,8 +639,8 @@ export const flowWords = (f: Flow): string[] => {
   const name = (id: string) => `“${boxAt(f, id)?.title ?? id}”`;
   const does = (b: Box): string => {
     switch (b.kind) {
-      case "signal": return `${f.links.some((l) => l.b === b.id && !l.tie) ? "Say this happened, for other flows to start from" : "When this happens"}: ${b.title}${b.sort ? ` (${b.sort})` : ""}`;
-      case "agent": return `${b.title} (an agent): ${b.job ?? ""}, ${b.when ?? WHENS[0]}, ${b.asks === false ? "without showing you first" : "and shows you before it goes on"}`;
+      case "signal": return b.sort === LISTED ? `For each one on your list: ${b.title}${b.holds ? ` (${b.holds})` : ""}` : `${f.links.some((l) => l.b === b.id && !l.tie) ? "Say this happened, for other flows to start from" : "When this happens"}: ${b.title}${b.sort ? ` (${b.sort})` : ""}`;
+      case "agent": return `${b.title} (an agent): ${b.job ?? ""}, ${b.when ?? WHENS[0]}, ${b.asks === false ? "without showing you first" : "and shows you before it goes on"}${b.says ? `. Its words: “${clean(filled(f, b.says))}”` : ""}`;
       case "wait": return `Wait up to ${b.val ?? 0} ${b.val === 1 ? "day" : "days"}: ${b.title}`;
       case "yes": return `Stop for your yes: ${b.title}`;
       case "if": return `Decide: ${b.title}`;

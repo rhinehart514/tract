@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import type { AgentRunner } from "../canvas/runner.ts";
 import { localDay, realDay } from "../core/dates.ts";
-import { boxAt, readFlow, type Box, type Walker } from "../core/flow.ts";
+import { boxAt, LISTED, readFlow, tends, type Box, type Flow, type Walker } from "../core/flow.ts";
 import { isPaymentLink, tagLinks, webLink } from "../core/ref.ts";
 import { ownHostOf } from "../core/hosts.ts";
 import type { StrategyRule } from "../core/types.ts";
@@ -27,7 +27,15 @@ import type { Sig } from "./signals.ts";
 const HOUR = 3_600_000;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-export const signalsOf = async (gtm: Gtm, product: string): Promise<Map<string, Sig>> => new Map((await (await import("./signals.ts")).readSignals(gtm, product)).map((s) => [s.id, s]));
+export const signalsOf = async (gtm: Gtm, product: string): Promise<Map<string, Sig>> => {
+  const [{ readSignals }, { readRows }, flows] = await Promise.all([import("./signals.ts"), import("./rows.ts"), readFlows(gtm, product)]);
+  const rows = await readRows(gtm, product, flows.flatMap((f) => [f.text, ...(f.last ? [f.last.text] : [])]), localDay());
+  return new Map([...(await readSignals(gtm, product)), ...rows].map((s) => [s.id, s]));
+};
+// Which row of which list started one: "hotels.12". Null when it wasn't a list.
+export const rowOf = (signal: string): string | null => /^row-(.+\.\d+)$/.exec(signal)?.[1] ?? null;
+// Where what started one is looked at: a row at its own address, anything else as a signal.
+export const startedBy = (product: string, signal: string) => ((row) => (row === null ? addressOf(product, "signal", signal) : addressOf(product, "item", row)))(rowOf(signal));
 // Nobody's words are in these: a number Tract read itself, or the clock.
 export const OWN = /^(break|tick)-/;
 // A signal that can't be found any more might have been about somebody, unless it's a number that broke.
@@ -102,8 +110,9 @@ const goOnFor = async (gtm: Gtm, item: Item): Promise<GoOnInput | null> => {
   // Never words they've had: a later box's yes is over nothing to post.
   const words = offered && !wasSent(item.walker, offered) ? offered : undefined;
   const url = (back ?? latest?.back)?.url ?? sig?.url;
+  const found = back?.rows?.length ? ` To add to the list: ${back.rows.map((r) => r.name).join(", ")}.` : "";
   // One line, so nothing in it can pass for another part of what a person reads.
-  return { item: item.id, step: item.step, says: clip(oneLine(says), 4000), ...(words ? { words } : {}), ...(sig?.who ? { who: sig.who } : {}), ...(url ? { url } : {}) };
+  return { item: item.id, step: item.step, says: clip(oneLine(says + found), 4000), ...(words ? { words } : {}), ...(sig?.who ? { who: sig.who } : {}), ...(url ? { url } : {}) };
 };
 
 // The asks still standing for an item: what was taken back isn't listed.
@@ -193,9 +202,20 @@ const HandBack = z.strictObject({
   url: z.string().max(2000).refine((s) => webLink(s) !== null, "An http or https link, with no name before the site").optional().describe("Where to see it, or where it would be posted"),
   facts: z.record(z.string().max(60), z.union([z.string().max(300), z.number(), z.boolean()])).optional().describe('What you found out that a rule can go by: { "rooms": 14 }'),
   fits: z.array(z.string().max(300)).max(20).optional().describe("When asked which rules fit: those that do, as written. None is []"),
+  rows: z.array(z.record(z.string().min(1).max(60), z.union([z.string().max(1000), z.number()])).refine((r) => typeof r.name === "string" && r.name.trim() !== "", "Each one needs a `name`")).min(1).max(50).optional().describe('Only for a box that looks after a list: who to add to it, as { "name": "…", "url": "…", and the list\'s own columns }'),
   failed: z.literal(true).optional().describe("You tried and couldn't. `says` is why"),
   spent: z.number().min(0).max(100_000).optional().describe("What it cost you, in dollars"),
 });
+// The list the box of a wake looks after, when it does: what it finds goes there.
+export const listAt = (f: Flow, box: string): string | null => ((b) => (b?.kind === "signal" && b.sort === LISTED ? (b.holds ?? null) : null))(boxAt(f, tends(f, box) ?? ""));
+const listFor = async (gtm: Gtm, w: Wake): Promise<string | null> => {
+  const on = (await readFlows(gtm, w.space)).find((f) => f.id === w.flow)?.on;
+  try {
+    return on ? listAt(readFlow(on.text), w.box) : null;
+  } catch {
+    return null;
+  }
+};
 const LetGo = z.strictObject({ why: z.string().trim().max(300).optional() });
 const Nothing = z.strictObject({});
 
@@ -353,6 +373,7 @@ export const WAKE_ACTS: Record<string, Act> = {
       }
       mine(w, d.key);
       checkFits(w, x);
+      if (x.rows && (await listFor(d.gtm, w)) === null) throw new GtmError("`rows` is only for a box that looks after a list.", 400, "invalid");
     },
     async run(i, d) {
       const x = HandBack.parse(i);
@@ -371,7 +392,7 @@ export const WAKE_ACTS: Record<string, Act> = {
       }
       mine(w, d.key);
       checkFits(w, x);
-      const back: Back = { says, ...(words ? { words } : {}), ...(url ? { url } : {}), ...(x.facts ? { facts: x.facts } : {}), ...(x.fits ? { fits: x.fits } : {}), ...(x.failed ? { failed: true as const } : {}) };
+      const back: Back = { says, ...(words ? { words } : {}), ...(url ? { url } : {}), ...(x.facts ? { facts: x.facts } : {}), ...(x.fits ? { fits: x.fits } : {}), ...(x.rows ? { rows: x.rows.map((r) => ({ ...r, name: oneLine(String(r.name)) })) } : {}), ...(x.failed ? { failed: true as const } : {}) };
       // What Tract's own run costs is what was set aside for it, not what the run says about itself.
       if (!(await d.gtm.flows.handBack(w.id, w.key, back, w.key === TRACTS ? null : (x.spent ?? null)))) throw new GtmError("It isn't yours to hand back any more.", 409, "invalid");
       return "Handed back.";
@@ -525,7 +546,7 @@ const wakeThing = async (c: Ctx, w: Wake, item: Item, sig: Sig | undefined, canD
       ...(offer.claims.length ? [`Only these may be claimed about the product: ${offer.claims.map((x) => x.text).join("; ")}`] : ["Nothing about the product is proven yet, so claim nothing about it."]),
       ...offer.rules.map(ruleWords),
     ].map((line) => (line.startsWith("The words: ") ? line : oneLine(line))),
-    links: [{ as: "about", to: addressOf(c.product, "signal", item.signal), name: item.name }, { as: "in", to: addressOf(c.product, "flow", w.flow), name: flow?.name ?? w.flow }, { as: "step", to: addressOf(c.product, "step", String(item.id)), name: "Where it is" }],
+    links: [{ as: "about", to: startedBy(c.product, item.signal), name: item.name }, { as: "in", to: addressOf(c.product, "flow", w.flow), name: flow?.name ?? w.flow }, { as: "step", to: addressOf(c.product, "step", String(item.id)), name: "Where it is" }],
     can: post ? [canDo("posted"), canDo("not-posted")] : state === STATES.open ? [canDo("take")] : state === STATES.taken ? [canDo("hand-back"), canDo("let-go"), canDo("take")] : asks ? [canDo("hand-back")] : [],
   };
 };

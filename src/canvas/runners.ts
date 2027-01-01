@@ -5,7 +5,7 @@ import { GtmError } from "../shared/errors.ts";
 import type { Budget } from "./budget.ts";
 import { createCodexRunner } from "./codex.ts";
 import type { AgentRequests } from "./requests.ts";
-import { createAgentRunner, type AgentRunner } from "./runner.ts";
+import { createAgentRunner, type AgentRunner, type Land } from "./runner.ts";
 import type { AgentRequest } from "../core/types.ts";
 import type { Grant } from "./budget.ts";
 import type { Connectors } from "../signal/connectors.ts";
@@ -105,12 +105,14 @@ export interface RunnerPlace {
   budget?: Budget;
   budgetUsd?: number;
   env: Record<string, string | undefined>;
+  // Keeps a drawing a run wrote out, so it can be watched as it's written (src/env/land.ts).
+  land?: Land;
 }
 const caps = (p: RunnerPlace) => ({ ...(p.budget ? { budget: p.budget } : {}), ...(p.budgetUsd === undefined ? {} : { budgetUsd: p.budgetUsd }) });
 
 export const RUNNERS: Record<string, (p: RunnerPlace) => AgentRunner | null> = {
   // TRACT_CLAUDE and TRACT_CODEX name the program (a path, or one that isn't there to leave it out).
-  claude: (p) => createAgentRunner(p.requests, p.connectors, p.store, { bin: p.env.TRACT_CLAUDE ?? "claude", ...caps(p) }),
+  claude: (p) => createAgentRunner(p.requests, p.connectors, p.store, { bin: p.env.TRACT_CLAUDE ?? "claude", ...(p.land ? { land: p.land } : {}), ...caps(p) }),
   codex: (p) => createCodexRunner(p.requests, p.store, { bin: p.env.TRACT_CODEX ?? "codex", model: p.env.TRACT_CODEX_MODEL, ...caps(p) }),
 };
 

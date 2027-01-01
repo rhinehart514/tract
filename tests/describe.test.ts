@@ -62,7 +62,7 @@ describe("saying what should happen", () => {
 
 describe("the agent that draws", () => {
   const start = async (on: string) => {
-    const facts = { on, space: "shop", product: "Shop", what: "", words: "w", now: on === "shop" ? null : { name: "Welcome", text: DRAWING, troubles: [] }, taken: [], sorts: [], grammar: "" };
+    const facts = { on, space: "shop", product: "Shop", what: "", words: "w", now: on === "shop" ? null : { name: "Welcome", text: DRAWING, troubles: [] }, taken: [], sorts: [], grammar: "", lists: [] };
     const verbs = verbsFor(drawAsk(facts));
     const env = verbsEnv({ ...verbs, request: 1 });
     expect(env).toMatchObject({ TRACT_SAYS: "draw", TRACT_DRAW: on });

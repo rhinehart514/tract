@@ -243,7 +243,7 @@ export const takeWay = (text: string, box: string, winner: string): string | nul
   for (const l of links) if (l.tie && keep.has(l.b)) keep.add(l.a);
   const next = writeFlow({ dir: f.dir, boxes: f.boxes.filter((b) => keep.has(b.id)), links: links.filter((l) => keep.has(l.a) && keep.has(l.b) && l.a !== l.b) });
   // Where boxes were put is kept in comment lines.
-  return [next, ...text.split("\n").filter((l) => l.trim().startsWith("%%"))].join("\n");
+  return [next, ...text.split("\n").filter((l) => /^\s*%%(?!\s*(?:holds|says)\s)/.test(l))].join("\n");
 };
 
 // ---- the same loop, somewhere else
@@ -254,7 +254,8 @@ const last = (sort: string): string => sort.split("/").at(-1) ?? sort;
 // that. `quiet` is what it starts on that nothing here has ever said.
 export const startingHere = (text: string, known: ReadonlySet<string>): { text: string; quiet: string[] } => {
   const f = readFlow(text);
-  let to = text;
+  // Who was on the other one's list stays with it.
+  let to = text.split("\n").filter((l) => !/^\s*%%\s*holds\s/.test(l)).join("\n");
   const quiet: string[] = [];
   for (const sort of new Set(startsFrom(f).flatMap((b) => b.sort ?? []))) {
     if (known.has(sort) || Object.hasOwn(SORTS, sort)) continue;

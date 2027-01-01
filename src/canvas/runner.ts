@@ -26,7 +26,8 @@ import { z } from "zod";
 import { readRefusal } from "../core/readpolicy.ts";
 import { IDEAS_MARK, IDEAS_SAYS, isIdeas } from "../core/ideas.ts";
 import { carryOn, WORK_MARK, workOf } from "../core/workask.ts";
-import { DRAW_MARK, drawOf } from "../core/drawask.ts";
+import { DRAW_MARK, drawOf, typed, typedOut, type Typed } from "../core/drawask.ts";
+import { FlowError, mendable, readFlow } from "../core/flow.ts";
 import { ROUND_MARK, roundOf } from "../core/rounds.ts";
 import { WAKE_MARK, wakeOf } from "../core/wakes.ts";
 import type { AgentRequest } from "../core/types.ts";
@@ -84,6 +85,11 @@ export const verbsFor = (instruction: string): { says: string[]; goal?: string; 
 export const closed = (v: ReturnType<typeof verbsFor>): boolean => v !== null && (v.draw !== undefined || (v.wake !== undefined && !v.open));
 // `request`: the run's own, which is how it shows which wake it was started for.
 export const verbsEnv = (v: { says?: string[] | undefined; goal?: string | undefined; wake?: string | undefined; draw?: string | undefined; request?: number | undefined }): Record<string, string> => ({ ...(v.says ? { TRACT_SAYS: v.says.join(",") } : {}), ...(v.goal ? { TRACT_FOR: v.goal } : {}), ...(v.draw ? { TRACT_DRAW: v.draw } : {}), ...(v.wake ? { TRACT_WAKE: v.wake } : {}), ...(v.wake || v.request !== undefined ? { TRACT_REQUEST: String(v.request ?? "") } : {}) });
+// A drawing is watched while it's written, so how soon it starts and how fast it goes is what matters.
+export const DRAW_MODEL = "claude-sonnet-5-6";
+const SKETCH_MS = 300;
+// Keeps what a run drew; says where it is, and throws with what's wrong when it can't be kept.
+export type Land = (r: AgentRequest, d: Typed) => Promise<{ at: string; says: string }>;
 // What a start may call: the reads it judges from, and the writes the goal needs. It has no say at all,
 // and none says yes for the person.
 export const START_TOOLS = ["look", "propose_product", "start_product", "get_offer", "propose_architecture", "propose_offer_change", "propose_claim_change", "branch_from_main", "get_branches", "get_checks"];
@@ -606,9 +612,14 @@ export interface RunnerOptions {
   limitMs?: number;
   // The portfolio's daily budget: every run asks it for its cap, and keeps what it cost there.
   budget?: Budget;
+  // Given, a drawing is written out and kept here. Without it, the run says it over MCP.
+  land?: Land;
 }
 
 interface Spec {
+  // Its answer is the words it writes, seen as they come: no tools, no set shape.
+  plain?: boolean;
+  model?: string;
   kind: RunKind;
   // The product the run is for: its MCP server reads only this product's people (src/mcp/scope.ts).
   product: string;
@@ -685,6 +696,16 @@ const counted = (all: Iterable<Usage>): { costUsd: number | null; tokens: number
   }
   return tokens ? { costUsd: Math.round(usd * 10_000) / 10_000, tokens } : { costUsd: null, tokens: null };
 };
+const unreadable = (text: string): string | null => {
+  try {
+    readFlow(text);
+    return null;
+  } catch (e) {
+    if (e instanceof FlowError) return e.message;
+    throw e;
+  }
+};
+const wrongWith = (d: Typed): string[] => (d.text ? ((no) => (no === null ? mendable(readFlow(d.text)) : [no]))(unreadable(d.text)) : ["There's no drawing in it."]);
 // A step keeps what the tool said without the fence: the step itself is marked as outside content.
 const unfenced = (s: string): string => s.replaceAll(UNTRUSTED_OPEN, "").replaceAll(UNTRUSTED_CLOSE, "").trim();
 const shown = (s: string, outside: boolean): string => (outside ? unfenced(cleanOutside(unfenced(s))) : s);
@@ -742,7 +763,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     return {
       abortController: abort,
       cwd: spec.cwd,
-      model: opts.model ?? MODELS[spec.kind],
+      model: opts.model ?? spec.model ?? MODELS[spec.kind],
       maxBudgetUsd: capOf(spec),
       // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
       settingSources: [],
@@ -755,7 +776,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       permissionMode: "default",
       canUseTool: gate(allowed, onDenied, spec.policy),
       hooks,
-      outputFormat: { type: "json_schema", schema: spec.schema },
+      ...(spec.plain ? { includePartialMessages: true, effort: "low" as const } : { outputFormat: { type: "json_schema" as const, schema: spec.schema } }),
       persistSession: spec.persist ?? false,
       ...(spec.persist && spec.resume ? { resume: spec.resume, forkSession: spec.fork ?? false } : {}),
     };
@@ -768,7 +789,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
 
   // Runs one query to its end. `each` sees every message (progress, Gmail's answer).
   const drive = async (asked: Spec, abort: AbortController, each: (m: SDKMessage) => void, onDenied: (tool: string) => void): Promise<Outcome> => {
-    const model = opts.model ?? MODELS[asked.kind];
+    const model = opts.model ?? asked.model ?? MODELS[asked.kind];
     // The portfolio's day comes first: a run gets at most what's left of it, and none once it's spent.
     const grant = asked.grant ?? (opts.budget ? await opts.budget.take(asked.product, asked.kind, capOf(asked)) : null);
     if (grant && grant.cap <= 0) {
@@ -802,7 +823,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         // A resumed session's total counts what it cost before: only what's new is this run's.
         const total = m.total_cost_usd;
         const spent = { costUsd: spec.resume && total >= (spec.before ?? 0) ? total - (spec.before ?? 0) : total, total, tokens: counted(used.values()).tokens, durationMs: m.duration_ms, model };
-        if (m.subtype === "success" && !m.is_error) return { output: m.structured_output ?? null, error: "", ...spent };
+        if (m.subtype === "success" && !m.is_error) return { output: spec.plain ? m.result : (m.structured_output ?? null), error: "", ...spent };
         if (m.subtype === "error_max_budget_usd") return { output: null, error: `It hit its spend cap ($${capOf(spec).toFixed(2)}) before finishing.`, ...spent };
         if (m.subtype === "error_max_turns") return { output: null, error: "It ran out of turns before finishing.", ...spent };
         if (m.subtype === "error_max_structured_output_retries") return { output: null, error: "It couldn't put its answer in the expected shape.", ...spent };
@@ -899,6 +920,53 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       .finally(turn.done);
   };
 
+  // A drawing, watched as it's written: one answer with no tools, tried once more when it can't be used.
+  const runDrawing = async (request: AgentRequest, repo: string, land: Land, turn: ReturnType<typeof begin>, more: Pick<Spec, "budgetUsd" | "grant">): Promise<void> => {
+    const abort = new AbortController();
+    running.set(request.id, abort);
+    const spec: Spec = { kind: "board", product: request.product, prompt: typedOut(request.instruction), cwd: repo, builtins: [], allowed: [], reads: [], strict: true, noMcp: true, plain: true, model: DRAW_MODEL, schema: {}, limitMs: opts.limitMs ?? IDEAS_LIMIT_MS, ...more };
+    let wrong: { text: string; says: string[] } | null = null;
+    let left = more.budgetUsd;
+    try {
+      for (let go = 0; go < 2; go++) {
+        let words = "";
+        let at = 0;
+        let saving: Promise<unknown> = Promise.resolve();
+        await requests.progress(request.id, wrong ? "Putting it right" : "Drawing it", { kind: "result", ...(wrong ? { output: wrong.says.join("\n") } : {}) });
+        const o = await drive({ ...spec, ...(wrong ? { prompt: typedOut(request.instruction, wrong), grant: undefined } : {}), ...(left === undefined ? {} : { budgetUsd: left }) }, abort, (m) => {
+          if (m.type !== "stream_event" || m.event.type !== "content_block_delta" || m.event.delta.type !== "text_delta") return;
+          words += m.event.delta.text;
+          if (!m.event.delta.text.includes("\n") || Date.now() - at < SKETCH_MS) return;
+          at = Date.now();
+          const so = words;
+          saving = saving.then(() => requests.sketch(request.id, so)).catch(() => undefined);
+        }, () => undefined);
+        await saving;
+        if (await requests.exists(request.id)) await requests.spent(request.id, { costUsd: o.costUsd, durationMs: o.durationMs, model: o.model, tokens: o.tokens ?? null });
+        if (left !== undefined) left = Math.max(0, left - (o.costUsd ?? 0));
+        if (!turn.live() || !(await requests.exists(request.id)) || (await requests.get(request.id)).status !== "running") return;
+        if (o.error) return void (await requests.fail(request.id, o.error));
+        const drawn = typed(typeof o.output === "string" ? o.output : "");
+        const says = wrongWith(drawn);
+        if (!says.length || (go > 0 && drawn.text && !unreadable(drawn.text)))
+          try {
+            await requests.sketch(request.id, `Name: ${drawn.name}\n${drawn.text}\n`);
+            const kept = await land(request, drawn);
+            await requests.made(request.id, [{ at: kept.at, says: kept.says.slice(0, 200) }]);
+            await requests.resolve(request.id, (drawn.says || "It's drawn.").slice(0, 1000));
+            return;
+          } catch (e) {
+            says.push(e instanceof Error ? e.message : String(e));
+          }
+        wrong = { text: drawn.text || (typeof o.output === "string" ? o.output.slice(0, 4000) : ""), says };
+      }
+      await requests.fail(request.id, `It couldn't be drawn: ${wrong?.says[0] ?? "nothing came back"}`);
+    } finally {
+      if (running.get(request.id) === abort) running.delete(request.id);
+      turn.done();
+    }
+  };
+
   const answerOf = (o: Outcome): string | null => {
     const out = o.output as { answer?: unknown; changed?: unknown } | null;
     const answer = typeof out?.answer === "string" ? out.answer.trim() : "";
@@ -939,6 +1007,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
             .reverse();
           const reads = open.flatMap((c) => c.reads);
           const verbs = verbsFor(request.instruction);
+          if (verbs?.draw && opts.land) return runDrawing(request, repo, opts.land, turn, { ...(used > 0 ? { budgetUsd: left } : {}), ...(grant ? { grant } : {}) });
           // A drawing run gets look and say and nothing else: no files, no web, no connected tools. So does a
           // turn in a flow that's about a person or carries anybody's words (src/env/wakes.ts, opensUp).
           const bare = closed(verbs);

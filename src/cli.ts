@@ -61,6 +61,7 @@ import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
 import { sessionBrief } from "./core/think.ts";
 import { startRounds } from "./env/handover.ts";
+import { landDrawing } from "./env/land.ts";
 import { createEnv } from "./env/index.ts";
 import { recordAsAgent } from "./env/money.ts";
 import type { Speaker } from "./env/said.ts";
@@ -201,7 +202,7 @@ const writeApp = (): void => {
 };
 
 // The local agent with the portfolio's daily budget, as the app's server runs it (null without one).
-const budgetedRunner = (g: Gtm) => pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, env: process.env, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
+const budgetedRunner = (g: Gtm) => pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, land: (r, d) => landDrawing(g, r, d), env: process.env, ...(process.env.TRACT_BUDGET ? { budgetUsd: Number(process.env.TRACT_BUDGET) } : {}) });
 
 // Inside an agent harness a command is the agent's: what it records carries the harness's name, and it
 // reads and changes only the product it's in (src/mcp/scope.ts). Null in the person's own terminal.
@@ -639,7 +640,7 @@ switch (cmd) {
       await g.changes.recover();
     }
     // Which agent answers is src/canvas/runners.ts's to say (TRACT_AGENT, TRACT_CLAUDE, TRACT_CODEX).
-    const runner = dev ? null : pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, env: process.env });
+    const runner = dev ? null : pickRunner({ requests: g.requests, connectors: g.connectors, store: { dir: defaultStorePath(), sqlite: defaultSqlitePath() }, budget: g.budget, land: (r, d) => landDrawing(g, r, d), env: process.env });
     const url = await startServer(g, port, runner).catch((e: unknown) =>
       fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The app couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );

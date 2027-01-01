@@ -529,6 +529,11 @@ do $$ begin
 end $$;
 `;
 
+// A drawing as far as it's written, while an agent is still writing it.
+const SKETCH = `
+alter table agent_requests add column sketch text not null default '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -558,4 +563,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 26, name: "live pages", sql: LIVE },
   { version: 27, name: "looks", sql: LOOKS },
   { version: 28, name: "receipts", sql: RECEIPTS },
+  { version: 29, name: "drawings being written", sql: SKETCH },
 ];

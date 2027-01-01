@@ -58,6 +58,8 @@ export interface AgentRequests {
   // Its holder was heard from: it keeps it for another hour.
   heard(id: number): Promise<void>;
   made(id: number, made: Made[]): Promise<void>;
+  // What it has drawn so far, for whoever is watching. Only while it runs.
+  sketch(id: number, text: string): Promise<void>;
   // The running one an outside agent holds, when it holds exactly one here.
   heldBy(key: string, product: string): Promise<AgentRequest | null>;
   queue(id: number, repo: string): Promise<void>;
@@ -112,6 +114,7 @@ const toRequest = (r: Row): AgentRequest => ({
   pausedBy: str(r.paused_by),
   made: json<Made[]>(r.made, []),
   queued: str(r.queued_repo),
+  sketch: str(r.sketch),
 });
 const toStep = (r: Row): Step => ({ n: num(r.n), at: str(r.at), kind: str(r.kind) as StepKind, says: str(r.says), tool: str(r.tool), input: str(r.input), output: str(r.output), ms: numOrNull(r.ms), outside: num(r.outside) === 1 });
 
@@ -324,6 +327,9 @@ export const createAgentRequests = (db: Sql): AgentRequests => {
         const all = [...(r.made ?? []), ...made.filter((m) => !r.made?.some((x) => x.at === m.at))].slice(-200);
         await db.run("update agent_requests set made = ? where id = ?", JSON.stringify(all), id);
       }),
+    async sketch(id, text) {
+      await db.run("update agent_requests set sketch = ? where id = ? and status = 'running'", text, id);
+    },
     async heldBy(key, product) {
       const rs = await db.all("select * from agent_requests where holder = ? and product = ? and status = 'running' limit 2", key, product);
       return rs.length === 1 && rs[0] ? toRequest(rs[0]) : null;

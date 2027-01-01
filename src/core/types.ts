@@ -514,6 +514,8 @@ export interface AgentRequest {
   made?: Made[];
   // The repo of a run waiting its turn to start.
   queued?: string;
+  // A drawing as far as it's written, while the run is writing it.
+  sketch?: string;
 }
 export interface Made {
   at: string;
