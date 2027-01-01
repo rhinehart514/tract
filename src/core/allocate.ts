@@ -45,8 +45,9 @@ export interface Split {
 }
 const WHOLE = new Set<Scarce>(["decisions", "people"]);
 const cents = (n: number): number => Math.round(n * 100) / 100;
-// Below this an agent can't get through a piece of work.
-export const SMALLEST_TURN = 0.05;
+// Below this an agent can't get through a piece of work: turns of 6 to 9 cents ended in seconds with
+// nothing done (the first nights on a real business, Jan 1).
+export const SMALLEST_TURN = 0.15;
 // Of every four turns, one goes to whoever has had the fewest: what looks best early often isn't.
 const FRESH = 4;
 

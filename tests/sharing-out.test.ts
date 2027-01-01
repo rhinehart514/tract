@@ -212,6 +212,17 @@ describe("a goal that was given something", () => {
     expect(await want(claude, "set-terms", { steps: [{ if: [{ of: "cancel", at_most: 3 }], by: SOON }] }, { on: a })).toMatchObject({ was: "refused" });
     expect(await want(claude, "set-terms", { ...TERMS, stop: [{ of: "reply", at_most: 0 }] }, { on: a })).toMatchObject({ was: "refused" });
   });
+  it("says at once when nothing counts what was asked for, in whatever words", async () => {
+    const a = await idea("Sell to shops", null);
+    const of = async (x: string) => says(await want(claude, "set-terms", { steps: [{ if: [{ of: x, at_least: 3 }], by: SOON }] }, { on: a }));
+    for (const x of ["evidence", "sources", "pages", "proof", "prospects", "people with a dated violation"]) expect(await of(x)).toContain(`nothing here counts “${x}” yet`);
+    for (const x of ["for", "people", "reply", "payment", "booking"]) expect(await of(x)).not.toContain("nothing here counts");
+  });
+  it("tells whoever has a turn what makes a page count", async () => {
+    await idea("Sell to shops");
+    await give();
+    expect(says(await want(claude, "take-turn", {}, { on: goal }))).toMatch(/counts only once you want `evidence`/);
+  });
   it("is told in where things stand", async () => {
     await idea("Sell to shops");
     await give();

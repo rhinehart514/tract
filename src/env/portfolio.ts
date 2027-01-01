@@ -203,6 +203,16 @@ const countsFor = async (gtm: Gtm, f: Facts, idea: IdeaRead, t: NonNullable<BetR
   };
 };
 
+// What was asked for that nothing here has ever counted. A tool's own event may still come, so it's said and
+// not refused; but until one does, the idea can't be given more.
+const nobodyCounts = async (gtm: Gtm, product: string, t: Terms): Promise<string[]> => {
+  const of = new Set([...t.steps.flatMap((s) => s.if), ...t.stop].flatMap((x) => [x.of, ...(x.out_of ? [x.out_of.of] : [])]));
+  const odd = [...of].filter((x) => !Object.hasOwn(OWN, x) && !(OUTCOME_KINDS as readonly string[]).includes(x));
+  if (!odd.length) return [];
+  const [outcomes, lines] = await Promise.all([gtm.outcomes.list(product), gtm.record.happened({ product }).then((h) => h.lines, () => [])]);
+  return odd.filter((x) => !outcomes.some((o) => o.event === x) && !lines.some((l) => l.metric.toLowerCase() === x.toLowerCase()));
+};
+
 const OVER: Partial<Record<Judged["is"], string>> = { stop: "It hit what it said would end it.", late: "Its day passed without what it had to show.", met: "It has shown all it set out to. Take it in, keep it running, or say what it has to show next." };
 // Every goal that was given something, or the one asked for. `mine`: read by a turn being taken now.
 export const readPortfolios = async (gtm: Gtm, product: string, o: { goal?: Address; mine?: number | null; today?: string; now?: number } = {}): Promise<Portfolio[]> => {
@@ -315,7 +325,11 @@ export const PORTFOLIO_ACTS: Record<string, Act> = {
       // Moving the line once it's running is how anything passes.
       if (terms.has(x.at) && (x.tried !== null || turns.has(x.at))) throw new GtmError("It has begun, so what it has to show is set. Only the person can change it now.", 403, "not_allowed");
     },
-    run: async () => "Set. Whether it's met is worked out from what comes back.",
+    async run(i, d) {
+      const odd = await nobodyCounts(d.gtm, d.space, TermsIn.parse(i));
+      const set = "Set. Whether it's met is worked out from what comes back.";
+      return odd.length ? `${set} But nothing here counts ${odd.map((x) => `“${x}”`).join(" or ")} yet, so it can't be given more on that. Counted here: ${Object.entries(OWN).map(([k, v]) => `\`${k}\` (${v})`).join(", ")}, and ${OUTCOME_KINDS.slice(0, 11).join(", ")}. Set it again with one of those, unless a tool of yours will send it.` : set;
+    },
   },
   "give-resources": {
     label: "Give it something to work with",
