@@ -14,6 +14,7 @@ import { count, monthly, percent } from "../core/system.ts";
 import type { StepData } from "../core/systemread.ts";
 import { turnInto, type Turnable } from "../core/turn.ts";
 import { newIdIn, type Surface } from "../core/workspace.ts";
+import { ownPane } from "../core/panes.ts";
 import { readPanes, surfacesOf } from "../core/panesaid.ts";
 import { readOrder, type Ordered } from "../core/saidact.ts";
 import { readWorkspace } from "./workspaces.ts";
@@ -273,7 +274,8 @@ const thingAt = async (c: Ctx, at: string): Promise<Item | null> => {
 // worked out until somebody looks (docs/adr/0055). Null: it's a question, an aim or an instruction.
 const panesIn = async (c: Ctx, text: string, context: string | null): Promise<Composed | null> => {
   const all = (await c.gtm.truth.list()).filter((p) => allows(c.from.reads, p.id));
-  const said = readPanes(text, all.map((p) => ({ space: p.id, name: p.name })));
+  const own = (await c.gtm.statements.granted()).filter((g) => g.space === "~" || (context ? g.space === context : allows(c.from.reads, g.space))).flatMap((g) => (g.pack.kinds ?? []).map(ownPane));
+  const said = readPanes(text, all.map((p) => ({ space: p.id, name: p.name })), own);
   if (!said) return null;
   // Said of no business, from no business, it's about all of them.
   const read = { ...said, on: said.on ?? (context ? null : "*") };

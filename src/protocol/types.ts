@@ -31,10 +31,19 @@ export interface State {
   tone: Tone;
 }
 
+// What a thing rests on, so a guess or a plan is never taken for what happened. "observed": read
+// somewhere, or done. "believed": somebody's view. "simulated": a model's answer. "proposed": asked for
+// or drafted, and not real yet. "verified": worked out from what a person or a source they trust read.
+// Said by the answering side; nobody can claim one.
+export const STANDINGS = ["observed", "believed", "simulated", "proposed", "verified"] as const;
+export type Standing = (typeof STANDINGS)[number];
+
 export interface Value {
   id: string;
   label: string;
   value: number | string | null;
+  // What somebody thinks it is while nobody has read it. Never in `value`, so nothing goes by it.
+  guess?: { value: number | string; by: Who };
   // "a day", "clicks a day", "$": said after the number.
   unit?: string;
   // The days it covers and how they became one number. Any number made from several days carries it.
@@ -99,6 +108,8 @@ export interface Thing {
   // More, when there's room for more: each line stands on its own.
   more?: string[];
   state?: State;
+  // Left out where it makes no sense: a business, a goal, a screen.
+  standing?: Standing;
   day?: Day;
   values?: Value[];
   series?: Series[];
@@ -125,7 +136,7 @@ export interface Look {
   // The things in it of one kind, in place of a little of each.
   kind?: string;
   text?: string;
-  // `field`: name, day, state, act (what's asked for), business, or the id of one of the things' values.
+  // `field`: name, day, state, standing, act (what's asked for), business, or the id of one of the things' values.
   // `over` and `under` take numbers, or text that sorts, like days.
   where?: { field: string; is?: string | number; in?: (string | number)[]; not?: string | number; over?: number | string; under?: number | string }[];
   // Also count them by this field: the group says how many have each value. Needs `kind`.
@@ -211,8 +222,26 @@ export interface PaymentRead {
   who?: string;
   day?: Day;
 }
-// Read somewhere: numbers, words someone else wrote, something that happened, or payments. One of the four, and
-// never what it means.
+// What a field of a record holds. A link is the other record's key, or its address. null takes it back
+// to not known, and lets go of what an `only` link held.
+export type FieldValue = string | number | boolean | null;
+// One thing a pack taught Tract to keep, as it was read: only the fields that were. Each field keeps its
+// latest reading and where that came from, and the record's state is worked out from them.
+export interface RecordRead {
+  // The pack's kind: "sealing.example/company".
+  kind: string;
+  // Its own name among its kind: the same key again is the same record.
+  key: string;
+  name?: string;
+  fields?: Record<string, FieldValue>;
+  // The day it was true. Left out: today.
+  day?: Day;
+  url?: string;
+  // The words that show it, exactly.
+  quote?: string;
+}
+// Read somewhere: numbers, words someone else wrote, something that happened, payments, or a record. One of
+// the five, and never what it means.
 export interface Saw extends Said {
   is: "saw";
   // Where it was read, for a person who'd check: "Search Console", "asked 40 questions".
@@ -223,6 +252,7 @@ export interface Saw extends Said {
   words?: { text: string; url: string; who?: string; note?: string; about?: Address };
   event?: Happening;
   payments?: PaymentRead[];
+  record?: RecordRead;
 }
 
 // Done already, and not visible in the product's code.
@@ -244,6 +274,9 @@ export interface Think extends Said {
   says: string;
   about: Address;
   because?: Address[];
+  // About a pack's record: what the speaker thinks fields of it are. Shown as a guess, and its state
+  // never goes by one.
+  fields?: Record<string, FieldValue>;
 }
 
 // Asks for something to happen. An act from `can`, or one a pack declares.
@@ -327,6 +360,7 @@ export type Refusal = (typeof REFUSALS)[number];
 // New meaning without new code in Tract: what a number counts, what can be asked for, what a kind of
 // thing is called. Data only. A person's yes to the act "pack" adds one, and says whether the numbers
 // filed by whoever asked for it may be judged; only ones that add up over days and pages can be. Whoever asked for it does the work: it looks for approved wants of its acts and says `did`.
+// Kinds alone, with no numbers, acts, channels or `judge`, need no yes: they only say what a record looks like.
 export interface Pack {
   // A domain its maker holds: "citewatch.example". Its metric and act ids start with it and a slash.
   id: string;
@@ -334,9 +368,39 @@ export interface Pack {
   name: string;
   says: string;
   metrics?: { id: string; one: string; many: string; good: "up" | "down" | "neither"; adds: "sum" | "latest" }[];
-  acts?: { id: string; label: string; input?: Record<string, unknown>; then: string; undo: string | null; spends?: boolean }[];
+  // `on`: one of the pack's kinds, when it's done to one of those and not to the product.
+  acts?: { id: string; label: string; input?: Record<string, unknown>; then: string; undo: string | null; spends?: boolean; on?: string }[];
   // Somewhere the product can reach people. `act`: which of the pack's acts goes out there.
   channels?: { id: string; label: string; says?: string; aka?: string[]; act?: string }[];
+  kinds?: PackKind[];
+}
+
+// A kind of record the product needs kept and Tract has no word for: a company, a trial, a kit.
+export interface PackKind {
+  id: string;
+  one: string;
+  many: string;
+  says: string;
+  fields: PackField[];
+  // Worked out from the fields each time it's read: `is` is arithmetic over them (README.md has the words).
+  values?: { id: string; label: string; is: string; unit?: string }[];
+  // The first whose `if` holds is its state. One that needs a field nobody has read stops there, and the
+  // state is "unknown": what isn't known is never read as no. `ends`: what it held is free again.
+  states?: { id: string; label: string; tone: Tone; if?: string; ends?: true }[];
+}
+export interface PackField {
+  id: string;
+  label: string;
+  is: "text" | "number" | "day" | "yes" | "choice" | "link";
+  unit?: string;
+  // For a choice.
+  options?: string[];
+  // For a link: the kind it leads to, one of the pack's or one already here ("goal", "idea").
+  of?: string;
+  // For a link: one record at a time. Another can't claim the same one until this lets go or ends.
+  only?: true;
+  // About a person: shown only to whoever may see people.
+  private?: true;
 }
 
 // The envelope of `say`: each statement gets its own receipt, in order.

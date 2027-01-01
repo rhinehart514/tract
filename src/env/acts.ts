@@ -10,6 +10,7 @@ import { fullDay, localDay, realDay, shortDay } from "../core/dates.ts";
 import { EVERY } from "../core/lists.ts";
 import { kindWords, moneyWords, MONEY_KINDS, OUTCOME_KINDS, totalsLine } from "../core/outcomes.ts";
 import { ASSET_KINDS, STAGES } from "../core/types.ts";
+import { FIELD_ID, kindWhy } from "./recordrules.ts";
 import { partsOfAddress } from "../protocol/client.ts";
 import type { Address, Can, Pack, Who } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
@@ -41,6 +42,23 @@ const PackId = z.string().max(100).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "A pack'
 const Id = z.string().max(160).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+\/[a-z0-9-]+$/, "Start it with the pack's id and a slash: citewatch.example/citations");
 const Few = z.string().trim().min(1).max(60);
 const Sentence = z.string().trim().min(1).max(300);
+const FieldId = z.string().regex(FIELD_ID, "a field is one lowercase word, with _ between words: last_move");
+const Formula = z.string().trim().min(1).max(500);
+const KindIn = z.strictObject({
+  id: Id,
+  one: Few,
+  many: Few,
+  says: Sentence,
+  fields: z.array(z.strictObject({
+    id: FieldId, label: Few, is: z.enum(["text", "number", "day", "yes", "choice", "link"]), unit: z.string().trim().min(1).max(20).optional(),
+    options: z.array(FieldId).min(2).max(30).optional().describe("For a choice"),
+    of: z.string().min(1).max(160).optional().describe("For a link: the kind it leads to, like sealing.example/company or idea"),
+    only: z.literal(true).optional().describe("For a link: only one record may hold the same one at a time"),
+    private: z.literal(true).optional().describe("About a person: shown only to whoever may see people"),
+  })).min(1).max(40),
+  values: z.array(z.strictObject({ id: FieldId, label: Few, is: Formula.describe("Arithmetic over the fields: today - last_move"), unit: z.string().trim().min(1).max(20).optional() })).max(20).optional(),
+  states: z.array(z.strictObject({ id: FieldId, label: Few, tone: z.enum(["good", "bad", "wait", "quiet"]), if: Formula.optional(), ends: z.literal(true).optional() })).min(1).max(20).optional().describe("The first whose `if` holds. A rule over a field nobody has read leaves it unknown"),
+});
 export const PackIn = z
   .strictObject({
     id: PackId,
@@ -48,12 +66,20 @@ export const PackIn = z
     name: Few,
     says: Sentence,
     metrics: z.array(z.strictObject({ id: Id, one: Few, many: Few, good: z.enum(["up", "down", "neither"]), adds: z.enum(["sum", "latest"]) })).max(20).optional(),
-    acts: z.array(z.strictObject({ id: Id, label: Few, input: z.record(z.string(), z.unknown()).optional(), then: Sentence, undo: Sentence.nullable(), spends: z.boolean().optional() })).max(20).optional(),
+    acts: z.array(z.strictObject({ id: Id, label: Few, input: z.record(z.string(), z.unknown()).optional(), then: Sentence, undo: Sentence.nullable(), spends: z.boolean().optional(), on: Id.optional().describe("One of its kinds, when it's done to one of those") })).max(20).optional(),
     channels: z.array(z.strictObject({ id: Id, label: Few, says: Sentence.optional(), aka: z.array(Few).max(20).optional(), act: Id.optional() })).max(20).optional(),
+    kinds: z.array(KindIn).max(20).optional().describe("Kinds of record it teaches. With nothing else in the pack, it needs no yes"),
   })
   .superRefine((p, c) => {
-    for (const x of [...(p.metrics ?? []), ...(p.acts ?? []), ...(p.channels ?? [])]) if (!x.id.startsWith(`${p.id}/`)) c.addIssue({ code: "custom", message: `${x.id} has to start with ${p.id}/` });
+    for (const x of [...(p.metrics ?? []), ...(p.acts ?? []), ...(p.channels ?? []), ...(p.kinds ?? [])]) if (!x.id.startsWith(`${p.id}/`)) c.addIssue({ code: "custom", message: `${x.id} has to start with ${p.id}/` });
     for (const x of p.channels ?? []) if (x.act && !p.acts?.some((a) => a.id === x.act)) c.addIssue({ code: "custom", message: `${x.act} isn't one of this pack's acts` });
+    for (const a of p.acts ?? []) if (a.on && !p.kinds?.some((k) => k.id === a.on)) c.addIssue({ code: "custom", message: `${a.on} isn't one of this pack's kinds` });
+    for (const k of p.kinds ?? []) {
+      const why = kindWhy(k);
+      if (why) c.addIssue({ code: "custom", message: why });
+      for (const f of k.fields) if (f.of?.startsWith(`${p.id}/`) && !p.kinds?.some((x) => x.id === f.of)) c.addIssue({ code: "custom", message: `${k.id}: ${f.id} leads to ${f.of}, which isn't one of this pack's kinds` });
+    }
+    if (new Set(p.kinds?.map((k) => k.id)).size !== (p.kinds?.length ?? 0)) c.addIssue({ code: "custom", message: "two kinds have the same id" });
   }) satisfies z.ZodType<Pack>;
 
 export interface Doing {
@@ -105,6 +131,8 @@ const Ask = z.strictObject({ ask: z.string().trim().min(1).max(1800).describe("W
 const Code = z.strictObject({ title: z.string().trim().min(1).max(120), change: z.string().trim().min(1).max(4000).describe("What to change, and where"), why: z.string().trim().max(1000).default("") });
 const AddPack = z.strictObject({ pack: PackIn, judge: z.boolean().default(false).describe("Whether its numbers may say if a change worked") });
 const DropPack = z.strictObject({ id: PackId });
+// Only what a record looks like: nothing counts, runs or reaches anyone because of it.
+const kindsOnly = (i: Record<string, unknown>): boolean => ((r) => r.success && !r.data.judge && Boolean(r.data.pack.kinds?.length) && !r.data.pack.metrics?.length && !r.data.pack.acts?.length && !r.data.pack.channels?.length)(AddPack.safeParse(i));
 
 const Nothing = z.strictObject({});
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day is YYYY-MM-DD").refine(realDay, "not a real day");
@@ -272,23 +300,39 @@ export const ACTS: Record<string, Act> = {
   pack: {
     label: "Add a pack",
     input: AddPack,
-    then: "Its numbers and actions show everywhere Tract is used.",
+    then: "Its numbers, actions and kinds of record show everywhere Tract is used, or in the one product it's added to.",
     undo: "Drop the pack: its numbers stop counting at once.",
-    where: "~",
+    where: "~, or a product when it only brings kinds of record",
     ahead: false,
+    needs: (i) => (kindsOnly(i) ? "nothing" : "yes"),
+    async check(i, d) {
+      const { pack: p } = AddPack.parse(i);
+      if (d.space !== "~" && (p.metrics?.length || p.acts?.length || p.channels?.length || !p.kinds?.length)) throw new GtmError('Only kinds of record are added to one product. Ask for a pack with numbers, acts or channels in the space "~".', 400, "invalid");
+      const had = (await d.gtm.statements.granted()).filter((g) => g.pack.id === p.id && (g.space === d.space || g.space === "~" || d.space === "~"));
+      if (!kindsOnly(i)) return;
+      // With no yes to ask for, it can't take the place of something a person agreed to or somebody else made.
+      if (had.some((g) => g.key !== d.key)) throw new GtmError(`${p.id} is somebody else's pack. Use an id of your own.`, 403, "not_allowed");
+      if (had.some((g) => g.judge || g.pack.metrics?.length || g.pack.acts?.length || g.pack.channels?.length)) throw new GtmError(`${p.id} has more in it that a person said yes to, and this would take its place. Ask for the whole pack again, with these kinds in it.`, 403, "not_allowed");
+      if (had.some((g) => g.space !== d.space)) throw new GtmError(`${p.id} is already here ${d.space === "~" ? "for one product" : "for every product"}. Add to it there${d.space === "~" ? "" : ", in ~"}.`, 400, "invalid");
+    },
     shows(i) {
       const { pack: p, judge } = AddPack.parse(i);
       const counts = (p.metrics ?? []).filter((m) => m.adds === "sum" && m.good === "up");
       return [
         `Add ${p.name} (${p.id}, ${p.version}). ${p.says}`,
         p.metrics?.length ? `It counts ${p.metrics.map((m) => m.many).join(", ")}.` : "",
-        judge && counts.length ? `Its ${counts.map((m) => m.many).join(" and ")} will be used to say whether a change worked, so say yes only if you trust whoever files them.` : "Its numbers are shown, and never used to say whether a change worked.",
+        judge && counts.length ? `Its ${counts.map((m) => m.many).join(" and ")} will be used to say whether a change worked, so say yes only if you trust whoever files them.` : p.metrics?.length ? "Its numbers are shown, and never used to say whether a change worked." : "",
         p.channels?.length ? `Agents are told they can reach people through ${p.channels.map((x) => x.label).join(", ")}.` : "",
+        ...(p.kinds ?? []).map((k) => `It keeps ${k.many.toLowerCase()}: ${k.says}`),
+        judge && p.kinds?.length ? "What it reads for those counts as verified, so say yes only if you trust whoever reads it." : "",
         ...(p.acts ?? []).map((a) => `It can be asked to: ${a.label}. ${a.then}${a.spends ? " It spends real money, and each time says the most it may cost." : ""}`),
         "None of its code runs inside Tract.",
       ].filter(Boolean).join("\n\n");
     },
-    run: async (i) => `${AddPack.parse(i).pack.name} is in.`,
+    async run(i, d) {
+      const { pack: p } = AddPack.parse(i);
+      return `${p.name} is in.${p.kinds?.length ? ` ${d.space === "~" ? "Every product" : d.space} now keeps ${p.kinds.map((k) => `${k.many.toLowerCase()} (${k.id})`).join(", ")}. Add to one with saw and \`record\`; look at kind "kind" for how.` : ""}`;
+    },
   },
   "drop-pack": { label: "Drop a pack", input: DropPack, then: "Its numbers stop counting and its actions go. What was said stays on record.", undo: "Add it again.", where: "~", ahead: false, shows: (i) => `Drop ${DropPack.parse(i).id}.`, run: async (i) => `${DropPack.parse(i).id} is out.` },
 

@@ -18,7 +18,8 @@ export interface Row {
   more: string[];
   state: { id: string; label: string; tone: string } | null;
   day: string;
-  values: { id: string; label: string; value: string | number | null; unit?: string }[];
+  // `guess`: what somebody thinks it is, while nobody has read it.
+  values: { id: string; label: string; value: string | number | null; unit?: string; guess?: { value: string | number; by: { name: string } } }[];
   data: Record<string, unknown>;
   links: { as: string; to: string; name: string }[];
   can: string[];

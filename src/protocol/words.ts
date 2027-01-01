@@ -24,7 +24,7 @@ const count = (n: number, unit = ""): string => {
   if (/^\p{Sc}$/u.test(unit)) return `${n < 0 ? "-" : ""}${unit}${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
   return `${numberWords(n)}${unit === "%" ? "%" : unit ? ` ${unit}` : ""}`;
 };
-export const valueText = (v: Value, now: Date = new Date()): string => `${v.value === null ? "not known" : typeof v.value === "string" ? v.value : count(v.value, v.unit)}${v.over ? `, ${HOW_WORDS[v.over.how]} ${span(v.over.from, v.over.to, now)}` : ""}`;
+export const valueText = (v: Value, now: Date = new Date()): string => `${v.value === null ? `not known${v.guess ? `, ${oneLine(v.guess.by.name)} thinks ${typeof v.guess.value === "string" ? oneLine(v.guess.value) : count(v.guess.value, v.unit)}` : ""}` : typeof v.value === "string" ? v.value : count(v.value, v.unit)}${v.over ? `, ${HOW_WORDS[v.over.how]} ${span(v.over.from, v.over.to, now)}` : ""}`;
 export const valueWords = (v: Value, now: Date = new Date()): string => `${v.label}: ${valueText(v, now)}`;
 
 // Words other people wrote can carry marks that move a terminal's cursor or turn text round: shown as
@@ -134,7 +134,8 @@ const inLine = (v: Value, ss: Series[]) => v.over?.how === "mean" && ss.some((s)
 export const thingWords = (t: Thing, o: Telling & Around = {}): string[] => {
   const length = o.length ?? "short";
   const now = o.now ?? new Date();
-  const address = o.addresses ? ` [${t.at || "everything"}]` : "";
+  // What it rests on goes with the address: whoever acts on it must not take a guess for what happened.
+  const address = o.addresses ? ` [${t.at || "everything"}]${t.standing && t.standing !== "observed" ? ` (${t.standing})` : ""}` : "";
   if (length === "line") return [headWords(t, now, { ...o, name: true, says: true }) + address];
   const more = (t.more ?? []).map(plainText);
   const plan = t.waits ? planWords(t.waits.plan) : "";

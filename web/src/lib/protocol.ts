@@ -497,7 +497,12 @@ export const askFor = async (a: Ask): Promise<Outcome> => {
 export const answer = async (at: Address, digest: string, yes: boolean): Promise<Receipt> => (await client()).answer({ space: partsOfAddress(at).space, at, digest }, yes);
 
 // What a person just did shows at once: everything on screen is looked at again, not left to the next turn.
-export const seeAgain = () => following.forEach((q) => void once(q, true));
+// The server answers in turn, so what they changed (`first`) is asked for before the rest.
+export const seeAgain = (first?: (q: Look) => boolean) => {
+  const all = [...following.values()];
+  const now = first ? all.filter(first) : [];
+  void Promise.all(now.map((q) => once(q, true))).then(() => all.forEach((q) => now.includes(q) || void once(q, true)));
+};
 
 // A person's own ask, signed by their key: it's their yes, so what they asked for starts at once
 // (src/protocol/sign.ts). Only for something they pressed or typed themselves.

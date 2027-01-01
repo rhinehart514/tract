@@ -47,6 +47,8 @@ export interface Settled {
   over: string;
 }
 export interface GrantedPack {
+  // "~" for every product, or the one product it teaches kinds of record to.
+  space: string;
   pack: Pack;
   // Who asked for it: its numbers and its acts are theirs to file and do.
   key: string;
@@ -123,17 +125,41 @@ export const createSaid = (db: Sql) => {
         o.limit ?? 100_000,
       )
     ).map(toKept);
-  const packs = async (): Promise<GrantedPack[]> => {
-    const rows = (await db.all("select e.* from env_statements e join env_settled s on s.want = e.seq where e.is_a = 'want' and s.state = 'done' order by s.at, e.seq")).map(toKept);
+  // Readings of packs' records and guesses at them, oldest first, less what was taken back. What was said
+  // never changes, so what's been read is held and only what's new is fetched: thousands of readings are
+  // looked through on every one that's added. Counted each time, in case a business was moved or removed.
+  const readings = new Map<string, { last: number; seen: number; rows: Kept[] }>();
+  const records = async (space: string): Promise<Kept[]> => {
+    const had = readings.get(space);
+    const [n, fresh, back] = await Promise.all([
+      db.one("select count(*) as n from env_statements where space = ? and seq <= ?", space, had?.last ?? 0),
+      db.all(`select * from env_statements where space = ? and seq > ? and is_a in ('saw', 'think') and (body like '%"record":{%' or body like '%"fields":{%') order by seq`, space, had?.last ?? 0),
+      db.all("select key, at_ref from env_statements where space = ? and is_a = 'unsay' and at_ref <> ''", space),
+    ]);
+    if (had && num(n?.n) !== had.seen) {
+      readings.delete(space);
+      return records(space);
+    }
+    const rows = [...(had?.rows ?? []), ...fresh.map(toKept)];
+    const last = rows.at(-1)?.seq ?? 0;
+    if (fresh.length) readings.set(space, { last, seen: num((await db.one("select count(*) as n from env_statements where space = ? and seq <= ?", space, last))?.n), rows });
+    const taken = new Set(back.map((r) => `${str(r.key)} ${str(r.at_ref)}`));
+    return taken.size ? rows.filter((k) => !taken.has(`${k.key} ${saidAt(space, k.seq)}`)) : rows;
+  };
+  const granted = async (): Promise<GrantedPack[]> => {
+    const rows = (await db.all("select e.* from env_statements e join env_settled s on s.want = e.seq where e.is_a = 'want' and (e.body like '%\"act\":\"pack\"%' or e.body like '%\"act\":\"drop-pack\"%') and s.state = 'done' order by s.at, e.seq")).map(toKept);
     const by = new Map<string, GrantedPack>();
     for (const k of rows) {
       if (k.s.is !== "want" || (k.s.act !== "pack" && k.s.act !== "drop-pack")) continue;
       const i = k.s.input as { pack?: Pack; judge?: boolean; id?: string } | undefined;
-      if (k.s.act === "drop-pack") by.delete(i?.id ?? "");
-      else if (i?.pack) by.set(i.pack.id, { pack: i.pack, key: k.key, judge: i.judge === true, want: k.seq });
+      if (k.s.act === "drop-pack") by.delete(`${k.s.space} ${i?.id ?? ""}`);
+      else if (i?.pack) by.set(`${k.s.space} ${i.pack.id}`, { space: k.s.space, pack: i.pack, key: k.key, judge: i.judge === true, want: k.seq });
     }
     return [...by.values()];
   };
+  const packs = async (): Promise<GrantedPack[]> => (await granted()).filter((g) => g.space === "~");
+  // The packs that teach one product a kind of record: its own, and those every product has.
+  const kindPacks = async (space: string): Promise<GrantedPack[]> => (await granted()).filter((g) => g.pack.kinds?.length && (g.space === "~" || g.space === space));
   return {
     // ---- keys
     async addKey(k: { name: string; is: Speaks; publicKey?: string; spaces?: string[] | null }): Promise<{ token: string; id: number }> {
@@ -280,6 +306,9 @@ export const createSaid = (db: Sql) => {
       return (await db.all("select * from env_statements e where is_a = 'think' and not exists (select 1 from env_statements u where u.is_a = 'unsay' and u.at_ref <> '' and u.key = e.key and u.at_ref = e.space || '/said/' || e.seq) order by seq desc limit ?", limit)).map(toKept);
     },
     packs,
+    granted,
+    kindPacks,
+    records,
 
     // What the record judges with: changes anyone said they made, and numbers from a pack a person
     // trusted, filed by the one who asked for it. Worked out on read, so taking either back is enough.

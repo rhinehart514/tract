@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import type { Thing } from "@protocol/types.ts";
 import type { Composed } from "@core/intentenv.ts";
-import { PANE_KINDS, paneKind } from "@core/panes.ts";
+import { ownPane, PANE_KINDS, paneKind } from "@core/panes.ts";
 import { readPanes, surfacesOf } from "@core/panesaid.ts";
 import { newIdIn, type Op, type Surface, type Workspace } from "@core/workspace.ts";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,7 @@ import { answerOver } from "./drawings/answer";
 import { combines, dropOps, thingOps } from "./drawings/moves";
 import { useWidth } from "./drawings/useWidth";
 import { ACCEPT, useBring } from "./drawings/useBring";
+import { useOwnKinds } from "./records.tsx";
 import { paneOf, STARTS } from "./starts.ts";
 import { useSavedEnv, useStartEnv, type Env } from "./useEnv.ts";
 
@@ -67,7 +68,7 @@ function Saved({ space, id, onSettings }: { space: string; id: string; onSetting
 
 // Enough of a workspace to find an id nothing has.
 const held = (surfaces: Surface[]): Workspace => ({ id: "", name: "", goal: "", surfaces, away: false, from: null, n: 0 });
-const isKind = (s: Surface): boolean => s.shows === "list" && !s.at && Boolean(s.look && paneKind(s.look.kind));
+const isKind = (s: Surface): boolean => s.shows === "list" && !s.at && Boolean(s.look && (paneKind(s.look.kind) || s.look.kind.includes("/")));
 const isSystem = (s: Surface): boolean => s.shows === "system" && !s.at;
 // The forms a kind of pane can take: only the ones that would show something.
 const formsOf = (s: Surface) => (isKind(s) ? Object.entries(FORMS).filter(([v]) => (v === "steps" ? !["money", "receipt"].includes(s.look?.kind ?? "") : true)).map(([value, label]) => ({ value, label })) : []);
@@ -110,6 +111,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
   const bench = useRef<HTMLDivElement | null>(null);
   const all = space === "*";
   // Where an act with no row of its own is kept.
+  const own = useOwnKinds(space);
   const home = all ? (saved?.space ?? businesses[0]?.space ?? "") : space;
   const business = useCallback((s: string) => (s === "~" || s === "*" ? "Every business" : (businesses.find((b) => b.space === s)?.name ?? s)), [businesses]);
 
@@ -219,7 +221,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
       // "add the money", "also who paid here": panes on what's open, not a new environment.
       const more = /^(?:please\s+)?(?:add|also(?:\s+(?:add|show))?|and\s+(?:add|show)|plus|bring in|put up)\s+(.+?)(?:\s+(?:here|too|as well|beside (?:this|these|it)|next to (?:this|these|it)))?$/i.exec(t);
       if (more?.[1]) {
-        const got = readPanes(`show ${more[1]}`, businesses);
+        const got = readPanes(`show ${more[1]}`, businesses, own.map(ownPane));
         if (got) {
           const panes = surfacesOf(got).map((s) => (all && s.look && !s.look.space ? { ...s, look: { ...s.look, space: "*" } } : s));
           return [{ is: "do", says: `Added ${panes.map((s) => s.name).join(", ")}`, ops: panes.map((s) => ({ put: s })) }];
@@ -244,7 +246,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
       }
       return doIn(text, { surfaces, active: activeSurface, businesses: businesses.map((b) => ({ at: b.space, name: b.name })), working: working.map((w: Thing) => ({ at: w.at, name: w.name, by: w.by?.name ?? "An agent", can: (w.can ?? []).map((c) => c.act) })) });
     },
-    [surfaces, activeSurface, businesses, working, all],
+    [surfaces, activeSurface, businesses, working, all, own],
   );
   const runLocal = useCallback(
     (d: Do) => {
@@ -485,6 +487,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
                   {PANE_KINDS.filter((k) => !["system", "system-step"].includes(k.kind)).map((k) => (
                     <MenuItem key={k.kind} onClick={() => add([paneOf(k.kind, all ? { look: { kind: k.kind, space: "*", limit: 200 } } : {})])}>{k.label}</MenuItem>
                   ))}
+                  {own.map((k) => <MenuItem key={k.id} onClick={() => add([paneOf(k.id, { name: k.many, as: "table", ...(all ? { look: { kind: k.id, space: "*", limit: 200 } } : {}) })])}>{k.many}</MenuItem>)}
                 </MenuContent>
               </Menu>
             )}
@@ -618,7 +621,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
         </div>
       )}
       {!beside && (
-        <Sheet open={opened !== null} onOpenChange={(o) => !o && setOpened(null)} title={opened ? (paneKind(partsOfAddress(opened.row.at).kind)?.label ?? "Record") : ""} className="max-w-lg">
+        <Sheet open={opened !== null} onOpenChange={(o) => !o && setOpened(null)} title={opened ? (paneKind(partsOfAddress(opened.row.at).kind)?.label ?? own.find((k) => k.id === partsOfAddress(opened.row.at).kind)?.one ?? "Record") : ""} className="max-w-lg">
           {detail}
         </Sheet>
       )}

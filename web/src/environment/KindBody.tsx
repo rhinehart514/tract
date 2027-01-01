@@ -12,6 +12,7 @@ import { useBusinesses } from "@/lab/shell/data";
 import { editGoal, run, useRows, valueOf, type Row } from "./data.ts";
 import { Doc, Side, Steps, Table, Time } from "./forms.tsx";
 import { Instruments } from "./instruments.tsx";
+import { AddRecord, useOwnKinds } from "./records.tsx";
 import { FOCUS_RING, type FormProps, type How } from "./parts.tsx";
 import { daysFrom, isDay } from "./words.ts";
 
@@ -127,7 +128,8 @@ export function KindBody({ surface: s, space, focus, setFocus, ticked, setTicked
     wide,
   };
   const Form = FORM[s.as as keyof typeof FORM] ?? Instruments;
-  const words = paneKind(kind)?.label.toLowerCase() ?? "records";
+  const kept = useOwnKinds(at).find((k) => k.id === kind);
+  const words = paneKind(kind)?.label.toLowerCase() ?? kept?.many.toLowerCase() ?? "records";
   const chips = Object.entries(only);
   const label = (f: string, v: string) => (f === "business" ? business(v) : f === "due-week" ? (v === "late" ? "Late" : v === "later" ? "Due later" : v === "w0" ? "Due this week" : `Due in ${v.slice(1)} weeks`) : f === "replied" || f === "paid" ? f : f === "way" ? (v === "in" ? "Came in" : v === "out" ? "Spent" : "Limits") : (rows?.find((r) => fieldOf(r, f) === v)?.state?.label ?? v));
   return (
@@ -159,6 +161,7 @@ export function KindBody({ surface: s, space, focus, setFocus, ticked, setTicked
         <Form {...props} />
       )}
       {adds && !of && <AddGoal space={adds} every={at === "*"} />}
+      {kept && !of && <AddRecord def={kept} space={at === "*" ? kept.space : at} />}
     </div>
   );
 }

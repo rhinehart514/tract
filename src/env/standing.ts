@@ -1,0 +1,34 @@
+// What each kind of thing rests on (docs/adr/0056), in one place, so a guess, a model's answer or a plan
+// is never read as something that happened. A kind that isn't any of them is here too, as null: whoever
+// adds one has to say which. A pack's records say their own (./records.ts).
+
+import type { Standing } from "../protocol/types.ts";
+import type { Draft } from "./kinds.ts";
+
+type Rule = Standing | null | ((d: Draft) => Standing | null);
+const byState = (of: Record<string, Standing | null>, other: Standing | null): Rule => (d) => (d.state && Object.hasOwn(of, d.state.id) ? (of[d.state.id] ?? null) : other);
+
+export const STANDS: Record<string, Rule> = {
+  // Read somewhere, or done.
+  signal: "observed", evidence: "observed", break: "observed", page: "observed", item: "observed", source: "observed", receipt: "observed", live: "observed", check: "observed",
+  "system-step": byState({ dark: null }, "observed"),
+  // Money in counts only once a receipt or a person confirms it; a limit isn't money at all.
+  money: byState({ in: "verified", limit: null }, "observed"),
+  // What came of it is worked out from the numbers, once they can say.
+  change: byState({ worked: "verified", seen: "verified", hurt: "verified", none: "verified" }, "observed"),
+  fact: byState({ verified: "verified" }, "believed"),
+  copy: byState({ out: "observed" }, "proposed"),
+  // Somebody's view.
+  hypothesis: "believed", lesson: "believed", idea: "believed",
+  // Not real until someone says yes or does it.
+  waiting: "proposed", next: "proposed", want: byState({ done: null, failed: null, no: null }, "proposed"),
+  surface: (d) => (d.data?.shows === "model" ? "simulated" : null),
+  // Set by a person, or a part of Tract itself.
+  product: null, goal: null, approach: null, forks: null, version: null, offer: null, play: null, lineup: null, system: null, question: null, bet: null, around: null, worked: null,
+  work: null, flow: null, step: null, wake: null, person: null, card: null, workspace: null, capability: null, authority: null, access: null, stands: null, said: null, kind: null,
+};
+export const standingOf = (d: Draft): Standing | null => {
+  if (d.standing) return d.standing;
+  const r = Object.hasOwn(STANDS, d.kind) ? STANDS[d.kind] : null;
+  return typeof r === "function" ? r(d) : (r ?? null);
+};

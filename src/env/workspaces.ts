@@ -15,6 +15,7 @@ import { readFlows } from "./flows.ts";
 import { readThinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { handOff, mayPoint, pointed } from "./runs.ts";
+import { isRecordKind } from "./records.ts";
 import { allows, plainAddress } from "./said.ts";
 import type { KeptWorkspace, WorkspaceChange } from "./workstore.ts";
 
@@ -29,7 +30,7 @@ const Var = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,39}$/, "letters, numbers 
 const Finite = z.number().refine(Number.isFinite);
 const QueryIn = z.strictObject({
   space: z.string().min(1).max(120).optional(),
-  kind: z.string().min(1).max(40),
+  kind: z.string().min(1).max(160),
   text: z.string().max(200).optional(),
   where: z.array(z.strictObject({ field: z.string().min(1).max(60), is: z.union([z.string().max(300), z.number()]).optional(), in: z.array(z.union([z.string().max(300), z.number()])).max(100).optional(), not: z.union([z.string().max(300), z.number()]).optional(), over: z.union([z.number(), z.string().max(40)]).optional(), under: z.union([z.number(), z.string().max(40)]).optional() })).max(8).optional(),
   order: z.strictObject({ by: z.string().min(1).max(60), up: z.boolean().optional() }).optional(),
@@ -141,7 +142,7 @@ const stands = (w: { surfaces: Surface[] }, before?: { surfaces: Surface[] }): v
   for (const s of w.surfaces) {
     checkSurface(s);
     const had = before?.surfaces.find((x) => x.id === s.id);
-    if (s.look && s.look.kind !== had?.look?.kind && knownKinds.size && !knownKinds.has(s.look.kind)) throw new GtmError(`${s.name}: there's nothing called “${s.look.kind}” to look at.`, 400, "invalid");
+    if (s.look && s.look.kind !== had?.look?.kind && knownKinds.size && !isRecordKind(s.look.kind) && !knownKinds.has(s.look.kind)) throw new GtmError(`${s.name}: there's nothing called “${s.look.kind}” to look at.`, 400, "invalid");
     if (!s.follows || s.follows === had?.follows) continue;
     if (!all.has(s.follows)) throw new GtmError(`${s.name} can't follow “${s.follows}”: no pane here is called that.`, 400, "invalid");
     const seen = new Set([s.id]);

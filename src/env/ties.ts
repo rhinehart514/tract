@@ -7,6 +7,7 @@ import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { readThinking } from "./ideas.ts";
 import type { Ctx, Draft } from "./kinds.ts";
 import { namedBranches } from "./named.ts";
+import { recordTies } from "./records.ts";
 import { allows } from "./said.ts";
 
 interface Record_ {
@@ -73,6 +74,7 @@ const read = async (c: Ctx): Promise<Record_> => {
       if (o.asset) under(at("copy", o.asset), at("person", person));
     }
   }
+  for (const [named, record] of await recordTies(c)) under(named, record);
   return { down, up };
 };
 
