@@ -144,7 +144,7 @@ describe("what Tract already holds", () => {
     await gtm.record.read(Array.from({ length: 60 }, (_, i) => ({ site: "broke.example", source: "Google search", metric: "views", about: "", day: ago(62 - i), value: i < 45 ? 200 + (i % 3) : 40 + (i % 3) })));
     const s = (await readSignals(gtm, "broke")).find((x) => x.sort === "fell");
     expect(s).toMatchObject({ proven: "confirmed", person: false, from: "Google search" });
-    expect(s?.recordedAt.slice(0, 4)).toBe(TODAY.slice(0, 4));
+    expect(s?.recordedAt.slice(0, 4)).toBe(new Date().toISOString().slice(0, 4));
     // A flow took it when it looked like it fell two days earlier.
     const was = `break-${addDays(s?.day ?? "", -2)} Google search views`;
     await gtm.flows.start({ space: "broke", flow: "f", signal: was, sort: "fell", name: "Fell", turn: 1, walker: setOff("a", {}, Date.now(), 1) });

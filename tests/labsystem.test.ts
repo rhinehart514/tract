@@ -1,6 +1,7 @@
 // The instrument's geometry and what it draws from a system (web/src/lab/system). Made-up numbers.
 
 import { describe, expect, it } from "vitest";
+import { shortDay } from "../src/core/dates.ts";
 import { systemOf, type SystemFacts } from "../src/core/systemread.ts";
 import { bandPath, decades, draggedShare, edgePath, nudged, thick, tearPath } from "../web/src/lab/system/geometry.ts";
 import { readable, viewOf, weeksIn } from "../web/src/lab/system/model.ts";
@@ -77,5 +78,6 @@ describe("what's drawn", () => {
     expect(v.back).toBeNull();
   });
   it("never fills the channel with nine of something", () => expect(viewOf(systemOf(facts({ series: [], results: [{ kind: "payment", value: 9, currency: null, day: day(2), source: "you", event: null }] }))).domain).toBe(1000));
-  it("says days and big numbers inside others' words", () => expect(readable("Fell on 2026-12-23 from 1200 to 150")).toBe("Fell on Dec 23 from 1,200 to 150"));
+  it("says days and big numbers inside others' words", () => expect(readable("Fell on 2026-12-23 from 1200 to 150")).toBe(`Fell on ${shortDay("2026-12-23")} from 1,200 to 150`));
+  it("keeps a year a year", () => expect(readable("Fell on 1999-12-23 from 1200 to 150")).toBe("Fell on Dec 23, 1999 from 1,200 to 150"));
 });
