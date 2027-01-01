@@ -11,7 +11,6 @@ import type { AppType } from "../../../src/server/http.ts";
 export type Spend = { daily: number; spent: number; held: number; left: number };
 export type Portfolio = { you: You; products: PortfolioRow[]; decisions: Decision[]; budget: Spend; runner?: string | null };
 
-export type Repo = { dir: string; name: string; active: number; tract: boolean; product: string | null };
 
 type StartState = { run: { dir: string; status: "running" | "done" | "failed"; step: string; error: string; branches?: number } | null; product: string | null; hook: boolean };
 
@@ -90,7 +89,6 @@ export const api = {
   saveYou: (you: You): Promise<You> => call(r.you.$put({ json: you })),
   setBudget: (daily: number): Promise<Spend> => call(r.portfolio.budget.$put({ json: { daily } })),
   // Starting a product.
-  repos: (): Promise<Repo[]> => call(r.repos.$get()),
   register: (dir: string): Promise<{ product: string }> => call(r.register.$post({ json: { dir } })),
   startBlank: (dir: string): Promise<{ product: string }> => call(r.start.blank.$post({ json: { dir } })),
   start: (dir: string): Promise<StartState> => call(r.start.$post({ json: { dir } })),

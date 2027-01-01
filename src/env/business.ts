@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { Happened } from "../core/record.ts";
 import { priceAhead } from "../core/ahead.ts";
 import { addDays, localDay } from "../core/dates.ts";
+import { builtFrom, builtOf, businessesIn, type Built } from "../core/found.ts";
 import { boxAt } from "../core/flow.ts";
 import { announces, raceSays, leakOf, leakSays, startingHere, startsFrom, wonAs, worthOffering } from "../core/growth.ts";
 import { asOf, modelOf, modelWords, SAID, settled, SPAN, type BusinessFacts, type LoopFact, type Model, type SaidFact, type TryFact, type WayFact, type Went } from "../core/operating.ts";
@@ -83,6 +84,17 @@ const started = (l: Loop1, sort: string): string => {
   return (boxes.find((b) => b.sort?.toLowerCase() === sort.toLowerCase()) ?? (boxes.length === 1 ? boxes[0] : undefined))?.title || sortOf(sort).says;
 };
 const nameIn = async (c: Ctx): Promise<string> => (await c.gtm.truth.list()).find((p) => p.id === c.product)?.name ?? c.product;
+// What its folder shows is there and isn't (../core/found.ts), for before anything is drawn or counted.
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : url);
+export const builtHere = async (c: Ctx): Promise<Built | null> => {
+  const dir = (await c.gtm.truth.list()).find((p) => p.id === c.product)?.dir;
+  if (!dir) return null;
+  // Its server may be in the folder beside it: read together, as it was when it was brought in.
+  const f = businessesIn(await c.gtm.projects.all(), [], localDay()).find((x) => x.dir === dir || x.also.includes(dir));
+  if (f) return ["files", "code"].includes(f.sort) ? null : builtFrom(f);
+  const one = await c.gtm.projects.one(dir);
+  return one && builtOf(one);
+};
 
 const loopFacts = (loops: Map<string, Loop1>, refs: Map<number, string>): LoopFact[] => {
   const where = new Map<number, { l: Loop1; i: Item }>();
@@ -158,8 +170,8 @@ const triesIn = async (c: Ctx, name: string): Promise<TryFact[]> => {
 const factsNow = async (c: Ctx): Promise<{ facts: BusinessFacts; model: Model; parts: PartSeen[] }> => {
   const P = c.product;
   const name = await nameIn(c);
-  const [h, offer, arch, { flows }, loops, outcomes, said, tries, rules, { facts: path, parts }, aDay, branches] = await Promise.all([
-    c.happened(), c.gtm.truth.offer(P), c.gtm.truth.architecture(P), flowsIn(c), loopsIn(c), c.gtm.outcomes.list(P), saidOn(c), triesIn(c, name), AUTHORITY.list(c), pathFacts(c), c.gtm.budget.daily(), c.gtm.branches(P),
+  const [h, offer, arch, { flows }, loops, outcomes, said, tries, rules, { facts: path, parts }, aDay, branches, built] = await Promise.all([
+    c.happened(), c.gtm.truth.offer(P), c.gtm.truth.architecture(P), flowsIn(c), loopsIn(c), c.gtm.outcomes.list(P), saidOn(c), triesIn(c, name), AUTHORITY.list(c), pathFacts(c), c.gtm.budget.daily(), c.gtm.branches(P), builtHere(c),
   ]);
   const today = c.today ?? localDay();
   const currency = loops.unit === "$" ? "USD" : loops.unit;
@@ -167,7 +179,7 @@ const factsNow = async (c: Ctx): Promise<{ facts: BusinessFacts; model: Model; p
   const ways: WayFact[] = [
     ...(clicks ? [{ id: "google", at: addressOf(P, "part", "visit"), name: "Google search", days: clicks.days.map((d): [string, number | null] => [d.day, d.value]), from: "clicks Google counted" }] : []),
     // Somewhere they can be met that nothing here counts is still a way in: a gap to show, not one to leave out.
-    ...arch.nodes.filter((n) => n.status === "live" && ((n.kind === "surface" && n.surface !== "owned" && !n.url) || n.kind === "partner")).map((n): WayFact => ({ id: n.id, at: addressOf(P, "card", n.id), name: clip(n.label, 60), days: [], from: "" })),
+    ...arch.nodes.filter((n) => n.status === "live" && ((n.kind === "surface" && n.surface !== "owned" && !n.url) || (!clicks && n.kind === "surface" && n.url) || n.kind === "partner")).map((n): WayFact => ({ id: n.id, at: addressOf(P, "card", n.id), name: clip(n.url && n.kind === "surface" ? hostOf(n.url) : n.label, 60), days: [], from: "" })),
   ];
   const quoted = (s: string) => `“${s}”`;
   const facts: BusinessFacts = {
@@ -182,6 +194,7 @@ const factsNow = async (c: Ctx): Promise<{ facts: BusinessFacts; model: Model; p
       ...flows.filter((f) => !f.away).flatMap((f) => [...f.was.map((w, i) => ({ day: w.day, says: i === f.was.length - 1 ? `${quoted(f.name)} was drawn` : `${quoted(f.name)} was redrawn` })), { day: f.day, says: f.was.length ? `${quoted(f.name)} was redrawn` : `${quoted(f.name)} was drawn` }]),
     ],
     path,
+    ...(built ? { built } : {}),
   };
   return { facts, model: modelOf(facts), parts };
 };

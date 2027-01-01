@@ -93,7 +93,7 @@ function Face({ p, m, lens, slot, projected }: FaceProps) {
   if (p.kind === "offer")
     return (
       <span className={cn("flex size-full flex-col rounded-panel p-4 text-left shadow-card", p.state === "gap" ? "border border-dashed border-muted-foreground/50 bg-background text-muted-foreground" : "bg-(--ink) text-background")}>
-        <span className="line-clamp-5 text-2xl leading-tight font-medium tracking-tight text-pretty">{p.name}</span>
+        <span className={cn(slot.h < 200 ? "line-clamp-4" : "line-clamp-5", "text-2xl leading-tight font-medium tracking-tight text-pretty")}>{p.name}</span>
       </span>
     );
   if (p.kind === "price") {

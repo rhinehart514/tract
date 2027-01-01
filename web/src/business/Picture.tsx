@@ -4,7 +4,7 @@
 import { useReducedMotion } from "motion/react";
 import { useMemo, type CSSProperties } from "react";
 import { addressOf } from "@protocol/client.ts";
-import { folded } from "@core/operating.ts";
+import { folded, type Model } from "@core/operating.ts";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
 import { useWidth } from "@/environment/drawings/useWidth";
@@ -28,18 +28,22 @@ interface PictureProps {
 const NARROW = 640;
 const PAD = 20;
 
-export function Picture({ space, steps, picked = null, onPick, quiet = false }: PictureProps) {
-  const { model: m, error, retry } = useModel(space);
+export function Picture(p: PictureProps) {
+  const { model, error, retry } = useModel(p.space);
+  if (error) return <ErrorState message={`Can't read how it works: ${error.message}`} onRetry={retry} />;
+  if (!model) return <Skeleton className="h-64 w-full rounded-tile" />;
+  return <Drawn {...p} model={model} />;
+}
+
+// `plain`: only to be looked at, as a business that isn't here yet is.
+export function Drawn({ model: m, space, steps, picked = null, onPick, quiet = false, plain = false }: PictureProps & { model: Model; plain?: boolean }) {
   const still = useReducedMotion() ?? false;
   const [ref, width] = useWidth();
   const narrow = width > 0 && width < NARROW;
   const drawn = useMemo(() => {
-    if (!m) return null;
     const shown = folded(m);
     return { shown, where: arrange({ model: m, shown, view: null, phone: narrow }) };
   }, [m, narrow]);
-  if (error) return <ErrorState message={`Can't read how it works: ${error.message}`} onRetry={retry} />;
-  if (!m || !drawn) return <Skeleton className="h-64 w-full rounded-tile" />;
   const { shown, where } = drawn;
   const b = where.box;
   const z = narrow ? Math.min(1.1, width / PHONE) : Math.min(1, (width - PAD * 2) / b.w);
@@ -54,9 +58,9 @@ export function Picture({ space, steps, picked = null, onPick, quiet = false }: 
           {m.holds.why[0] && <p className="max-w-2xl text-sm text-muted-foreground">{m.holds.why[0]}</p>}
         </div>
       )}
-      <div ref={ref} role="group" aria-label={`${m.name}, how it runs`} className="canvas-fill relative w-full overflow-hidden rounded-tile" style={{ height: b.h * z + PAD * 2 }}>
+      <div ref={ref} role={plain ? "img" : "group"} aria-label={plain ? `${m.name} as a business. ${m.holds.says}` : `${m.name}, how it runs`} className="canvas-fill relative w-full overflow-hidden rounded-tile" style={{ height: b.h * z + PAD * 2 }}>
         {width > 0 && (
-          <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${narrow ? (width - PHONE * z) / 2 : width / 2 - (b.x + b.w / 2) * z}px, ${PAD - b.y * z}px) scale(${z})` }}>
+          <div inert={plain} className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${narrow ? (width - PHONE * z) / 2 : width / 2 - (b.x + b.w / 2) * z}px, ${PAD - b.y * z}px) scale(${z})` }}>
             <Lines lines={where.lines} picked={null} reached={null} still={still} />
             {[...where.parts].map(([id, slot]) => {
               const p = shown.parts.find((x) => x.id === id);

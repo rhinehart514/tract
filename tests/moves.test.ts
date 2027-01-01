@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { inTree, stepsOf, together, verdictOf, type Node } from "../src/core/forks.ts";
 import { movesOf, type Facts, type Fell, type Waits } from "../src/core/moves.ts";
 
-const none: Facts = { today: "2026-12-30", fells: [], roses: [], waits: [], wants: [], judged: [], posted: [], flows: [], elsewhere: [], agents: { can: true, left: 5, daily: 5 } };
+const none: Facts = { today: "2026-12-30", fells: [], roses: [], waits: [], wants: [], judged: [], posted: [], flows: [], elsewhere: [], missing: [], agents: { can: true, left: 5, daily: 5 } };
 const facts = (f: Partial<Facts>): Facts => ({ ...none, ...f });
 const waits = (w: Partial<Waits> & { id: string }): Waits => ({ space: "shop", business: "Shop", at: `shop/waiting/${w.id}`, kind: "fact", title: w.id, sub: "", shows: `All of ${w.id}`, digest: `sha256:${w.id}`, tidy: false, people: 0, drafted: 0, by: "", own: false, ...w });
 const fell: Fell = { space: "shop", business: "Shop", at: "shop/break/x", what: "search views", day: "2026-12-23", before: 1000, after: 100, where: [], shipped: 3, near: [], onIt: false };

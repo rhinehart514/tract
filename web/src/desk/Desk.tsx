@@ -3,7 +3,7 @@
 // say no, or go down the list (J and K, then Y, N or L). Under it, what's working and what holds each
 // business back. Nothing here is a form, and nothing is made up: the moves are src/core/moves.ts.
 
-import { CircleDot, GitBranch, MessageSquare, Plus, Send } from "lucide-react";
+import { CircleDot, FolderSearch, GitBranch, MessageSquare, Plus, Send, X } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
@@ -26,7 +26,8 @@ import { sayMine, useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer } from "@/now/Answer";
 import { PostIt, sayPosted } from "@/now/PostIt";
-import { hashOf } from "@/now/where";
+import { foundOf, leaveOut, useFound } from "@/found/useFound";
+import { foundHash, hashOf } from "@/now/where";
 import { deckOf, numberOf, rowOf, runsOf, weekOf, wordsOf, type Ready } from "./deck";
 
 const FLOWS = { kind: "flow", limit: 200 } as const;
@@ -47,6 +48,10 @@ export function Desk() {
   const flows = looked.seen?.groups.find((g) => g.kind === "flow")?.things ?? NONE;
   const work = useLook(WORK).seen?.groups[0]?.things ?? NONE;
   const lineup = useLineup();
+  const found = useFound();
+  const outside = foundOf(found.all);
+  // Begun lately and never asked about: one at a time, until it's in or it's said not to be one.
+  const fresh = outside.find((p) => p.state === "new" && p.likely);
   const [mine, setMine] = useState(0);
   const next = useNext(null, looked.tick + mine);
   // Said yes or no to, or left for later: gone at once, and back if it couldn't be done.
@@ -151,13 +156,25 @@ export function Desk() {
           </ul>
         </section>
       )}
+      {ready && fresh && (
+        <section aria-label="New on this computer">
+          <Heading n={1}>New on this computer</Heading>
+          <div className="flex items-start rounded-item hover:bg-muted">
+            <a href={foundHash(fresh.id)} className={cn(ROW, "min-w-0 flex-1")}>
+              <FolderSearch aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{fresh.name}</span><span className="line-clamp-2 text-muted-foreground">{fresh.missing.says}</span></span>
+            </a>
+            <button type="button" aria-label={`${fresh.name} isn't a business`} onClick={() => void leaveOut(fresh).then(found.again, (e: Error) => note(e.message, true))} className="m-1 grid size-6 shrink-0 place-items-center rounded-item text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11"><X aria-hidden="true" className="size-4" /></button>
+          </div>
+        </section>
+      )}
       {ready && (
         <section aria-label="Your businesses">
           <Heading n={businesses.length}>Your businesses</Heading>
           <ul className="space-y-px">
             {businesses.map((b) => {
               const flow = flowOf(b.space);
-              const held = lineup?.businesses.find((x) => x.space === b.space && x.read);
+              const held = lineup?.businesses.find((x) => x.space === b.space && (x.read || x.is === "empty"));
               return (
                 <li key={b.space}>
                   <a href={hashOf(addressOf(b.space))} className={ROW}>
@@ -170,6 +187,7 @@ export function Desk() {
                 </li>
               );
             })}
+            {outside.length > 0 && <li><a href={foundHash()} className={cn(ROW, "text-muted-foreground")}><FolderSearch aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="flex-1">More on this computer</span><span className="tabular-nums">{outside.length}</span></a></li>}
             <li><button type="button" onClick={() => askInput("New business: ")} className={cn(ROW, "text-muted-foreground")}><Plus aria-hidden="true" className="mt-0.5 size-4 shrink-0" />Start another</button></li>
           </ul>
         </section>

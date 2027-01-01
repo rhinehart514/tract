@@ -4,6 +4,7 @@ const begun = new Map<string, string>();
 export const beginWith = (space: string, words: string): void => {
   if (words.trim()) begun.set(space, words.trim());
 };
+export const hasBegun = (space: string): boolean => begun.has(space);
 export const takeBegun = (space: string): string => {
   const words = begun.get(space) ?? "";
   begun.delete(space);

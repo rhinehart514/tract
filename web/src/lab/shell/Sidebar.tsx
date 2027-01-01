@@ -73,7 +73,7 @@ export function Sidebar({ businesses, place, needs, live, ready, activity, onAct
               {here && (
                 <>
                   {[...some("goal", 4), ...some("flow", 8), ...some("workspace", 6)].map((s) => <div key={s.at}>{link(hashOf(s.at), icon(ICON[s.is]), s.name, s.is === "goal" ? place.id === s.at : place.id === s.id && place.level === s.is, null, true)}</div>)}
-                  {link(hashOf(addressOf(b.space, "flow", "new")), icon(Plus), "Draw another", place.level === "flow" && place.id === "new", null, true)}
+                  {link(hashOf(addressOf(b.space, "flow", "new")), icon(Plus), mine.some((s) => s.is === "flow") ? "Draw another" : "Draw the first flow", place.level === "flow" && place.id === "new", null, true)}
                   {link(standHash(b.space), icon(FileText), "On record", place.level === "numbers", null, true)}
                 </>
               )}

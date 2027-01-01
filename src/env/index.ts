@@ -78,14 +78,14 @@ const RecordIn = z.strictObject({
   quote: z.string().trim().min(1).max(1000).optional().describe("The words that show it, exactly"),
 });
 // What's asked for about everything here, and what can be asked for there or in one business.
-const TOP = new Set(["start", "bring-in", "pack", "drop-pack"]);
+const TOP = new Set(["start", "bring-in", "leave-out", "pack", "drop-pack"]);
 // A pack of kinds alone can be one product's (./acts.ts checks that's all it is).
 const ALSO_HERE = new Set(["pack", "drop-pack"]);
 const EITHER = new Set(["connect", "disconnect", "find-capability", "read-with", "do-with", "authorize", "revoke", "leave-alone", "contact-again", "each", "undo-each", "move"]);
 // What a person's own signed ask starts at once. Left out, whoever signed: anything that puts words or a
 // page out, lets others act for them, confirms money or a fact, or hands something to an outside tool.
 // Those are read first and answered, as before.
-const YOURS = new Set(["set-goal", "pick-up", "hand-off", "look-into", "found-out", "rule-out", "rule-in", "set-terms", "give-resources", "take-turn", "end-turn", "move", "undo-each", "start", "goal", "idea", "assume", "explore", "challenge", "try", "fork", "fork-idea", "stop-fork", "pause-fork", "resume-fork", "keep-running", "take-in", "combine", "save-play", "drop-play", "put-away", "bring-back", "work", "direct", "execute", "verify", "find", "code", "predict", "call", "branch", "hand-over", "take-back", "round", "redirect", "resume-run", "delegate", "fork-run", "stop", "pause", "set-system", "shape-business", "aim", "assume-step", "expect", "end-bet", "give-budget", "intend", "remove-business", "pass"]);
+const YOURS = new Set(["set-goal", "pick-up", "hand-off", "look-into", "found-out", "rule-out", "rule-in", "set-terms", "give-resources", "take-turn", "end-turn", "move", "undo-each", "start", "leave-out", "goal", "idea", "assume", "explore", "challenge", "try", "fork", "fork-idea", "stop-fork", "pause-fork", "resume-fork", "keep-running", "take-in", "combine", "save-play", "drop-play", "put-away", "bring-back", "work", "direct", "execute", "verify", "find", "code", "predict", "call", "branch", "hand-over", "take-back", "round", "redirect", "resume-run", "delegate", "fork-run", "stop", "pause", "set-system", "shape-business", "aim", "assume-step", "expect", "end-bet", "give-budget", "intend", "remove-business", "pass"]);
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 export const StatementIn = z.discriminatedUnion("is", [
   z.strictObject({
@@ -324,6 +324,14 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (!one) throw new GtmError(`There's no capability called ${id}. Look at ~ for what there is.`, 404, "not_found");
       return { thing: one, groups: [] };
     }
+    const over = kindOf(kind || (q.kind ?? ""));
+    if (over?.top) {
+      const all = await over.top(c);
+      if (!id) return { thing: { at: "~", kind: "about", name: "This environment", says: over.says }, groups: [[over, all]] };
+      const one = all.find((d) => partsOfAddress(d.at).id === id);
+      if (!one) throw new GtmError(`There's no ${over.one.toLowerCase()} called ${id}.`, 404, "not_found");
+      return { thing: one, groups: [] };
+    }
     // A move or a want read that's about every business is read from all of them.
     if ((kind === "next" || kind === "forks" || kind === "lineup") && id) {
       const cs = (await products(from)).map((p) => context(from, p.id));
@@ -338,7 +346,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       if (!one) throw new GtmError(`There's no ${kind} called ${id}. Look at ~ for what there is.`, 404, "not_found");
       return { thing: one, groups: [] };
     }
-    return { thing: { at: "~", kind: "about", name: "This environment", says: `${ks.length} kinds of thing and ${ps.length === 1 ? "1 pack" : `${ps.length} packs`}.`, can: [canDo("start"), canDo("bring-in"), canDo("connect"), canDo("find-capability"), canDo("pack"), canDo("drop-pack")] }, groups: [[{ id: "waiting", many: "Waiting on you" }, wants], [{ id: "capability", many: "What can be used" }, uses], [{ id: "pack", many: "Packs" }, ps], [{ id: "act", many: "What can be asked for" }, as], [{ id: "kind", many: "Kinds of thing" }, ks]].filter(([k]) => !q.kind || (k as { id: string }).id === q.kind) as [{ id: string; many: string }, Draft[]][] };
+    return { thing: { at: "~", kind: "about", name: "This environment", says: `${ks.length} kinds of thing and ${ps.length === 1 ? "1 pack" : `${ps.length} packs`}.`, can: [canDo("start"), canDo("bring-in"), canDo("leave-out"), canDo("connect"), canDo("find-capability"), canDo("pack"), canDo("drop-pack")] }, groups: [[{ id: "waiting", many: "Waiting on you" }, wants], [{ id: "capability", many: "What can be used" }, uses], [{ id: "pack", many: "Packs" }, ps], [{ id: "act", many: "What can be asked for" }, as], [{ id: "kind", many: "Kinds of thing" }, ks]].filter(([k]) => !q.kind || (k as { id: string }).id === q.kind) as [{ id: string; many: string }, Draft[]][] };
   };
 
   const asIntent = async (from: Speaker, space: string, kind: string, id: string, q: Look): Promise<Draft> => {
@@ -478,7 +486,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         if (!k) throw new GtmError(`There's no kind called ${q.kind}. There's product, ${kindsHere([...MORNING, ...ks])}.`, 404, "not_found");
         const byDay = (a: Draft, b: Draft) => ((b.day ?? "") < (a.day ?? "") ? -1 : (b.day ?? "") > (a.day ?? "") ? 1 : 0);
         // Each in the order it's read in: what waits by what it costs, the rest newest first.
-        const all = k.id === "waiting" ? await waitsAll(k) : MORNING.includes(k) ? across(k.id, await many((c) => k.list(c))) : "across" in k && k.across ? await k.across(cs, q) : (await many((c) => k.list(c))).sort(byDay);
+        const all = k.id === "waiting" ? await waitsAll(k) : MORNING.includes(k) ? across(k.id, await many((c) => k.list(c))) : "top" in k && k.top ? await k.top(context(from, "~", memo)) : "across" in k && k.across ? await k.across(cs, q) : (await many((c) => k.list(c))).sort(byDay);
         groups = [[k, all]];
         thing = { at: "", kind: "everything", name: "Everything", says: ps.length ? `${ps.length} products.` : "No product here yet.", can: [canDo("start"), canDo("pack")] };
       } else {

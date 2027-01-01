@@ -2,6 +2,7 @@
 // people at every stage, then serves it, so anyone can see the map full:
 //
 //   pnpm build && pnpm build:node && node scripts/demo.ts            a new temp folder, port 4455
+//   node scripts/demo.ts --new          somebody's first time: no business, and projects to find
 //   node scripts/demo.ts --port 4460 --dir /tmp/my-demo --no-serve
 //
 // Everything goes through the protocol, as the agents and as the person. It only ever writes to a folder
@@ -37,11 +38,30 @@ const env = {
   TRACT_YOU: join(root, "you.tract"),
   TRACT_FOLDER: join(root, "businesses"),
   TRACT_STORE_IDLE_MS: "5000",
+  // Only made-up projects are found here, never the ones on this computer.
+  TRACT_HOME: join(root, "home"),
   // Programs that aren't there: nothing here may start a real agent.
   TRACT_CLAUDE: "tract-demo-no-agent",
   TRACT_CODEX: "tract-demo-no-agent",
 };
 Object.assign(process.env, env);
+
+const { makeHome } = await import("./demohome.ts");
+makeHome(env.TRACT_HOME);
+const app = fileURLToPath(new URL("..", import.meta.url));
+const serve = (): void => {
+  // From an empty folder, so no product file where it starts is put beside the made-up ones.
+  const empty = join(root, "empty");
+  mkdirSync(empty);
+  const server = spawn(process.execPath, [join(app, "bin/tract.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => server.kill());
+  server.on("exit", (code) => process.exit(code ?? 0));
+};
+if (process.argv.includes("--new")) {
+  serve();
+  console.log(`Nobody's been here: http://127.0.0.1:${port}/ (Ctrl-C to stop; the folder is ${root})`);
+  await new Promise(() => undefined);
+}
 
 const { createGtm } = await import("../src/app.ts");
 const { flowsOnce } = await import("../src/env/engine.ts");
@@ -334,16 +354,10 @@ await fillWorkspace(want, async (at, kind) => (await tract.look({ at, kind }, pe
 await gtm.close();
 await stopHost(env.TRACT_STORE);
 
-const app = fileURLToPath(new URL("..", import.meta.url));
 if (process.argv.includes("--no-serve")) {
   console.log(`Kept in ${root}.`);
   process.exit(0);
 }
-// From an empty folder, so no product file where it starts is put beside the made-up ones.
-const empty = join(root, "empty");
-mkdirSync(empty);
-const server = spawn(process.execPath, [join(app, "bin/tract.mjs"), "open", "--no-open"], { cwd: empty, stdio: "inherit", env: { ...process.env, TRACT_PORT: String(port) } });
-for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => server.kill());
-server.on("exit", (code) => process.exit(code ?? 0));
+serve();
 console.log(`A workspace: http://127.0.0.1:${port}/#/in/demo-bakery?at=workspace%2Ffive-thousand-a-month`);
 console.log(`The map: http://127.0.0.1:${port}/#/map (Ctrl-C to stop; the folder is ${root})`);

@@ -25,12 +25,10 @@ export const apply = (qc: QueryClient, e: Change) => {
   const reload = (queryKey: readonly unknown[]) => void qc.invalidateQueries({ queryKey });
   if (e.kind === "start") {
     if (e.dir) reload(keys.start(e.dir));
-    reload(keys.repos);
     return;
   }
   reload(keys.state);
   reload(keys.portfolio);
-  if (e.kind === "products" || !e.product) reload(keys.repos);
   // The rules in settings come from the .tract file, and proposals and alerts change it.
   if (e.product && e.kind !== "requests" && e.kind !== "signals") reload(keys.offer(e.product));
 };

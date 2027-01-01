@@ -45,13 +45,15 @@ export const useOnceAt = (at: string | null) => useOnce(useMemo(() => (at ? { at
 
 // A yes to a change that's ready. Turning on waits for a yes over its own words (docs/adr/0042), and those
 // words were on the card: it's given only when what's asked is exactly what was read.
-export const sayChange = async (m: Pick<Move, "change" | "press">, presses: Press[] = m.press): Promise<{ says: string; bad: boolean }> => {
+export const sayChange = (m: Pick<Move, "change" | "press">, presses: Press[] = m.press) => sayShown(m.change?.shows ?? undefined, presses);
+// A yes to exactly what was on screen: if what it would do reads differently by now, nothing is done.
+export const sayShown = async (shows: string | undefined, presses: Press[]): Promise<{ says: string; bad: boolean }> => {
   let last = { says: "It's in.", bad: false };
   for (const p of presses) {
     if (p.is !== "want") continue;
     const r = await sayMine({ space: p.space, act: p.act, input: p.input, ...(p.on ? { on: p.on } : {}) });
     if (r.was !== "waiting") last = receiptWords(r);
-    else if (r.plan.shows === m.change?.shows) last = receiptWords(await answer(r.at, r.digest, true));
+    else if (r.plan.shows === shows) last = receiptWords(await answer(r.at, r.digest, true));
     else last = { says: "What it would do has changed. Read it again.", bad: true };
     if (last.bad) break;
   }

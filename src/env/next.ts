@@ -8,6 +8,9 @@ import { movesOf, isLostAsk, type Facts, type Move, type Press } from "../core/m
 import type { AgentRequest } from "../core/types.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { State } from "../protocol/types.ts";
+import { builtHere } from "./business.ts";
+import { askFor } from "../core/found.ts";
+import { flowsIn } from "./flows.ts";
 import { setAside } from "./forks.ts";
 import { fixes, WORKED } from "./growth.ts";
 import { readThinking } from "./ideas.ts";
@@ -30,7 +33,7 @@ const onSomething = (requests: AgentRequest[], at: string, today: string): boole
 const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, "agents">> => {
   const P = c.product;
   const people = allows(c.from.people, P);
-  const [h, waits, asks, post, requests, thinking, sent, flows, worked, stopped, pages] = await Promise.all([
+  const [h, waits, asks, post, requests, thinking, sent, flows, worked, stopped, pages, drawn, built] = await Promise.all([
     c.happened(),
     waitingFacts(c, run),
     asksWaiting(c),
@@ -42,6 +45,8 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     WORKED.list(c),
     setAside(c),
     c.gtm.truth.pages(P),
+    flowsIn(c),
+    builtHere(c),
   ]);
   const today = h.today;
 
@@ -130,8 +135,12 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     return { space: P, business: name, at: w.at, name: w.name, says: w.says, press };
   });
 
+  // Until something's drawn, what its own folder lacks is the thing to do, unless it was asked for already.
+  const missing = built && !drawn.flows.length && !requests.some((r) => r.instruction.startsWith(askFor(built).ask) && r.status !== "failed") ? [{ space: P, business: name, built }] : [];
+
   return {
     today,
+    missing,
     fells: shifts.filter((s) => s.after < s.before),
     roses: shifts.filter((s) => s.after > s.before),
     waits: [...waiting, ...asked.filter((a) => !used.has(a.at)), ...toSend],
@@ -150,7 +159,7 @@ const agentsNow = async (c: Ctx, run: RunPort): Promise<Facts["agents"]> => {
 const merged = (all: Omit<Facts, "agents">[], agents: Facts["agents"], today: string): Facts => ({
   today: all[0]?.today ?? today,
   fells: all.flatMap((x) => x.fells), roses: all.flatMap((x) => x.roses), waits: all.flatMap((x) => x.waits), wants: all.flatMap((x) => x.wants),
-  judged: all.flatMap((x) => x.judged), posted: all.flatMap((x) => x.posted), flows: all.flatMap((x) => x.flows), elsewhere: all.flatMap((x) => x.elsewhere), agents,
+  judged: all.flatMap((x) => x.judged), posted: all.flatMap((x) => x.posted), flows: all.flatMap((x) => x.flows), elsewhere: all.flatMap((x) => x.elsewhere), missing: all.flatMap((x) => x.missing), agents,
 });
 
 const SURE: Record<Move["sure"]["level"], State> = {

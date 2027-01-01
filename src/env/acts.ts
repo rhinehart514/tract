@@ -18,6 +18,7 @@ import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
 import { BROUGHT_ACTS } from "./brought.ts";
 import { CAPABILITY_ACTS } from "./capabilities.ts";
+import { FOUND_ACTS } from "./found.ts";
 import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
 import { itemOfRef } from "./flowstore.ts";
 import { FLOW_ACTS, putAwayAct } from "./flows.ts";
@@ -256,6 +257,7 @@ export const ACTS: Record<string, Act> = {
   ...LIVE_ACTS,
   // ---- what agents can use, and bringing a business in (./capabilities.ts)
   ...CAPABILITY_ACTS,
+  ...FOUND_ACTS,
   // ---- what only the old board could do (./coveracts.ts)
   ...COVER_ACTS,
 

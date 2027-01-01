@@ -30,6 +30,7 @@ import { FLOWS, STEPS } from "./flows.ts";
 import { WORKED } from "./growth.ts";
 import { FORKS } from "./forks.ts";
 import { PLAYS } from "./carry.ts";
+import { FOUND } from "./found.ts";
 import { LINEUP } from "./across.ts";
 import { PART } from "./part.ts";
 import { BUSINESS, VIEW } from "./business.ts";
@@ -81,6 +82,8 @@ export interface Kind {
   asked?: true;
   // Read across every business at once, when what it says can't be added up one business at a time.
   across?(cs: Ctx[], q?: Pick<Look, "where">): Promise<Draft[]>;
+  // About everything here and no one business, so it's read even before there is one.
+  top?(c: Ctx): Promise<Draft[]>;
   // Only when one can be read that isn't in the list.
   get?(c: Ctx, id: string): Promise<Draft | null>;
   // Kinds shown in one of these, when it's looked at on its own.
@@ -611,6 +614,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   BUSINESS,
   VIEW,
   LINEUP,
+  FOUND,
   OWN_KINDS,
   PART,
   QUESTION,

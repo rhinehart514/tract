@@ -7,7 +7,6 @@ export const keys = {
   state: ["state"] as const,
   build: ["build"] as const,
   offer: (product: string) => ["offer", product] as const,
-  repos: ["repos"] as const,
   portfolio: ["portfolio"] as const,
   connectors: (product: string) => ["connectors", product] as const,
   start: (dir: string) => ["start", dir] as const,

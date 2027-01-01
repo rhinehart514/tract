@@ -49,8 +49,10 @@ const URL = "/#/in/strelva?at=flow%2Fsomeone-has-the-problem";
 
 test("a new one is picked from the product and drawn", async ({ page }) => {
   await page.goto("/#/in/strelva");
-  // A business with no drawing yet opens on being asked what it sells.
-  await expect(page.getByRole("heading", { level: 1, name: /sell, and to whom\?$/ })).toBeVisible();
+  // What it sells is known, so it opens on that, and the first flow is asked for from there.
+  await expect(page.getByRole("group", { name: /, how it runs$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /sell, and to whom/ })).toHaveCount(0);
+  await page.goto("/#/in/strelva?at=flow%2Fnew");
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();
   await shot(page, "new");
   await clean(page);

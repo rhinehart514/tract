@@ -17,7 +17,7 @@ import { addressIn, hashOf, oldExperiments, placeIn, spaceOf } from "@/now/where
 import { useNotify } from "@/now/useNotify";
 import { Record } from "@/business/Record";
 import { Desk } from "@/desk/Desk";
-import { First } from "@/desk/First";
+import { FoundScreen } from "@/found/Found";
 import { Environment } from "@/environment/Environment";
 import { envOf, redirected } from "@/environment/route";
 import { Shell } from "@/lab/shell/Shell";
@@ -149,7 +149,7 @@ export function App() {
         </Lost>
       ) : (
         <Shell place={to} waiting={/^#\/waiting/.test(here)} onSettings={() => openSheet("settings")}>
-          {products.length === 0 ? <First /> : screen()}
+          {products.length === 0 ? <FoundScreen first id={to.id} /> : to.level === "found" ? <FoundScreen id={to.id} /> : screen()}
         </Shell>
       )}
 

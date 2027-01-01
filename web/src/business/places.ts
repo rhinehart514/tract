@@ -120,7 +120,8 @@ const whole = (m: Shown, phone: boolean): Put => {
     set(back, grid(back.length, 1, 40, y, { w: 280, h: LOOP.h }, 20));
     return o;
   }
-  const rx = Math.max(480, on.length * 134 + 130);
+  // With nothing running there's nothing to leave room for: closer, so it can be read.
+  const rx = on.length || back.length ? Math.max(480, on.length * 134 + 130) : 270;
   o.parts.set("offer", at(0, 6, 190, 218));
   o.parts.set("price", { x: 46, y: 70, w: 128, h: 74 });
   const tall = who.length * 48 + ways.length * PILE.h;

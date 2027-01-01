@@ -106,7 +106,7 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
   await (await kindOn(page, /What was done/)).getByRole("link").first().click();
   await expect(h1(page)).toContainText("Put the prices back");
   // The shell's own: its live stream, which build this is, and the repos a business could start from.
-  expect([...new Set(asked)].filter((p) => !["/api/state", "/api/events", "/api/build", "/api/repos"].includes(p))).toEqual(["/api/key"]);
+  expect([...new Set(asked)].filter((p) => !["/api/state", "/api/events", "/api/build"].includes(p))).toEqual(["/api/key"]);
   // It enrols once: the next visit already has its key.
   asked.length = 0;
   await page.reload();
@@ -428,7 +428,7 @@ test("all that waits on you is a place too, read through the protocol, every one
   const row = await openRow(rowFor(page, "Write down who asked about the price"));
   await row.getByRole("button", { name: "No", exact: true }).click();
   await expect(waiting(page).getByText("You said no. Said no. Nothing was done.")).toBeVisible();
-  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/build", "/api/key", "/api/repos"].includes(p))).toEqual([]);
+  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/build", "/api/key"].includes(p))).toEqual([]);
 });
 
 test("where you are is in the title and has the focus, and Back returns to the row you left", async ({ page }) => {
@@ -438,9 +438,9 @@ test("where you are is in the title and has the focus, and Back returns to the r
   await expect(page).toHaveTitle("Every business · Cofork");
   await acme.focus();
   await page.keyboard.press("Enter");
-  // It has no drawing yet, so the first thing to do there has it.
-  await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();
   await expect(page).toHaveTitle(/^Acme · /);
+  await expect(page.getByRole("group", { name: "Acme, how it runs" })).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
   await page.goBack();
   await expect(acme).toBeFocused();
   // Nothing's there: it says so, and the way up still is.
@@ -460,7 +460,7 @@ test("going into a business already seen coming is instant, and nothing jumps wh
   const row = portfolioRow(page, "Strelva");
   // Seen once, so there's something to show the moment it's opened again.
   await row.click();
-  await expect(page.getByRole("button", { name: /^Someone pays/ })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Strelva, how it runs" })).toBeVisible();
   await page.goBack();
   await expect(row).toBeVisible();
   const took = await page.evaluate(
@@ -468,7 +468,7 @@ test("going into a business already seen coming is instant, and nothing jumps wh
       new Promise<{ ms: number }>((resolve) => {
         const start = performance.now();
         new MutationObserver((_, o) => {
-          if (!document.querySelector("main h1")?.textContent?.startsWith("What does Strelva")) return;
+          if (document.querySelector("main h1")?.textContent !== "Strelva") return;
           o.disconnect();
           resolve({ ms: performance.now() - start });
         }).observe(document.body, { childList: true, subtree: true, characterData: true });

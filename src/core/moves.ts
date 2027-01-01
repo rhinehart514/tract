@@ -5,6 +5,7 @@
 
 import type { Better } from "./ahead.ts";
 import { addDays, shortDay } from "./dates.ts";
+import { askFor, type Built } from "./found.ts";
 
 // What one press says, in order: a want (signed by the person, so it starts at once) or their yes to
 // something already waiting. An agent can say the wants; only a person's key can answer.
@@ -49,7 +50,7 @@ export interface Change {
   shows: string | null;
 }
 
-export type MoveKind = "money" | "waits-on-you" | "untrue" | "keep" | "fell" | "your-ask" | "want-idle" | "due" | "post" | "read" | "answer" | "asked" | "lost-proof" | "flow" | "connect" | "changes" | "words" | "quiet" | "elsewhere" | "rose" | "paperwork";
+export type MoveKind = "money" | "waits-on-you" | "untrue" | "keep" | "fell" | "your-ask" | "want-idle" | "due" | "post" | "read" | "answer" | "asked" | "lost-proof" | "flow" | "connect" | "changes" | "words" | "quiet" | "elsewhere" | "rose" | "paperwork" | "missing";
 
 export interface Move {
   id: string;
@@ -176,6 +177,13 @@ export interface Elsewhere {
   press: Press[];
 }
 
+// A business with nothing drawn yet, and what its folder shows is between it and money.
+export interface Missed {
+  space: string;
+  business: string;
+  built: Pick<Built, "is" | "says" | "next">;
+}
+
 export interface Rose extends Omit<Fell, "onIt" | "shipped" | "near"> {
   onIt: boolean;
 }
@@ -190,6 +198,7 @@ export interface Facts {
   posted: Posted[];
   flows: Flowing[];
   elsewhere: Elsewhere[];
+  missing: Missed[];
   // What agents' work can start on right now: whether an agent can start here, and what's left today.
   agents: { can: boolean; left: number; daily: number };
 }
@@ -255,7 +264,7 @@ const shapeOf = (w: Waits): "paperwork" | "answer" | "read" | "lost" | "facts" |
 
 const RANK: Record<MoveKind, number> = {
   money: 2000, "waits-on-you": 1900, untrue: 1800, keep: 1700, fell: 1600, "your-ask": 1500, "want-idle": 1400, due: 1300,
-  post: 1200, read: 1100, answer: 1000, asked: 900, "lost-proof": 800, flow: 700, connect: 650, changes: 600, words: 500, quiet: 400, elsewhere: 300, rose: 200, paperwork: 100,
+  post: 1200, read: 1100, answer: 1000, asked: 900, "lost-proof": 800, flow: 700, connect: 650, missing: 640, changes: 600, words: 500, quiet: 400, elsewhere: 300, rose: 200, paperwork: 100,
 };
 // How long a fall stays worth putting first, and how big it has to be.
 const RECENT = 30;
@@ -519,6 +528,16 @@ const elsewhereMoves = (f: Facts): Move[] =>
     sure: { level: "guess", says: "It worked somewhere else; it may not work here." }, items: [], weight: 1,
   }));
 
+const missingMoves = (f: Facts): Move[] =>
+  f.missing.map(({ space, business, built }): Move => {
+    const { ask, does } = askFor(built);
+    return {
+      id: `missing-${space}`, space, kind: "missing", move: built.next, why: does, label: "Have it done",
+      press: [{ is: "want", space, act: "work", on: space, input: { ask } }], open: null, rests: [{ at: space, name: business }], cost: agentCost(f.agents, 1),
+      sure: { level: "likely", says: `${built.says} Read from its files, which can't show everything.` }, items: [], weight: 1,
+    };
+  });
+
 export const rankMoves = (ms: Move[]): Move[] => [...ms].sort((a, b) => RANK[b.kind] - RANK[a.kind] || b.weight - a.weight || a.id.localeCompare(b.id));
 
 // Said on each one that takes something others here also take, so choosing it shows what it's chosen over.
@@ -536,6 +555,6 @@ const contested = (ms: Move[], a: Facts["agents"]): Move[] => {
 };
 
 export const movesOf = (f: Facts): Move[] => {
-  const main = [...fellMoves(f), ...waitMoves(f), ...wantMoves(f), ...judgedMoves(f), ...postedMoves(f), ...flowMoves(f), ...elsewhereMoves(f)];
+  const main = [...fellMoves(f), ...waitMoves(f), ...wantMoves(f), ...judgedMoves(f), ...postedMoves(f), ...flowMoves(f), ...elsewhereMoves(f), ...missingMoves(f)];
   return contested(rankMoves(main.length < CROWDED ? [...main, ...roseMoves(f)] : main), f.agents);
 };

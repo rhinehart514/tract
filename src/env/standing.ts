@@ -21,6 +21,8 @@ export const STANDS: Record<string, Rule> = {
   copy: byState({ out: "observed" }, "proposed"),
   // Somebody's view.
   hypothesis: "believed", lesson: "believed", research: "believed", idea: "believed",
+  // Each sign names the file it was read in; what they add up to is a guess (docs/adr/0062).
+  found: "believed",
   // Not real until someone says yes or does it.
   waiting: "proposed", next: "proposed", want: byState({ done: null, failed: null, no: null }, "proposed"),
   surface: (d) => (d.data?.shows === "model" ? "simulated" : null),

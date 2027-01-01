@@ -40,7 +40,7 @@ const folded = (): boolean => {
 // G, then one of these, within a second.
 const THEN = 1000;
 
-const DEPTH: Record<Level, number> = { portfolio: 0, business: 1, numbers: 2, workspace: 2, flow: 2, thing: 2 };
+const DEPTH: Record<Level, number> = { portfolio: 0, found: 1, business: 1, numbers: 2, workspace: 2, flow: 2, thing: 2 };
 
 export function Shell({ place, waiting, onSettings, children }: { place: Place; waiting: boolean; onSettings: () => void; children: ReactNode }) {
   const businesses = useBusinesses();
@@ -124,7 +124,7 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
 
   const canvas = onCanvas(place);
   // Home is a list beside what it opens: each keeps its own place.
-  const home = place.level === "portfolio" && !/[?&]at=/.test(window.location.hash) && businesses.length > 0;
+  const home = place.level === "portfolio" && !/[?&]at=/.test(window.location.hash) && businesses.length > 0 || place.level === "found";
   // The drawing's own look, shared with the drawing itself.
   const flow = useLook(place.level === "flow" && place.space && place.id && place.id !== "new" ? placeQuery(addressOf(place.space, "flow", place.id)) : null).seen?.thing?.name;
   const business = businesses.find((b) => b.space === place.space)?.name ?? place.space;
@@ -136,6 +136,7 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
   // An environment over every business is kept in one, and isn't "in" it.
   if (place.space && !(place.level === "workspace" && here.all)) crumbs.push({ label: business ?? "", href: hashOf(place.space) });
   if (!place.space && /[?&]at=env/.test(window.location.hash)) crumbs.push({ label: "Every business", href: "" });
+  if (place.level === "found") crumbs.push({ label: "On this computer", href: "" });
   if (place.level === "workspace") crumbs.push({ label: sentence(here.workspace?.name ?? here.composing?.words ?? "Workspace"), href: "" });
   if (place.level === "flow") crumbs.push({ label: place.id === "new" ? "Something new" : (flow ?? "A drawing"), href: "" });
   if (place.level === "numbers") crumbs.push({ label: "On record", href: "" });

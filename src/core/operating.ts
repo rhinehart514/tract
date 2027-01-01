@@ -134,6 +134,8 @@ export interface BusinessFacts {
   aDay: number;
   // What was changed, and when.
   changes: { day: string; says: string }[];
+  // What its own folder shows is there and isn't (./found.ts), for before anything is drawn or counted.
+  built?: { says: string; next: string; part: "offer" | "price" | "money"; pays: string | null } | undefined;
   // What's counted on the way from a stranger to money, what's aimed for, and what's been tried on it.
   path: PathFacts;
 }
@@ -480,7 +482,7 @@ export const modelOf = (facts: BusinessFacts): Model => {
   for (const [a, b] of feeds) tie(loopId(a), loopId(b), "passes", "go on to", counted(loops.find((l) => l.id === b)?.went.filter((w) => w.via === a && within(w.day, from, f.today)).length ?? 0, "people", "people one passed to the other"));
 
   const inn = money.lines[0]?.num ?? unknown(u, "");
-  add({ id: "money", kind: "money", name: inn.v === null ? "No money counted" : cash(inn.v, u), state: inn.v === null ? "gap" : "on", says: money.lines[0]?.says ?? "", nums: money.lines.map((l) => ({ id: l.id, label: l.label, ...l.num })) });
+  add({ id: "money", kind: "money", name: inn.v === null ? "No money counted" : cash(inn.v, u), state: inn.v === null ? "gap" : "on", says: inn.v === null && f.built?.pays ? `${f.built.pays} is in the code. Nothing has been read from it.` : (money.lines[0]?.says ?? ""), nums: money.lines.map((l) => ({ id: l.id, label: l.label, ...l.num })) });
   // Money nothing here brought: somebody paid, and no loop saw them.
   const through = new Set(loops.flatMap((l) => l.went.flatMap((w) => w.money.map((m) => m.id))));
   const loose = f.took.filter((t) => !through.has(t.id) && within(t.day, from, f.today));
@@ -564,7 +566,7 @@ const holdsOf = (f: BusinessFacts, parts: Part[], money: Economics, loops: LoopF
   const held = (is: HeldBy, part: string, says: string, why: string[], step = stuck.step): Holds => ({ is, part, step, says, why, wouldTell: null, also: [...(counted ? [{ step: stuck.step, says: stuck.says }] : []), ...stuck.also].slice(0, 3) });
   const on = loops.filter((l) => l.is === "on");
   if (stuck.is === "broke") return fromPath;
-  if (!loops.length) return counted || path.aim ? fromPath : held("empty", "offer", "Nothing is drawn yet, so nobody is being brought in.", []);
+  if (!loops.length) return counted || path.aim ? fromPath : f.built ? held("empty", f.built.part, f.built.says, [`${f.built.next}.`]) : held("empty", "offer", "Nothing is drawn yet, so nobody is being brought in.", []);
   const limit = parts.find((p) => p.kind === "limit" && ((most) => most !== null && most !== undefined && (money.sold.v ?? 0) >= most * 0.9)(p.nums[0]?.v));
   if (limit) return held("full", limit.id, `${limit.name} is nearly full, so more buyers wouldn't mean more sales.`, [limit.says], onStep("pay"));
   if (!on.length) return held("off", loopId(loops[0]?.id ?? ""), "Nothing is on.", [`${count(loops.length)} ${loops.length === 1 ? "drawing is" : "drawings are"} here and none of them runs.`]);

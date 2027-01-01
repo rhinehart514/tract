@@ -39,11 +39,14 @@ export const addressIn = (hash: string): Address => {
   return cut < 0 ? addressOf(s) : addressOf(s, partsOfAddress(rest.slice(0, cut)).space, rest.slice(cut + 1));
 };
 
+// A project on this computer that isn't a business here yet, and all of them.
+export const foundHash = (id?: string): string => `#/found${id ? `/${id}` : ""}`;
+
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;
 
 // How far out the person is: every business, one of them (its drawing), its records, one intent in it, a
 // flow, or one thing. Escape goes one out.
-export type Level = "portfolio" | "business" | "numbers" | "workspace" | "flow" | "thing";
+export type Level = "portfolio" | "found" | "business" | "numbers" | "workspace" | "flow" | "thing";
 export interface Place {
   level: Level;
   space: string | null;
@@ -58,6 +61,8 @@ export interface Place {
 export const onCanvas = (p: Place): boolean => p.space !== null && (p.level === "business" || p.level === "flow");
 export const placeIn = (hash: string): Place => {
   const [path = "", query = ""] = hash.replace(/\/s\/settings(?=\?|$)/, "").split("?");
+  const found = /^#\/found(?:\/([a-z0-9-]+))?\/?$/.exec(path);
+  if (found) return { level: "found", space: null, id: found[1] ?? null, out: "#/" };
   const m = /^#\/in\/([^/]+)\/?$/.exec(path);
   if (!m?.[1]) return { level: "portfolio", space: null, id: null, out: "#/" };
   const space = partsOfAddress(m[1]).space;

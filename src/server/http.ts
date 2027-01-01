@@ -27,7 +27,6 @@ import { restoreLost } from "../truth/lost.ts";
 import { CanvasSchema, writeScratch } from "../truth/scratch.ts";
 import { readYou, writeYou } from "../truth/portfolio.ts";
 import { checkStartable, expandHome, hookInstalled, installHook, startRepo } from "../truth/start.ts";
-import { findRepos } from "./repos.ts";
 import { FRAME_HEADERS, FRAME_HTML, FRAME_PATH } from "./frame.ts";
 import { createDoor, DOOR } from "../env/door.ts";
 import { setSecret } from "../env/capabilities.ts";
@@ -723,11 +722,6 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
       const { dir } = c.req.valid("json");
       startRepo(dir);
       return c.json({ product: (await gtm.truth.register(dir)).product });
-    })
-    // Your repos, most recently used first, with the product each one already is.
-    .get("/api/repos", async (c) => {
-      const products = await gtm.truth.list();
-      return c.json(findRepos().map((r) => ({ ...r, product: products.find((p) => p.dir.toLowerCase() === r.dir.toLowerCase())?.id ?? null })));
     })
     // A repo that already has a .tract file joins in one click.
     // Its facts only the docs back are then looked for in the code, in the background.
