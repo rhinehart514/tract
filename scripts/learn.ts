@@ -45,8 +45,9 @@ export const readLog = (raw: string, ids: Set<string>): { did: Did; held: number
       } else if (c.type === "tool_result") {
         const call = calls.get(String(c.tool_use_id));
         const s = typeof c.content === "string" ? c.content : JSON.stringify(c.content ?? "");
-        for (const x of s.matchAll(/Source (\d{5})\. /g)) if (x[1]) read.add(x[1]);
-        if (!call?.look) put(returned, s);
+        // Only what `sources` itself showed was read there: what's kept can say "Source 12345." too.
+        if (call?.look) for (const x of s.matchAll(/Source (\d{5})\. /g)) { if (x[1]) read.add(x[1]); }
+        else put(returned, s);
         if (call?.save && c.is_error !== true && !/^\W*(?:\[\{"type":"text","text":")?Refused/.test(s)) put(kept, call.save);
       }
     }
@@ -84,6 +85,27 @@ export const told = (rows: Row[]): string => {
 const main = async (): Promise<void> => {
   const named = opt("told");
   if (named) { console.log(told((JSON.parse(readFileSync(join(ROOT, "runs", `${named}.json`), "utf8")) as Kept).rows)); return; }
+  // What each session did, read from its log again: for when the reading changes and the agents don't.
+  const again = opt("recount");
+  if (again) {
+    const at = join(ROOT, "runs", `${again}.json`);
+    const was = JSON.parse(readFileSync(at, "utf8")) as Kept;
+    const w = world(was.seed);
+    const ids = new Set(w.sources.map((s) => s.id));
+    for (const way of WAYS) {
+      const before: Did[] = [];
+      for (const r of was.rows.filter((x) => x.way === way).sort((a, b) => a.n - b.n)) {
+        const { did } = readLog(readFileSync(join(ROOT, "runs", "raw", again, `${way}-${String(r.n).padStart(3, "0")}.jsonl`), "utf8"), ids);
+        const a = w.asks[r.n - 1];
+        if (!a) throw new Error(`no question ${r.n}`);
+        Object.assign(r, { did, life: life(w, a, r.right, before, did) });
+        before.push(did);
+      }
+    }
+    writeFileSync(at, `${JSON.stringify(was, null, 1)}\n`);
+    console.log(told(was.rows));
+    return;
+  }
   const CAP = Number(opt("cap"));
   if (!(CAP > 0)) throw new Error("Give --cap: the most dollars this may cost, counting what it's picked up from.");
   const why = ready("claude");
