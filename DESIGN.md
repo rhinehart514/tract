@@ -8,7 +8,7 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
 ## Open choices, filled in
 
 - **Accent:** the foreground itself (near-black). The only hue in the chrome is the selection blue (`selection`), on what's selected.
-- **Pastels:** (`--area-*`, `--agent-*`) only as a flow box's dot or an agent's tag; never as a fill or a border.
+- **Pastels:** (`--area-*`, `--agent-*`) a flow box's dot, its tile's icon in a drawing seen from far off, or an agent's tag; never a fill or a border anywhere else.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
 - **Density:** balanced on lists and forms; compact inside a flow's boxes.
 - **An environment** (`web/src/environment/`): the screen work is done on. Panes share one surface, parted by
@@ -16,7 +16,8 @@ and three statuses. It replaced the near-black libraries.dev look on 2026-12-04.
   Numbers are drawn only where the drawing helps someone decide; small blue text uses `selection-ink`.
 - **What waits on you** (`web/src/now/`): a list beside whatever is open. A line, a thing (a name and its line),
   a list of what was done, one box to type in. Red and green mean a number fell or rose.
-- **Signature:** an environment's panes (`web/src/environment/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
+- **Home** (`web/src/desk/`): a pile of what's ready, one card in front. Under it, each business as a small drawing.
+- **Signature:** home's pile, an environment's panes (`web/src/environment/`) and a flow's canvas (`web/src/flow/`), after pen.dev.
 
 ## Tokens (`web/src/styles.css`, the only place colors live)
 
@@ -58,6 +59,9 @@ Five steps, four per screen at most: `text-xs` (meta), `text-sm` (body, rows), `
 
 ## Interaction rules
 
+- A screen brings the next move already made, with a count for its reason, and asks for a yes or a no. It never
+  opens on a form or a row of choices when Cofork could have worked out what's next.
+- A change is shown where it would go: new parts dashed in the selection blue, parts going faded.
 - Never ask for what Tract can find: repos come from Claude Code's history and your code folders; a started repo
   gets its commit hook without asking.
 - Fields save on blur, in order, building on the latest edit; failures show inline.

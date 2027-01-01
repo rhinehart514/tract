@@ -4,9 +4,10 @@
 
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type PointerEvent as Press } from "react";
-import type { Box, Flow, Link } from "@core/flow.ts";
+import { linkKey, type Box, type Flow, type Link } from "@core/flow.ts";
 import { cn } from "@/lib/utils";
 import { TILE, WIDTH, type Size } from "./layout";
+import type { Fresh } from "./Mini";
 import type { Places } from "./places";
 import { useGestures, type Point, type View } from "./camera";
 
@@ -165,6 +166,8 @@ export interface CanvasProps {
   onPast?: (way: "in" | "out", id: string | null) => void;
   // The view was moved for the person, so it glides there. By their own hand it never does.
   glide?: boolean;
+  // Offered, and not in the drawing yet: dashed, and nothing to take hold of.
+  fresh?: Fresh | null;
   // At work, or stopped until the person says yes.
   ring?: (id: string) => "busy" | "waits" | null;
   children: (b: Box) => ReactNode;
@@ -303,7 +306,7 @@ export function Canvas(p: CanvasProps) {
         <svg className="pointer-events-none absolute top-0 left-0 size-px overflow-visible" aria-hidden="true">
           {paths.map((l) => (
             <g key={`${l.link.a}>${l.link.b}>${l.link.rule ?? ""}>${l.link.tie}`}>
-              <path d={l.d} fill="none" strokeLinecap="round" strokeWidth={l.link.tie ? 2 : 2.5} strokeDasharray={l.link.tie ? "1 8" : undefined} className={cn(l.walked ? "stroke-success" : "stroke-(--frame-line)", !drag && "transition-[d,stroke] duration-300 ease-out")} />
+              <path d={l.d} fill="none" strokeLinecap="round" strokeWidth={l.link.tie ? 2 : 2.5} strokeDasharray={l.link.tie ? "1 8" : p.fresh?.links.has(linkKey(l.link)) ? "2 8" : undefined} className={cn(p.fresh?.links.has(linkKey(l.link)) ? "stroke-selection" : l.walked ? "stroke-success" : "stroke-(--frame-line)", !drag && "transition-[d,stroke] duration-300 ease-out")} />
               {l.busy && <motion.path d={l.d} fill="none" strokeLinecap="round" strokeWidth={4} strokeDasharray="0 24" className="stroke-selection" {...(still ? {} : { animate: { strokeDashoffset: [0, -24] }, transition: { duration: 0.9, ease: "linear" as const, repeat: Infinity } })} />}
             </g>
           ))}
@@ -337,6 +340,7 @@ export function Canvas(p: CanvasProps) {
                 drag?.id === b.id && "z-card-drag cursor-grabbing transition-none",
                 p.selected === b.id && "z-card-selected shadow-float ring-2 ring-selection",
                 p.faded?.(b.id) && "opacity-45",
+                p.fresh?.boxes.has(b.id) && "pointer-events-none outline-2 outline-offset-4 outline-selection outline-dashed",
               )}
             >
               {p.children(b)}
@@ -367,7 +371,7 @@ export function Canvas(p: CanvasProps) {
           );
         })}
         {paths.map((l) =>
-          l.link.tie || p.tiles ? null : (
+          l.link.tie || p.tiles || p.fresh?.links.has(linkKey(l.link)) ? null : (
             <button
               key={`${l.link.a}>${l.link.b}>${l.link.rule ?? ""}`}
               type="button"

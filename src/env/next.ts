@@ -116,8 +116,8 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     const answer = f.on.as === "answer" ? asked.find((a) => a.at === f.on.to) : undefined;
     const props = (f.can?.input as { properties?: Record<string, { default?: unknown }> } | undefined)?.properties ?? {};
     const input = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.default === undefined ? [] : [[k, v.default]])));
-    const press: Press[] = answer?.digest ? [{ is: "answer", space: P, to: answer.at, digest: answer.digest, yes: true }] : f.can ? [{ is: "want", space: P, act: f.can.act, on: f.on.to, input }] : [];
-    return [{ space: P, business: name, fix: f.fix, name: f.name, says: f.says, weight: f.weight, at: f.on.to, press }];
+    const press: Press[] = answer?.digest ? [{ is: "answer", space: P, to: answer.at, digest: answer.digest, yes: true }] : f.press ? f.press.map((p) => ({ is: "want", space: P, on: f.on.to, ...p })) : f.can ? [{ is: "want", space: P, act: f.can.act, on: f.on.to, input }] : [];
+    return [{ space: P, business: name, fix: f.fix, name: f.name, says: f.says, weight: f.weight, at: f.on.to, press, ...(f.change ? { change: f.change } : {}) }];
   });
   // A yes a flow's money waits on is said once, by the flow's move.
   const used = new Set(flowing.flatMap((f) => f.press.flatMap((p) => (p.is === "answer" ? [p.to] : []))));

@@ -10,7 +10,7 @@ import { connectStore } from "../src/shared/storehost.ts";
 
 test("a site that broke heads the home, and opens to the day it broke", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   const says = page.getByRole("heading", { level: 1 });
   // What the fixture asks for on its own is counted over everything; with nothing read, no calm is claimed.
   await expect(page.getByRole("button", { name: /need(s)? you/ })).toBeVisible();
@@ -96,6 +96,9 @@ test("numbers that can't be read say so and offer another try, never a calm sent
   await expect(page.getByRole("main")).toContainText("Can't read how it works: The store is busy.");
   await expect(page.getByRole("main")).not.toContainText("Nothing broke");
   await page.goto("/#/");
+  await expect(page.getByRole("status").filter({ hasText: "Can't read your businesses: The store is busy." })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("Nothing needs you");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(page.getByRole("main")).toContainText("Can't read your businesses: The store is busy.");
   await page.unroute("**/tract/v0/look");
   // Each pane asks again for itself.

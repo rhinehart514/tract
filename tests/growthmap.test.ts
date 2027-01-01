@@ -181,7 +181,7 @@ describe("what they say from above", () => {
     expect((next?.data as unknown as Move).press).toMatchObject([{ is: "want", act: "describe", on: "shop/flow/reply" }]);
   });
 
-  it("offers the winner of two ways, and keeping it only redraws", async () => {
+  it("offers the winner of two ways, and keeping it only redraws until it is turned on", async () => {
     await on("test", TEST);
     const way = (to: string, won: boolean) => ({ at: "n", state: "done" as const, visits: ["s", "p", to, "n"], took: ["s>p", `p>${to}`, `${to}>n`], won });
     await seed("test", "shop", 100, (i) => way("a", i < 40));
@@ -190,7 +190,7 @@ describe("what they say from above", () => {
     expect(value(t, "race:p")).toBe("“Short note” wins");
     const can = t?.can?.find((c) => c.act === "take-winner");
     expect(can).toBeDefined();
-    expect(((await look("", "next"))[0]?.data as unknown as Move).press).toMatchObject([{ is: "want", act: "take-winner" }]);
+    expect(((await look("", "next"))[0]?.data as unknown as Move).press).toMatchObject([{ is: "want", act: "take-winner" }, { is: "want", act: "turn-on", input: { a_day: 500, spend: 0, until: LATER } }]);
     expect(await k.want(k.claude, "take-winner", { box: "p", winner: "b" }, "shop/flow/test")).toMatchObject({ was: "refused" });
     expect(await k.want(k.claude, "take-winner", { box: "p", winner: "a" }, "shop/flow/test")).toMatchObject({ was: "done" });
     const after = await flowNamed("test");

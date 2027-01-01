@@ -17,6 +17,7 @@ import { addressIn, hashOf, placeIn, spaceOf } from "@/now/where";
 import { useNotify } from "@/now/useNotify";
 import { Experiments } from "@/lab/experiments/Experiments";
 import { Portfolio } from "@/lab/portfolio/Portfolio";
+import { Desk } from "@/desk/Desk";
 import { Environment } from "@/environment/Environment";
 import { envOf, redirected } from "@/environment/route";
 import { Shell } from "@/lab/shell/Shell";
@@ -101,8 +102,8 @@ export function App() {
           <a href="#/" className="mt-4 inline-block rounded-item text-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Back to every business</a>
         </div>
       );
-    // Home is always every business; a kept workspace is opened from its list.
-    if (to.level === "portfolio" || !to.space) return env(null, here);
+    // Home is what's ready for the person. Every business in panes has an address of its own.
+    if (to.level === "portfolio" || !to.space) return new URLSearchParams(here.split("?")[1] ?? "").get("at") ? env(null, here) : <Desk />;
     const query = new URLSearchParams(here.split("?")[1] ?? "");
     if (to.level === "experiments") return <Experiments key={here} space={to.space} step={query.get("step")} what={query.get("what")} />;
     if (to.level === "workspace" && to.id) return <Environment key={`${to.space}/${to.id}`} kind="saved" space={to.space} id={to.id} onSettings={onSettings} />;

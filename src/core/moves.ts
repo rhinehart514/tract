@@ -3,6 +3,7 @@
 // and how sure it is. Nothing here is stored or written by anyone, and no move is made up: with nothing
 // that deserves a person, there are none.
 
+import type { Better } from "./ahead.ts";
 import { addDays, shortDay } from "./dates.ts";
 
 // What one press says, in order: a want (signed by the person, so it starts at once) or their yes to
@@ -31,6 +32,23 @@ export interface Cost {
   says: string;
 }
 
+// A flow already redrawn, for a person to see in place before they say anything (src/core/ahead.ts).
+export interface Change {
+  id: Better;
+  at: string;
+  was: string;
+  text: string;
+  adds: string[];
+  drops: string[];
+  // What the yes leaves as it was: how many a day, how much, until when.
+  keeps: string;
+  // What each new box does (or, for a drawing of their own, each that changed), in words, and everything a yes to running it covers, which is
+  // null when it's only drawn. Turning on is a yes over words that were read, so a client shows these and
+  // answers only when what it's then asked says exactly the same.
+  news: string[];
+  shows: string | null;
+}
+
 export type MoveKind = "money" | "waits-on-you" | "untrue" | "keep" | "fell" | "your-ask" | "want-idle" | "due" | "post" | "read" | "answer" | "asked" | "lost-proof" | "flow" | "connect" | "changes" | "words" | "quiet" | "elsewhere" | "rose" | "paperwork";
 
 export interface Move {
@@ -50,6 +68,7 @@ export interface Move {
   cost: Cost;
   sure: { level: Sure; says: string };
   items: Item[];
+  change?: Change | undefined;
   weight: number;
   // What doing this one takes from the others listed: the same money, or the same person's attention.
   competes?: string;
@@ -139,12 +158,13 @@ export interface Posted {
 export interface Flowing {
   space: string;
   business: string;
-  fix: "money" | "winner" | "leak" | "out";
+  fix: "money" | "winner" | "leak" | "out" | "changed";
   name: string;
   says: string;
   weight: number;
   at: string;
   press: Press[];
+  change?: Change | undefined;
 }
 
 export interface Elsewhere {
@@ -466,17 +486,17 @@ const postedMoves = (f: Facts): Move[] => {
   });
 };
 
-const FIX_KIND: Record<Flowing["fix"], MoveKind> = { money: "money", winner: "flow", leak: "flow", out: "flow" };
-const FIX_LABEL: Record<Flowing["fix"], string> = { money: "Answer them", winner: "Keep the winner", leak: "Fix it", out: "Turn it on again" };
+const FIX_KIND: Record<Flowing["fix"], MoveKind> = { money: "money", winner: "flow", leak: "flow", out: "flow", changed: "flow" };
+const FIX_LABEL: Record<Flowing["fix"], string> = { money: "Answer them", winner: "Keep the winner", leak: "Fix it", out: "Turn it on again", changed: "Yes, run it" };
 const oneFlow = (f: Facts, x: Flowing): Move => ({
     id: `${x.fix}-${x.space}-${x.at.split("/").at(-1) ?? ""}`, space: x.space, kind: FIX_KIND[x.fix],
-    move: x.name, why: x.says, label: x.press.length ? FIX_LABEL[x.fix] : "Look", press: x.press, open: x.at,
-    rests: [{ at: x.at, name: x.name }], cost: x.fix === "leak" ? agentCost(f.agents, 1) : FREE,
-    sure: { level: "known", says: "Counted from what the flow did." }, items: [], weight: x.weight,
+    move: x.name, why: x.says, label: !x.press.length ? "Look" : x.change ? (x.press.some((p) => p.is === "want" && p.act === "turn-on") ? "Yes, run it" : "Add it") : FIX_LABEL[x.fix], press: x.press, open: x.at,
+    rests: [{ at: x.at, name: x.name }], cost: x.fix === "leak" && !x.change ? agentCost(f.agents, 1) : FREE,
+    sure: { level: "known", says: "Counted from what the flow did." }, items: [], ...(x.change ? { change: x.change } : {}), weight: x.weight,
 });
-// Several flows stalling is one thing to fix, with every one of them named.
+// Several flows stalling with nothing drawn for them is one thing to fix, with every one of them named.
 const flowMoves = (f: Facts): Move[] => {
-  const leaks = f.flows.filter((x) => x.fix === "leak").sort((a, b) => b.weight - a.weight);
+  const leaks = f.flows.filter((x) => x.fix === "leak" && !x.change).sort((a, b) => b.weight - a.weight);
   const [worst] = leaks;
   if (!worst || leaks.length < 2) return f.flows.map((x) => oneFlow(f, x));
   const spaces = [...new Set(leaks.map((x) => x.space))];
@@ -489,7 +509,7 @@ const flowMoves = (f: Facts): Move[] => {
     cost: agentCost(f.agents, leaks.length),
     items: leaks.map((x) => ({ at: x.at, says: `${x.business}: ${x.name}`, shows: x.says, press: x.press })),
   };
-  return [...f.flows.filter((x) => x.fix !== "leak").map((x) => oneFlow(f, x)), one];
+  return [...f.flows.filter((x) => !leaks.includes(x)).map((x) => oneFlow(f, x)), one];
 };
 
 const elsewhereMoves = (f: Facts): Move[] =>

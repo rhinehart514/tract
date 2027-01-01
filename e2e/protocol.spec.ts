@@ -99,7 +99,7 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
     const p = new URL(r.url()).pathname;
     if (p.startsWith("/api/")) asked.push(p);
   });
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await portfolioRow(page, "Strelva").click();
   await expect(h1(page)).toContainText("Strelva");
   await page.goto("/#/in/strelva?at=env%2Fstand");
@@ -115,7 +115,7 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
 });
 
 test("a key that was ended is replaced without a word", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(portfolioRow(page, "Acme")).toBeVisible();
   let refused = 0;
   await page.route("**/tract/v0/look", (r) => (refused++ ? r.fallback() : r.fulfill({ status: 401, json: { code: "no_key", says: "This key has been ended." } })));
@@ -310,7 +310,7 @@ for (const [what, was, now] of [["after", "It asks them today.", "It asks them t
 });
 
 test("the box goes to things of every kind, and never hands an agent a business nobody picked", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(portfolioRow(page, "Strelva")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   await expect(box(page)).toBeFocused();
@@ -324,7 +324,7 @@ test("the box goes to things of every kind, and never hands an agent a business 
   await page.keyboard.press("Enter");
   await expect(h1(page)).toContainText("Acme");
 
-  await page.goto("/#/");
+  await page.goto("/#/?at=env%2Fstand");
   const words = "find out why fewer people come back each week";
   await box(page).fill(words);
   const pick = page.getByRole("group", { name: /Which business is this for/ });
@@ -432,7 +432,7 @@ test("all that waits on you is a place too, read through the protocol, every one
 });
 
 test("where you are is in the title and has the focus, and Back returns to the row you left", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   const acme = portfolioRow(page, "Acme");
   await expect(acme).toBeVisible();
   await expect(page).toHaveTitle("Every business · Cofork");
@@ -456,7 +456,7 @@ test("what waits and isn't a yes or no is finished from its own row", async ({ p
 });
 
 test("going into a business already seen coming is instant, and nothing jumps when the rest lands", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   const row = portfolioRow(page, "Strelva");
   // Seen once, so there's something to show the moment it's opened again.
   await row.click();
@@ -493,7 +493,7 @@ test("a product whose file is gone doesn't take the others with it", async ({ pa
   const file = `${RUN_DIR}acme/${readdirSync(`${RUN_DIR}acme`).find((f) => f.endsWith(".tract")) ?? ""}`;
   renameSync(file, `${file}.gone`);
   try {
-    await page.goto("/");
+    await page.goto("/#/?at=env%2Fstand");
     // Either it's left out or said to be broken: the others can still be gone into.
     await portfolioRow(page, "Strelva").click();
     await expect(h1(page)).toContainText(/Strelva/);
@@ -516,7 +516,7 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
         // It reads down, never across.
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       };
-      await page.goto("/");
+      await page.goto("/#/?at=env%2Fstand");
       // On a phone it's one pane at a time: how each works is one press away.
       if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it works/ }).click();
       await expect(portfolioRow(page, "Strelva")).toBeVisible();

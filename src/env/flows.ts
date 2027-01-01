@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import { BETTER, sameDrawing, stillPassed } from "../core/ahead.ts";
 import { fullDay, localDay, realDay, shortDay } from "../core/dates.ts";
 import { drawAsk } from "../core/drawask.ts";
 import { takeWay, shapeOf } from "../core/growth.ts";
@@ -50,6 +51,10 @@ export interface FlowRead {
   spent: number;
   held: number;
   today: number;
+  // When what's running took over from another drawing: who started before that says nothing about it.
+  since: string | null;
+  // The changes made ready for it that the person said no to.
+  passed: string[];
   // On, and the drawing isn't the one that's running.
   changed: boolean;
   // Why nothing new starts, while it's on.
@@ -91,6 +96,7 @@ const TurnOn = z.strictObject({
   until: Day.describe("The last day it runs, like 2027-01-31").meta({ title: "Last day" }),
 });
 const Nothing = z.strictObject({});
+export const Pass = z.strictObject({ idea: z.enum(BETTER).describe("Which change") });
 const Describe = z.strictObject({ words: z.string().trim().min(1).max(500).describe("What should happen, like: when someone cancels, find out why and draft a reply").meta({ title: "What should happen" }) });
 
 const slug = (name: string): string => name.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "");
@@ -99,7 +105,7 @@ const idOf = (on: string | undefined, input: { id?: string | undefined; name?: s
   return p.kind === "flow" ? p.id : (input.id ?? slug(input.name ?? ""));
 };
 // Keeping a winner and copying a loop from another product are both just drawing it.
-const FLOW_WANTS = new Set(["draw", "take-winner", "use-here", "turn-on", "turn-off", "put-away"]);
+const FLOW_WANTS = new Set(["draw", "take-winner", "use-here", "turn-on", "turn-off", "put-away", "pass"]);
 const cents = (n: number): number => Math.round(n * 100) / 100;
 
 // Every flow drawn in a product, newest drawing first. Put away ones are here too, and say so.
@@ -131,9 +137,10 @@ export const readFlows = async (gtm: Gtm, product: string, today = localDay()): 
       }
       const id = idOf(on, drawn);
       const had = flows.get(id);
-      if (!had) flows.set(id, { id, at: addressOf(product, "flow", id), name: oneLine(drawn.name ?? id), text: drawn.text, was: [], by: k.by, day: k.day, away: false, on: null, last: null, spent: 0, held: 0, today: 0, changed: false, ended: null });
+      if (!had) flows.set(id, { id, at: addressOf(product, "flow", id), name: oneLine(drawn.name ?? id), text: drawn.text, was: [], by: k.by, day: k.day, away: false, on: null, last: null, spent: 0, held: 0, today: 0, since: null, passed: [], changed: false, ended: null });
       else {
         if (had.text !== drawn.text) had.was.unshift({ text: had.text, by: had.by, day: had.day });
+        if (!sameDrawing(had.text, drawn.text)) had.passed = stillPassed(had.passed);
         Object.assign(had, { name: oneLine(drawn.name ?? had.name), text: drawn.text, by: k.by, day: k.day, away: false });
       }
       continue;
@@ -144,7 +151,11 @@ export const readFlows = async (gtm: Gtm, product: string, today = localDay()): 
     if (!f) continue;
     if (s.act === "turn-on") {
       const i = TurnOn.safeParse(s.input);
+      if (i.success && f.last && f.last.text !== i.data.text) f.since = a.at;
       if (i.success) f.last = f.on = { turn: k.seq, ...i.data, by: a.by, at: a.at };
+    } else if (s.act === "pass") {
+      const i = Pass.safeParse(s.input);
+      if (i.success) f.passed.push(i.data.idea);
     } else {
       f.on = null;
       if (s.act === "put-away") f.away = true;
@@ -217,6 +228,20 @@ const drawing = async (d: Doing, words: string, f: FlowRead | null): Promise<str
   });
 };
 
+// Everything a yes to turning one on covers, in words.
+export const turnOnSays = (x: z.infer<typeof TurnOn>): string => {
+  const f = read(x.text);
+  // The first line is this yes's name wherever it waits, so two of them have to read apart.
+  const from = f.boxes.find((b) => b.kind === "signal")?.title;
+  return [
+    from ? `Turn on “${from}”.` : "Turn this on.",
+    ...flowWords(f),
+    `It takes at most ${x.a_day} ${x.a_day === 1 ? "thing" : "things"} in any 24 hours, ${x.spend ? `Tract's own agent spends at most ${money(x.spend)} on it in all` : "Tract's own agent spends nothing on it"}, and ${fullDay(x.until)} is its last day.`,
+    "Tract sends nothing. An agent that shows you first waits for your yes over its exact words, and posting them is yours.",
+    "An agent that doesn't show you first can read, write drafts and decide which way something goes without asking. It can't approve, send or spend your money.",
+  ].join("\n\n");
+};
+
 export const FLOW_ACTS: Record<string, Act> = {
   describe: {
     label: "Say what should happen",
@@ -279,19 +304,7 @@ export const FLOW_ACTS: Record<string, Act> = {
     ahead: false,
     then: "It acts on what happens from now on, inside these limits.",
     undo: "Turn it off. What was already done stays done.",
-    shows(i) {
-      const x = TurnOn.parse(i);
-      const f = read(x.text);
-      // The first line is this yes's name wherever it waits, so two of them have to read apart.
-      const from = f.boxes.find((b) => b.kind === "signal")?.title;
-      return [
-        from ? `Turn on “${from}”.` : "Turn this on.",
-        ...flowWords(f),
-        `It takes at most ${x.a_day} ${x.a_day === 1 ? "thing" : "things"} in any 24 hours, ${x.spend ? `Tract's own agent spends at most ${money(x.spend)} on it in all` : "Tract's own agent spends nothing on it"}, and ${fullDay(x.until)} is its last day.`,
-        "Tract sends nothing. An agent that shows you first waits for your yes over its exact words, and posting them is yours.",
-        "An agent that doesn't show you first can read, write drafts and decide which way something goes without asking. It can't approve, send or spend your money.",
-      ].join("\n\n");
-    },
+    shows: (i) => turnOnSays(TurnOn.parse(i)),
     async check(i, d) {
       const x = TurnOn.parse(i);
       const f = await flowOn(d);
@@ -325,6 +338,18 @@ export const FLOW_ACTS: Record<string, Act> = {
       const f = await flowOn(d);
       return `“${f.name}” is off.${stopped(await stopAll(d, f, "It was turned off"))}`;
     },
+  },
+  pass: {
+    label: "Not this",
+    input: Pass,
+    where: "a flow with a change made ready for it",
+    then: "That change isn't offered for it again.",
+    undo: "Draw it yourself.",
+    shows: () => "Leave that change out",
+    async check(_, d) {
+      await flowOn(d);
+    },
+    run: async (_, d) => `“${(await flowOn(d)).name}” stays as it is.`,
   },
   "put-away": {
     label: "Put it away",

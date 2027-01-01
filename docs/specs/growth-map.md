@@ -39,6 +39,7 @@ The counts and the drawing offered are the one that ran, never a redraw since. S
 ## The one thing most worth fixing
 
 Kind `next`, at `""` (one across everything) or a product, listed when asked for. In this order: money somebody is waiting on, a test with a winner, people being lost, a loop out of money or days, a signal sort nothing is on. `values`: `fix` (`money`, `winner`, `leak`, `out`, `unwatched`), `weight`, `product`. It has one `can`, asked on its link `on`; a waiting yes is never a `can`, so there the link is `answer`, the thing to open.
+What a drawing's counts ask for comes already drawn, as `data.change` ([flows](flows.md), [adr 0059](../adr/0059-a-business-is-its-drawing-and-the-next-change-is-ready.md)). A redraw that isn't running yet (`changed`) comes first for its flow, then a winner, then an idea, one at a time.
 
 ## The map
 

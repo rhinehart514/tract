@@ -20,7 +20,8 @@ import { toast, Toaster } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useKeys } from "@/hooks/useKeys";
 import { useMedia } from "@/hooks/useMedia";
-import { askFor, askId, nameOf, placeQuery, useLook, useOnce, type Outcome } from "@/lib/protocol";
+import { moveOf, receiptWords, sayChange, useNext } from "@/lab/shell/data";
+import { askFor, askId, nameOf, placeQuery, sayMine, useLook, useOnce, type Outcome } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { Answer, type Settled } from "@/now/Answer";
 import { Heard } from "@/now/Heard";
@@ -29,6 +30,8 @@ import { hashOf } from "@/now/where";
 import { AlsoUse } from "./AlsoUse";
 import { Canvas, type Line, type Point } from "./Canvas";
 import { Card } from "./Card";
+import { newIn } from "./Mini";
+import { News } from "./News";
 import { addBox, AGENTS, changed, join, newBox, patchBox, patchLink, removeBox, removeLink, sameRun, over } from "./edit";
 import { Drawn, workIn } from "./Drawn";
 import { drawingFor, textOf } from "./held";
@@ -161,7 +164,17 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
   const [asked, setAsked] = useState<{ work: Address; words: string } | null>(null);
   const work = useWork(asked?.work ?? null);
   // While Claude writes, each box goes on as its line is finished.
-  const drawn = useMemo(() => (work.sketch ? over(flow, work.sketch) : flow), [flow, work.sketch]);
+  // A change that's ready is drawn where it would go, while the drawing is still the one it was made for.
+  const moves = useNext(space, tick + answered).moves;
+  const [passed, setPassed] = useState<readonly string[]>([]);
+  const offer = useMemo(() => moves.map(moveOf).find((m) => m.change?.at === at && m.change.id !== "changed" && m.change.was === state.text && !passed.includes(m.change.id)) ?? null, [moves, at, state.text, passed]);
+  const offering = offer?.change && !asked ? offer.change : null;
+  const made = useMemo(() => {
+    if (!offering) return null;
+    const now = readFlow(offering.text);
+    return offering.drops.length ? { flow, fresh: null, drops: offering.drops } : { flow: now, fresh: newIn(now, flow), drops: [] as string[] };
+  }, [offering, flow]);
+  const drawn = useMemo(() => (work.sketch ? over(flow, work.sketch) : (made?.flow ?? flow)), [flow, work.sketch, made]);
   const { shown, latest, building, show } = useReveal(drawn, "all");
   const seenFlow = useMemo<Flow>(() => ({ ...drawn, boxes: drawn.boxes.filter((b) => shown.has(b.id)), links: drawn.links.filter((l) => shown.has(l.a) && shown.has(l.b)) }), [drawn, shown]);
 
@@ -427,6 +440,38 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
     setAsked(null);
   };
 
+  // ---- the change that's ready
+
+  const take = async () => {
+    if (!offer || !offering || busy) return;
+    setBusy(true);
+    // Drawn like anything they'd draw themselves, so undo takes it back.
+    drawing.edit(offering.text);
+    tell(offer.move);
+    try {
+      await drawing.flush();
+      const { error } = drawing.get();
+      const r = error ? { says: error, bad: true } : await sayChange(offer, offer.press.filter((p) => p.is === "want" && p.act === "turn-on"));
+      if (r.bad) toast.show(r.says);
+      else if (offer.press.some((p) => p.is === "want" && p.act === "turn-on")) setLine("It's in, and running inside the same limits.");
+      else setLine("It's in. Nothing runs until you turn it on.");
+    } catch (e) {
+      toast.show(`${(e as Error).message} It's drawn, and the old one is still running.`);
+    } finally {
+      setBusy(false);
+      setAnswered((n) => n + 1);
+    }
+  };
+  const leave = () => {
+    if (!offering) return;
+    const { id } = offering;
+    setPassed((was) => [...was, id]);
+    void sayMine({ space, act: "pass", on: at, input: { idea: id } }).then(
+      (r) => (r.was === "done" ? setAnswered((n) => n + 1) : toast.show(receiptWords(r).says)),
+      (e: Error) => toast.show(e.message),
+    );
+  };
+
   // ---- words said yes to, which are theirs to post
 
   // Kept by Tract until the person says they went out, so they're here after a reload and on any device.
@@ -448,12 +493,18 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
 
   // ---- keys
 
+  // One thing at a time: nothing is offered over practice, an open panel or words to post.
+  const showing = offer && offering && !same && !panel && !pick && !posts.length && !building ? offer : null;
   useKeys((e) => {
     const inField = e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable]");
     const key = e.key.toLowerCase();
     if ((e.metaKey || e.ctrlKey) && key === "k") {
       e.preventDefault();
       typing.current?.focus();
+    } else if (showing && !inField && !e.metaKey && !e.ctrlKey && !e.altKey && (key === "y" || key === "n")) {
+      e.preventDefault();
+      if (key === "y") void take();
+      else leave();
     } else if ((e.metaKey || e.ctrlKey) && key === "z" && !inField) {
       e.preventDefault();
       if (e.shiftKey) drawing.redo();
@@ -618,7 +669,8 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
           onLine={(link, screen) => setPick({ at: screen, line: link })}
           onDelete={remove}
           name={name}
-          faded={ran ? (id) => !ran.reached[id] : null}
+          faded={ran ? (id) => !ran.reached[id] : made?.drops.length ? (id) => made.drops.includes(id) : null}
+          fresh={made?.fresh ?? null}
           tiles={tiles}
           glide={glide}
           onEnter={enter}
@@ -742,7 +794,21 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
             ))}
           </div>
         )}
-        {!writing && !adding && (
+        {showing && !adding && (
+          <section aria-label="A change that's ready" className="w-full max-w-xl space-y-2.5 rounded-panel bg-background p-3.5 shadow-float ring-1 ring-border">
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-medium text-balance">{showing.move}</h2>
+              <p className="text-sm text-muted-foreground">{showing.why}</p>
+            </div>
+            {showing.change && <News change={showing.change} />}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" aria-disabled={busy} className="pointer-coarse:min-h-11" onClick={() => void take()}>{showing.label}</Button>
+              <Button size="sm" variant="secondary" className="pointer-coarse:min-h-11" onClick={leave}>Not this</Button>
+              <p className="min-w-0 flex-1 text-xs text-muted-foreground">{showing.change?.keeps}</p>
+            </div>
+          </section>
+        )}
+        {!writing && !adding && !showing && (
           <div role="group" aria-label="What to try next" className="flex w-full gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] md:justify-center">
             {/* The card has its own, when it can be seen. */}
             {asking && (phone || tiles || cam.is === "held" || run.waits.length > 1) ? (
@@ -752,6 +818,8 @@ function Board({ at, thing, groups, tick, drawing, named }: { named: boolean; at
               <button type="button" className={chip} onClick={stop}>Stop</button>
             ) : (
               <>
+                {/* Words written for somebody come before anything else there is to try. */}
+                {asks.length > 0 && <Button className="h-9 shrink-0 shadow-card pointer-coarse:h-11" onClick={() => setPanel({ is: "box", box: asks[0]?.box ?? "" })}>{asks.length === 1 ? "Read the one that's ready" : `Read the ${asks.length} that are ready`}</Button>}
                 {flow.links.length > 0 && <Button variant={ready1 || on ? "ghost" : "default"} className={ready1 || on ? pill : "h-9 shrink-0 shadow-card pointer-coarse:h-11"} onClick={play}>{same ? "Run it again" : on ? "Practice run" : "Run it"}</Button>}
                 {!flow.boxes.length && <p className={cn(chip, "flex items-center")}>Say what you want to sell, or press + for a box.</p>}
                 {next.map((w) => (

@@ -3,6 +3,7 @@
 // null, and Claude draws it. Pure: the same words and drawing always give the same one back.
 
 import { boxAt, dollars, LISTED, outs, ruleOf, type Box, type Flow, type Link } from "../../../src/core/flow.ts";
+import { chase, link, otherwise, rule, triesAt } from "../../../src/core/ahead.ts";
 import { addBox, newBox, patchBox, removeBox } from "./edit.ts";
 
 export type Said = { flow: Flow; says: string; focus: string } | { act: "run" | "undo" | "redo" };
@@ -39,10 +40,7 @@ const writer = (f: Flow): Box | undefined => {
   return agents.find((b) => b.says) ?? agents.find((b) => WRITES.test(`${b.title} ${b.job ?? ""}`));
 };
 const replied = (f: Flow): Box | undefined => f.boxes.find((b) => b.kind === "if" && outs(f, b.id).some((l) => ((r) => r.is === "same" && r.fact === "replied")(ruleOf(l.rule ?? "", b.title))));
-const otherwise = (f: Flow, b: Box): Link | undefined => outs(f, b.id).find((l) => ruleOf(l.rule ?? "", b.title).is === "else");
 
-const link = (a: string, b: string, more: Partial<Link> = {}): Link => ({ a, b, rate: 100, guess: false, rule: null, tie: false, ...more });
-const rule = (a: string, b: string, says: string, rate: number | null = null): Link => link(a, b, { rule: says, rate, guess: rate !== null });
 // A box put in the middle of a line. What the line said stays on the way in.
 const between = (f: Flow, l: Link, box: Box): Flow => ({ ...f, boxes: [...f.boxes, box], links: [...f.links.flatMap((x) => (x === l ? [{ ...x, b: box.id }] : [x])), link(box.id, l.b)] });
 // A box put right after another: it takes over where that one led.
@@ -159,7 +157,7 @@ const follow = (s: string, from: Flow): Said | null => {
   }
   const at = asks.id;
   const quiet = otherwise(f, asks);
-  const limit = outs(f, at).find((l) => ((r) => r.is === "over" && r.fact === "tries")(ruleOf(l.rule ?? "", asks?.title ?? "")));
+  const limit = triesAt(f, asks);
   if (limit && quiet && boxAt(f, quiet.b)?.kind === "agent") {
     // It already does. How often and how long are all there is to change.
     const wait = f.boxes.find((b) => b.kind === "wait" && outs(f, b.id).some((l) => l.b === at));
@@ -168,19 +166,9 @@ const follow = (s: string, from: Flow): Said | null => {
     if (days !== null && wait) f = patchBox(f, wait.id, { val: days });
     return { flow: f, says: many === null ? `After ${days} ${days === 1 ? "day" : "days"}.` : many === 1 ? "Once, then it leaves them alone." : `${many} times, then it leaves them alone.`, focus: quiet.b };
   }
-  const chaser = newBox(f, "agent", { title: "Chaser", job: "Write one short follow-up to whoever went quiet" });
-  // Back to the wait, so each one is given time again.
-  const wait = into(f, at).map((l) => boxAt(f, l.a)).find((b) => b?.kind === "wait");
-  const more = wait ? null : newBox(f, "wait", { title: "Give them time", val: days ?? 3 });
-  const stop = quiet ? null : newBox(f, "note", { title: "Leave them alone" });
-  const end = quiet?.b ?? stop?.id ?? "";
-  f = {
-    ...f,
-    boxes: [...f.boxes, chaser, ...(more ? [more] : []), ...(stop ? [stop] : [])],
-    links: [...f.links.filter((l) => l !== quiet), rule(at, end, `tries over ${many ?? 1}`), rule(at, chaser.id, "otherwise"), link(chaser.id, wait?.id ?? more?.id ?? at), ...(more ? [link(more.id, at)] : [])],
-  };
-  if (wait && days !== null) f = patchBox(f, wait.id, { val: days });
-  return { flow: f, says: "Whoever goes quiet hears from you again.", focus: chaser.id };
+  const made = chase(f, asks, { days, many: many ?? 1 });
+  if (!made) return null;
+  return { flow: made.flow, says: "Whoever goes quiet hears from you again.", focus: made.adds[0] ?? at };
 };
 
 const waits = (s: string, f: Flow): Said | null => {

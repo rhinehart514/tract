@@ -4,10 +4,12 @@
 
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
+import { aheadOf, between as apart, sameDrawing, type Better } from "../core/ahead.ts";
 import { addDays, localDay, shortDay } from "../core/dates.ts";
 import type { Facts, Flow } from "../core/flow.ts";
-import { boxAt, MOST_TEXT, readFlow } from "../core/flow.ts";
+import { boxAt, flowWords, MOST_TEXT, readFlow, troubles } from "../core/flow.ts";
 import { announces, between, feeds, leakOf, leakSays, quietSays, raceSays, sameTest, shapeOf, startingHere, startsFrom, takeWay, tallyOf, triedAndLost, worthOffering, type FixKind, type Gone, type Tally, type Won } from "../core/growth.ts";
+import type { Change } from "../core/moves.ts";
 import { moneyWords } from "../core/outcomes.ts";
 import { sortOf } from "../core/signals.ts";
 import { STARTERS } from "../core/starters.ts";
@@ -16,7 +18,7 @@ import { oneLine } from "../protocol/words.ts";
 import type { Can, Link, Value } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { Act, Doing } from "./acts.ts";
-import { flowsIn, readFlows, type FlowRead } from "./flows.ts";
+import { flowsIn, readFlows, turnOnSays, type FlowRead } from "./flows.ts";
 import { cameBack, type Came } from "./came.ts";
 import { workedFor } from "./carry.ts";
 import { LIVE, refOfItem, TRACTS, type Item } from "./flowstore.ts";
@@ -373,7 +375,29 @@ export interface Fix {
   // Where its can is asked. A yes is never a can: then it's the thing to answer.
   on: Link;
   can: Can | null;
+  // A change already drawn, and what a yes to it says, in order.
+  change?: Change;
+  press?: { act: string; input: Record<string, unknown> }[];
 }
+// A redraw as one yes: drawn, and running inside the limits the person already said yes to. Null when it
+// couldn't be turned on, so nothing is offered that a yes wouldn't finish.
+const ready = (l: Loop1, x: { id: Better; was: string; text: string }): { change: Change; press: { act: string; input: Record<string, unknown> }[]; runs: boolean } | null => {
+  const { f } = l;
+  const d = drawnOf(x.text);
+  if (!d || troubles(d).some((t) => t.stops)) return null;
+  const left = f.on ? Math.round((f.on.spend - f.spent - f.held) * 100) / 100 : 0;
+  const runs = f.on !== null && !f.ended && (f.on.spend === 0 || left > 0);
+  const on = runs && f.on ? { text: x.text, a_day: f.on.a_day, spend: f.on.spend === 0 ? 0 : left, until: f.on.until } : null;
+  const before = ((w) => (w ? flowWords(w) : []))(drawnOf(x.was));
+  const { adds, drops } = apart(x.was, x.text);
+  return {
+    runs,
+    change: { id: x.id, at: f.at, was: x.was, text: x.text, adds, drops, keeps: on ? `Same limits: ${on.a_day} a day, ${on.spend ? `$${on.spend} left` : "nothing spent"}, until ${shortDay(on.until)}.` : "Nothing runs until you turn it on.", news: flowWords(d).filter((w, i) => (x.id === "changed" ? !before.includes(w) : adds.includes(d.boxes[i]?.id ?? ""))), shows: on ? turnOnSays(on) : null },
+    press: [...(x.text === f.text ? [] : [{ act: "draw", input: { text: x.text } }]), ...(on ? [{ act: "turn-on", input: on }] : [])],
+  };
+};
+// Kept to the second, in UTC, with or without saying so.
+const inSec = (at: string | null | undefined): number => Math.floor(Date.parse(at ? (/Z|[+-]\d\d:?\d\d$/.test(at) ? at : `${at.replace(" ", "T")}Z`) : "") / 1000) || 0;
 const inFlow = (c: Ctx, id: string, name: string, as = "on"): Link => ({ as, to: addressOf(c.product, "flow", id), name });
 
 export const fixes = async (c: Ctx): Promise<Fix[]> => {
@@ -394,11 +418,30 @@ export const fixes = async (c: Ctx): Promise<Fix[]> => {
   for (const l of loops.by.values()) {
     const { f, drawn, tally: t } = l;
     if (!drawn || f.away) continue;
+    if (f.on && !f.ended && !sameDrawing(f.on.text, f.text)) {
+      const change = ready(l, { id: "changed", was: f.on.text, text: f.text });
+      if (change?.runs && !f.passed.includes("changed")) out.push({ fix: "changed", weight: l.items.length, name: `“${f.name}” has a change that isn't running`, says: "The old one still is.", on: inFlow(c, f.id, f.name), can: null, ...change });
+      continue;
+    }
     const win = winnerCan(l, canDo);
     const race = t?.races.find((r) => r.race.is === "won");
-    if (win && race) out.push({ fix: "winner", weight: race.ways[0].n + race.ways[1].n, name: raceSays(drawn, race.race), says: `In “${f.name}”. Keep it and drop the other.${((n) => (n ? ` ${n === 1 ? "1 reply is" : `${n} replies are`} only an agent's word.` : ""))(race.ways.reduce((n, w) => n + (w.told ?? 0), 0))}`, on: inFlow(c, f.id, f.name), can: win });
-    const leak = t ? leakOf(drawn, t.counts) : null;
-    if (leak && "leak" in leak) out.push({ fix: "leak", weight: leak.leak.lost, name: leakSays(drawn, leak) ?? "", says: `In “${f.name}”.`, on: inFlow(c, f.id, f.name), can: { ...filled(canDo("describe"), {}, { words: `Fix where people stop at “${boxAt(drawn, leak.leak.box)?.title ?? leak.leak.box}”: ${leakSays(drawn, leak) ?? ""}` }), label: "Fix it" } });
+    if (win && race?.race.is === "won") {
+      const way = takeWay(f.text, race.box, race.race.winner);
+      const made = way === null ? null : ready(l, { id: "winner", was: f.text, text: way });
+      if (!f.passed.includes("winner")) out.push({ fix: "winner", weight: race.ways[0].n + race.ways[1].n, name: raceSays(drawn, race.race), says: `${((w, o) => `${w.won} of ${w.n} against ${o.won} of ${o.n}`)(...((r) => (r[0].to === race.race.winner ? r : ([r[1], r[0]] as const)))(race.ways))} in “${f.name}”. Keep it and drop the other.${((n) => (n ? ` ${n === 1 ? "1 reply is" : `${n} replies are`} only an agent's word.` : ""))(race.ways.reduce((n, w) => n + (w.told ?? 0), 0))}`, on: inFlow(c, f.id, f.name), can: win, ...(made ? { change: made.change, press: [{ act: "take-winner", input: { box: race.box, winner: race.race.winner } }, ...made.press.slice(1)] } : {}) });
+      // One change at a time: the next is worked out from the drawing this one leaves.
+      if (!f.passed.includes("winner")) continue;
+    }
+    // Only whoever went through the drawing that's running says anything about it: a change just made is
+    // given its chance before the next one is offered.
+    const fresh = t && f.since !== null ? tallyOf(drawn, l.gone.filter((_, i) => inSec(l.items[i]?.startedAt) > inSec(f.since)), localDay()) : t;
+    const leak = fresh && !f.ended ? leakOf(drawn, fresh.counts) : null;
+    if (leak && "leak" in leak) {
+      const idea = aheadOf(f.text, leak.leak, f.passed);
+      const made = idea ? ready(l, idea) : null;
+      if (idea && made) out.push({ fix: "leak", weight: leak.leak.lost, name: idea.says, says: idea.why, on: inFlow(c, f.id, f.name), can: null, ...made });
+      else if (!f.passed.length) out.push({ fix: "leak", weight: leak.leak.lost, name: leakSays(drawn, leak) ?? "", says: `In “${f.name}”.`, on: inFlow(c, f.id, f.name), can: { ...filled(canDo("describe"), {}, { words: `Fix where people stop at “${boxAt(drawn, leak.leak.box)?.title ?? leak.leak.box}”: ${leakSays(drawn, leak) ?? ""}` }), label: "Fix it" } });
+    }
     if (f.on && f.ended) {
       const live = l.items.filter((i) => LIVE.includes(i.state)).length;
       // The same limits again, a month on: theirs to change before the yes.

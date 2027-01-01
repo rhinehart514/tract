@@ -66,7 +66,7 @@ test.afterAll(async () => {
 });
 
 test("the sentence makes three linked panes, and picking narrows the others until it's let go", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/?at=env%2Fstand");
   await expect(page.getByRole("region", { name: "Objectives" }).getByRole("row").first()).toBeVisible();
   const box = page.getByRole("textbox", { name: "Say what you're after" });
   await box.fill("a place to plan Q1: objectives beside the money and the people who replied");

@@ -281,4 +281,4 @@ export const triedAndLost = (t: Window): boolean => t.in >= FEW && t.won === 0;
 
 // ---- what's worth fixing in a loop (src/core/moves.ts puts it among everything else)
 
-export type FixKind = "money" | "winner" | "leak" | "out" | "unwatched";
+export type FixKind = "money" | "winner" | "leak" | "out" | "changed" | "unwatched";

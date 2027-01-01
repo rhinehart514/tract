@@ -18,9 +18,9 @@ export const useBusinesses = (): Business[] => {
 
 // The moves worth making, ranked: across everything, or in one business. Looked at once, and again
 // when `tick` moves.
-export const useNext = (space: string | null, tick = 0): { moves: Thing[]; ready: boolean } => {
+export const useNext = (space: string | null, tick = 0): { moves: Thing[]; ready: boolean; error: Error | null } => {
   const looked = useOnce(useMemo(() => (space ? { at: space, kind: "next" } : { kind: "next" }), [space]), tick);
-  return { moves: looked.seen?.groups[0]?.things ?? [], ready: looked.seen !== null };
+  return { moves: looked.seen?.groups[0]?.things ?? [], ready: looked.seen !== null, error: looked.error };
 };
 export const moveOf = (t: Thing): Move => t.data as unknown as Move;
 
@@ -41,6 +41,21 @@ export const receiptWords = (r: Receipt): { says: string; bad: boolean } => {
 // A thing by its address, watched or read once; nothing while there is none.
 export const useLookAt = (at: string | null) => useLook(useMemo(() => (at ? { at } : null), [at]));
 export const useOnceAt = (at: string | null) => useOnce(useMemo(() => (at ? { at } : null), [at]));
+
+// A yes to a change that's ready. Turning on waits for a yes over its own words (docs/adr/0042), and those
+// words were on the card: it's given only when what's asked is exactly what was read.
+export const sayChange = async (m: Move, presses: Press[] = m.press): Promise<{ says: string; bad: boolean }> => {
+  let last = { says: "It's in.", bad: false };
+  for (const p of presses) {
+    if (p.is !== "want") continue;
+    const r = await sayMine({ space: p.space, act: p.act, input: p.input, ...(p.on ? { on: p.on } : {}) });
+    if (r.was !== "waiting") last = receiptWords(r);
+    else if (r.plan.shows === m.change?.shows) last = receiptWords(await answer(r.at, r.digest, true));
+    else last = { says: "What it would do has changed. Read it again.", bad: true };
+    if (last.bad) break;
+  }
+  return last;
+};
 
 export const pressAll = async (presses: Press[]): Promise<{ says: string; bad: boolean }> => {
   let last = { says: "Nothing to do.", bad: false };

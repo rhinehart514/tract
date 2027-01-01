@@ -90,7 +90,7 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
   // With no move to make, what still waits on a yes is counted: it's never called quiet.
   const needs = activity.moves.length || activity.waiting.filter((w) => w.waits).length;
   const live = activity.running.filter((w) => w.state?.id === "running").length;
-  const crumbs: { label: string; href: string }[] = [{ label: "Portfolio", href: "#/" }];
+  const crumbs: { label: string; href: string }[] = [{ label: "Home", href: "#/" }];
   // An environment over every business is kept in one, and isn't "in" it.
   if (place.space && !(place.level === "workspace" && here.all)) crumbs.push({ label: business ?? "", href: hashOf(place.space) });
   if (place.level === "workspace") crumbs.push({ label: sentence(here.workspace?.name ?? here.composing?.words ?? "Workspace"), href: "" });
@@ -187,7 +187,8 @@ function Switcher({ businesses, place, onClose, onSettings }: { businesses: { sp
     <>
       <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 cursor-default" onClick={onClose} />
       <div className="lab-rise absolute top-12 left-3 z-popover max-h-[70vh] w-[min(22rem,calc(100%-1.5rem))] overflow-y-auto rounded-panel bg-background p-1.5 shadow-float sm:left-5">
-        {link("#/", "Portfolio", "font-medium", place.level === "portfolio")}
+        {link("#/", "Home", "font-medium", place.level === "portfolio" && !/[?&]at=/.test(window.location.hash))}
+        {link("#/?at=env%2Fstand", "Where they all stand", "pl-6", place.level === "portfolio" && /[?&]at=/.test(window.location.hash))}
         {businesses.map((b) => (
           <div key={b.space} className="mt-1">
             {link(hashOf(b.space), b.name, "font-medium", place.level === "business" && place.space === b.space)}

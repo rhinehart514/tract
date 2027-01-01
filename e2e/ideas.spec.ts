@@ -123,9 +123,9 @@ test("an idea is tried for real with the keyboard, and says so", async ({ page }
   await expect(main(page).getByRole("listitem").filter({ hasText: "being tried as" }).getByRole("link")).toBeVisible();
 });
 
-test("the portfolio takes words too", async ({ page }) => {
+test("home takes words too", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Start another business" }).click();
+  await page.getByRole("button", { name: "Start another" }).click();
   await expect(box(page)).toBeFocused();
   await page.keyboard.type("Sell a class on fixing bikes");
   await page.getByLabel("called").fill("Bike class");
@@ -136,6 +136,6 @@ test("the portfolio takes words too", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "No agent can start from here" })).toBeVisible();
   await expect(page.getByText("tract overhear")).toHaveCount(0);
   await page.goto("/");
-  await expect(main(page).getByRole("link", { name: "Bike class", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: /Bike class/ })).toBeVisible();
   await page.screenshot({ path: "test-results/everything.png" });
 });
