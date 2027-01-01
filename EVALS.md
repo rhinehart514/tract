@@ -217,17 +217,6 @@ executed evals.
 Improving that score is part of Cofork's public development. The method, its limits and the first results are in
 [evals/BASELINE.md](evals/BASELINE.md).
 
-### The three suites
-
-| Suite | Weight |
-|---|---|
-| Commercial effectiveness | 50% |
-| Orchestration and execution | 35% |
-| Intelligence and knowledge | 15% |
-
-These are priorities, not proven weights. Each suite is reported on its own. Potential value and realized value are
-never added together. Knowledge reuse is always reported and never decides a win.
-
 ## What Cofork protects at the root
 
 Architectural invariants:
