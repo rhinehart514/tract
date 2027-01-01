@@ -116,7 +116,7 @@ const main = async (): Promise<void> => {
   const seed = was?.seed ?? Number(opt("seed") ?? 1);
   const model = was?.model ?? opt("model") ?? "haiku";
   const sha = sh("git", ["rev-parse", "--short", "HEAD"]).stdout.trim();
-  const name = resume ?? `${localDay()}-learn-${sha}-${new Date().toISOString().slice(11, 16).replace(":", "")}`;
+  const name = resume ?? `${localDay()}-learn-${sha}-market${seed}-${new Date().toISOString().slice(11, 16).replace(":", "")}`;
   const raws = join(ROOT, "runs", "raw", name);
   mkdirSync(raws, { recursive: true });
   const work = was?.work ?? mkdtempSync(join(process.env.THREE_TMP ?? tmpdir(), "learn-"));
