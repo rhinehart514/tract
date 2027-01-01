@@ -19,6 +19,7 @@ export const MADE_UP: Made[] = [
     days: [64, 63, 61, 50, 49, 48, 36, 35, 30, 22, 21, 20, 14, 9, 8, 3, 2, 1],
     files: {
       "package.json": json({ name: "shiftboard", dependencies: { next: "16", "@supabase/supabase-js": "2", resend: "6" } }),
+      "vercel.json": "{}\n",
       "README.md": "# Shiftboard\n\nA rota that small cafes fill in by text message.\n",
       "app/layout.tsx": 'export const metadata = { metadataBase: new URL("https://shiftboard.cafe"), title: "Shiftboard", description: "The week\'s rota for small cafes, filled in by text message" };\n',
       "app/pricing/page.tsx": "export default function Pricing() {\n  return <p><strong>$19</strong><span>/month</span> for every cafe</p>;\n}\n",

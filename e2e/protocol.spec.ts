@@ -325,6 +325,8 @@ test("the box goes to things of every kind, and never hands an agent a business 
   await expect(h1(page)).toContainText("Acme");
 
   await page.goto("/#/?at=env%2Fstand");
+  // Only the hash changed, so the business that was open still has the box until this is here.
+  await expect(portfolioRow(page, "Strelva")).toBeVisible();
   const words = "find out why fewer people come back each week";
   await box(page).fill(words);
   const pick = page.getByRole("group", { name: /Which business is this for/ });

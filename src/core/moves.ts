@@ -3,6 +3,7 @@
 // and how sure it is. Nothing here is stored or written by anyone, and no move is made up: with nothing
 // that deserves a person, there are none.
 
+import type { BrandId } from "./brands.ts";
 import type { Better } from "./ahead.ts";
 import { addDays, shortDay } from "./dates.ts";
 import { askFor, type Built } from "./found.ts";
@@ -26,6 +27,8 @@ export interface Item {
   press: Press[];
   // What the button that says it is called.
   yes?: string | undefined;
+  // Where who it's for came from, when that's a place with a name.
+  place?: BrandId | undefined;
 }
 export type Sure = "known" | "likely" | "guess";
 export interface Cost {
@@ -109,6 +112,7 @@ export interface Waits {
   digest: string | null;
   // What the yes does (approve, use and so on), where there is one.
   act?: string | undefined;
+  place?: BrandId | undefined;
   // Safe, undoable and no judgement needed (proof only, or a change already in place).
   tidy: boolean;
   // ("message": words a flow wrote for one person, waiting.)
@@ -232,7 +236,7 @@ const saying = (w: Waits): string => {
   const reworded = /suggests: (“.+”) now proven by /.exec(w.title)?.[1];
   return reworded ? `${w.tidy ? "Better proof for" : "New words:"} ${reworded}` : w.title;
 };
-const itemOf = (w: Waits, many: boolean): Item => ({ at: w.at, says: many ? `${w.business}: ${saying(w)}` : saying(w), shows: w.shows, press: answer(w), ...(w.act === "use" ? { yes: "Use these words" } : {}) });
+const itemOf = (w: Waits, many: boolean): Item => ({ at: w.at, says: many ? `${w.business}: ${saying(w)}` : saying(w), shows: w.shows, press: answer(w), ...(w.act === "use" ? { yes: "Use these words" } : {}), ...(w.place ? { place: w.place } : {}) });
 const restOf = (w: Waits): Rest => ({ at: w.at, name: clip(w.title, 120) });
 
 // ---- which shape each waiting thing is

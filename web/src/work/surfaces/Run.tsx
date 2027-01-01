@@ -7,6 +7,8 @@ import type { Address, Thing } from "@protocol/types.ts";
 import { dayWords } from "@protocol/words.ts";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { LogoTile } from "@/logos/Logo";
+import { brandOf } from "@core/brands.ts";
 import { tagOf } from "@/flow/Card";
 import { useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
@@ -111,6 +113,7 @@ export function Run(p: SurfaceProps) {
                   {t.says}
                 </span>
               </span>
+              {((b) => b && <LogoTile brand={b} size="sm" />)(brandOf(agentOf(t)))}
               <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
                 <span className="block leading-5">{ms !== null ? took(ms) : t.day ? dayWords(t.day) : ""}</span>
                 {cost !== null && <span className="block">{money(cost)}</span>}

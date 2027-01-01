@@ -3,7 +3,10 @@
 // screen and an agent's `look` read the same ones.
 
 import { SMALLEST_RUN_USD } from "../canvas/budget.ts";
+import { brandsOn, type BrandId } from "../core/brands.ts";
 import { addDays } from "../core/dates.ts";
+import { readFlow } from "../core/flow.ts";
+import { startsFrom } from "../core/growth.ts";
 import { movesOf, isLostAsk, type Facts, type Move, type Press } from "../core/moves.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
@@ -63,6 +66,25 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
   };
   const shifts = h.shifts.map(shift);
 
+  // Where whoever this is for came from, when everybody in its drawing starts at the one named place.
+  const places = new Map(drawn.flows.map((f) => {
+    try {
+      const at = startsFrom(readFlow(f.on?.text ?? f.text)).map((b) => brandsOn(b)[0] ?? null);
+      return [f.id, new Set(at).size === 1 ? (at[0] ?? null) : null] as const;
+    } catch {
+      return [f.id, null] as const; // can't be read, so it says nothing of where anybody came from
+    }
+  }));
+  const flowOf = new Map(drawn.items.map((i) => [String(i.id), i.flow]));
+  const cameFrom = (t: Draft): { place?: BrandId } => {
+    for (const at of [t.asks?.on, ...(t.links ?? []).map((l) => l.to)]) {
+      const p = at ? partsOfAddress(at) : null;
+      const place = p?.kind === "flow" ? places.get(p.id ?? "") : p?.kind === "step" ? places.get(flowOf.get(p.id ?? "") ?? "") : null;
+      if (place) return { place };
+    }
+    return {};
+  };
+
   // ---- what waits, shaped for folding
   const lostOnIt = requests.some((r) => isLostAsk(r.instruction) && (r.status === "open" || r.status === "running"));
   const waiting = waits.flatMap(({ t, thing }) => {
@@ -80,10 +102,10 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
     const said = a.asks?.act === "go-on" ? (a.asks.input as { words?: string; who?: string }) : {};
     return {
       space: P, business: name, at: a.at, id: "ask", kind: said.words ? "message" : "ask", title: said.words ? `To ${said.who ?? "them"}: “${said.words}”` : a.name, sub: "", shows: a.waits?.plan.shows ?? "",
-      digest: a.waits?.digest ?? null, tidy: false, people: 0, listed: 0, drafted: 0, by: a.by?.name ?? "An agent", own: a.by?.is === "person",
+      digest: a.waits?.digest ?? null, tidy: false, people: 0, listed: 0, drafted: 0, by: a.by?.name ?? "An agent", own: a.by?.is === "person", ...cameFrom(a),
     };
   });
-  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: String(p.values?.find((v) => v.id === "words")?.value ?? p.says), digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false }));
+  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: String(p.values?.find((v) => v.id === "words")?.value ?? p.says), digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false, ...cameFrom(p) }));
 
   // ---- wants nothing is trying
   const versions = new Set(pages.pages.map((p) => p.id));

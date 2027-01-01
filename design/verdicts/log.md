@@ -2,6 +2,11 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2027-01-01 · outside tools named in gray words (Cofork) · wants their real logos, in the pictures
+![](shots/2027-01-01-linear-business.png)
+> "Can we use actual visualizations and icons from these from external different things? UIUX, we should have components using 24 staff, build these other things where we understand and use their logos in visualizations that make it more coherence for the user that is using this tool."
+What he reacted to: the business picture and the first screen, where Stripe, Reddit or Vercel was a word or a plain icon. "24 staff" was taken to mean 21st. Answered with each tool's own logo inside the picture, on the steps to money and in every list that names one ([first screen](shots/2027-01-01-logos-first.png), [a business](shots/2027-01-01-logos-business.png), [adr 0063](../../docs/adr/0063-a-tool-is-shown-by-its-own-logo.md)). He hasn't judged it yet.
+
 ## 2027-01-01 · the whole app, in the soft gray pen.dev look (Cofork) · wants Linear instead
 ![](shots/2027-01-01-home-ready.png)
 > "i want linear like ux and ui"

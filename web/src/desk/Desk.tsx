@@ -23,12 +23,14 @@ import { moveOf, pressAll, receiptWords, sayChange, useBusinesses, useLineup, us
 import { Square } from "@/lab/shell/Sidebar";
 import { modalOpen } from "@/lib/focus";
 import { sayMine, useLook } from "@/lib/protocol";
+import { brandName, brandOf } from "@core/brands.ts";
 import { cn } from "@/lib/utils";
+import { LogoTile } from "@/logos/Logo";
 import { Answer } from "@/now/Answer";
 import { PostIt, sayPosted } from "@/now/PostIt";
 import { foundOf, leaveOut, useFound } from "@/found/useFound";
 import { foundHash, hashOf } from "@/now/where";
-import { deckOf, numberOf, rowOf, runsOf, weekOf, wordsOf, type Ready } from "./deck";
+import { deckOf, numberOf, placeOf, rowOf, runsOf, weekOf, wordsOf, type Ready } from "./deck";
 
 const FLOWS = { kind: "flow", limit: 200 } as const;
 const NONE: Thing[] = [];
@@ -123,10 +125,11 @@ export function Desk() {
             {r.cards.map((c) => {
               const I = MARK[c.is];
               const row = rowOf(c, nameOf(c.space));
+              const brand = placeOf(c, row);
               return (
                 <li key={c.key}>
                   <button type="button" data-ready={c.key} aria-current={c.key === front?.key ? "true" : undefined} onClick={() => (setHeld(c.key), document.getElementById("main")?.scrollTo(0, 0))} className={cn(ROW, c.key === front?.key && "bg-muted")}>
-                    <I aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    {brand ? <LogoTile brand={brand} size="sm" className="-mx-0.5" /> : <I aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
                     <span className="min-w-0 flex-1">
                       <span className="flex gap-3"><span className="min-w-0 flex-1 truncate font-medium">{row.title}</span><span className="max-w-28 shrink-0 truncate text-xs leading-5 text-muted-foreground">{nameOf(c.space)}</span></span>
                       <span className="block truncate text-muted-foreground">{row.sub}</span>
@@ -148,6 +151,7 @@ export function Desk() {
               <li key={w.at}>
                 <a href={hashOf(w.at)} className={ROW}>
                   <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center pt-1"><span className="lab-live size-1.5 rounded-full bg-claude" /></span>
+                  {((b) => b && <LogoTile brand={b} size="sm" />)(brandOf(w.by?.name ?? ""))}
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
                   <span className="shrink-0 text-muted-foreground">{nameOf(partsOfAddress(w.at).space)}</span>
                 </a>
@@ -259,7 +263,8 @@ function Front({ card, business, flow, done, away, looked }: FrontProps) {
   const later = (
     <Button variant="ghost" data-answer="later" className="ml-auto text-muted-foreground pointer-coarse:min-h-11" onClick={() => away(card.key)}>Later</Button>
   );
-  const top = (says: string) => <p className="px-1 text-sm text-muted-foreground">{[business, says].filter(Boolean).join(" · ")}</p>;
+  const place = card.is === "answer" || card.is === "post" ? card.place : undefined;
+  const top = (says: string) => <p className="flex min-w-0 items-center gap-2 px-1 text-sm text-muted-foreground">{place && <LogoTile brand={place} size="sm" />}{[business, says, ...(place ? [`came from ${brandName(place)}`] : [])].filter(Boolean).join(" · ")}</p>;
 
   if (card.is === "change") {
     const { change: c, move } = card;

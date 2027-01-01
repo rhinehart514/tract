@@ -153,7 +153,7 @@ const BUSINESSES: Business[] = [
   {
     id: "demo-books", name: "Demo Books", what: "Your books, done by the 5th", who: "Plumbers, roofers and electricians",
     loops: [
-      { id: "asked", name: "Tax questions", people: 40, answers: 5, text: meet("Asks a tax question", "asked", "Answer it in two lines", "Has messy books", `${w("books")}/messy`) },
+      { id: "asked", name: "Tax questions", people: 40, answers: 5, text: meet("Asks a tax question on Reddit", "reddit.com/asked", "Answer it in two lines", "Has messy books", `${w("books")}/messy`) },
       { id: "tidy", name: "Books tidy-up", people: 0, answers: 4, price: 240, text: sell("Has messy books", `${w("books")}/messy`, "Price a one-off tidy", "Books tidied", `${w("books")}/tidied`) },
       { id: "monthly", name: "Stay monthly", people: 6, answers: { a: 6, b: 4 }, text: race("Books tidied", `${w("books")}/tidied`, "Offer monthly", "Offer a free month", "Stays on", `${w("books")}/monthly`) },
     ],
@@ -168,10 +168,19 @@ const BUSINESSES: Business[] = [
   },
 ];
 
+const made = (name: string, ...on: string[]) => JSON.stringify({ name, dependencies: Object.fromEntries(on.map((p) => [p, "1"])) });
+const BUILT: Record<string, Record<string, string>> = {
+  "demo-bakery": { "package.json": made("demo-bakery", "next", "stripe", "@vercel/analytics", "resend", "@supabase/supabase-js"), "vercel.json": "{}" },
+  "demo-walks": { "package.json": made("demo-walks", "astro", "@lemonsqueezy/lemonsqueezy.js", "posthog-js"), "netlify.toml": "" },
+  "demo-books": { "package.json": made("demo-books", "react", "@paypal/react-paypal-js", "@clerk/clerk-react"), "wrangler.toml": "" },
+  "demo-lessons": { "package.json": made("demo-lessons", "next", "stripe", "firebase"), "firebase.json": "{}" },
+};
 for (const b of BUSINESSES) {
   const dir = join(root, b.id);
   mkdirSync(dir);
   writeFileSync(join(dir, `${b.id}.tract`), `tract: 1\nproduct: ${b.id}\nname: ${b.name}\npromise: ${b.what}\noffer: ${b.what}\nprice: $${b.loops.find((l) => l.price)?.price ?? 0}\naudiences:\n  - id: nearby\n    who: ${b.who}\n`);
+  // What each is built with, as its own folder would say it.
+  for (const [path, text] of Object.entries(BUILT[b.id] ?? {})) writeFileSync(join(dir, path), text);
   await gtm.truth.register(dir);
 }
 const LATER = addDays(localDay(), 45);
@@ -200,7 +209,7 @@ for (const b of BUSINESSES)
     const sort = /signal: [^"]*? \/ ([^"]+)"/.exec(l.text)?.[1] ?? "";
     for (let i = 0; i < l.people; i++, n++) {
       const who = nameOf(n);
-      await say(bot, b.id, { is: "saw", from: "demo.example", event: { sort, says: `${who} ${sort === "asked" ? "asked about tax" : "signed up"}`, who, key: newId() } });
+      await say(bot, b.id, { is: "saw", from: "demo.example", event: { sort, says: `${who} ${sort === "reddit.com/asked" ? "asked about tax" : "signed up"}`, who, key: newId() } });
     }
   }
 await pass();
@@ -303,7 +312,7 @@ for (let round = 0; round < 3; round++) {
 const fresh: [string, string, string, number][] = [
   ["demo-bakery", "waitlist", "signed up", 8],
   ["demo-walks", "walks.example/scanned", "scanned the flyer", 9],
-  ["demo-books", "asked", "asked about tax", 7],
+  ["demo-books", "reddit.com/asked", "asked about tax", 7],
   ["demo-lessons", "waitlist", "signed up", 6],
 ];
 for (const [space, sort, did, count] of fresh)

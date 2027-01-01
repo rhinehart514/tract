@@ -36,6 +36,23 @@ test("opens on three of their projects, each drawn, with nothing asked", async (
   expect(errors).toEqual([]);
 });
 
+test("its tools wear their own logos, kept here, with a gap where one is missing", async ({ page }) => {
+  const outside: string[] = [];
+  page.on("request", (r) => /^(https?:)\/\/(?!127\.0\.0\.1|localhost)/.test(r.url()) && outside.push(r.url()));
+  await page.goto("/");
+  const one = page.getByRole("region", { name: "Tinybatch", exact: true });
+  await expect(one.locator("[data-stop=pays] [data-logo=stripe] img")).toBeVisible();
+  await expect(one.locator("[data-stop=counted] [data-logo=vercel] img")).toBeVisible();
+  await expect(one.locator("[data-stop=price]")).toContainText("Not found");
+  // In the picture too: who takes the money is on the money.
+  await expect(one.locator("[data-part=money] [data-logo=stripe]")).toBeVisible();
+  expect(await page.locator("img").evaluateAll((all) => (all as HTMLImageElement[]).filter((i) => !i.complete || !i.naturalWidth).length)).toBe(0);
+  await list(page).getByRole("button", { name: "Shiftboard" }).click();
+  await expect(page.getByText("shiftboard.cafe, on Vercel")).toBeVisible();
+  await expect(page.locator("[data-stop=pays]")).toContainText("Not found");
+  expect(outside).toEqual([]);
+});
+
 test("one that's not a business goes, and comes back when asked", async ({ page }) => {
   await page.goto("/");
   await list(page).getByText("More on this computer").click();

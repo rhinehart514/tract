@@ -3,9 +3,9 @@
 // anybody new sees, and where a project begun since is looked at. Nothing is asked before there's
 // something to recognize, and every guess says which file it came from.
 
-import { Check, ChevronRight, CircleDashed, Plus } from "lucide-react";
+import { ChevronRight, Plus, Quote } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { agoWords, drawnAs, historyWords, ROAD, roadOf, SIGN_WORD, signWords, SORT_WORD, type Sign, type SignIs } from "@core/found.ts";
+import { agoWords, drawnAs, historyWords, roadOf, SIGN_WORD, signWords, SORT_WORD, type SignIs } from "@core/found.ts";
 import { localDay } from "@core/dates.ts";
 import { Drawn } from "@/business/Picture";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -15,26 +15,13 @@ import { useMedia } from "@/hooks/useMedia";
 import { askInput, note } from "@/lab/shell/ctx";
 import { modalOpen } from "@/lib/focus";
 import { cn, tildeDir } from "@/lib/utils";
+import { LogoTile } from "@/logos/Logo";
 import { foundHash, hashOf } from "@/now/where";
+import { Road, signBrand, Track } from "./Track";
 import { bringIn, foundOf, leaveOut, useFound, type Project } from "./useFound";
 
 const TOP = 3;
 const ROW = "flex w-full items-start gap-2.5 rounded-item px-2 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-2.5";
-
-// How far along the way to money it is: a filled stop for each thing that's there.
-export const Road = ({ signs }: { signs: Sign[] }) => (
-  <span aria-hidden="true" className="flex h-5 shrink-0 items-center">
-    {ROAD.map((r, i) => {
-      const has = signs.some((s) => s.is === r);
-      return (
-        <span key={r} className="flex items-center">
-          {i > 0 && <span className="h-px w-1.5 bg-border" />}
-          <span className={cn("size-2 rounded-full", has ? "bg-foreground/75" : "border border-dashed border-muted-foreground")} />
-        </span>
-      );
-    })}
-  </span>
-);
 
 function Fold({ label, n, children }: { label: string; n: number; children: ReactNode }) {
   return (
@@ -147,11 +134,11 @@ export function FoundScreen({ first = false, id }: { first?: boolean; id: string
   );
 }
 
-// Each thing there is, and each there isn't, with the file that says so.
+// Past the way to money, what else it's built with.
 const ALSO: SignIs[] = ["accounts", "email"];
 function One({ p, today, busy, onTake, onDrop }: { p: Project; today: string; busy: boolean; onTake: () => void; onDrop: () => void }) {
   const model = useMemo(() => drawnAs(p, today), [p, today]);
-  const signs = [...ROAD.map((is) => ({ is, s: p.signs.find((x) => x.is === is) })), ...ALSO.flatMap((is) => ((s) => (s ? [{ is, s }] : []))(p.signs.find((x) => x.is === is)))];
+  const also = p.signs.filter((s) => ALSO.includes(s.is));
   const most = Math.max(1, ...(p.history?.weeks ?? []));
   return (
     <section aria-label={p.name} className="space-y-4">
@@ -168,25 +155,25 @@ function One({ p, today, busy, onTake, onDrop }: { p: Project; today: string; bu
         </div>
         <p className="max-w-2xl text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">{p.shows.replace(p.dir, tildeDir(p.dir)).replace(/\n\n/g, "\n")}</p>
       </div>
-      <dl className="divide-y divide-border border-y border-border text-sm">
-        {signs.map(({ is, s }) => (
-          <div key={is} className="flex items-baseline gap-2.5 px-1 py-2">
-            {s ? <Check aria-hidden="true" className="size-4 shrink-0 self-center text-success" /> : <CircleDashed aria-hidden="true" className="size-4 shrink-0 self-center text-muted-foreground" />}
-            <dt className={cn("w-28 shrink-0", !s && "text-muted-foreground")}>{SIGN_WORD[is]}</dt>
-            <dd className="flex min-w-0 flex-1 flex-wrap gap-x-3">
-              <span className={cn("min-w-0 flex-1 wrap-anywhere", !s && "text-muted-foreground")}>{s ? signWords(s) : "Not found"}</span>
-              {s && <span className="text-muted-foreground wrap-anywhere max-sm:w-full sm:max-w-1/2 sm:text-right">{s.from}</span>}
-            </dd>
-          </div>
-        ))}
-        {p.promise && (
-          <div className="flex items-baseline gap-2.5 px-1 py-2">
-            <Check aria-hidden="true" className="size-4 shrink-0 self-center text-success" />
-            <dt className="w-28 shrink-0">Says it does</dt>
-            <dd className="flex min-w-0 flex-1 flex-wrap gap-x-3"><span className="min-w-0 flex-1 wrap-anywhere">{p.promise}</span><span className="text-muted-foreground wrap-anywhere max-sm:w-full sm:max-w-1/3 sm:text-right">{p.promiseFrom}</span></dd>
-          </div>
-        )}
-      </dl>
+      <Track signs={p.signs} />
+      {(also.length > 0 || p.promise) && (
+        <ul aria-label="What else is there" className="divide-y divide-border border-y border-border text-sm">
+          {also.map((s) => (
+            <li key={s.is} className="flex items-center gap-3 px-1 py-2">
+              <LogoTile brand={signBrand(s)} name={s.what} />
+              <span className="min-w-0 flex-1 wrap-anywhere"><span className="font-medium">{signWords(s)}</span> <span className="text-muted-foreground">{SIGN_WORD[s.is].toLowerCase()}</span></span>
+              <span className="text-right text-xs wrap-anywhere text-muted-foreground max-sm:max-w-2/5 sm:max-w-1/2">{s.from}</span>
+            </li>
+          ))}
+          {p.promise && (
+            <li className="flex items-center gap-3 px-1 py-2">
+              <LogoTile brand={null} icon={Quote} />
+              <span className="min-w-0 flex-1 wrap-anywhere">{p.promise}</span>
+              <span className="text-right text-xs wrap-anywhere text-muted-foreground max-sm:max-w-2/5 sm:max-w-1/3">{p.promiseFrom}</span>
+            </li>
+          )}
+        </ul>
+      )}
       <div className="flex items-end gap-4 px-1 text-sm text-muted-foreground">
         {p.history && p.history.weeks.some(Boolean) && (
           <span role="img" aria-label="Changes each week, over the last twelve" className="flex h-8 shrink-0 items-end gap-0.5">

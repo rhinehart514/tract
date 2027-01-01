@@ -4,6 +4,7 @@
 // Buyers send friends, a limit holds a sale back, and two ways of doing one thing run side by side, so
 // parts are tied in every direction and what goes round is found, not drawn. Pure.
 
+import { brandAt, brandName, brandOf, brandsIn, onceEach, uses, type Uses } from "./brands.ts";
 import { addDays } from "./dates.ts";
 import { FEW } from "./growth.ts";
 import { count } from "./numbers.ts";
@@ -74,6 +75,8 @@ export interface LoopFact {
   cost: number;
   lost: string | null;
   races: Race[];
+  // The outside tools and places its boxes name.
+  uses?: Uses[];
 }
 export interface WayFact {
   id: string;
@@ -124,7 +127,7 @@ export interface BusinessFacts {
   ways: WayFact[];
   loops: LoopFact[];
   // Payments, whatever they came through.
-  took: { id: number; day: string; value: number }[];
+  took: { id: number; day: string; value: number; by?: string }[];
   // Everything said about how it runs, in order: the last word on each is the one that stands.
   said: SaidFact[];
   tries: TryFact[];
@@ -135,7 +138,7 @@ export interface BusinessFacts {
   // What was changed, and when.
   changes: { day: string; says: string }[];
   // What its own folder shows is there and isn't (./found.ts), for before anything is drawn or counted.
-  built?: { says: string; next: string; part: "offer" | "price" | "money"; pays: string | null } | undefined;
+  built?: { says: string; next: string; part: "offer" | "price" | "money"; pays: string | null; has: (Uses & { is: string })[] } | undefined;
   // What's counted on the way from a stranger to money, what's aimed for, and what's been tried on it.
   path: PathFacts;
 }
@@ -207,6 +210,8 @@ export interface Part {
   // The steps counted on it, and what's been tried on it, by address.
   steps: string[];
   tests: string[];
+  // The outside tools and places it leans on: who takes the money, where people come from.
+  uses: Uses[];
 }
 export const TIES = ["finds", "brings", "passes", "pays", "makes", "has", "tells", "shapes", "limits", "needs"] as const;
 export type TieKind = (typeof TIES)[number];
@@ -374,7 +379,7 @@ export const modelOf = (facts: BusinessFacts): Model => {
   const { money, price } = moneyOf(f, from);
   const parts: Part[] = [];
   const ties: Tie[] = [];
-  const add = (p: Partial<Part> & Pick<Part, "id" | "kind" | "name" | "says">): void => void parts.push({ at: null, nums: [], state: "on", of: [], may: "Agents can propose a change. Only you make it.", group: null, steps: [], tests: [], ...p });
+  const add = (p: Partial<Part> & Pick<Part, "id" | "kind" | "name" | "says">): void => void parts.push({ at: null, nums: [], state: "on", of: [], may: "Agents can propose a change. Only you make it.", group: null, steps: [], tests: [], uses: [], ...p });
   const tie = (a: string, b: string, is: TieKind, says: string, n: Num): void => void ties.push({ a, b, is, says, n });
   const loops = f.loops;
   const feeds = loops.flatMap((a) => loops.filter((b) => b.id !== a.id && b.starts.some((s) => a.tells.includes(s.sort))).map((b): [string, string] => [a.id, b.id]));
@@ -389,6 +394,17 @@ export const modelOf = (facts: BusinessFacts): Model => {
     add({ id: `who:${w.id}`, kind: "who", name: w.who || "Nobody named yet", state: w.who ? "on" : "gap", says: !w.who ? "Say who it's for." : alone ? (fresh.length ? `${people(here)} came in ${SPAN} days.` : "Nobody has come yet.") : "Nothing says which of the people here are these.", nums: [{ id: "came", label: "Came", ...(alone ? counted(here, "people", "people who started something here") : unknown("people", "Ask people which they are")) }] });
   }
   const buyers = who.map((w) => `who:${w.id}`);
+
+  // Where a way in is, when it's somewhere with a name: by where its events come from, then by its words.
+  const placeOf = (name: string, from: string, read: boolean): Uses[] => {
+    const id = brandOf(name) ?? brandsIn(name)[0];
+    return id ? [{ ...uses(brandName(id), "Brings people", from, read), brand: id }] : [];
+  };
+  const cameFrom = (name: string): Uses[] => {
+    const sort = loops.flatMap((l) => l.starts).find((s) => wayId(s.says) === wayId(name))?.sort ?? "";
+    const id = sort.includes("/") ? brandAt(sort) : null;
+    return id ? [{ name: brandName(id), brand: id, does: "Brings people", from: "where they turned up", read: true }] : placeOf(name, "what starts it", false);
+  };
 
   // Ways in: where somebody new turned up, and what else is known to bring people.
   const byWay = new Map<string, { name: string; into: Map<string, number>; came: number; all: number }>();
@@ -418,7 +434,7 @@ export const modelOf = (facts: BusinessFacts): Model => {
     const sent = loops.flatMap((l) => l.went.filter((w) => wayId(w.root) === id).flatMap((w) => w.money));
     const made = cents(sent.filter((m) => within(m.day, from, f.today)).reduce((n, m) => n + m.value, 0));
     add({
-      id, kind: "way", name: way.name, says: way.all ? `${people(way.came)} in ${SPAN} days.` : "Nobody has come this way yet.",
+      id, kind: "way", name: way.name, uses: cameFrom(way.name), says: way.all ? `${people(way.came)} in ${SPAN} days.` : "Nobody has come this way yet.",
       nums: [{ id: "came", label: "Came", ...counted(way.came, "people", "people who started something here") }, { id: "made", label: "Came to", ...counted(made, u, "payments from people who came this way") }],
     });
     for (const b of buyers) tie(b, id, "finds", "come this way", buyers.length === 1 ? counted(way.came, "people", "people who started something here") : unknown("people", "Ask people which they are"));
@@ -429,7 +445,7 @@ export const modelOf = (facts: BusinessFacts): Model => {
     const n = days.length ? days.reduce((t, [, v]) => t + (v ?? 0), 0) : null;
     const id = wayId(w.name);
     if (parts.some((p) => p.id === id)) continue;
-    add({ id, kind: "way", name: w.name, at: w.at, state: n === null ? "gap" : "on", says: n === null ? "Nothing counts who comes this way." : `${count(n)} in ${SPAN} days.`, nums: [{ id: "came", label: "Came", ...(n === null ? unknown("people", "Connect what counts it") : counted(n, "people", w.from)) }] });
+    add({ id, kind: "way", name: w.name, at: w.at, uses: placeOf(w.name, w.from || "its own page here", n !== null), state: n === null ? "gap" : "on", says: n === null ? "Nothing counts who comes this way." : `${count(n)} in ${SPAN} days.`, nums: [{ id: "came", label: "Came", ...(n === null ? unknown("people", "Connect what counts it") : counted(n, "people", w.from)) }] });
     for (const b of buyers) tie(b, id, "finds", "come this way", n === null || buyers.length > 1 ? unknown("people", "Nothing says which they are") : counted(n, "people", w.from));
     // Nothing follows somebody from the site into a loop, so it reaches what's sold and no further.
     tie(id, "offer", "brings", "see it", n === null ? unknown("people", "Connect what counts it") : counted(n, "people", w.from));
@@ -438,7 +454,8 @@ export const modelOf = (facts: BusinessFacts): Model => {
   // What's sold, and for how much.
   const tried = (part: string) => f.tries.filter((t) => t.life === "going" && t.changes.some((c) => c.part === part)).length;
   const beside = (n: number) => (n ? ` ${n} ${n === 1 ? "other is" : "others are"} being tried.` : "");
-  add({ id: "offer", kind: "offer", name: f.sells.promise || f.sells.offer || f.name, state: f.sells.promise || f.sells.offer ? "on" : "gap", says: `${f.sells.promise && f.sells.offer && f.sells.offer !== f.sells.promise ? f.sells.offer : "What it promises."}${beside(tried("promise"))}` });
+  const has = f.built?.has ?? [];
+  add({ id: "offer", kind: "offer", uses: onceEach(has.filter((u) => u.is !== "pays")), name: f.sells.promise || f.sells.offer || f.name, state: f.sells.promise || f.sells.offer ? "on" : "gap", says: `${f.sells.promise && f.sells.offer && f.sells.offer !== f.sells.promise ? f.sells.offer : "What it promises."}${beside(tried("promise"))}` });
   add({ id: "price", kind: "price", name: price.v === null ? "No price yet" : cash(price.v, u), state: price.v === null ? "gap" : "on", says: `${price.is === "counted" ? "What people have paid." : price.is === "set" ? "As written. Nobody has paid it yet." : "Say what it costs."}${beside(tried("price"))}`, nums: [{ id: "price", label: "Price", ...price }] });
   tie("price", "offer", "shapes", "for it", price);
 
@@ -452,7 +469,7 @@ export const modelOf = (facts: BusinessFacts): Model => {
     const waits = l.went.filter((w) => w.live && w.waits).length;
     const asks = middle(l.went.flatMap((w) => w.money).map((m) => m.value));
     add({
-      id: loopId(l.id), kind: "loop", name: l.name, at: l.at, group: systems.get(l.id) ?? null,
+      id: loopId(l.id), kind: "loop", name: l.name, at: l.at, uses: onceEach(l.uses ?? []), group: systems.get(l.id) ?? null,
       state: l.is === "on" ? "on" : l.is === "drawing" ? "idea" : "off",
       says: l.is === "drawing" ? "Only a drawing." : waits ? `${count(waits)} ${waits === 1 ? "waits" : "wait"} for you.` : l.is === "ended" ? "Reached its limit." : l.is === "off" ? "Off." : live.length ? `${count(live.length)} on the way.` : "Nobody on the way.",
       nums: [
@@ -482,7 +499,9 @@ export const modelOf = (facts: BusinessFacts): Model => {
   for (const [a, b] of feeds) tie(loopId(a), loopId(b), "passes", "go on to", counted(loops.find((l) => l.id === b)?.went.filter((w) => w.via === a && within(w.day, from, f.today)).length ?? 0, "people", "people one passed to the other"));
 
   const inn = money.lines[0]?.num ?? unknown(u, "");
-  add({ id: "money", kind: "money", name: inn.v === null ? "No money counted" : cash(inn.v, u), state: inn.v === null ? "gap" : "on", says: inn.v === null && f.built?.pays ? `${f.built.pays} is in the code. Nothing has been read from it.` : (money.lines[0]?.says ?? ""), nums: money.lines.map((l) => ({ id: l.id, label: l.label, ...l.num })) });
+  const by = Map.groupBy(f.took.filter((t) => brandOf(t.by ?? "")), (t) => brandOf(t.by ?? ""));
+  const paidBy = [...by.values()].map((ts) => uses(ts[0]?.by ?? "", "Takes payment", `${count(ts.length)} ${ts.length === 1 ? "payment" : "payments"} counted from it`, true));
+  add({ id: "money", kind: "money", uses: onceEach([...paidBy, ...has.filter((u) => u.is === "pays")]), name: inn.v === null ? "No money counted" : cash(inn.v, u), state: inn.v === null ? "gap" : "on", says: inn.v === null && f.built?.pays ? `${f.built.pays} is in the code. Nothing has been read from it.` : (money.lines[0]?.says ?? ""), nums: money.lines.map((l) => ({ id: l.id, label: l.label, ...l.num })) });
   // Money nothing here brought: somebody paid, and no loop saw them.
   const through = new Set(loops.flatMap((l) => l.went.flatMap((w) => w.money.map((m) => m.id))));
   const loose = f.took.filter((t) => !through.has(t.id) && within(t.day, from, f.today));
@@ -607,7 +626,7 @@ export const folded = (m: Model, open: ReadonlySet<string> = new Set()): { parts
     for (const p of ps) into.set(p.id, id);
     const first = ps[0] as Part;
     const at = parts.indexOf(first);
-    const one: Part = { ...first, id, name, says, at: null, nums: sumOf(ps), of: ps.flatMap((p) => (p.of.length ? p.of : [p.id])), steps: ps.flatMap((p) => p.steps), tests: ps.flatMap((p) => p.tests), state: ps.some((p) => p.state === "on") ? "on" : first.state, may: "Open it to see what each may do." };
+    const one: Part = { ...first, id, name, says, at: null, nums: sumOf(ps), of: ps.flatMap((p) => (p.of.length ? p.of : [p.id])), steps: ps.flatMap((p) => p.steps), tests: ps.flatMap((p) => p.tests), uses: onceEach(ps.flatMap((p) => p.uses)), state: ps.some((p) => p.state === "on") ? "on" : first.state, may: "Open it to see what each may do." };
     parts = [...parts.slice(0, at), one, ...parts.slice(at)].filter((p) => !ps.includes(p));
   };
   const of = (kind: PartKind) => parts.filter((p) => p.kind === kind);
@@ -680,6 +699,7 @@ export const modelWords = (m: Model): string[] => {
     ...m.holds.also.map((a) => `Also: ${a.says}`),
     ...m.money.lines.map((l) => `${l.label}, ${m.money.span} days: ${num(l.num)}${l.says ? `. ${l.says}` : ""}`),
     ...m.parts.filter((p) => p.kind !== "money").map((p) => `${p.id} “${p.name}”: ${p.says}${p.nums.length ? ` ${p.nums.map((n) => `${n.label} ${num(n)}`).join(", ")}.` : ""} ${p.may}`),
+    ...m.parts.flatMap((p) => p.uses.map((u) => `${p.id} leans on ${u.name}: ${u.does.toLowerCase()} (${u.from}).${u.read ? "" : " Nothing was read from it."}`)),
     ...m.ties.map((t) => `${name(t.a)} -> ${name(t.b)}: ${t.says}, ${num(t.n)}`),
     ...m.rounds.map((r) => `Goes round: ${r.parts.map(name).join(", ")}. ${r.says}`),
     ...m.tries.map((t) => `Beside it, “${t.name}” (${t.life}): ${t.changes.map((c) => `${c.part} ${c.was ? `“${c.was}” becomes ` : ""}“${c.now}”`).join(", ") || t.says.replace(/[.\s]+$/, "")}. ${t.got || "Nothing yet"}.`),

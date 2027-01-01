@@ -1,11 +1,12 @@
 // What's ready for the person, one at a time: every move worth making (src/core/moves.ts) as cards, with
 // each message and each post its own, because a yes covers the words that were read and no others. Pure.
 
+import { brandsIn, type BrandId } from "../../../src/core/brands.ts";
 import type { Item, Move } from "../../../src/core/moves.ts";
 import type { Thing } from "../../../src/protocol/types.ts";
 
 export type Ready =
-  | { is: "answer" | "post"; key: string; at: string; space: string; says: string; words: string; move: Move }
+  | { is: "answer" | "post"; key: string; at: string; space: string; says: string; words: string; move: Move; place?: BrandId | undefined }
   | { is: "change"; key: string; space: string; move: Move; change: NonNullable<Move["change"]> }
   | { is: "move"; key: string; space: string; move: Move };
 
@@ -19,9 +20,9 @@ export const deckOf = (moves: readonly Move[], gone: ReadonlySet<string> = new S
   moves
     .flatMap((m): Ready[] => {
       if (m.change) return [{ is: "change", key: `${m.id} ${m.change.id} ${m.change.was}`, space: m.space, move: m, change: m.change }];
-      if (m.kind === "post" && m.items.length) return m.items.map((i) => ({ is: "post", key: i.at, at: i.at, space: spaceIn(i.at), says: i.says, words: i.shows, move: m }));
+      if (m.kind === "post" && m.items.length) return m.items.map((i) => ({ is: "post", key: i.at, at: i.at, space: spaceIn(i.at), says: i.says, words: i.shows, move: m, place: i.place }));
       // Each has its own yes, over its own words.
-      if (EACH.has(m.kind) && m.items.length && m.items.every((i) => i.press[0]?.is === "answer")) return m.items.map((i) => ({ is: "answer", key: askOf(i), at: i.at, space: spaceIn(i.at), says: i.says, words: i.shows, move: m }));
+      if (EACH.has(m.kind) && m.items.length && m.items.every((i) => i.press[0]?.is === "answer")) return m.items.map((i) => ({ is: "answer", key: askOf(i), at: i.at, space: spaceIn(i.at), says: i.says, words: i.shows, move: m, place: i.place }));
       return [{ is: "move", key: m.id, space: m.space, move: m }];
     })
     .filter((c) => !gone.has(c.key));
@@ -36,6 +37,8 @@ export const rowOf = (c: Ready, business: string): { title: string; sub: string 
   const words = c.words.replace(/\s+/g, " ").trim();
   return { title: says, sub: words && words !== says ? words : c.move.why };
 };
+// The outside place a row is about: where who it's for came from, or the tool a move names.
+export const placeOf = (c: Ready, row: { title: string; sub: string }): BrandId | null => ((c.is === "answer" || c.is === "post") && c.place) || (brandsIn(c.is === "move" ? `${row.title}. ${row.sub}` : row.title)[0] ?? null);
 // The list in runs of the same kind, in the order they're ranked.
 const RUN = { change: "Changes", answer: "To read", post: "To send", move: "Next" } as const;
 export const runsOf = (deck: readonly Ready[]): { says: string; cards: Ready[] }[] =>

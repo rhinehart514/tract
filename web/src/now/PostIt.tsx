@@ -5,8 +5,10 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import type { Thing } from "@protocol/types.ts";
 import { Button } from "@/components/ui/button";
+import { brandAt, brandName } from "@core/brands.ts";
 import { askFor, askId } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
+import { LogoTile } from "@/logos/Logo";
 import type { Settled } from "./Answer";
 
 export interface Post {
@@ -63,6 +65,7 @@ export function PostIt({ words, url, onDismiss, onSent, flat = false }: Post & {
       () => setSaid("Couldn't copy. Select the words above."),
     );
   };
+  const there = url ? brandAt(url) : null;
   return (
     <section aria-label="Yours to post" className={cn("w-full space-y-2 text-left", flat ? "px-1" : "rounded-panel bg-background p-4 shadow-float ring-1 ring-border")}>
       <div className="flex items-start gap-2">
@@ -77,7 +80,8 @@ export function PostIt({ words, url, onDismiss, onSent, flat = false }: Post & {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button data-copy="" variant={copied && onSent ? "secondary" : "default"} className="pointer-coarse:min-h-11" onClick={go}>
-          {url ? "Copy and open" : "Copy"}
+          {there && <LogoTile brand={there} size="sm" className="-ml-1" />}
+          {url ? `Copy and open${there ? ` ${brandName(there)}` : ""}` : "Copy"}
         </Button>
         <p role="status" className="text-xs text-muted-foreground">
           {said}

@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import type { Happened } from "../core/record.ts";
+import { brandName, brandsOn, uses } from "../core/brands.ts";
 import { priceAhead } from "../core/ahead.ts";
 import { addDays, localDay } from "../core/dates.ts";
 import { builtFrom, builtOf, businessesIn, type Built } from "../core/found.ts";
@@ -140,6 +141,7 @@ const loopFacts = (loops: Map<string, Loop1>, refs: Map<number, string>): LoopFa
       id: f.id, at: f.at, name: f.name, is: f.on ? (f.ended ? "ended" : "on") : f.last ? "off" : "drawing", since: [first0, ...went.map((w) => w.day)].sort()[0] ?? first0,
       starts, tells, sells, spreads: !sells && SPREADS.test(words), went,
       limits: f.on ? { a_day: f.on.a_day, spend: f.on.spend, spent: f.spent, until: f.on.until, asks: agents.every((b) => b.asks) } : null,
+      uses: drawn.boxes.flatMap((b) => brandsOn(b).map((id) => ({ ...uses(brandName(id), b.kind === "signal" ? "Starts it" : b.title || "In a step", "its drawing"), brand: id }))),
       cost: l.cost ?? 0, lost: t ? leakSays(drawn, leakOf(drawn, t.counts)) : null,
       races: (t?.races ?? []).map((r) => ({ says: raceSays(drawn, r.race), ways: r.ways.map((w) => ({ name: ((b) => b?.job || b?.title || w.to)(boxAt(drawn, w.to)), n: w.n, won: w.won })) })),
     }];
@@ -186,7 +188,7 @@ const factsNow = async (c: Ctx): Promise<{ facts: BusinessFacts; model: Model; p
     space: P, name, today, unit: loops.unit,
     sells: { promise: offer.primaryPromise, offer: offer.offer, price: offer.price || (offer.pricingTiers[0]?.text ?? ""), who: (branches.find((b) => b.main)?.offer.audiences ?? offer.audiences).map((a) => ({ id: slug(a.who) || "someone", who: a.who })) },
     ways, loops: loopFacts(loops.by, new Map(outcomes.map((o) => [o.id, o.ref]))),
-    took: outcomes.filter((o) => MONEY_KINDS.includes(o.kind) && o.currency === currency).map((o) => ({ id: o.id, day: o.observedAt.slice(0, 10), value: o.value })),
+    took: outcomes.filter((o) => MONEY_KINDS.includes(o.kind) && o.currency === currency).map((o) => ({ id: o.id, day: o.observedAt.slice(0, 10), value: o.value, by: o.source })),
     said, tries, aDay, agents: await spent(c, today),
     rules: rules.flatMap((r) => (r.state?.id === "live" || r.state?.id === "never" ? [{ at: r.at, says: r.name.replace(/^Never: /, ""), never: r.state.id === "never", until: null }] : [])),
     changes: [

@@ -3,7 +3,7 @@
 Fills in what `~/.agents/DESIGN.md` leaves open. Target look: Linear (Jacob, 2027-01-01: "i want linear like ux and ui",
 see `design/verdicts/log.md`): a quiet gray frame around one near-white panel, hairlines instead of shadows, tight rows, small
 type, square-ish corners, and a key for everything. What's ours inside it is the picture of a business, which stays the main
-view and the one place with real colour. It replaced the pen.dev look on 2027-01-01.
+view and the one place with real colour, apart from other tools' logos. It replaced the pen.dev look on 2027-01-01.
 
 ## Open choices, filled in
 
@@ -28,6 +28,9 @@ view and the one place with real colour. It replaced the pen.dev look on 2027-01
   each sale is a coin, a line is as wide as what goes along it. Solid is counted, a dashed underline is someone's number, blue
   is what would be, a dashed outline is not known. Cards open at the side, away from what's picked. What steps back loses its colour
   and its lift and never its contrast (`stepped-back`): nothing with words on it is made see-through.
+- **Logos** (`web/src/logos/`): an outside tool is shown by its own logo, in its own colours, on a small white tile with a hairline, wherever
+  it's named. Dashed means nothing was read from it yet, or, on the steps to money, that the step is missing. So a logo never looks like proof. One we don't know gets a plain gray icon.
+  No wordmarks, no logo on a coloured square, no wall of them, and never one as decoration: it stands for something this business uses.
 - **Signature:** a business's canvas first, then a flow's canvas (`web/src/flow/`) and an environment's panes (`web/src/environment/`).
 
 ## Tokens (`web/src/styles.css`, the only place colors live)

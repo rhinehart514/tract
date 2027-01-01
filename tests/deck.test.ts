@@ -3,10 +3,10 @@
 import { describe, expect, it } from "vitest";
 import type { Move } from "../src/core/moves.ts";
 import type { Thing } from "../src/protocol/types.ts";
-import { deckOf, rowOf, runsOf, weekOf } from "../web/src/desk/deck.ts";
+import { deckOf, placeOf, rowOf, runsOf, weekOf } from "../web/src/desk/deck.ts";
 
 const move = (m: Partial<Move>): Move => ({ id: "m", space: "shop", kind: "read", move: "", why: "", label: "", press: [], open: null, items: [], cost: { usd: 0, says: "" }, ...m }) as unknown as Move;
-const said = (at: string, digest = "d1") => ({ at, says: `Words at ${at}`, press: [{ is: "answer", to: at, digest }] });
+const said = (at: string, digest = "d1") => ({ at, shows: "", says: `Words at ${at}`, press: [{ is: "answer", to: at, digest }] });
 const flow = (values: [string, number | string, string?][]): Thing => ({ at: "shop/flow/f", kind: "flow", name: "f", values: values.map(([id, value, unit]) => ({ id, name: id, value, ...(unit ? { unit } : {}) })) }) as unknown as Thing;
 
 describe("what's ready", () => {
@@ -27,6 +27,13 @@ describe("what's ready", () => {
     const gone = new Set(deckOf([change("a")]).map((c) => c.key));
     expect(deckOf([change("a")], gone)).toEqual([]);
     expect(deckOf([change("b")], gone)).toMatchObject([{ is: "change" }]);
+  });
+
+  it("says the place a row is about: where they came from, or the tool a move names", () => {
+    const place = (m: Move) => deckOf([m]).map((c) => placeOf(c, rowOf(c, "")));
+    expect(place(move({ items: [{ ...said("shop/wake/1"), place: "reddit" }] as Move["items"] }))).toEqual(["reddit"]);
+    expect(place(move({ items: [said("shop/wake/1")] as Move["items"] }))).toEqual([null]);
+    expect(place(move({ kind: "missing", move: "Write the price", why: "Stripe is in it, and no price could be found." }))).toEqual(["stripe"]);
   });
 
   it("keeps posts apart, and everything else as one move", () => {

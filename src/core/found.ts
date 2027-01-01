@@ -3,6 +3,7 @@
 // from files somebody named in ../truth/found.ts, and each thing says which file it came from. A file can
 // show that something is set up; it can't show that anybody came or paid, so nothing here says so. Pure.
 
+import { uses, type Uses } from "./brands.ts";
 import { daysFrom, fullDay } from "./dates.ts";
 import { modelOf, type BusinessFacts, type Model } from "./operating.ts";
 
@@ -18,6 +19,8 @@ export interface Sign {
   from: string;
   // Only set up, as far as a file can say: it's on a host, and where isn't written.
   setUp?: boolean;
+  // What it's hosted on, when its address is known too.
+  on?: string;
 }
 export const STOP_WORD: Record<Stop, string> = { live: "Online", price: "Has a price", pays: "Takes payment", counted: "Counts visits" };
 export const SIGN_WORD: Record<SignIs, string> = { ...STOP_WORD, accounts: "Keeps people", email: "Sends email" };
@@ -204,7 +207,11 @@ const signsIn = (files: Record<string, string>): Sign[] => {
     const host = addressIn(from, text);
     if (host) { add({ is: "live", what: host, from }); break; }
   }
-  for (const [what, re] of HOSTS) { const hit = all.find(([f]) => re.test(f)); if (hit) add({ is: "live", what, from: hit[0], setUp: true }); }
+  for (const [what, re] of HOSTS) { const hit = all.find(([f]) => re.test(f)); if (!hit) continue;
+    const at = sign(out, "live");
+    if (at && !at.setUp) at.on ??= what;
+    else add({ is: "live", what, from: hit[0], setUp: true });
+  }
   const tool = all.find(([f, text]) => fileOf(f) === "package.json" && ((p) => p.bin !== undefined && p.private !== true && typeof p.name === "string")(parsed(text)));
   if (tool) add({ is: "live", what: "npm", from: tool[0], setUp: true });
   for (const [from, text] of [...pages.filter(([f]) => /pric(e|ing)|plans?\b/i.test(f)), ...pages]) { const price = priceOn(from, text); if (price) { add({ is: "price", what: price, from }); break; } }
@@ -313,7 +320,7 @@ const joined = (fs: Found[], folders: Map<string, Folder>, today: string): Found
     const had = signs.findIndex((x) => x.is === s.is);
     const from = `${folders.get(r.dir)?.name ?? r.name}/${s.from}`;
     if (had < 0) signs.push({ ...s, from });
-    else if (signs[had]?.setUp && !s.setUp) signs[had] = { ...s, from };
+    else if (signs[had]?.setUp && !s.setUp) signs[had] = { ...s, from, ...(s.on ? {} : { on: signs[had].what }) };
   }
   const day = fs.map((f) => f.day).sort().at(-1) ?? main.day;
   const stem = stemOf(folders.get(main.dir)?.name ?? "");
@@ -351,9 +358,16 @@ export interface Built {
   next: string;
   part: Missing["part"];
   pays: string | null;
-  live: string | null;
+  // Every tool its files name, and what each does there.
+  has: (Uses & { is: SignIs })[];
 }
-export const builtFrom = (f: Pick<Found, "signs" | "missing">): Built => ({ is: f.missing.is, says: f.missing.says, next: f.missing.next, part: f.missing.part, pays: sign(f.signs, "pays")?.what ?? null, live: sign(f.signs, "live")?.what ?? null });
+// A price isn't a tool, and neither is an address: where it's hosted is.
+export const toolsOf = (signs: Sign[]): (Uses & { is: SignIs })[] =>
+  signs.flatMap((s) => {
+    const name = s.is === "live" ? (s.setUp ? s.what : (s.on ?? "")) : s.is === "price" ? "" : s.what;
+    return name ? [{ is: s.is, ...uses(name.charAt(0).toUpperCase() === name.charAt(0) || name === "npm" ? name : name.replace(/^a /, "").replace(/^./, (c) => c.toUpperCase()), s.is === "live" ? "Hosts it" : SIGN_WORD[s.is], s.from) }] : [];
+  });
+export const builtFrom = (f: Pick<Found, "signs" | "missing">): Built => ({ is: f.missing.is, says: f.missing.says, next: f.missing.next, part: f.missing.part, pays: sign(f.signs, "pays")?.what ?? null, has: toolsOf(f.signs) });
 export const builtOf = (f: Folder): Built | null => (["files", "code"].includes(sortOf(f)) ? null : builtFrom(foundIn(f, new Set())));
 
 export const factsOf = (f: Found, today: string): BusinessFacts => {
@@ -393,4 +407,4 @@ export const askFor = (b: Pick<Built, "is" | "next">): { ask: string; does: stri
 
 export const agoWords = (day: string, today: string): string => ((n) => (n <= 0 ? "today" : n === 1 ? "yesterday" : n < 14 ? `${n} days ago` : n < 60 ? `${Math.round(n / 7)} weeks ago` : n < 365 ? `${Math.round(n / 30)} months ago` : "over a year ago"))(daysFrom(day, today));
 export const historyWords = (h: History | null): string => (h ? `${h.changes.toLocaleString("en-US")} ${h.changes === 1 ? "change" : "changes"} on ${h.days} ${h.days === 1 ? "day" : "days"} since ${fullDay(h.first)}` : "");
-export const signWords = (s: Sign): string => (s.is === "live" ? (s.what === "npm" ? "Set up for npm" : s.setUp ? `Set up on ${s.what}` : s.what) : s.what === "a database" ? "A database" : s.what === "in-app purchases" ? "In-app purchases" : s.what);
+export const signWords = (s: Sign): string => (s.is === "live" ? (s.what === "npm" ? "Set up for npm" : s.setUp ? `Set up on ${s.what}` : s.on ? `${s.what}, on ${s.on}` : s.what) : s.what === "a database" ? "A database" : s.what === "in-app purchases" ? "In-app purchases" : s.what);

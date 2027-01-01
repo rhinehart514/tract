@@ -5,7 +5,9 @@ import { AppWindow, Bot, CalendarClock, CircleDollarSign, Clock, GitFork, Hand, 
 import { LISTED, tends, type Box, type BoxKind, type Flow } from "@core/flow.ts";
 import { isClock } from "@core/signals.ts";
 import { createElement } from "react";
+import { brandsOn } from "@core/brands.ts";
 import { cn } from "@/lib/utils";
+import { Logo } from "@/logos/Logo";
 
 // What a box is called, its tile, and its dot where there's no room for one.
 export const KINDS: Record<BoxKind, { says: string; dot: string; icon: LucideIcon }> = {
@@ -32,9 +34,11 @@ export const iconOf = (b: Box, f: Flow): LucideIcon => {
 };
 
 export function Mark({ box, flow, big, className }: { box: Box; flow: Flow; big?: boolean; className?: string }) {
+  // A box that names an outside tool wears its logo: you see where somebody comes from, and through what.
+  const [brand] = brandsOn(box);
   return (
-    <span aria-hidden="true" className={cn("grid shrink-0 place-items-center text-foreground", KINDS[box.kind].dot, big ? "size-full rounded-3xl" : "size-8 rounded-item", className)}>
-      {createElement(iconOf(box, flow), { className: big ? "size-9" : "size-4", strokeWidth: big ? 1.6 : 1.8 })}
+    <span aria-hidden="true" data-logo={brand} className={cn("grid shrink-0 place-items-center text-foreground", KINDS[box.kind].dot, big ? "size-full rounded-3xl" : "size-8 rounded-item", className)}>
+      {brand ? <span className={cn("grid place-items-center bg-background", big ? "size-16 rounded-panel" : "size-6 rounded-sm")}><Logo brand={brand} className={big ? "size-9" : "size-4"} /></span> : createElement(iconOf(box, flow), { className: big ? "size-9" : "size-4", strokeWidth: big ? 1.6 : 1.8 })}
     </span>
   );
 }

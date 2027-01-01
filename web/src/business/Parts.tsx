@@ -8,6 +8,7 @@ import { cash, type Model, type Num, type Part } from "@core/operating.ts";
 import type { Projected } from "@core/view.ts";
 import { count } from "@core/numbers.ts";
 import { cn } from "@/lib/utils";
+import { LogoRow, LogoTile } from "@/logos/Logo";
 import type { Slot } from "./places";
 
 export const SPRING = { type: "spring", duration: 0.6, bounce: 0.14 } as const;
@@ -37,17 +38,19 @@ const numOf = (p: Part, id: string): Num | undefined => p.nums.find((n) => n.id 
 
 // People stand together as a seed head does, the tightest way there is.
 const MOST_DOTS = 180;
-export function Crowd({ n, size, hollow = false }: { n: number; size: number; hollow?: boolean }) {
+// `round`: how far out they start, when something stands in the middle of them.
+export function Crowd({ n, size, hollow = false, round = 0 }: { n: number; size: number; hollow?: boolean; round?: number }) {
   const per = Math.max(1, Math.ceil(n / MOST_DOTS));
   const dots = Math.ceil(n / per);
-  const step = Math.min(4.2, size / 2 / Math.sqrt(Math.max(1, dots)));
+  const wide = (size / 2) ** 2;
+  const step = Math.min(4.2, Math.sqrt(Math.max(1, wide - round ** 2) / Math.max(1, dots)));
   return (
     <svg viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} width={size} height={size} aria-hidden="true" className="block overflow-visible">
       {n === 0 ? (
-        <circle r={size / 5} fill="none" strokeDasharray="3 4" className="stroke-muted-foreground/60" />
+        <circle r={round ? round + 2 : size / 5} fill="none" strokeDasharray="3 4" className="stroke-muted-foreground/60" />
       ) : (
         Array.from({ length: dots }, (_, i) => {
-          const [a, d] = [i * 2.39996, Math.sqrt(i + 0.5) * step];
+          const [a, d] = [i * 2.39996, Math.sqrt(round ** 2 + (i + 0.5) * step ** 2)];
           return <circle key={i} cx={Math.cos(a) * d} cy={Math.sin(a) * d} r={step * 0.44} fill={hollow ? "none" : "var(--ink)"} stroke={hollow ? "var(--selection)" : undefined} />;
         })
       )}
@@ -81,10 +84,12 @@ function Face({ p, m, lens, slot, projected }: FaceProps) {
   const came = numOf(p, "came");
   if (p.kind === "who") return <span className={cn("grid size-full place-items-center rounded-tile px-2 text-center text-sm font-medium text-balance", p.state === "gap" && "border border-dashed border-muted-foreground/50 text-muted-foreground")}>{p.name}</span>;
   if (p.kind === "way") {
-    const size = Math.min(86, 34 + Math.sqrt(came?.v ?? 0) * 6);
+    // Where they come from stands in the middle, and they stand round it.
+    const place = p.uses[0] ?? (/^[\w-]+(\.[\w-]+)+$/.test(p.name) ? { brand: null, name: p.name } : null);
+    const size = place ? 86 : Math.min(86, 34 + Math.sqrt(came?.v ?? 0) * 6);
     return (
       <span className="flex size-full flex-col items-center justify-end gap-1 pb-1 text-center">
-        <span className="grid flex-1 place-items-center"><Crowd n={came?.v ?? 0} size={size} /></span>
+        <span className="relative grid flex-1 place-items-center"><Crowd n={came?.v ?? 0} size={size} round={place ? 25 : 0} />{place && <LogoTile brand={place.brand} name={place.name} className="absolute" />}</span>
         <span className="text-sm leading-tight font-medium">{came && <N n={came} />}</span>
         <span className="line-clamp-1 text-xs text-muted-foreground">{p.name}</span>
       </span>
@@ -93,7 +98,8 @@ function Face({ p, m, lens, slot, projected }: FaceProps) {
   if (p.kind === "offer")
     return (
       <span className={cn("flex size-full flex-col rounded-panel p-4 text-left shadow-card", p.state === "gap" ? "border border-dashed border-muted-foreground/50 bg-background text-muted-foreground" : "bg-(--ink) text-background")}>
-        <span className={cn(slot.h < 200 ? "line-clamp-4" : "line-clamp-5", "text-2xl leading-tight font-medium tracking-tight text-pretty")}>{p.name}</span>
+        <span className={cn(slot.h < 200 ? (p.uses.length ? "line-clamp-3" : "line-clamp-4") : "line-clamp-5", "text-2xl leading-tight font-medium tracking-tight text-pretty")}>{p.name}</span>
+        <LogoRow uses={p.uses} most={slot.w < 180 ? 2 : 3} className="mt-auto pt-2" />
       </span>
     );
   if (p.kind === "price") {
@@ -120,7 +126,8 @@ function Face({ p, m, lens, slot, projected }: FaceProps) {
       );
     return (
       <span className="flex size-full flex-col items-start justify-center gap-1.5 px-1 text-left">
-        <N n={line("in")} className="text-4xl font-medium tracking-tight" />
+        {/* Dashed: it can take the money, and none of this was read from it. */}
+        <span className="flex items-center gap-2.5"><N n={line("in")} className="text-4xl font-medium tracking-tight" />{p.uses.slice(0, 2).map((u) => <LogoTile key={u.name} brand={u.brand} name={u.name} gap={!u.read} />)}</span>
         <span className="text-sm text-muted-foreground">{line("in").v === null ? "No payment counted yet" : `${count(sold)} ${sold === 1 ? "sale" : "sales"} in ${m.money.span} days`}</span>
         {sold > 0 && <span aria-hidden="true" className="flex max-w-56 flex-wrap gap-1 py-1">{Array.from({ length: Math.min(sold, 48) }, (_, i) => <span key={i} className="size-2.5 rounded-full bg-(--ink)" />)}</span>}
         <span className="text-sm"><N n={line("left")} className="font-medium" /> <span className="text-muted-foreground">left after costs</span></span>
@@ -158,6 +165,7 @@ function Face({ p, m, lens, slot, projected }: FaceProps) {
       <span className="flex items-center gap-2">
         <Dot p={p} />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+        <LogoRow uses={p.uses} most={3} />
       </span>
       {lens === "rules" ? (
         <span className="line-clamp-6 flex-1 pt-1 text-sm text-muted-foreground">{p.may}</span>
@@ -207,7 +215,7 @@ interface NodeProps {
 export function PartNode({ p, m, slot, lens, projected, picked, faint, holds, ready, still, onPick }: NodeProps) {
   const waits = numOf(p, "waits");
   const card = p.kind !== "way" && p.kind !== "who" && p.kind !== "money";
-  const words = [p.name, p.says, ...p.nums.map((n) => `${n.label}: ${said(n)}${n.is === "counted" || n.is === "set" ? "" : `, ${STAND[n.is].toLowerCase()}`}`), ...(holds ? ["This is what holds it back"] : []), ...(ready ? ["Something is ready here"] : [])].join(". ");
+  const words = [p.name, p.says, ...p.nums.map((n) => `${n.label}: ${said(n)}${n.is === "counted" || n.is === "set" ? "" : `, ${STAND[n.is].toLowerCase()}`}`), ...(p.uses.length ? [`With ${p.uses.map((u) => `${u.name}${p.kind === "money" && !u.read ? ", which nothing was read from" : ""}`).join(", ")}`] : []), ...(holds ? ["This is what holds it back"] : []), ...(ready ? ["Something is ready here"] : [])].join(". ");
   return (
     <motion.button
       type="button"

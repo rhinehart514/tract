@@ -8,6 +8,7 @@ import { cash, type Model, type Part } from "@core/operating.ts";
 import type { StepData } from "@core/path.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LogoTile } from "@/logos/Logo";
 import { hashOf } from "@/now/where";
 import { Behind } from "./Behind";
 import { N, STAND } from "./Parts";
@@ -87,6 +88,17 @@ export function Picked({ p, m, busy, past, act, onClose }: { p: Part; m: Model; 
             </div>
           ))}
         </dl>
+      )}
+      {p.uses.length > 0 && (
+        <ul aria-label="What it leans on" className="space-y-1.5">
+          {p.uses.slice(0, 6).map((u) => (
+            <li key={u.name} className="flex items-center gap-2.5 text-sm">
+              <LogoTile brand={u.brand} name={u.name} />
+              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{u.name}</span><span className="block truncate text-xs text-muted-foreground">{u.does} · {u.from}</span></span>
+              {!u.read && p.kind === "money" && <span className="shrink-0 text-xs text-muted-foreground">Nothing read yet</span>}
+            </li>
+          ))}
+        </ul>
       )}
       {!past && (
         <>
