@@ -6,7 +6,7 @@ import { GitFork, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { addressOf, newId as freshId, partsOfAddress } from "@protocol/client.ts";
 import { amount, ModelError, rangeOf, type Input, type Model as Numbers_ } from "@core/model.ts";
-import { along, cameBack, fill, fillPage, latest, readOffer, setOf, tally, wordsOf, type Answer, type Came, type Reader, type Set_, type Tried } from "@core/offer.ts";
+import { along, cameBack, draftId, fill, fillPage, latest, readOffer, setOf, tally, wordsOf, type Answer, type Came, type Reader, type Set_, type Tried } from "@core/offer.ts";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { shortDay } from "@/environment/drawings/draw";
@@ -131,6 +131,7 @@ function Shaping({ o, surface, at, space, things, picked, onPick, change, arrang
       <div className={cn("min-w-0", columns === 2 && "col-span-2")}>
         <Gets
           o={o}
+          at={at}
           set={set}
           way={way?.id}
           row={row}
@@ -260,9 +261,9 @@ function Everyone({ o, answers, rows, unknown, there, chosen, onPick }: { o: Rea
   );
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 interface GetsProps {
   o: Reader;
+  at: SurfaceProps["at"];
   set: Set_;
   way: string | undefined;
   row: Tried | null;
@@ -273,7 +274,7 @@ interface GetsProps {
   onDraft: (id: string, title: string, body: string) => ReturnType<SurfaceProps["ask"]>;
 }
 // What the one that's picked would get, with every blank filled from what's known of them.
-function Gets({ o, set, way, row, width, all, onWords, onKeep, onDraft }: GetsProps) {
+function Gets({ o, at, set, way, row, width, all, onWords, onKeep, onDraft }: GetsProps) {
   const words = wordsOf(o.offer, way);
   const page = o.offer.page;
   const [tab, setTab] = useState<"letter" | "page">("letter");
@@ -295,7 +296,7 @@ function Gets({ o, set, way, row, width, all, onWords, onKeep, onDraft }: GetsPr
     let why = "";
     let first = "";
     for (const d of ready) {
-      const id = slug(`${way ?? "offer"}-${partsOfAddress(d.r.at).id}`).slice(0, 60);
+      const id = draftId(at, way, d.r.at);
       const out = await onDraft(id, d.title, d.body);
       if (out.was === "done") {
         n++;

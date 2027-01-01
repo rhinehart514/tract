@@ -208,12 +208,8 @@ export const recordKind = ({ kind, g }: Def): Kind => {
     },
   };
 };
-// Every record of a kind as whoever asks may see it, with the names of its fields.
-export const recordsIn = async (c: Ctx, kind: string): Promise<{ rows: Draft[]; fields: string[]; many: string }> => {
-  const d = (await book(c)).defs.get(kind);
-  if (!d) return { rows: [], fields: [], many: "of them" };
-  return { rows: await recordKind(d).list(c), fields: [...d.kind.fields, ...(d.kind.values ?? [])].map((f) => f.id), many: d.kind.many };
-};
+// The names of what's kept of each record of a kind.
+export const fieldsIn = async (c: Ctx, kind: string): Promise<string[]> => ((d) => (d ? [...d.kind.fields, ...(d.kind.values ?? [])].map((f) => f.id) : []))((await book(c)).defs.get(kind));
 // What ties records to what they name, for whoever narrows by it (./ties.ts): what's named, then what names it.
 export const recordTies = async (c: Ctx): Promise<[string, string][]> => {
   const b = await book(c);

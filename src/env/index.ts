@@ -29,6 +29,7 @@ import { calledIn, sayingIn, someonesIn } from "./whose.ts";
 import { markOf as whoseMark, sameSaying, type Someone } from "../core/whose.ts";
 import { across, inOrder, MORNING, running } from "./morning.ts";
 import type { Surface } from "../core/workspace.ts";
+import { offerWords, readOffer } from "../core/offer.ts";
 import { dayOf, paneKind } from "../core/panes.ts";
 import { tiedTo } from "./ties.ts";
 import { readWorkspace, knownKinds } from "./workspaces.ts";
@@ -417,7 +418,8 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
       const how = paneKind(q?.kind ?? "")?.follows ?? "record";
       const kept = tied ? matched.filter((d) => tied.has(d, how)) : matched;
       const none = tied && matched.length && !kept.length ? `Nothing on record ties these to what's picked${s.follows ? ` in ${beside.find((x) => x.id === s.follows)?.name ?? s.follows}` : ""}.` : "";
-      const most = q?.count ? 0 : (q?.limit ?? 50);
+      // An offer is counted over everyone it finds, as many as one answer carries.
+      const most = q?.count ? 0 : (q?.limit ?? (s.shows === "offer" ? 200 : 50));
       const things = [...named.flat(), ...kept.slice(0, most).map((d) => k?.light?.(d) ?? d)].filter((d, i, all) => all.findIndex((x) => x.at === d.at) === i);
       // What it finds past the most it draws is counted, so nobody takes a part for the whole.
       const all = [...new Map([...named.flat(), ...kept].map((d) => [d.at, d])).values()];
@@ -525,7 +527,9 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
         const d = f.thing.data as unknown as { surfaces?: Surface[] } & Surface;
         // One pane looked at alone still follows the others: what's picked in them is kept beside it.
         const beside = f.kind.id === "surface" ? (await readWorkspace(gtm, space, f.id.slice(0, f.id.indexOf("."))))?.surfaces : d.surfaces;
-        return laid(f.thing, path, await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? []), q.where, beside ?? []), q);
+        const shown = await surfaced(from, space, f.kind.id === "surface" ? [d] : (d.surfaces ?? []), q.where, beside ?? []);
+        const comes = f.kind.id === "surface" && shown[0] ? offered(d, shown[0], kindOf(d.look?.kind ?? "")?.many) : [];
+        return laid(comes.length ? { ...f.thing, more: [...(f.thing.more ?? []), ...comes] } : f.thing, path, shown, q);
       } else if (f.kind.inside) groups = (await f.kind.inside(f.c, f.id)).filter((g) => wanted(g.kind)).map((g) => [kindOf(g.kind) ?? { id: g.kind, many: g.kind }, g.things]);
       if (f.kind && f.kind.id !== "said") {
         const about = (await said.about(at)).filter((k) => seesSaid(from.people, space, k));
@@ -554,6 +558,16 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     });
     const t = versioned(thing);
     return { protocol: PROTOCOL, thing: q.brief ? brief(t) : t, path, groups: out, version: hash([t.version, out.map((g) => [g.kind, g.total, g.things.map((x) => [x.at, x.version])])]) };
+  };
+
+  // What an offer comes to for the very ones its pane draws, so an agent reads the answer the person sees.
+  const offered = (s: Surface, [, things, total]: Shown, many = "on record"): string[] => {
+    if (s.shows !== "offer" || !s.offer || !s.model || !things.length) return [];
+    try {
+      return [...offerWords(readOffer(s.offer, s.model), things, s.pick, many.toLowerCase()), ...(total > things.length ? [`Tried on the first ${things.length} of ${total}.`] : [])];
+    } catch (e) {
+      return [(e as Error).message];
+    }
   };
 
   // A workspace's answer keeps what its surfaces draw (numbers, days, steps, what waits), and leaves out

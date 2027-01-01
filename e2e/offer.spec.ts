@@ -65,6 +65,15 @@ test("dragging the price moves everyone, is kept, and an agent reads the same", 
   await expect(page.getByText("1 that change nothing here")).toBeVisible();
 });
 
+test("an offer on some of them is counted over those, for the person and the agent", async ({ page }) => {
+  const whole = (await bot.look({ at: `${P}/surface/who-pays.offer` })).thing?.data as { model: unknown; offer: unknown };
+  await say({ is: "want", act: "workspace", input: { id: "some-pay", name: "Some pay", surfaces: [{ id: "offer", shows: "offer", name: "The offer", look: { kind: KIND, where: [{ field: "years", over: 2 }] }, model: whole.model, offer: whole.offer, pick: "cheap", w: 12 }] } });
+  await page.goto(AT.replace("who-pays", "some-pay"));
+  await expect(count(page)).toContainText("2 of 2");
+  const words = ((await bot.look({ at: `${P}/surface/some-pay.offer` })).thing?.more ?? []).join(" ");
+  expect(words).toContain("Half price (the one open): pays off for 2 of 2 companies.");
+});
+
 test("picking one shows what they'd get, and it follows the price", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: /Five Year Co/ }).click();

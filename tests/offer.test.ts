@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Model } from "../src/core/model.ts";
-import { along, cameBack, fill, fillPage, offerWords, readOffer, setOf, tally, tryOn, type Offer, type Tried } from "../src/core/offer.ts";
+import { along, cameBack, draftId, fill, fillPage, offerWords, readOffer, setOf, tally, tryOn, type Offer, type Tried } from "../src/core/offer.ts";
 
 const model: Model = {
   months: 1,
@@ -49,6 +49,23 @@ describe("an offer tried on everyone on record", () => {
     expect(got.steps.map((s) => s.n)).toEqual([3, 2, 1]);
     expect(got.right).toEqual({ fit: { of: 2, on: 1 }, not: { of: 1, on: 1 } });
     expect(got.there).toEqual(["p/k/Ten"]);
+  });
+  it("counts a step that rests on what was worked out for them", () => {
+    const out = { ...model, outputs: [...model.outputs, { id: "heard", name: "Heard back", is: "known.answered" }, { id: "older", name: "Long guarantee", is: "years > 5" }] };
+    const by = readOffer({ ...real, steps: [{ id: "written", name: "Written to", is: "known.written" }, { id: "answered", name: "Answered", is: "heard" }, { id: "long", name: "Long", is: "if(heard, older, 0)" }], passes: undefined }, out);
+    const back = [row("Ten", 10, "yes", ["written", "answered"]), row("One", 1, "yes", ["written", "answered"]), row("Unread", null, "yes", ["written"])];
+    const set = setOf(out, "pays");
+    const got = cameBack(by, set, back, tally(by, set, back).answers);
+    expect(got.steps.map((s) => s.n)).toEqual([3, 2, 1]);
+    expect(got.right).toEqual({ fit: { of: 1, on: 1 }, not: { of: 1, on: 1 } });
+  });
+  it("keeps each letter under its own name, the same every time", () => {
+    const [a, b] = ["p/surface/w.offer", "p/surface/w.other"];
+    const ids = [draftId(a, "pays", "p/k/Acme Inc"), draftId(a, "pays", "p/k/Acme-Inc"), draftId(a, "pays", "p/j/Acme-Inc"), draftId(b, "pays", "p/k/Acme-Inc"), draftId(a, "cheap", "p/k/Acme-Inc"), draftId(a, undefined, "p/k/数")];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(draftId(a, "pays", "p/k/Acme Inc")).toBe(ids[0]);
+    for (const id of [...ids, draftId(a, "pays", `p/k/${"x".repeat(200)}`)]) expect(id).toMatch(/^[a-z0-9][a-z0-9-]{0,59}$/);
+    expect(new Set(Array.from({ length: 5000 }, (_, i) => draftId(a, "pays", `p/k/co ${i}`).slice(-16))).size).toBe(5000);
   });
   it("tells an agent the same, and which numbers are guesses", () => {
     expect(offerWords(o, rows, "pays", "companies").join(" ")).toMatch(/They pay \(the one open\): pays off for 1 of 5 companies, 1 can't be told yet\. At \$30: pays off for 2 of 5.*guesses.*\$250/);

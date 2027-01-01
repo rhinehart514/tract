@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { localDay } from "../core/dates.ts";
 import { ModelError, modelWords, MOST_MONTHS, MOST_RUNS, ready, type Model } from "../core/model.ts";
-import { offerWords, readOffer } from "../core/offer.ts";
+import { readOffer } from "../core/offer.ts";
 import { firstWorkspace, MOST_SURFACES, newIdIn, SHOWS, type Op, type Shows, type Surface, type Workspace } from "../core/workspace.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import type { Address, Can } from "../protocol/types.ts";
@@ -16,7 +16,7 @@ import { readFlows } from "./flows.ts";
 import { readThinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { handOff, mayPoint, pointed } from "./runs.ts";
-import { isRecordKind, recordsIn } from "./records.ts";
+import { fieldsIn, isRecordKind } from "./records.ts";
 import { allows, plainAddress } from "./said.ts";
 import type { KeptWorkspace, WorkspaceChange } from "./workstore.ts";
 
@@ -219,11 +219,10 @@ const surfaceThing = async (c: Ctx, w: Workspace, s: Surface): Promise<Draft> =>
     } catch (e) {
       more.push((e as Error).message);
     }
-  // What it comes to for everyone on record, so an agent reads the answer the person sees.
+  // A name in it that's nowhere on record. What it comes to is worked out from what it shows (./index.ts).
   if (s.shows === "offer" && s.offer && s.model && s.look && isRecordKind(s.look.kind) && (s.look.space ?? c.product) === c.product)
     try {
-      const { rows, fields, many } = await recordsIn(c, s.look.kind);
-      more.push(...offerWords(readOffer(s.offer, s.model, fields), rows, s.pick, many.toLowerCase()));
+      readOffer(s.offer, s.model, await fieldsIn(c, s.look.kind));
     } catch (e) {
       more.push((e as Error).message);
     }

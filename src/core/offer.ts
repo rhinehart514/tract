@@ -5,6 +5,7 @@
 // an agent asking reads the same answer.
 
 import { amount, type Input, type Model, ModelError, ready, readFormula, rangeOf, type Ready } from "./model.ts";
+import { slugify } from "./text.ts";
 
 export interface Words {
   title: string;
@@ -182,6 +183,21 @@ export const fillPage = (html: string, o: Pick<Reader, "model">, set: Set_, row:
   fill(html, o, set, row && { ...row, name: escape(row.name), values: row.values?.map((v) => (typeof v.value === "string" ? { ...v, value: escape(v.value) } : v)) });
 export const wordsOf = (o: Offer, way: string | undefined): Words | null => o.words?.[way ?? ""] ?? o.words?.all ?? null;
 
+// The name a letter to one of them is kept under: the same each time it's drafted, and nobody else's.
+// Two names can read the same once they're made plain ("Acme Inc", "Acme-Inc"), so the whole address is in it.
+export const draftId = (surface: string, way: string | undefined, to: string): string => {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (const c of JSON.stringify([surface, way ?? "", to])) {
+    const n = c.codePointAt(0) ?? 0;
+    a = Math.imul(a ^ n, 2654435761);
+    b = Math.imul(b ^ n, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  const mark = [a, b].map((n) => (n >>> 0).toString(16).padStart(8, "0")).join("");
+  return `${slugify(`${way ?? "offer"}-${to.split("/").at(-1) ?? ""}`) || "offer"}-${mark}`;
+};
+
 // ---- what came back
 
 export interface Came {
@@ -194,7 +210,9 @@ export interface Came {
 }
 export const cameBack = (o: Reader, set: Set_, rows: Tried[], answers: Answer[]): Came => {
   const steps = (o.offer.steps ?? []).map((s) => ({ ...s, run: readFormula(s.is).run }));
-  const got = new Map(rows.map((r) => [r.at, steps.map((s) => settle(s.run, scopeOf(o, set, r, {}), null) === 1)]));
+  // A step can rest on what was worked out for them, so it's read with the same numbers.
+  const outs = new Map(answers.map((a) => [a.at, a.outs]));
+  const got = new Map(rows.map((r) => [r.at, steps.map((s) => settle(s.run, scopeOf(o, set, r, outs.get(r.at) ?? {}), null) === 1)]));
   const side = (is: boolean) => ((mine) => ({ of: mine.length, on: mine.filter((a) => got.get(a.at)?.[1]).length }))(answers.filter((a) => a.fits === is && got.get(a.at)?.[0]));
   const count = (i: number) => [...got.values()].filter((g) => g[i]).length;
   return {
