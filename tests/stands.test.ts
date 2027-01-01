@@ -6,6 +6,7 @@ import { rmSync } from "node:fs";
 import { createGtm, type Gtm } from "../src/app.ts";
 import { localDay } from "../src/core/dates.ts";
 import { createEnv, type Env } from "../src/env/index.ts";
+import { numberIn } from "../src/env/peoplekinds.ts";
 import type { Speaker } from "../src/env/said.ts";
 import { buildTwo } from "../src/mcp/two.ts";
 import { newId } from "../src/protocol/client.ts";
@@ -54,6 +55,26 @@ describe("where things stand", () => {
     const t = over();
     const at = /\[(.*)\]/.exec(await t.say({ is: "think", says: `Second. ${LONG}`, about: P }))?.[1];
     expect(await t.look({ at, kind: "said" })).toContain("Nobody has answered Dana.");
+  });
+
+  it("says the site's own number for each person beside their words, not only inside the link", async () => {
+    const t = over();
+    await t.say({ is: "saw", from: "HN", words: { text: "Our backups failed for a month", who: "marcoz", url: "https://news.ycombinator.com/item?id=46850024" } });
+    expect(await t.look({ at: P, kind: "stands" })).toContain("(HN, id 46850024, https://news.ycombinator.com/item?id=46850024)");
+  });
+
+  it("reads that number on any site, and never makes one up", () => {
+    for (const [url, id] of [
+      ["https://news.ycombinator.com/item?id=46850024", "46850024"],
+      ["https://x.com/dana/status/1871234567890", "1871234567890"],
+      ["https://github.com/o/r/issues/12#issuecomment-2345678", "2345678"],
+      ["https://stackoverflow.com/questions/11227809/why-is-it-slow", "11227809"],
+      ["https://community.test/t/late-rent/48213", "48213"],
+      ["https://blog.test/2026/late-rent", ""],
+      ["https://blog.test/late-rent", ""],
+      ["not a link", ""],
+      [null, ""],
+    ] as const) expect(numberIn(url), String(url)).toBe(id);
   });
 
   it("says how much it left out, and where that is", async () => {

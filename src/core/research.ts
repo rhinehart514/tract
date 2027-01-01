@@ -8,7 +8,7 @@ import { atMs } from "./outcomes.ts";
 const SMALL = new Set("a an and are at be been by did do does for from had has have how i in is it its of on or our that the their them there they this to was we were what when where which who why will with you your".split(" "));
 // "Stand-ups", "standups" and "standup" are one word; "pricing" stays apart from "price": a guess at
 // stems would join things that aren't the same.
-const word = (w: string): string => (w.length > 3 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is") ? w.slice(0, -1) : w);
+export const word = (w: string): string => (w.length > 3 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is") ? w.slice(0, -1) : w);
 export const wordsOf = (ask: string): string[] => {
   const all = ask.normalize("NFKC").toLowerCase().replace(/[-'’‘]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
   const kept = all.filter((w) => !SMALL.has(w));

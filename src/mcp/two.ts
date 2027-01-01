@@ -35,7 +35,7 @@ say adds statements, each with an id you make up (the same id again is never kep
 - think: your view about one address, or about the product when you leave \`about\` out. Shown as yours, never as fact. What you only think a record's field is goes in \`fields\` here, never in saw.
 - want: an act from \`can\` in a look, with its input (look at ~ with kind "act" for every one). Most wait for the person's yes; tell them where. Only a person can answer. If you keep asking for the same thing, ask once for \`allow\` with a limit. Working on a goal the person handed over, put its address in \`for\`: inside its limits nothing waits.
 - unsay: take back one of your own.
-Before you go and find something out (a search, a page, the code, a rival, a sum), want \`look-into\`, input {"ask":["…","…"]}: all of it at once, in the words you'd search. You're told which are yours, which somebody is on, and what's known already, and only yours are worth the time. When you're done, want \`found-out\` once, input {"rows":[{"ask":"…","says":"what came of it","came":3}]}: nothing there counts too, and so does what you still don't know. "stands" shows all of it.
+Before you go and find something out (a search, a page, the code, a rival, a sum), want \`look-into\`, input {"ask":["…","…"]}: all of it at once, in the words you'd search. You're told which are yours, which somebody is on, and what's known already, and only yours are worth the time. When you're done, want \`found-out\` once, input {"rows":[{"ask":"…","says":"what came of it","came":3}]}: nothing there counts too, and so does what you still don't know. Once is enough: don't keep the same answer again with saw. To get back what's known about one thing, look at your product with kind "research" and \`text\`, a word or two of it ("dentists"): it finds it however much is known, where "stands" shows the latest.
 Somebody kept by mistake, or looked at and no good, gets want \`rule-out\` with why, not a second list.
 When several ideas go after one goal, each says what it has to show before it begins: want \`set-terms\` on the idea, with what would be counted for that kind of bet (replies, payments, clicks, signups), how many, by when, and what would end it. If the goal was given something to work with (kind "share"), want \`take-turn\` on it instead of choosing yourself: you're told which idea is next and what it may use. \`end-turn\` on the idea when you stop, with what it cost.
 Objectives are kind "goal": each has a measure, day, money, who's on it and what it waits for. Make one with want \`goal\`, change it with \`set-goal\`; take the next free one with \`pick-up\` on the product, so no two agents do the same; \`hand-off\` with a note when you stop. Many at once is want \`each\` in one call, and look takes \`group\` or \`count\` instead of reading them all.
@@ -180,7 +180,10 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
       await reached?.still();
       // An intent's words say all of it: its data is for whoever draws it, and would double what's read here.
       const said = seen.thing?.kind === "intent" || seen.thing?.kind === "possible" ? { ...seen, thing: Object.fromEntries(Object.entries(seen.thing).filter(([k]) => k !== "data")) as typeof seen.thing } : seen;
-      return answer(tell(said, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true }));
+      const words = tell(said, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true });
+      // A first look with nothing asked for shows no work: an agent took that for nothing being known.
+      const first = !q.at && !q.kind && !q.text && !q.where;
+      return answer(first ? `${words}\n\nThis leaves out what's been done and found out. To pick a product up, look at it with kind "stands". For what's known about one thing, kind "research" with \`text\`, a word or two of it.` : words);
     } catch (e) {
       return answer((e as Error).message, true);
     }

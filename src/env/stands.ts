@@ -38,7 +38,7 @@ const part = (title: string, rows: string[], room: number, kind: string, note = 
     used += r.length;
   }
   const left = rows.length - kept.length;
-  return [[`${title} (${rows.length})${note ? `. ${note}` : ""}`, ...kept, ...(left ? [`- And ${left} more: look at kind "${kind}".`] : [])].join("\n")];
+  return [[`${title} (${rows.length})${note ? `. ${note}` : ""}`, ...kept, ...(left ? [`- And ${left} more: look at kind "${kind}" with \`text\`, a word or two, for only the ones about that.`] : [])].join("\n")];
 };
 
 const sells = (o: Offer): string => {

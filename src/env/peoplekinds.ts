@@ -18,10 +18,20 @@ const STAGE: Record<RelationshipStage, string> = { asked: "Asked", told: "Told",
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const SIDE = { said: "Said", sent: "Sent", back: "Back" } as const;
 
+// The number a site gives what somebody wrote, said as one and not only inside the link. One agent that took
+// over passed on just the people whose number was also in words (9 of 30, 31 December 2026). It was rare: six
+// more agents given the same records passed on everyone, with this and without it.
+export const numberIn = (url: string | null | undefined): string => {
+  if (!url || !URL.canParse(url)) return "";
+  const u = new URL(url);
+  const named = u.searchParams.get("id") ?? "";
+  const part = /^#?(?:issuecomment-|comment-?)?(\d{4,})$/.exec(u.hash)?.[1] ?? u.pathname.split("/").filter(Boolean).findLast((x) => /^\d{5,}$/.test(x)) ?? "";
+  return /^[\w-]{3,40}$/.test(named) ? named : part;
+};
 // What they said, word for word and with where: never cut to fit.
-const saidRow = (s: Saying): string => `${shortDay(s.day)} · Said: “${oneLine(s.words)}” (${[s.from, s.url].filter(Boolean).join(", ")})${s.note ? ` ${s.note}` : ""}${s.check && s.check.state !== "found" ? ` Not proven: ${s.check.why}.` : ""}`;
+const saidRow = (s: Saying): string => `${shortDay(s.day)} · Said: “${oneLine(s.words)}” (${[s.from, numberIn(s.url) && `id ${numberIn(s.url)}`, s.url].filter(Boolean).join(", ")})${s.note ? ` ${s.note}` : ""}${s.check && s.check.state !== "found" ? ` Not proven: ${s.check.why}.` : ""}`;
 // What a list or a page says about a business: nobody's words, so never in quotes.
-const foundRow = (s: Saying): string => `${shortDay(s.day)} · Found: ${oneLine(s.words)} (${[s.from, s.url].filter(Boolean).join(", ")})${s.note ? ` ${s.note}` : ""}`;
+const foundRow = (s: Saying): string => `${shortDay(s.day)} · Found: ${oneLine(s.words)} (${[s.from, numberIn(s.url) && `id ${numberIn(s.url)}`, s.url].filter(Boolean).join(", ")})${s.note ? ` ${s.note}` : ""}`;
 // Nobody is called somebody who asked until a page shows it: an agent can write down a person who isn't there.
 const DOUBT = { missing: { id: "unproven", label: "Not on the page", tone: "bad" }, unread: { id: "unproven", label: "Couldn't check", tone: "wait" }, nowhere: { id: "unproven", label: "No link", tone: "wait" } } as const;
 const askedState = (p: Someone): NonNullable<Draft["state"]> => {

@@ -136,6 +136,14 @@ describe("looking into something", () => {
     expect(await want(claude, "found-out", { rows: [{ ask: "how pay works", says: "x", from: ["../../etc/passwd"] }] })).toMatchObject({ was: "refused" });
     expect(await want(claude, "found-out", { rows: [{ ask: "who runs it", says: "dee@shop.test does" }] })).toMatchObject({ was: "refused" });
   });
+  it("is found by what it's about, however that's said, when too much is known to show", async () => {
+    const counted = "It was counted. ".repeat(15);
+    for (const about of ["one toy store pays", "bakeries pay"]) await want(claude, "found-out", { rows: Array.from({ length: 40 }, (_, i) => ({ ask: `what ${about} for thing ${i}`, says: `$${i} a month. ${counted}` })) });
+    expect(await stands()).toMatch(/And \d+ more: look at kind "research" with `text`/);
+    const total = async (text: string) => (await env.look({ at: P, kind: "research", text }, claude)).groups[0]?.total ?? 0;
+    for (const text of ["toy store", "toy stores", "Toy Stores", "stores toy", "bakery", "bakeries", "Bakery pay"]) expect(await total(text), text).toBe(40);
+    expect(await total("florists")).toBe(0);
+  });
   it("keeps what was said before when the answer changes", async () => {
     await want(claude, "found-out", { rows: [{ ask: "what rivals charge", says: "$2." }] });
     await want(codex, "found-out", { rows: [{ ask: "what rivals charge", says: "$5 now." }] });

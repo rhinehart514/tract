@@ -9,6 +9,7 @@ import type { AgentRunner } from "../canvas/runner.ts";
 import { briefOf, glanceOf } from "../core/brief.ts";
 import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
+import { word } from "../core/research.ts";
 import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { canonical, digestOf, verifyAnswer, verifyWant } from "../protocol/sign.ts";
 import { isClock, isResult, isTracts, SORT } from "../core/signals.ts";
@@ -179,7 +180,9 @@ const past = (v: string | number | null, x: number | string, way: 1 | -1): boole
 const matches = (t: Draft, q: Look, k?: Kind): boolean => {
   if (q.text) {
     const all = [t.name, t.says, ...(t.more ?? []), t.by?.name ?? ""].join("\n").toLowerCase();
-    if (!q.text.toLowerCase().split(/\s+/).every((w) => all.includes(w))) return false;
+    // One or many of it is the same word: "toy stores" finds what was kept about a toy store.
+    const one = all.replace(/[\p{L}\p{N}]+/gu, word);
+    if (!q.text.toLowerCase().split(/\s+/).every((w) => all.includes(w) || one.includes(word(w)))) return false;
   }
   return (q.where ?? []).every((w) => {
     if (w.field === "of") return true;
