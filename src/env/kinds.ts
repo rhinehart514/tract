@@ -10,7 +10,7 @@ import { money } from "../core/ideas.ts";
 import { readThinking } from "./ideas.ts";
 import { sortOf } from "../core/signals.ts";
 import type { Asset, GateItem } from "../core/types.ts";
-import { addressOf } from "../protocol/client.ts";
+import { addressOf, partsOfAddress } from "../protocol/client.ts";
 import { digestOf } from "../protocol/sign.ts";
 import { oneLine, plainText } from "../protocol/words.ts";
 import { webLink } from "../core/ref.ts";
@@ -41,6 +41,7 @@ import { standsKind } from "./stands.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
 import { WORK_KIND } from "./workkind.ts";
 import { lessonsFor } from "./lessons.ts";
+import { OWN_KINDS } from "./records.ts";
 import { pathOfPage, allows, noAddresses, saidAt, type GrantedPack, type Kept, type Said, type Settled, type Speaker } from "./said.ts";
 import { paymentWords } from "./receiptsread.ts";
 
@@ -50,6 +51,8 @@ export interface Ctx {
   said: Said;
   from: Speaker;
   product: string;
+  // The day it's read on, when that isn't today's.
+  today?: string;
   // Read once per look, however many kinds ask.
   happened(pages?: string): Promise<Happened>;
   // Shared by every product read in one look, then gone, so never stale.
@@ -291,7 +294,8 @@ export const productThing = async (c: Ctx, at: Address, page?: string): Promise<
     can: [canDo("work"), canDo("code"), ...(page ? [] : [canDo("goal"), canDo("draw"), canDo("describe"), canDo("branch"), canDo("result"), canDo("rule")]), ...packActs(granted)],
   };
 };
-export const packActs = (granted: GrantedPack[]): Can[] => granted.flatMap((g) => (g.pack.acts ?? []).map((a): Can => ({ act: a.id, label: a.label, ...(a.input ? { input: a.input } : {}), needs: "yes", then: `${a.then} ${g.pack.name} does it.`, undo: a.undo })));
+// `on`: the kind of record they're done to; left out, the ones done to a product.
+export const packActs = (granted: GrantedPack[], on?: string): Can[] => granted.flatMap((g) => (g.pack.acts ?? []).filter((a) => a.on === on).map((a): Can => ({ act: a.id, label: a.label, ...(a.input ? { input: a.input } : {}), needs: "yes", then: `${a.then} ${g.pack.name} does it.`, undo: a.undo })));
 
 // ---- what waits for a person
 
@@ -464,7 +468,7 @@ export const planOf = (space: string, k: Kept, granted: GrantedPack[]): Plan | n
   const own = actOf(act);
   const pack = granted.flatMap((g) => (g.pack.acts ?? []).map((a) => ({ g, a }))).find((x) => x.a.id === act);
   const { for: goal, spends } = k.s;
-  const does = own ? own.shows(input, k.by, granted, space, on) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
+  const does = own ? own.shows(input, k.by, granted, space, on) : pack ? `${pack.a.label}\n\n${pack.a.then}\n\n${pack.g.pack.name} does it, outside Tract.${pack.a.on && on ? `\n\nTo: ${partsOfAddress(on).id}` : ""}${Object.keys(input).length ? `\n\nWith: ${JSON.stringify(input, null, 2)}` : ""}` : `${act}\n\nThe pack that did this is gone, so it can only be said no to.`;
   const shows = [does, ...(spends === undefined ? [] : [`It may spend up to ${money(spends)}. Whoever does it is trusted to stop there: Tract doesn't hold the money.`]), ...(why ? [`Why: ${oneLine(why)}`] : [])].join("\n\n");
   return { want: saidAt(space, k.seq), by: k.by, act, on: on ?? null, input, shows: plainText(shows), undo: own ? own.undo : (pack?.a.undo ?? null), ...(goal ? { for: goal } : {}), ...(spends === undefined ? {} : { spends }) };
 };
@@ -494,6 +498,7 @@ const saidWords = (k: Kept, granted: GrantedPack[]): string => {
     case "saw":
       if (s.payments) return `${plural(s.payments.length, "payment")} read in ${s.from}, not confirmed: ${s.payments.slice(0, PAYMENTS_TOLD).map(paymentWords).join("; ")}${s.payments.length > PAYMENTS_TOLD ? "; and more" : ""}`;
       if (s.event) return s.event.says;
+      if (s.record) return `${s.record.name ?? s.record.key}, read in ${s.from}: ${Object.entries(s.record.fields ?? {}).map(([id, v]) => `${id.replace(/_/g, " ")} ${v === null ? "not known after all" : typeof v === "boolean" ? (v ? "yes" : "no") : v}`).join(", ") || "its name"}${s.record.quote ? `. “${s.record.quote}”` : ""}`;
       return s.words ? `“${s.words.text}”` : `${plural(s.numbers?.length ?? 0, "number")} from ${s.from}: ${(s.numbers ?? []).slice(0, NUMBERS_TOLD).map((n) => `${n.metric}${n.about ? ` on ${pathOfPage(n.about) ?? n.about}` : ""} ${n.value} (${shortDay(n.day)})`).join(", ")}${(s.numbers?.length ?? 0) > NUMBERS_TOLD ? ", and more" : ""}`;
     case "did":
     case "think":
@@ -515,13 +520,16 @@ export const saidThing = async (c: Pick<Ctx, "said" | "from">, k: Kept, granted:
   const event = s.is === "saw" ? s.event : undefined;
   // Something that happened to a person is told only to whoever may see people in that product.
   const words = s.is === "saw" ? s.words : undefined;
-  const hidden = Boolean(words?.who || (s.is === "saw" && s.payments?.some((p) => p.who)) || (event && (event.who || event.facts?.said))) && !allows(c.from.people, s.space);
-  const says = hidden ? "Something that happened to someone" : ((w) => (allows(c.from.people, s.space) ? w : noAddresses(w)))(plainText(saidWords(k, granted)));
+  // A record's fields can be about a person, and only its kind knows which.
+  const record = s.is === "saw" ? s.record : undefined;
+  const hidden = Boolean(record || (s.is === "think" && s.fields) || words?.who || (s.is === "saw" && s.payments?.some((p) => p.who)) || (event && (event.who || event.facts?.said))) && !allows(c.from.people, s.space);
+  const says = hidden ? (record ? `${oneLine(record.name ?? record.key)} was read` : s.is === "think" ? "A guess about a record" : "Something that happened to someone") : ((w) => (allows(c.from.people, s.space) ? w : noAddresses(w)))(plainText(saidWords(k, granted)));
   const can = stopping(k, became);
   return {
     ...(can.length ? { can } : {}),
     at: saidAt(s.space, k.seq),
     kind: s.is === "want" ? "want" : "said",
+    ...(s.is === "saw" || s.is === "did" ? { standing: "observed" as const } : s.is === "think" ? { standing: "believed" as const } : {}),
     name: clip(says, 140),
     says: became?.says ? became.says : `${SAID_AS[s.is]} ${k.by.name}, ${shortDay(k.day)}.`,
     day: s.is === "did" ? s.day : k.day,
@@ -593,6 +601,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   APPROACHES, MONEY, OFFERS,
   SYSTEM,
   LINEUP,
+  OWN_KINDS,
   SYSTEM_STEP,
   QUESTION,
   HYPOTHESIS,

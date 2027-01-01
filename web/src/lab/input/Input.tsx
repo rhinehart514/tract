@@ -3,12 +3,14 @@
 // short question is answered where you are, and an order to an agent starts one.
 
 import { ArrowUp, Plus, X } from "lucide-react";
+import { ownPane } from "@core/panes.ts";
+import { useOwnKinds } from "@/environment/records.tsx";
 import { readPanes, surfacesOf } from "@core/panesaid.ts";
 import { readOrder, type Ordered } from "@core/saidact.ts";
 import { undoLast } from "../shell/undo";
 import { Commands, type Sheeted } from "./Commands.tsx";
 import { scoped } from "@/environment/starts";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf, partsOfAddress } from "@protocol/client.ts";
 import { dayWords } from "@protocol/words.ts";
 import { useKeys } from "@/hooks/useKeys";
@@ -43,6 +45,8 @@ export const Input = ({ space }: { space: string | null }) => {
   const selected = here.selection[0]?.at ?? null;
   const on = selected ?? context ?? "~";
   const begin = beginOf(text);
+  const kept = useOwnKinds(context ?? "*");
+  const own = useMemo(() => kept.map(ownPane), [kept]);
   // What it'll be called, when the person has changed what was made of their words.
   const [named, setNamed] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
@@ -50,7 +54,7 @@ export const Input = ({ space }: { space: string | null }) => {
   const name = named ?? begin?.name ?? "";
   // A sentence that orders something is shown as what it would do; it never becomes a page.
   const order = !begin && text.trim() ? readOrder(text, businesses) : null;
-  const panes = !begin && !order && text.trim() ? readPanes(text, businesses) : null;
+  const panes = !begin && !order && text.trim() ? readPanes(text, businesses, own) : null;
   const [sheet, setSheet] = useState<Sheeted | null>(null);
   const got = useUnderstood(begin || order ? "" : text, context, selected);
   // No business on record, as opposed to none read yet.
@@ -107,7 +111,7 @@ export const Input = ({ space }: { space: string | null }) => {
     setBusy(true);
     // Seen at once: the place takes its title while it's being put together.
     // What's on record shows at once; the server writes down the same panes.
-    const panes = readPanes(words, businesses);
+    const panes = readPanes(words, businesses, own);
     const every = !context || here.all;
     setHere({ composing: { words, panes: panes ? scoped(surfacesOf(panes), every) : [], space: every ? null : context } });
     box.current?.blur();

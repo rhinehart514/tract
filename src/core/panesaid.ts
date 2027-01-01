@@ -4,7 +4,7 @@
 // instruction, which go where they went before. Plain code, no model. Pure.
 
 import { meantBy, type Named } from "./naming.ts";
-import { PANE_KINDS, paneKind, widths, within, type Form, type PaneKind, type Where } from "./panes.ts";
+import { PANE_KINDS, paneId, paneKind, widths, within, type Form, type PaneKind, type Where } from "./panes.ts";
 import type { Surface } from "./workspace.ts";
 
 export interface PaneSaid {
@@ -192,14 +192,17 @@ const takes = (k: PaneKind, tag: string): Where | null => {
 const NOT = /\b(not|except|excluding|exclude|excluded|without|hide|hiding|skip|skipping|leave out|leaving out|omit|drop|other than|(everything|everyone|everybody|anyone|anything|all) but|but no|ignore|ignoring|don'?t (show|include|want)( me)?|isn'?t|aren'?t|non)[- ]*((for|the|any|that|which|who|whose|those|these|ones?|things?|are|is|been|being|have|has|currently|already|marked|anything|everything|out|with|people|persons|contacts|customers|leads|a|an|of)\b[- ]*)*$/;
 const CORRECTS = /\b(no,? wait|wait,? no|actually no|no,? actually|i mean|scratch that|sorry,? (i )?mean(t)?|or rather)\b,?/g;
 
-export const readPanes = (text: string, businesses: readonly Named[] = []): PanesSaid | null => {
+// `own`: the kinds of record these businesses were taught, beside everyone's.
+export const readPanes = (text: string, businesses: readonly Named[] = [], own: readonly PaneKind[] = []): PanesSaid | null => {
+  const all = [...own, ...PANE_KINDS];
   const says = text.replace(/\s+/g, " ").trim().replace(/[’]/g, "'");
   const names = new Set(businesses.flatMap((b) => `${b.name} ${b.space}`.toLowerCase().split(/[^a-z0-9]+/)));
+  for (const k of own) for (const w of `${k.label} ${k.words[0]?.re.source ?? ""}`.toLowerCase().split(/[^a-z0-9]+/)) names.add(w);
   let low = respelled(says.toLowerCase().replace(/[.!]+$/, ""), names);
   const stop = (why: string): PanesSaid => ({ name: clip(cap(says), 80), panes: [], on: "", only: [], unread: [], refuses: why });
   if (/^(?:(?:please|can you|could you|oops|ok|okay|now|and|just|actually)[,!.]* )*(delete|erase|wipe|destroy|get rid of|remove all)\b/.test(low.trim())) return stop("Nothing was deleted: Cofork doesn't delete from a sentence. Show them, pick the ones you mean and put them away.");
   if (!low || low.length > 600 || ORDER.test(low) || WANTED.test(low) || TROUBLE.test(low)) return null;
-  const laid = !low.endsWith("?") && BESIDE.test(low) && new Set([...PANE_KINDS.filter((k) => k.words.some((w) => find(w.re, low).length)).map((k) => k.kind), ...LONG.filter((l) => find(l.re, low).length).map((l) => l.kind)]).size > 1;
+  const laid = !low.endsWith("?") && BESIDE.test(low) && new Set([...all.filter((k) => k.words.some((w) => find(w.re, low).length)).map((k) => k.kind), ...LONG.filter((l) => find(l.re, low).length).map((l) => l.kind)]).size > 1;
   // "how much did we spend" is answered by the money itself.
   const spent = !low.endsWith("?") && /^how much (did|have|has|do|does|is) .*\b(spen[dt]|spending)\b/.test(low);
   if (QUESTION.test(low) && !laid && !spent) return null;
@@ -222,7 +225,7 @@ export const readPanes = (text: string, businesses: readonly Named[] = []): Pane
   // What it's for, said ahead of what's in it: "a place to plan Q1: ...".
   let purpose = "";
   const colon = low.indexOf(":");
-  if (colon > 0 && PANE_KINDS.some((k) => k.words.some((w) => find(w.re, low.slice(colon + 1)).length))) {
+  if (colon > 0 && all.some((k) => k.words.some((w) => find(w.re, low.slice(colon + 1)).length))) {
     purpose = low.slice(0, colon);
     low = " ".repeat(colon + 1) + low.slice(colon + 1);
   }
@@ -239,6 +242,9 @@ export const readPanes = (text: string, businesses: readonly Named[] = []): Pane
     }
   };
 
+  // What a business calls its own things is read before a word for ours ("sealing companies").
+  const mentions: Mention[] = [];
+  for (const k of own) for (const w of k.words) forEach(w.re, (m) => mentions.push({ k, at: m.index, end: m.index + m[0].length, tags: [] }));
   const meant = meantBy(says, businesses);
   // "bakery businesses": every one with that word in its name.
   const kin: string[] = [];
@@ -265,11 +271,10 @@ export const readPanes = (text: string, businesses: readonly Named[] = []): Pane
   let order: { by: "money" | "day"; up: boolean } | undefined;
   for (const [re, by, up] of ORDERS) forEach(re, () => { order ??= { by, up }; });
 
-  const mentions: Mention[] = [];
   for (const l of LONG) forEach(l.re, (m) => mentions.push({ k: paneKind(l.kind) as PaneKind, at: m.index, end: m.index + m[0].length, tags: [...l.tags] }));
 
   // Kinds. The longer phrase wins where two overlap.
-  const hits = PANE_KINDS.flatMap((k) => k.words.flatMap((w) => find(w.re, left).map((m): Mention => ({ k, at: m.index, end: m.index + m[0].length, tags: [...(w.tags ?? [])] })))).sort((a, b) => b.end - b.at - (a.end - a.at) || a.at - b.at);
+  const hits = all.flatMap((k) => k.words.flatMap((w) => find(w.re, left).map((m): Mention => ({ k, at: m.index, end: m.index + m[0].length, tags: [...(w.tags ?? [])] })))).sort((a, b) => b.end - b.at - (a.end - a.at) || a.at - b.at);
   for (const h of hits) if (!mentions.some((m) => h.at < m.end && m.at < h.end)) mentions.push(h);
   mentions.sort((a, b) => a.at - b.at);
   // "money in", "cash that came in", "money out": which way, said right after.
@@ -450,7 +455,7 @@ export const readPanes = (text: string, businesses: readonly Named[] = []): Pane
     });
     const by = order?.by === "money" ? p.k.money : order?.by === "day" ? p.k.day : undefined;
     return {
-      id: n === 1 ? p.k.kind : `${p.k.kind}-${n}`,
+      id: n === 1 ? paneId(p.k.kind) : `${paneId(p.k.kind)}-${n}`,
       kind: p.k.kind,
       name: paneName(p.k, p.tags),
       tags: p.tags,
@@ -460,11 +465,11 @@ export const readPanes = (text: string, businesses: readonly Named[] = []): Pane
       ...(by ? { order: { by, up: order?.up ?? false } } : {}),
       ...(form && p.k.kind !== "system" ? { as: form } : byMonth && p.k.kind === "goal" ? { as: "timeline" } : {}),
       ...(p.k.kind === "goal" && byMonth && spans[0] ? { span: spans[0] } : {}),
-      ...(i > 0 && p.k !== led.k ? { follows: led.k.kind } : {}),
+      ...(i > 0 && p.k !== led.k ? { follows: paneId(led.k.kind) } : {}),
     };
   });
   const about = /\b(?:to |for )?(plan(?:ning)?|run(?:ning)?|manag(?:e|ing)|review(?:ing)?|prep(?:ping)? for)\s+((?:(?!\bwith\b)[a-z0-9' ]){2,30})/.exec(purpose || low);
-  const named = about && !PANE_KINDS.some((k) => k.words.some((w) => new RegExp(w.re.source).test(about[2] as string))) ? says.slice(about.index + about[0].indexOf(about[1] as string), about.index + about[0].length) : "";
+  const named = about && !all.some((k) => k.words.some((w) => new RegExp(w.re.source).test(about[2] as string))) ? says.slice(about.index + about[0].indexOf(about[1] as string), about.index + about[0].length) : "";
   return {
     name: clip(cap(named.trim() || panes.map((p, i) => (i ? p.name.replace(/^./, (c) => c.toLowerCase()) : p.name)).join(", ")), 80),
     panes,

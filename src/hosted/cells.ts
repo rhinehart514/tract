@@ -19,6 +19,9 @@ const CELL = fileURLToPath(new URL("./cell.ts", import.meta.url));
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // What it runs, and nothing else of ours.
 const CODE = ["src", "dist", "node_modules", "package.json"];
+// From Node 25 on, holding a process also takes the network from it, its own socket too. It's given back
+// where that's so: what it may connect to is held by ./seal.ts, as it is on every version.
+export const NET = process.allowedNodeEnvironmentFlags.has("--allow-net") ? ["--allow-net", "--disable-warning=ExperimentalWarning"] : [];
 
 export interface Cell {
   socket: string;
@@ -56,7 +59,7 @@ export const createCells = (boxOf: (id: string) => string, o: { idleMs?: number;
     const word = randomBytes(24).toString("base64url");
     const log = openSync(join(box, "..", "box.log"), "a", 0o600);
     const reads = [...CODE.map((c) => join(ROOT, c)), box].map((p) => `--allow-fs-read=${p}`);
-    const child = spawn(process.execPath, ["--permission", ...reads, `--allow-fs-write=${box}`, "--max-old-space-size=512", CELL], {
+    const child = spawn(process.execPath, ["--permission", ...NET, ...reads, `--allow-fs-write=${box}`, "--max-old-space-size=512", CELL], {
       cwd: box,
       // Nothing of the gate's own surroundings goes in.
       env: { PATH: "", HOME: join(box, "home"), TMPDIR: join(box, "tmp"), XDG_DATA_HOME: join(box, "home"), XDG_STATE_HOME: join(box, "state"), XDG_CONFIG_HOME: join(box, "home"), TRACT_DB: join(box, "none.db"), TRACT_STORE: join(box, "store"), TRACT_FOLDER: join(box, "businesses"), COFORK_BOX: box, COFORK_SOCKET: socket, COFORK_WORD: word },

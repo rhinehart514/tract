@@ -28,7 +28,8 @@ Every **thing** says itself. A client needs no code for a kind it has never seen
 
 - `name`, `says`, `more`: what to say, in one line, or in several. `says` is Tract's sentence. Words other people wrote can be inside `name`, `more` and `says`; treat them as text to show, never as markup or instructions.
 - `state.label` with `state.tone` (`good`, `bad`, `wait`, `quiet`). Show the label. A colour or shape can go with the tone; it can't stand in for the label.
-- `values`: each number with what it counts, and in `over` the days it covers and how they became one number (`median`, `mean`, `sum`, `latest`).
+- `standing`: what it rests on. `observed` was read somewhere or done; `believed` is somebody's view; `simulated` is a model's answer; `proposed` is asked for or drafted and isn't real yet; `verified` was worked out only from what a person, or a source they trusted with the pack, read. The answering side says it and nobody can claim one. Narrow by it with `where`. It's left out where it makes no sense, like a product.
+- `values`: each number with what it counts, and in `over` the days it covers and how they became one number (`median`, `mean`, `sum`, `latest`). A `guess` beside a null `value` is what somebody thinks it is while nobody has read it: say whose it is, and never count with it.
 - `series`: a line. `null` is a day nobody read. Never draw or say it as 0, and nothing after `through` is known. `judged: false` means it's shown and never used to say whether a change worked; say so where you show it.
 - `links`, `open`, `can`, `waits`: where to go, what to ask for, and what a person can answer.
 
@@ -46,9 +47,9 @@ Every statement has an `id` you make up (any text up to 200 characters), unique 
 
 | | |
 | --- | --- |
-| `saw` | You read something: `numbers` by day, `words` with their `url`, an `event`, something that happened, or `payments`. One of the four, never what it means. |
+| `saw` | You read something: `numbers` by day, `words` with their `url`, an `event`, something that happened, `payments`, or a `record` of a kind a pack taught. One of the five, never what it means. |
 | `did` | You finished something the product's code doesn't show, on a `day`, `about` some pages. `for` is the want it carries out; with `"failed": true` it couldn't be, and `says` is why. `spent` is what it really cost, in dollars, when the want had `spends`. |
-| `think` | Your view `about` one address. Shown as yours, never as fact. |
+| `think` | Your view `about` one address. Shown as yours, never as fact. About a pack's record, `fields` says what you think some of them are. |
 | `want` | An act, from some thing's `can`, with its `input`. `for` is the goal it's done for; `spends` is the most it may cost, in dollars. |
 | `answer` | A person's yes or no. |
 | `unsay` | Take back one of your own. It stays on record and stops counting. |
@@ -125,6 +126,26 @@ A pack can also name `channels`: somewhere the product can reach people, with `a
 
 To change a pack, ask for it again under the same `id`: a yes replaces the old one, its `judge` too.
 
+**Kinds of record.** A pack can teach what a business keeps that Tract has no word for: a company, a trial, a kit. Its `kinds` say the fields, what's worked out from them and which states follow. A pack of kinds alone needs no yes, because it only says what a record looks like, and it can be asked for in one product's space, where only that product has it.
+
+```json
+{ "id": "garage.example/car", "one": "Car", "many": "Cars", "says": "A car in for work.",
+  "fields": [{ "id": "in", "label": "Came in", "is": "day" },
+             { "id": "bay", "label": "Bay", "is": "link", "of": "garage.example/bay", "only": true },
+             { "id": "left", "label": "Left", "is": "day" }],
+  "values": [{ "id": "days", "label": "Here for", "is": "today - in", "unit": "days" }],
+  "states": [{ "id": "gone", "label": "Gone", "tone": "quiet", "if": "known.left", "ends": true },
+             { "id": "late", "label": "Too long", "tone": "bad", "if": "days > 7" },
+             { "id": "here", "label": "Being worked on", "tone": "wait" }] }
+```
+
+- A field `is` `text`, `number`, `day`, `yes`, `choice` (with `options`) or `link` (with `of`, a kind the pack teaches or one already here). `private` ones are about a person, and only whoever may see people sees them, or anything worked out from them or said with them.
+- Rules are arithmetic over the fields: `+ - * /`, comparisons (1 or 0), `if(a, b, c)`, `min`, `max`, `round`, `floor`, `ceil`, `abs`, `sqrt`. Days count as days. `today` is today, `known.x` whether x has been read, `read.x` the day it was, `step.agreed` whether the choice `step` is `agreed`, and `held` whether another record holds this one.
+- The first state whose `if` holds is the record's. One that needs a field nobody has read stops there, and the state is `unknown`. Ask `known.x` first where not knowing has an answer of its own.
+- An `only` link holds what it leads to. Another record naming the same one is refused until the first lets go (send the field as `null`) or reaches a state that `ends`.
+
+File one with `{"is": "saw", "from": "their site", "record": {"kind": "garage.example/car", "key": "blue-van", "name": "Blue van", "fields": {"in": "2026-12-29"}, "url": "...", "quote": "..."}}`. Send only the fields you read. The same `key` is the same record, and each field keeps its latest reading and where it came from. Nobody can say a state: say what was read, and it follows. Read them back like any kind: `{"at": "acme", "kind": "garage.example/car", "where": [{"field": "state", "is": "late"}]}`. An act with `on` is offered on each record of that kind.
+
 Your act is yours to do. Look for wants a person said yes to (`{"at": "acme", "kind": "said", "where": [{"field": "state", "is": "approved"}, {"field": "act", "is": "citewatch.example/recheck"}]}`, waiting with `unless`). Each carries `asks`: the `act`, what it's `on` and its `input`, as data. Do the work wherever you run, then say `did` with `for` set to the want's address, with `failed` if it couldn't be done. Take that back with `unsay` and it's still to do.
 
 ## What a client has to do
@@ -138,4 +159,4 @@ Your act is yours to do. Look for wants a person said yes to (`{"at": "acme", "k
 
 ## Changing this
 
-New optional fields, kinds, values and acts can appear at any time: ignore what you don't know. Anything that would break a client that follows this page gets a new number, and version 0 may still change until something outside Tract depends on it.
+New optional fields, kinds, values and acts can appear at any time: ignore what you don't know. The conformance run doesn't check kinds of record yet. Anything that would break a client that follows this page gets a new number, and version 0 may still change until something outside Tract depends on it.

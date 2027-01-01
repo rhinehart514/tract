@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rmSync } from "node:fs";
 import { createGtm, type Gtm } from "../src/app.ts";
+import { localDay, shortDay } from "../src/core/dates.ts";
 import { nameOf, someonesOf, type Saying } from "../src/core/whose.ts";
 import { createEnv, type Env } from "../src/env/index.ts";
 import type { Speaker } from "../src/env/said.ts";
@@ -96,8 +97,8 @@ describe("a person kept any way", () => {
   });
 
   it("shows the numbers that were read, not only how many", async () => {
-    await say({ is: "saw", from: "Stripe export", numbers: [{ metric: "refunded (re_live_52)", day: "2026-12-01", value: 30 }] });
-    expect(await tool("look", { at: P, kind: "stands" })).toContain("refunded (re_live_52) 30 (Dec 1)");
+    await say({ is: "saw", from: "Stripe export", numbers: [{ metric: "refunded (re_live_52)", day: localDay(), value: 30 }] });
+    expect(await tool("look", { at: P, kind: "stands" })).toContain(`refunded (re_live_52) 30 (${shortDay(localDay())})`);
   });
 
   it("tells nobody's name or words to whoever may not see people", async () => {

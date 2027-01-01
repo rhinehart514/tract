@@ -2,7 +2,7 @@
 // record, arranged for one decision each. Opening one writes nothing; keeping it makes it theirs, the
 // same workspace a sentence or an agent makes. Pure.
 
-import { paneKind, type Where } from "../../../src/core/panes.ts";
+import { paneId, paneKind, type Where } from "../../../src/core/panes.ts";
 import type { Surface } from "../../../src/core/workspace.ts";
 
 export interface Start {
@@ -16,7 +16,7 @@ export interface Start {
 export const paneOf = (kind: string, o: Partial<Surface> & { where?: Where[] } = {}): Surface => {
   const { where, ...rest } = o;
   return {
-    id: kind,
+    id: paneId(kind),
     shows: kind === "system" ? "system" : "list",
     name: paneKind(kind)?.label ?? kind,
     look: { kind, ...(where ? { where } : {}), limit: 200 },

@@ -18,6 +18,7 @@ import { note } from "@/lab/shell/ctx";
 import { ApproachDeeds } from "./Approach.tsx";
 import { run, useRows, type Row } from "./data.ts";
 import { StateWord } from "./parts.tsx";
+import { Fields, linksBeside, RecordParts } from "./records.tsx";
 
 export function Detail({ row, rows, business, businesses, edit, done }: { row: Row; rows: Row[]; business: (s: string) => string; businesses: { space: string; name: string }[]; edit: (r: Row, field: string, value: string) => void; done: () => void }) {
   const node = Array.isArray(row.data.steps) ? { at: row.at, can: row.can } : undefined;
@@ -31,6 +32,8 @@ export function Detail({ row, rows, business, businesses, edit, done }: { row: R
   const [sure, setSure] = useState(false);
   // An approach's steps nothing has measured are said once, under what isn't proven.
   const values = approach ? row.values.filter((v) => v.value !== null) : (t?.values ?? row.values);
+  const ownKind = partsOfAddress(row.at).kind.includes("/");
+  const links = linksBeside(t?.links ?? [], values);
   const more = [...new Set([...(t?.more ?? row.more)])];
   return (
     <div className="space-y-4 overflow-y-auto p-4 text-sm">
@@ -40,17 +43,10 @@ export function Detail({ row, rows, business, businesses, edit, done }: { row: R
         <StateWord r={row} />
       </div>
       {/* A yes that waits is read whole where it's answered, not twice. */}
-      {!t?.waits && !goal && <p>{row.says}</p>}
-      {values.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-          {values.map((v) => (
-            <div key={v.id} className="contents">
-              <dt className="text-muted-foreground">{v.label}</dt>
-              <dd className="tabular-nums">{v.value === null ? "Not measured" : typeof v.value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.value) ? shortDay(v.value) : `${v.unit === "$" ? "$" : ""}${v.value}${v.unit && v.unit !== "$" ? ` ${v.unit}` : ""}`}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {/* A record's fields are all below, so its line is said only when it says what's missing. */}
+      {!t?.waits && !goal && (!ownKind || row.state?.id === "unknown") && <p>{row.says}</p>}
+      {values.length > 0 && <Fields values={values} links={t?.links ?? []} own={ownKind} />}
+      {ownKind && t && <RecordParts key={t.at} t={t} groups={seen?.groups ?? []} />}
       {!t?.waits && more.map((m, i) => <p key={i} className="text-muted-foreground">{m}</p>)}
       {goal && <GoalFields row={row} edit={edit} />}
       {node && <ApproachDeeds node={node} space={row.space} others={rows} businesses={businesses} done={done} />}
@@ -85,12 +81,12 @@ export function Detail({ row, rows, business, businesses, edit, done }: { row: R
           {offered(t.can).map((c) => <Button key={c.act} size="sm" variant="outline" onClick={() => act(row.at, c)}>{c.label}</Button>)}
         </div>
       )}
-      {(t?.links ?? []).length > 0 && (
+      {links.length > 0 && (
         <ul>
-          {(t?.links ?? []).map((l) => <li key={l.as + l.to} className="text-muted-foreground">{l.as}: <a className="underline underline-offset-4" href={hashOf(l.to)}>{l.name}</a></li>)}
+          {links.map((l) => <li key={l.as + l.to} className="text-muted-foreground">{l.as}: <a className="underline underline-offset-4" href={hashOf(l.to)}>{l.name}</a></li>)}
         </ul>
       )}
-      {!authority && <Tied row={row} />}
+      {!authority && !ownKind && <Tied row={row} />}
       {!move && !authority && <a className="inline-block underline underline-offset-4" href={hashOf(row.at)}>Open its own page</a>}
     </div>
   );

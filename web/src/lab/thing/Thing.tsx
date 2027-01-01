@@ -15,6 +15,7 @@ import { Answer } from "@/now/Answer";
 import { Chart, Days } from "@/now/Chart";
 import { Heard } from "@/now/Heard";
 import type { Span } from "@/now/Line";
+import { Fields, linksBeside, RecordParts } from "@/environment/records";
 import { postOf, PostIt, sayPosted, type Post } from "@/now/PostIt";
 import { hashOf } from "@/now/where";
 import { ActButtons } from "../acts/ActButtons.tsx";
@@ -105,7 +106,9 @@ export function ThingScreen({ at }: { at: Address }) {
   const url = String(t.values?.find((v) => v.id === "url")?.value ?? "");
   const values = (t.values ?? []).filter((v) => (!assume || !isSum(v)) && !(toPost && (v.id === "words" || v.id === "url")));
   const predict = !t.waits && (t.can ?? []).some((c) => c.act === "predict");
-  const links = (t.links ?? []).filter((l) => l.to !== at);
+  const links = linksBeside(t.links ?? [], values).filter((l) => l.to !== at);
+  // A kind this business was taught to keep.
+  const own = partsOfAddress(at).kind.includes("/");
   return (
     <article className="mx-auto w-full max-w-2xl px-4 pt-4 pb-8 sm:px-6">
       <p className="text-sm text-muted-foreground">
@@ -134,7 +137,14 @@ export function ThingScreen({ at }: { at: Address }) {
       {said && <p role="status" className="mt-3 text-sm text-muted-foreground">{said}</p>}
       {assume && <div className="mt-5"><Worth key={at} at={at} can={assume} values={t.values ?? []} /></div>}
       {t.series?.some((x) => x.days.length) && <Numbers thing={t} />}
-      {values.length > 0 && (
+      {own && (
+        <div className="mt-5 space-y-4 text-sm">
+          {values.length > 0 && <Fields values={values} links={t.links ?? []} own />}
+          {/* What names it is listed with everything else in it, below. */}
+          <RecordParts key={at} t={t} groups={[]} />
+        </div>
+      )}
+      {!own && values.length > 0 && (
         <dl className="mt-5 flex flex-wrap gap-x-10 gap-y-3">
           {values.slice(0, 12).map((v) => (
             <div key={v.id}>

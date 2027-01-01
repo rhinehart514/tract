@@ -3,7 +3,7 @@
 // deleted workspace is out of reach at once and gone on its day.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import type { Carried } from "../src/carry.ts";
 import { newId } from "../src/protocol/client.ts";
 import { makeKey, signAnswer } from "../src/protocol/sign.ts";
 import type { Receipt } from "../src/protocol/types.ts";
-import { ASKS_HEADER, BOX_HEADER, createCells, type Cells } from "../src/hosted/cells.ts";
+import { ASKS_HEADER, BOX_HEADER, createCells, NET, type Cells } from "../src/hosted/cells.ts";
 import { createGate } from "../src/hosted/gate.ts";
 import { folderShelf, KEPT_DAYS, type Shelf } from "../src/hosted/shelf.ts";
 
@@ -144,7 +144,7 @@ describe("a workspace is its own", () => {
   });
   it("holds its process to its own folder, the public web and no programs", async () => {
     // The very process a workspace runs in, asked to do what it mustn't.
-    const box = shelf.boxOf(a);
+    const box = realpathSync(shelf.boxOf(a));
     const probe = join(box, "probe.mjs");
     const seal = new URL("../src/hosted/seal.ts", import.meta.url);
     writeFileSync(join(root, "secret.txt"), "the gate's");
@@ -173,7 +173,7 @@ describe("a workspace is its own", () => {
       await t("own", () => readFileSync(${JSON.stringify(join(box, "store", "PG_VERSION"))}));
       process.stdout.write(JSON.stringify(tried));`);
     const code = ["src", "node_modules", "package.json"].map((c) => `--allow-fs-read=${new URL(`../${c}`, import.meta.url).pathname}`);
-    const r = spawnSync(process.execPath, ["--permission", ...code, `--allow-fs-read=${box}`, `--allow-fs-write=${box}`, probe], { encoding: "utf8", env: { HOME: box } });
+    const r = spawnSync(process.execPath, ["--permission", ...NET, ...code, `--allow-fs-read=${box}`, `--allow-fs-write=${box}`, probe], { encoding: "utf8", env: { HOME: box } });
     rmSync(probe);
     const no = "ERR_ACCESS_DENIED";
     expect(JSON.parse(r.stdout || JSON.stringify(r.stderr))).toEqual({ other: no, gate: no, card: no, write: no, local: "EPRIVATE", name: "EPRIVATE", number: "EPRIVATE", socket: "EPRIVATE", port: "EPRIVATE", program: "ENOENT", there: false, stat: true, asked: no, sync: "ENOENT", own: "ALLOWED" });

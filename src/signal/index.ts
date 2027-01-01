@@ -1,6 +1,7 @@
 // Live Signal: reality outside the repo. Signals (things observed) and the people and
 // companies behind them come in here, and changes leave as domain events.
 
+import { localDay } from "../core/dates.ts";
 import type { Entity, Offer, Signal, SignalStatus } from "../core/types.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { EventBus } from "../shared/events.ts";
@@ -76,7 +77,7 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
       const entityId = input.entity ? await resolveEntity(db, input.entity, input.product, input.sourceUrl) : null;
       const made = await db.one(
         `insert into signals (product, kind, title, evidence, why_now, source_name, source_url, play, strength, observed_at, themes, entity_id, truth_version, evidence_id)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, tract_now()), ?, ?, ?, ?) returning id`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id`,
         input.product,
         input.kind ?? "person",
         input.title,
@@ -86,7 +87,7 @@ export const createLiveSignal = (db: Sql, events: EventBus, ports: SignalPorts, 
         input.sourceUrl ?? null,
         input.play ?? null,
         clamp(input.strength, 50),
-        input.observedAt ?? null,
+        input.observedAt ?? localDay(),
         JSON.stringify(cleanThemes(input.themes)),
         entityId,
         offer.version,

@@ -170,6 +170,14 @@ export const PANE_KINDS: PaneKind[] = [
     takes: {},
   },
 ];
+// A kind of record a business was taught (docs/adr/0056), called what its pack calls it. The pack's word
+// wins over ours where they're the same words.
+export const ownPane = (k: { id: string; one: string; many: string }): PaneKind => {
+  const word = (s: string) => s.toLowerCase().trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[- ]+");
+  return { kind: k.id, label: k.many, rank: 4, day: "day", follows: "record", by: "what it names, and what names it", takes: {}, words: [{ re: new RegExp(`(?<![a-z0-9])(${word(k.many)}|${word(k.one)})(?![a-z0-9])`, "g") }] };
+};
+// What a pane of it is called inside its workspace.
+export const paneId = (kind: string): string => kind.replace(/[^a-z0-9]+/g, "-");
 export const paneKind = (kind: string): PaneKind | undefined => PANE_KINDS.find((k) => k.kind === kind);
 
 // ---- relative days, kept as words so a saved pane stays right

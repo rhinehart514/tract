@@ -6,9 +6,12 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { PORT, RUN_DIR } from "../playwright.config.ts";
-import { createClient, newId, type Client } from "../src/protocol/client.ts";
+import { localDay } from "../src/core/dates.ts";
+import { addressOf, createClient, newId, type Client } from "../src/protocol/client.ts";
 import { makeKey, signWant } from "../src/protocol/sign.ts";
 import { startRepo } from "../src/truth/start.ts";
+import { hashOf } from "../web/src/now/where.ts";
+import { SEALING } from "../tests/sealing.ts";
 
 const BASE = `http://127.0.0.1:${PORT}`;
 let request: APIRequestContext;
@@ -132,6 +135,38 @@ test("authority starts from a sentence, is read whole before the yes, and ending
   await page.getByRole("button", { name: "End this authority" }).click();
   await page.getByRole("button", { name: "End it now" }).click();
   await expect.poll(async () => (await you.look({ kind: "authority" })).groups[0]?.things[0]?.state?.id).toBe("ended");
+});
+
+test("a business taught what to keep has it in panes, added to by hand, and one kit is in one house", async ({ page }) => {
+  expect((await mine("north", "pack", { pack: SEALING }))[0]?.was).toBe("done");
+  const saw = (kind: string, key: string, name: string, fields: Record<string, string | number | boolean> = {}) => ({ id: newId(), space: "north", is: "saw" as const, from: "seen by me", record: { kind: `sealing.example/${kind}`, key, name, fields } });
+  for (const r of await you.say(saw("kit", "k1", "Kit 1"), saw("kit", "k2", "Kit 2"), saw("trial", "h1", "House 1", { kit: "k1" }))) expect(r.was).toBe("kept");
+  await page.goto("/#/in/north");
+  const box = page.getByRole("textbox", { name: "Say what you're after" });
+  await box.fill("kits and house checks as a table");
+  await box.press("Enter");
+  const [kits, checks] = [page.getByRole("region", { name: "Kits" }), page.getByRole("region", { name: "House checks" })];
+  await expect(kits.getByRole("row", { name: /Kit 1/ })).toContainText("At a house");
+  await checks.getByRole("button", { name: "Add a house check" }).click();
+  await checks.getByLabel("Name", { exact: true }).fill("House 2");
+  await checks.getByLabel("Kit", { exact: true }).selectOption({ label: "Kit 1, at a house" });
+  await checks.getByRole("button", { name: "Keep it" }).click();
+  await expect(checks.getByRole("alert")).toContainText("already held by House 1");
+  await checks.getByLabel("Kit", { exact: true }).selectOption({ label: "Kit 2, free" });
+  await checks.getByRole("button", { name: "Keep it" }).click();
+  await expect(checks.getByRole("row", { name: /House 2/ })).toContainText("Planned");
+  await expect(kits.getByRole("row", { name: /Kit 2/ })).toContainText("At a house");
+  // Its own page has a link that opens it.
+  await page.goto(`/${hashOf(addressOf("north", "sealing.example/trial", "h1"))}`);
+  await expect(page.getByText("House 1").first()).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Add what you read" }).click();
+  await page.getByLabel("Kit came back").fill(localDay());
+  await page.screenshot({ path: "test-results/record-phone.png" });
+  await page.getByRole("button", { name: "Keep it" }).click();
+  await expect(page.getByText("Kit is back").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "test-results/record-phone-after.png" });
 });
 
 test("on a phone there's one pane at a time and nothing runs off the side", async ({ page }) => {

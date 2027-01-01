@@ -188,7 +188,7 @@ export const shareWords = (l: Link): string => (l.share === null ? "?" : l.share
 export const sharePlain = percent;
 
 // Days and big numbers inside a sentence somebody else wrote, said the way the rest are.
-export const readable = (s: string) => s.replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (d) => shortDay(d)).replace(/(?<![-\d$])\b\d{4,}\b(?!-)/g, (n) => Number(n).toLocaleString("en-US"));
+export const readable = (s: string) => s.replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (d) => shortDay(d)).replace(/(?<![-\d$]|[A-Z][a-z]{2} \d{1,2}, )\b\d{4,}\b(?!-)/g, (n) => Number(n).toLocaleString("en-US"));
 
 // Where a number came from, in lines.
 export const sourceOf = (s: StepData): string[] => {

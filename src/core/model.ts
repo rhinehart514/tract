@@ -62,7 +62,7 @@ const FNS: Record<string, { n: [number, number]; f: (...x: number[]) => number }
   if: { n: [3, 3], f: (c = 0, a = 0, b = 0) => (c ? a : b) },
 };
 const TOKEN = /\s*(?:(\d+(?:\.\d+)?)(%)?|([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)|(<=|>=|==|!=|[-+*/^(),<>]))/y;
-interface Read {
+export interface Read {
   run: Fn;
   uses: Set<string>;
 }
@@ -105,6 +105,8 @@ export const readFormula = (text: string): Read => {
       }
       i++;
       if (args.length < f.n[0] || args.length > f.n[1]) throw new ModelError(`${k.v}() takes ${f.n[0] === f.n[1] ? f.n[0] : `${f.n[0]} or more`}.`);
+      // Only the side it takes is read, so the other may rest on what nobody knows (src/env/recordrules.ts).
+      if (k.v === "if") return ((c, a, b) => (s: Scope) => (c(s) ? a(s) : b(s)))(...(args as [Fn, Fn, Fn]));
       return (s) => f.f(...args.map((a) => a(s)));
     }
     if (k.v === "(") {
