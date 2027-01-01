@@ -170,7 +170,7 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   // Both servers that have the two verbs also say when there's work to take (events.ts).
   registerEvents(server, gtm, from);
   // Listing one kind of a product, the product itself is told in a line. One thing looked at is told whole.
-  server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
+  server.registerTool("look", { title: "Look", description: "How a product is doing and what past work did: what broke and when, every change with whether it worked (worked out from the numbers, never claimed), its pages, what's waiting on the person, and what can be asked for. What's been found out already is kind \"research\" with `text`, a word or two of it. Look before deciding what to do next, before repeating something, when asked if a change helped, or when traffic moved. Leave `at` out for every product, or give a product's id or any address from an earlier answer.", inputSchema: LookIn, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } }, async (q) => {
     try {
       // Words nobody has looked for on their page yet are looked for now, so whoever reads this next isn't
       // told to do it. Waited on a little: the rest is said to be on its way.
@@ -183,6 +183,13 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
       const words = tell(said, { length: q.brief ? "line" : "full", ...(q.kind && !partsOfAddress(q.at ?? "").kind ? { head: "line" as const } : {}), addresses: true });
       // A first look with nothing asked for shows no work: an agent took that for nothing being known.
       const first = !q.at && !q.kind && !q.text && !q.where;
+      // "Fact" here is what the product says of itself, and the first word an agent tries for anything known.
+      // Told only the product's own, it went and found out what was already on record.
+      if (q.kind === "fact" && !q.after && !q.count && !partsOfAddress(q.at ?? "").kind) {
+        const known = await env.look({ ...(q.at ? { at: q.at } : {}), ...(q.text ? { text: q.text } : {}), kind: "research", limit: q.text ? 40 : 12, brief: true }, await from());
+        const total = known.groups[0]?.total ?? 0;
+        if (total) return answer(`${words}\n\nThose are only what the product says of itself. What's been found out is kind "research"${q.text ? "" : `, ${total} so far: give \`text\`, a word or two, for only what's known about that. The latest`}:\n${tell(known, { length: "line", addresses: true })}`);
+      }
       return answer(first ? `${words}\n\nThis leaves out what's been done and found out. To pick a product up, look at it with kind "stands". For what's known about one thing, kind "research" with \`text\`, a word or two of it.` : words);
     } catch (e) {
       return answer((e as Error).message, true);

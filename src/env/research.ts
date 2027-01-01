@@ -67,8 +67,9 @@ const found = (i: Record<string, unknown>): Record<string, unknown> => {
 };
 export const RESEARCH_READS = ["look-into", "found-out"];
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
-// What isn't a page or an address here is a file of the business's own.
-const isFile = (from: string, product: string): boolean => !/^[a-z]+:\/\//i.test(from) && !from.startsWith(`${encodeURIComponent(product)}/`);
+// A path, or a name with an ending, that isn't a page or an address here is a file of the business's own. A source
+// said any other way ("62503", "the trade report") is kept as said: refused, agents put its number elsewhere.
+const isFile = (from: string, product: string): boolean => /^\S*\/\S*$|^[^/]*\.[a-z]\w{0,5}$/i.test(from) && !/^[a-z]+:\/\//i.test(from) && !from.startsWith(`${encodeURIComponent(product)}/`);
 
 export interface Research {
   questions: Question[];

@@ -30,9 +30,9 @@ const want = (from: Speaker, act: string, input: Record<string, unknown>, more: 
 const says = (r: Receipt): string => ("says" in r ? (r.says ?? "") : "");
 const all = async (kind = "research"): Promise<Thing[]> => (await env.look({ at: P, kind }, claude)).groups[0]?.things ?? [];
 const stands = async (): Promise<string> => (await env.look({ at: P, kind: "stands" }, claude)).groups[0]?.things[0]?.more?.join("\n") ?? "";
-const over = () => {
+const over = (name: "say" | "look" = "say") => {
   const tools = (buildTwo(gtm, { cwd: dir }) as unknown as { _registeredTools: Record<string, { handler: (a: unknown, extra: unknown) => Promise<Out>; inputSchema: { parse(v: unknown): unknown } }> })._registeredTools;
-  return async (a: unknown): Promise<string> => (await tools.say?.handler(tools.say.inputSchema.parse(a), {}))?.content[0]?.text ?? "";
+  return async (a: unknown): Promise<string> => (await tools[name]?.handler(tools[name].inputSchema.parse(a), {}))?.content[0]?.text ?? "";
 };
 
 beforeEach(async () => {
@@ -132,6 +132,11 @@ describe("looking into something", () => {
     expect((await all())[0]?.state?.id).toBe("changed");
     expect(says(await want(codex, "look-into", { ask: ["where the price is set"] }))).toMatch(/Yours to look into: .*out of date/);
   });
+  it("keeps where it was read, however that is said", async () => {
+    for (const from of ["62503", "source 62503", "the trade report, p. 4", "Measured 2026-09-21", "https://x.test/a.b"]) expect(await want(claude, "found-out", { rows: [{ ask: `read in ${from}`, says: "x", from }] }), from).toMatchObject({ was: "done" });
+    expect((await all()).flatMap((t) => t.more ?? []).join()).toContain("Read from: 62503");
+    for (const from of ["src/gone.ts", "gone.md", "my gone notes.md"]) expect(await want(claude, "found-out", { rows: [{ ask: `read in ${from}`, says: "x", from }] }), from).toMatchObject({ was: "refused" });
+  });
   it("refuses a file that isn't there, and an address", async () => {
     expect(await want(claude, "found-out", { rows: [{ ask: "how pay works", says: "x", from: ["../../etc/passwd"] }] })).toMatchObject({ was: "refused" });
     expect(await want(claude, "found-out", { rows: [{ ask: "who runs it", says: "dee@shop.test does" }] })).toMatchObject({ was: "refused" });
@@ -143,6 +148,11 @@ describe("looking into something", () => {
     const total = async (text: string) => (await env.look({ at: P, kind: "research", text }, claude)).groups[0]?.total ?? 0;
     for (const text of ["toy store", "toy stores", "Toy Stores", "stores toy", "bakery", "bakeries", "Bakery pay"]) expect(await total(text), text).toBe(40);
     expect(await total("florists")).toBe(0);
+    // "Fact" is the first word an agent tries for anything known.
+    const look = over("look");
+    expect(await look({ at: P, kind: "fact", text: "toy stores" })).toMatch(/only what the product says of itself[^]*toy store pays for thing 7[^]*\$7 a month/);
+    expect(await look({ kind: "fact" })).toContain("80 so far");
+    expect(await look({})).toContain("kind \"research\" with `text`");
   });
   it("keeps what was said before when the answer changes", async () => {
     await want(claude, "found-out", { rows: [{ ask: "what rivals charge", says: "$2." }] });
