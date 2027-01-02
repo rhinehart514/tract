@@ -2,7 +2,7 @@
 // what every other client reads and says (src/env); an answer can't be given here, because no person's
 // key ever is.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
@@ -161,6 +161,8 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
   const at = wake ?? draw;
   const space = at === undefined ? null : [partsOfAddress(at).space];
   const made = new Set<string>();
+  // One server is one agent's, except over HTTP, where each request has a fresh one.
+  const session = reached ? "" : randomUUID().slice(0, 8);
   const from = async (): Promise<Speaker> => {
     if (reached) return reached.still();
     const s = await speakerOf(gtm, scope, agentName(server.server.getClientVersion()?.name ?? harnessOf(process.env) ?? undefined));
@@ -231,6 +233,8 @@ export const registerVerbs = (server: McpServer, gtm: Gtm, scope: Pick<ReturnTyp
       // A round on a goal does everything for that goal, whether or not the agent remembers to say so.
       // Any other held run can't name a goal itself, or a page could talk it into one's standing yes.
       const sent = { ...s };
+      // Which of several agents by one name it is. Ours to say: an agent can't speak as another's session.
+      if (sent.is === "want" && sent.act === "on-part") sent.input = { ...sent.input, session };
       if (sent.is === "want" && says !== undefined) {
         if (goal) sent.for = goal;
         else delete sent.for;

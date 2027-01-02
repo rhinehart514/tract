@@ -32,6 +32,7 @@ import { FORKS } from "./forks.ts";
 import { PLAYS } from "./carry.ts";
 import { FOUND } from "./found.ts";
 import { LINEUP } from "./across.ts";
+import { PRODUCT_PART } from "./onpart.ts";
 import { PART } from "./part.ts";
 import { BUSINESS, VIEW } from "./business.ts";
 import { AROUND, BET, HYPOTHESIS, QUESTION } from "./intent.ts";
@@ -617,6 +618,7 @@ export const createKinds = (run: RunPort): Kind[] => [
   FOUND,
   OWN_KINDS,
   PART,
+  PRODUCT_PART,
   QUESTION,
   HYPOTHESIS,
   BET,

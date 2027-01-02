@@ -49,6 +49,8 @@ import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
+import type { PickPart } from "./core/partlist.ts";
+import { createParts } from "./truth/productmap.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
 import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, draftAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
@@ -174,6 +176,8 @@ export interface Gtm {
   reach: Reach;
   // Projects on this computer, whether or not they're a business here (src/truth/found.ts).
   projects: Projects;
+  // The parts of a product read from its code, for an agent to say which it's on (docs/adr/0066).
+  parts(product: string): Promise<PickPart[]>;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -1705,6 +1709,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     quotes: createQuotes(db, pages.quotes),
     reach: createReach(db, pages.reach),
     projects: createProjects(),
+    parts: createParts((p) => truth.repoOf(p)),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

@@ -31,6 +31,7 @@ import { dayIsSpent, IDEA_ACTS } from "./ideas.ts";
 import { LIVE_ACTS } from "./live.ts";
 import { EACH_ACTS } from "./bulk.ts";
 import { OBJECTIVE_ACTS } from "./objectives.ts";
+import { ON_PART_ACTS } from "./onpart.ts";
 import { PEOPLE_ACTS } from "./peopleacts.ts";
 import { PORTFOLIO_ACTS } from "./portfolio.ts";
 import { RESEARCH_ACTS } from "./research.ts";
@@ -225,6 +226,8 @@ export const ACTS: Record<string, Act> = {
   ...IDEA_ACTS,
   // ---- objectives, and many at once (./objectives.ts, ./bulk.ts)
   ...OBJECTIVE_ACTS,
+  // ---- which part of the product an agent is on (./onpart.ts)
+  ...ON_PART_ACTS,
   ...EACH_ACTS,
   // ---- what's been looked into, shared by everyone (./research.ts)
   ...RESEARCH_ACTS,

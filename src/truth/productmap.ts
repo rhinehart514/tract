@@ -7,6 +7,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { IS_CODE, readCode, type CodeFacts } from "../core/codefile.ts";
 import { finderFor, type Alias, type Finder, type Package } from "../core/codelinks.ts";
+import { pickList, type PickPart } from "../core/partlist.ts";
 import { mapOf, type ProductMap } from "../core/productparts.ts";
 
 // Where a project's files come from: the folder as it is now, or a commit.
@@ -175,4 +176,21 @@ export const openProduct = async (source: Source): Promise<OpenProduct> => {
     },
   };
   return open;
+};
+
+// A product's parts to pick from, read again once what was read is a minute old. Agents ask in bursts,
+// and a big product takes a second or two to read.
+const FRESH = 60_000;
+export const createParts = (repoOf: (product: string) => Promise<string>, now: () => number = Date.now) => {
+  const held = new Map<string, { at: number; list: Promise<PickPart[]> }>();
+  return async (product: string): Promise<PickPart[]> => {
+    const dir = await repoOf(product).catch(() => null);
+    if (dir === null) return [];
+    const had = held.get(dir);
+    if (had && now() - had.at < FRESH) return had.list;
+    // A folder that isn't in git has no list to read: no parts, not a failure.
+    const list = openProduct(folder(dir)).then((o) => pickList(o.map), () => []);
+    held.set(dir, { at: now(), list });
+    return list;
+  };
 };

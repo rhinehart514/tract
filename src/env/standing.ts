@@ -23,6 +23,8 @@ export const STANDS: Record<string, Rule> = {
   hypothesis: "believed", lesson: "believed", research: "believed", idea: "believed",
   // Each sign names the file it was read in; what they add up to is a guess (docs/adr/0062).
   found: "believed",
+  // Who's on it is that agent's word. The part itself is read from the code (docs/adr/0066).
+  "product-part": byState({ on: "believed" }, "observed"),
   // Not real until someone says yes or does it.
   waiting: "proposed", next: "proposed", want: byState({ done: null, failed: null, no: null }, "proposed"),
   surface: (d) => (d.data?.shows === "model" ? "simulated" : null),
