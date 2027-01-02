@@ -91,7 +91,8 @@ export interface Shown {
   offer?: boolean;
 }
 export const goingWords = (c: CaptainData): { title: string; says: string } =>
-  c.is === "reading" ? { title: c.read ? "Reading what changed" : "Reading the whole product", says: c.read ? "So what it does next fits the code as it is now." : "Every part of it, what it’s for and what’s missing. Then it starts on the best thing to do." }
+  c.trouble ? { title: "The captain couldn’t start", says: `${c.trouble} It tries again every couple of minutes.` }
+  : c.is === "reading" ? { title: c.read ? "Reading what changed" : "Reading the whole product", says: c.read ? "So what it does next fits the code as it is now." : "Every part of it, what it’s for and what’s missing. Then it starts on the best thing to do." }
   : c.doing ? { title: c.doing.title, says: `${c.doing.says} An agent is on it now, and it comes to you finished.` }
   : c.is === "thinking" ? { title: "Working out what to do next", says: c.next[0] ? `Next on its list: ${c.next[0].title}.` : "From everything it knows about the product." }
   : c.is === "limit" ? { title: "It’s used what you allow in a day", says: c.next[0] ? `Next on its list: ${c.next[0].title}. It starts when there’s money for it again.` : "It goes on as the day’s use runs off." }

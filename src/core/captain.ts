@@ -39,6 +39,8 @@ export const MOST_WAITING = 3;
 export const LEAST_JOB_USD = 0.2;
 // Things that come close together are read together.
 export const GAP_MS = 10 * 60_000;
+// A run that couldn't start at all (not signed in, out of usage) is tried again after this.
+export const DOWN_MS = 2 * 60_000;
 // Work that came back wrong is sent back this many times.
 export const GOES = 2;
 

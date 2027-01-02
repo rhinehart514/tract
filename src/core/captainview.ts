@@ -39,6 +39,8 @@ export interface Coming {
 }
 export interface CaptainData {
   move: Brought | null;
+  // Why its last run didn't happen, in a line a person can act on.
+  trouble: string;
   waiting: number;
   doing: { id: number; title: string; says: string } | null;
   next: { id: number; title: string; says: string }[];

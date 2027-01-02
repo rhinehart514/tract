@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { dropLease, takeLease } from "../canvas/schedule.ts";
 import { BUDGETS_USD, cleanOutside, doing, readsAsOrder, type AgentRunner, type LeadRun } from "../canvas/runner.ts";
-import { agentsNow, decidedIn, GOES, isCaptain, jobAsk, jobCap, jobOf, JOB_WORDS, leadMove, leftOf, LEAST_JOB_USD, marksOf, MOST_WAITING, nextOf, nextWork, noticed, READ_GAP_MS, READ_USD, REREAD_USD, sortMoves, TURN_USD, turnAsk, type Decided, type Marks, type Move, type Noticed, type Offered, type Running, type Seen, type Why, type Work } from "../core/captain.ts";
+import { agentsNow, decidedIn, DOWN_MS, GOES, isCaptain, jobAsk, jobCap, jobOf, JOB_WORDS, leadMove, leftOf, LEAST_JOB_USD, marksOf, MOST_WAITING, nextOf, nextWork, noticed, READ_GAP_MS, READ_USD, REREAD_USD, sortMoves, TURN_USD, turnAsk, type Decided, type Marks, type Move, type Noticed, type Offered, type Running, type Seen, type Why, type Work } from "../core/captain.ts";
 import type { CaptainData, Coming } from "../core/captainview.ts";
 import { freshen, GAPS, readAsk, readingIn, READ_SCHEMA, staleIn, thereIn, type Gap, type Reading, type ReadPart } from "../core/reading.ts";
 import { localDay, shortDay } from "../core/dates.ts";
@@ -335,10 +335,11 @@ const keepMoves = async (o: Port, product: string, offered: readonly Offered[], 
 
 // What's worth reading now: all of it the first time, and after that only the parts whose files changed.
 // Null when the last reading still holds, or one was tried a little while ago.
+const neverRan = (e: Entry): boolean => e.state === "failed" && e.cost === 0;
 type Due = { all: true } | { all: false; was: Reading; parts: ReadPart[]; files: string[] };
 const readDue = async (o: Port, product: string, entries: readonly Entry[]): Promise<Due | null> => {
   const last = entries.find((e) => e.what === "read");
-  const ended = last && last.state !== "stopped" ? o.now() - atMs(last.at) < READ_GAP_MS : false;
+  const ended = last && last.state !== "stopped" && !neverRan(last) ? o.now() - atMs(last.at) < READ_GAP_MS : false;
   const was = await readingOf(o.gtm, product);
   if (!was) return ended ? null : { all: true };
   if (ended) return null;
@@ -446,7 +447,8 @@ const turnNow = async (o: Port, product: string, c: Captain, turn: number, woke:
     const why = ran.error || "It gave no answer that could be used.";
     await gtm.requests.fail(r.id, why);
     await endEntry(gtm, turn, "failed", { result: why });
-    return "lost";
+    // It never ran, so nothing was read and nothing is let go.
+    return cost === 0 ? "stopped" : "lost";
   }
 
   const did: string[] = [];
@@ -570,6 +572,11 @@ export const captainsOnce = async (gtm: Gtm, env: Env, runner: AgentRunner, now:
         const last = entries.find((e) => e.what === "turn");
         const room = await roomOf(gtm, product, c, now());
         const thinking = entries.some((e) => e.what !== "job" && e.state === "running");
+        const tried = entries.find((e) => e.what !== "job");
+        if (tried && neverRan(tried) && now() - atMs(tried.at) < DOWN_MS) {
+          await keep(gtm, product, { seq: c.seq ?? 0, marks, slowAt: slow ? now() : (had?.slowAt ?? 0), pending });
+          return;
+        }
         // The product is read before it's thought about: the first time, and again where its code changed.
         const due = pending.length && !thinking ? await readDue(o, product, entries) : null;
         const most = Math.min(due?.all ? READ_USD : REREAD_USD, leftOf(room) - TURN_USD);
@@ -743,6 +750,7 @@ export const CAPTAIN: Kind = {
       more: people ? [...open.slice(0, 10).map((m) => `Move ${m.id}, ${m.state === "ready" ? "waiting for the person's answer" : m.state === "doing" ? "being done" : "next"}: ${m.title}. ${m.brought || m.says} ${m.whyNow}`), ...entries.slice(0, 30).map((e) => (e.what === "read" ? `${e.at.slice(0, 16)} read the product: ${e.state === "running" ? "going on now" : e.did || e.result}${e.cost === null ? "" : ` (${money(e.cost)})`}` : e.what === "turn" ? `${e.at.slice(0, 16)} woke: ${clip(whyWords(e.woke), 300)} ${e.state === "running" ? "Thinking now." : `${e.did} ${e.why}${e.result ? ` ${e.result}` : ""}`}${e.cost === null ? "" : ` (${money(e.cost)})`}` : `${e.at.slice(0, 16)} work, “${e.title}”: ${e.state === "running" ? "going on now" : clip(e.result, 300)}${e.cost === null ? "" : ` (${money(e.cost)})`}`))] : [],
       data: { ...({
         move: lead ? { id: lead.id, title: lead.title, says: lead.brought || lead.says, whyNow: lead.whyNow, asks: lead.asks, kind: lead.work?.kind ?? "", changed: lead.changed, sources: lead.sources, look } : null,
+        trouble: ((e) => (cap.on && !cap.paused && e?.state === "failed" ? e.result : ""))(entries.find((e) => e.what !== "job" && e.state !== "running")),
         waiting: people ? open.filter((m) => m.state === "ready").length : 0,
         doing: doingNow && people ? { id: doingNow.id, title: doingNow.title, says: doingNow.says } : null,
         next: people ? open.filter((m) => m.state === "todo").slice(0, 5).map((m) => ({ id: m.id, title: m.title, says: m.says })) : [],

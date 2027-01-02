@@ -101,7 +101,7 @@ export const roomOf = async (gtm: Gtm, product: string, c: Pick<Captain, "aDay" 
   const since = new Date(now - 86_400_000).toISOString().slice(0, 19).replace("T", " ");
   const r = await gtm.store.one(
     `select coalesce(sum(case when state <> 'running' then coalesce(cost, cap) else 0 end), 0) as spent, coalesce(sum(case when state = 'running' then cap else 0 end), 0) as held,
-       count(*) filter (where what = 'turn') as turns, count(*) filter (where what = 'job') as jobs from env_captain where space = ? and (at >= ? or state = 'running')`,
+       count(*) filter (where what = 'turn' and not (state = 'failed' and cost = 0)) as turns, count(*) filter (where what = 'job') as jobs from env_captain where space = ? and (at >= ? or state = 'running')`,
     product, since,
   );
   return { spent: Number(r?.spent ?? 0), held: Number(r?.held ?? 0), turns: num(r?.turns), jobs: num(r?.jobs), aDay: c.aDay, jobsADay: c.jobsADay };

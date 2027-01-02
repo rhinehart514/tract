@@ -255,8 +255,8 @@ describe("its limits", () => {
     await turnOn();
     turns = [TURN];
     await pass();
-    let go = () => undefined as void;
-    hold = new Promise((r) => (go = r));
+    let go = () => {};
+    hold = new Promise((r) => (go = () => r()));
     await pass();
     expect((await shown()).is).toBe("working");
     expect(await say(person, "captain-pause")).toMatchObject({ was: "done", says: "Paused. 1 thing stopped." });
@@ -268,6 +268,17 @@ describe("its limits", () => {
     expect([asked.length, changed.length]).toEqual([n, 1]);
     expect((await movesOf(gtm, "trap"))[0]?.state).toBe("todo");
     expect((await entriesOf(gtm, "trap")).every((e) => e.state !== "running")).toBe(true);
+  });
+  it("says why when Claude Code can't run, and goes on by itself once it can", async () => {
+    await turnOn();
+    const lead = runner.lead;
+    runner.lead = async () => ({ output: null, error: "Claude Code isn't signed in.", costUsd: 0, durationMs: 1, tokens: null, model: "test", calls: [] });
+    await passes(5);
+    expect((await shown()).trouble).toContain("isn't signed in");
+    if (lead) runner.lead = lead;
+    turns = [TURN, GOOD];
+    await passes(8);
+    expect((await shown())).toMatchObject({ trouble: "", move: { title: MOVE.title } });
   });
   it("doesn't wake on its own work, and what it has done can start no agent", async () => {
     await turnOn();
