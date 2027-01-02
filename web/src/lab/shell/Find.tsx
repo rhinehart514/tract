@@ -2,7 +2,7 @@
 // to do, arrows to move, Enter to go. Words that are none of those are asked of the business you're in.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { Bot, CornerDownLeft, Inbox, LayoutPanelLeft, Plus, Settings, Target, Workflow } from "lucide-react";
+import { Bot, CornerDownLeft, LayoutGrid, LayoutPanelLeft, Plus, Settings, Target, Workflow } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf } from "@protocol/client.ts";
 import { STARTS } from "@/environment/starts";
@@ -60,7 +60,7 @@ function List({ onOpen, space, businesses, onSettings }: FindProps) {
     const I = "size-4 shrink-0 text-muted-foreground";
     const mine = [...spots].sort((a, b) => Number(b.space === space) - Number(a.space === space));
     return [
-      { id: "home", name: "Home", group: "Go to", icon: <Inbox className={I} />, keys: "G H", run: go("#/") },
+      { id: "home", name: "All products", group: "Go to", also: "home waiting for you", icon: <LayoutGrid className={I} />, keys: "G H", run: go("#/") },
       { id: "agents", name: "Agents", group: "Go to", also: "activity running stop pause waiting to hear replied paid what runs without you authority", icon: <Bot className={I} />, keys: "G A", run: go("#/agents") },
       ...businesses.map((b) => ({ id: b.space, name: b.name, group: "Go to", icon: <Square space={b.space} name={b.name} />, run: go(hashOf(b.space)) })),
       { id: "new", name: "Start a business", group: "Do", icon: <Plus className={I} />, run: () => askInput("New business: ") },

@@ -7,11 +7,11 @@ view and the one place with real colour, apart from other tools' logos. It repla
 
 ## Open choices, filled in
 
-- **The frame** (`web/src/lab/shell/`): where you can go is always at the left, in the same order: Home, Agents, every
-  business with its own colour, and under the one you're in, what's in it. It folds away with `[` and comes over from the side on
-  a phone. One panel beside it holds the page, under a 44px line saying where you are.
-- **Keys:** `⌘K` finds anything and goes there. `/` is the input. `G` then `H` or `A` is Home, Agents. Escape goes one out. On Home
-  `J` and `K` move, `Y`, `N` and `L` answer. A tooltip says the key of what it's on.
+- **The frame** (`web/src/lab/shell/`): where you can go is always at the left, in the same order: every product,
+  each one with its own colour and a dot when it waits on you, Agents, finding, Settings. It's a narrow rail; `[` opens it out to names and what's
+  in each, and it comes over from the side on a phone. One panel beside it holds the page, under a 44px line saying where you are.
+- **Keys:** `⌘K` finds anything and goes there. `/` is the input. `G` then `H` or `A` is every product, Agents. Escape goes one out. On a product
+  `J` and `K` go through what leads, `Y`, `N` and `L` answer, `W` is who's next, and the arrows go from part to part. A tooltip says the key of what it's on.
 - **Accent:** the foreground itself (near-black). The only hue in the chrome is the selection blue (`selection`), on what's selected.
 - **Pastels:** (`--area-*`, `--agent-*`) a flow box's dot, its tile's icon in a drawing seen from far off, or an agent's tag; never a fill or a border anywhere else.
 - **Fonts:** Geist for everything people read; Geist Mono only for paths and code. Users read mono labels as machine output.
@@ -21,8 +21,10 @@ view and the one place with real colour, apart from other tools' logos. It repla
   Numbers are drawn only where the drawing helps someone decide; small blue text uses `selection-ink`.
 - **What waits on you** (`web/src/now/`): a list beside whatever is open. A line, a thing (a name and its line),
   a list of what was done, one box to type in. Red and green mean a number fell or rose.
-- **Home** (`web/src/desk/`): an inbox. What's ready is a list at the left, a line each, with the first one open beside it: its real words,
-  or the change drawn where it would go. With nothing ready, each business drawn. On a phone the list comes first.
+- **A product** (`web/src/whole/`, [adr 0067](docs/adr/0067-the-whole-product-is-the-main-screen.md)): a sentence of its state, the one thing that leads, its parts, and one line
+  to type in. A hairline is live, a dash is changed or not out yet, dots are what nobody could tell, and red is errors seen. What isn't known is
+  said, with one way to connect it. Nothing stands over the lead card's buttons. How the parts are laid out (`web/src/whole/layout/`) is being designed again.
+- **Every product** (`#/`): a row each, its parts small, its state in a sentence, who's on it and what waits.
 - **Agents** (`web/src/agents/`): one plain page of what goes on without the person: the work, with Stop and Pause, what came back, who
   they're waiting to hear from, and what they've allowed. Headings and lines, nothing else, until it's designed.
 - **How old it is:** opened again, a screen is the last one that was there. Until it's caught up, one line says "As of 9:40 AM. Getting the

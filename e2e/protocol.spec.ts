@@ -400,8 +400,8 @@ test("where you are is in the title and has the focus, and Back returns to the r
   await acme.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveTitle(/^Acme · /);
-  await expect(page.getByRole("group", { name: "Acme, how it runs" })).toBeVisible();
-  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
   await page.goBack();
   await expect(acme).toBeFocused();
   // Nothing's there: it says so, and the way up still is.
@@ -415,7 +415,7 @@ test("going into a business already seen coming is instant, and nothing jumps wh
   const row = portfolioRow(page, "Strelva");
   // Seen once, so there's something to show the moment it's opened again.
   await row.click();
-  await expect(page.getByRole("group", { name: "Strelva, how it runs" })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "What needs you" })).toBeVisible();
   await page.goBack();
   await expect(row).toBeVisible();
   const took = await page.evaluate(
@@ -423,7 +423,7 @@ test("going into a business already seen coming is instant, and nothing jumps wh
       new Promise<{ ms: number }>((resolve) => {
         const start = performance.now();
         new MutationObserver((_, o) => {
-          if (document.querySelector("main h1")?.textContent !== "Strelva") return;
+          if (!document.querySelector('main [aria-label="What needs you"]')) return;
           o.disconnect();
           resolve({ ms: performance.now() - start });
         }).observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -472,8 +472,8 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
         // It reads down, never across.
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       };
-      await page.goto("/");
-      await expect(page.getByRole("region", { name: "Your businesses" }).getByRole("link", { name: /Strelva/ })).toBeVisible();
+      await page.goto("/#/");
+      await expect(page.getByRole("list", { name: "Your products" }).getByRole("link", { name: /Strelva/ })).toBeVisible();
       await clean("everything");
       await page.goto("/#/in/strelva");
       await expect(h1(page)).toContainText("Strelva");

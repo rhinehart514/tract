@@ -21,9 +21,9 @@ test("the Dock says Home's own number, and something new is said once", async ({
   await inApp(page);
   await page.goto("/");
   await expect.poll(async () => (await said(page, "waiting")).at(-1)?.places?.[0], { timeout: 15_000 }).toMatchObject({ name: "Strelva", to: "#/in/strelva" });
-  const home = page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: /^Home/ });
+  const home = page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: /^Every product/ });
   const same = async () => {
-    const shows = Number(/(\d+) need you/.exec((await home.textContent()) ?? "")?.[1] ?? 0);
+    const shows = Number(/(\d+) waiting for you/.exec((await home.getAttribute("aria-label")) ?? "")?.[1] ?? 0);
     return (await said(page, "waiting")).at(-1)?.count === shows ? shows : -1;
   };
   await expect.poll(same).toBeGreaterThanOrEqual(0);
@@ -69,7 +69,7 @@ test("it comes back with the same key, kept nowhere but the page", async ({ page
   const first = await token();
   await page.reload();
   await expect.poll(token).not.toBe(first);
-  await expect(page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Strelva" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: /^Strelva/ })).toBeVisible();
   expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain("tract-protocol");
 });
 
@@ -87,7 +87,7 @@ const under = (page: Page) =>
   );
 const SEEN = [
   ["home", 1360, "#/"],
-  ["the sidebar folded", 1360, "#/", "fold"],
+  ["the sidebar opened", 1360, "#/", "unfold"],
   ["a narrow window", 700, "#/"],
   ["the smallest window", 420, "#/"],
   ["the places, over a narrow window", 700, "#/", "places"],
@@ -106,18 +106,19 @@ for (const [name, width, hash, press] of SEEN)
     // A sheet hides what's behind it from everything but the eye.
     if (hash.endsWith("settings")) await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     else await expect(page.getByRole("navigation", { name: "Where you are" })).toBeVisible();
-    if (press === "fold") await page.getByRole("button", { name: "Hide the places" }).click();
+    if (press === "unfold") await page.getByRole("button", { name: "Show every name" }).click();
     if (press === "places") await page.getByRole("button", { name: "Places", exact: true }).click();
     if (press === "places") await expect(page.getByRole("dialog", { name: "Places" })).toBeVisible();
     await expect.poll(() => under(page)).toEqual([]);
     // Made smaller, the page still leaves the buttons their room.
     await page.evaluate(() => document.documentElement.style.setProperty("--mac-zoom", "0.6"));
-    const room = await page.locator('[data-bar="lights"], [data-bar="sheet"]').filter({ visible: true }).first().evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft));
-    expect(room).toBeGreaterThan(hash.endsWith("settings") && width > 700 ? 10 : 120);
+    const room = await page.locator('[data-bar="lights"], [data-bar="sheet"], [data-bar="beside"]').filter({ visible: true }).first().evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft));
+    // Beside the rail the buttons have only a little of the bar left to cover.
+    expect(room).toBeGreaterThan(hash.endsWith("settings") && width > 700 ? 10 : width > 700 && press !== "unfold" ? 60 : 120);
   });
 
 test("a browser and a phone are as they were", async ({ page }) => {
-  for (const [width, was] of [[1360, { lights: "8px" }], [700, { lights: "8px" }], [390, { lights: "8px", sheet: "16px" }]] as const) {
+  for (const [width, was] of [[1360, { beside: "12px" }], [700, { lights: "8px" }], [390, { lights: "8px", sheet: "16px" }]] as const) {
     await page.setViewportSize({ width, height: 860 });
     for (const [bar, room] of Object.entries(was)) {
       await page.goto(bar === "sheet" ? "/#/s/settings" : "/#/");

@@ -1,10 +1,11 @@
-// The Tract shell. The whole app is one space at different distances (lab/shell): every business, one
-// business (its drawing, on a canvas), and in it one intent's workspace or one thing. Settings is
+// The Tract shell. The whole app is one space at different distances (lab/shell): every product, one
+// product (its picture), and in it one piece of it, one drawing, one intent's workspace or one thing. Settings is
 // a sheet over any of them. A business whose file is gone gets the recovery screen. Everything has an
 // address, so Back works.
 
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { Flow, Front } from "@/flow/Flow";
 import { useLiveEvents } from "@/hooks/useLiveEvents";
 import { ErrorState } from "@/components/patterns/ErrorState";
 import { Skeleton } from "@/components/patterns/Skeleton";
@@ -14,10 +15,10 @@ import { api, detailOf } from "@/lib/api";
 import { startsOne, useMacFrame } from "@/lib/mac";
 import { keys } from "@/lib/queries";
 import { oldLink, SHEET_TITLE, sheetOf, withSheet, type SheetId } from "@/lib/route";
-import { addressIn, hashOf, oldExperiments, placeIn, spaceOf } from "@/now/where";
+import { addressIn, hashOf, lastOne, oldExperiments, placeIn, spaceOf } from "@/now/where";
 import { useNotify } from "@/now/useNotify";
 import { Agents } from "@/agents/Agents";
-import { Desk } from "@/desk/Desk";
+import { Every } from "@/whole/Every";
 import { FoundScreen } from "@/found/Found";
 import { Environment } from "@/environment/Environment";
 import { envOf, redirected } from "@/environment/route";
@@ -26,8 +27,6 @@ import { ThingScreen } from "@/lab/thing/Thing";
 import { askInput, note } from "@/lab/shell/ctx";
 import { Recovery } from "@/views/Recovery";
 
-const Flow = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Flow })));
-const Front = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Front })));
 // Settings opens rarely: it loads when it opens.
 const SettingsView = lazy(() => import("@/views/SettingsView").then((m) => ({ default: m.SettingsView })));
 
@@ -65,11 +64,16 @@ export function App() {
   useEffect(() => {
     if (moved) replace(moved);
   }, [moved]);
+  // An address that names nothing opens on the product they were on last; all of them is #/.
+  const first = (hash === "" || hash === "#") && state ? lastOne(state.products.filter((p) => !p.missing).map((p) => p.id)) : null;
+  useEffect(() => {
+    if (first) replace(hashOf(first));
+  }, [first]);
   const old = oldLink(hash);
   useEffect(() => {
     if (old === null || !state) return;
     replace(state.products.some((p) => p.id === old) ? hashOf(old) : "#/");
-    // The Mac app's own menu: the line on Home is where one is started now.
+    // The Mac app's own menu: the line under every product is where one is started now.
     if (startsOne(hash)) askInput("New business: ");
   }, [old, state, hash]);
 
@@ -105,19 +109,17 @@ export function App() {
       return (
         <div className="mx-auto max-w-2xl p-8">
           <p className="text-base">There's nothing at that address.</p>
-          <a href="#/" className="mt-4 inline-block rounded-item text-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Back to every business</a>
+          <a href="#/" className="mt-4 inline-block rounded-item text-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Back to every product</a>
         </div>
       );
-    // Home is what's ready for the person. Every business in panes has an address of its own.
-    if (to.level === "portfolio" || !to.space) return new URLSearchParams(here.split("?")[1] ?? "").get("at") ? env(null, here) : <Desk />;
+    // Every product, each as its own picture. Their records in panes have an address of their own.
+    if (to.level === "portfolio" || !to.space) return new URLSearchParams(here.split("?")[1] ?? "").get("at") ? env(null, here) : <Every />;
     if (to.level === "workspace" && to.id) return <Environment key={`${to.space}/${to.id}`} kind="saved" space={to.space} id={to.id} onSettings={onSettings} />;
     if (to.level === "flow" || to.level === "business")
       return (
-        <Suspense fallback={null}>
-          <div className="flex h-full flex-col">
-            {to.level === "flow" ? <Flow at={at} /> : <Front key={to.space} space={to.space} words={to.id} part={to.part ?? null} whole={to.whole ?? false} />}
-          </div>
-        </Suspense>
+        <div className="flex h-full flex-col">
+          {to.level === "flow" ? <Flow at={at} /> : <Front key={to.space} space={to.space} words={to.id} part={to.part ?? null} piece={to.piece ?? null} whole={to.whole ?? false} />}
+        </div>
       );
     if (to.level === "thing" && to.id) return <ThingScreen key={to.id} at={to.id} />;
     return env(to.space, here);
@@ -125,7 +127,7 @@ export function App() {
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      {!state || old !== null ? (
+      {!state || old !== null || first ? (
         <div className="flex-1 space-y-3 p-8" aria-busy="true" aria-label="Loading">
           <Skeleton className="h-8 w-1/3" />
           <Skeleton className="h-64 w-full rounded-panel" />
@@ -178,7 +180,7 @@ function Lost({ name, children }: { name: string; children: ReactNode }) {
     <>
       <header data-bar="lights" className="flex h-12 shrink-0 items-center border-b border-border px-4">
         <a href="#/" className="rounded-item text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">
-          Portfolio
+          All products
         </a>
       </header>
       {children}

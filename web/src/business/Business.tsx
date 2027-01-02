@@ -146,7 +146,7 @@ function Place({ space, words, part: from, model: m, viewed, problem, tick }: Pl
   const work = useWork(asked?.work ?? null);
   const look = useCallback((id: string | null) => {
     setPicked(null);
-    goTo(id ? hashOf(addressOf(space, "view", id)) : hashOf(addressOf(space)));
+    goTo(id ? hashOf(addressOf(space, "view", id)) : hashOf(addressOf(space, "business", "now")));
   }, [space]);
   const tell = (says: string, bad = false) => (note(says, bad), setAloud(says));
   const run = async (what: () => Promise<{ says: string; bad: boolean }>): Promise<boolean> => {

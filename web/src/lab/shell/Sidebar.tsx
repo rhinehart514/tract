@@ -1,7 +1,7 @@
 // Where you can go, always in the same place: what needs you, what's working, every business, and under
 // the one you're in, what's in it. On a phone it comes over the screen from the side.
 
-import { Bot, Inbox, LayoutPanelLeft, Plus, Search, Settings, Target, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, LayoutGrid, LayoutPanelLeft, Plus, Search, Settings, Target, Workflow, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { addressOf } from "@protocol/client.ts";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -50,11 +50,11 @@ export function Sidebar({ businesses, place, needs, live, ready, onFind, onSetti
         <Tooltip label="Start a business"><button type="button" aria-label="Start a business" onClick={act(() => askInput("New business: "))} className="grid size-7 place-items-center rounded-item text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11"><Plus aria-hidden="true" className="size-4" /></button></Tooltip>
       </div>
       <div className="space-y-px">
-        {link("#/", icon(Inbox), "Home", place.level === "portfolio" && !/[?&]at=/.test(hash), <Needs n={needs} ready={ready} />)}
+        {link("#/", icon(LayoutGrid), "All products", place.level === "portfolio" && !/[?&]at=/.test(hash), <Needs n={needs} ready={ready} />)}
         {link("#/agents", icon(Bot), "Agents", place.level === "agents", <Live n={live} />)}
       </div>
       <div className="min-h-0 flex-1 space-y-px overflow-y-auto">
-        <p className="px-2 pb-1 text-xs text-muted-foreground">Businesses</p>
+        <p className="px-2 pb-1 text-xs text-muted-foreground">Products</p>
         {businesses.map((b) => {
           const here = place.space === b.space;
           const mine = here ? spots.filter((s) => s.space === b.space) : [];

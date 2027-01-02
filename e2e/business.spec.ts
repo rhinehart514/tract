@@ -7,7 +7,7 @@ import { createClient, newId } from "../src/protocol/client.ts";
 import { makeKey } from "../src/protocol/sign.ts";
 
 const FLOW = 'flowchart LR\n  s(["signal: Someone asks for a demo / demo.example/asked"])\n  w[["agent: Writer / Write a first hello / as they come / asks first"]]\n  n["note: Done"]\n  s --> w\n  w --> n';
-const AT = "/#/in/strelva";
+const AT = "/#/in/strelva?at=business%2Fnow";
 const part = (page: Page, id: string) => page.locator(`[data-part="${id}"]`);
 const line = (page: Page) => page.getByRole("textbox", { name: "Say what you're after, or what should change" });
 const say = async (page: Page, words: string) => {

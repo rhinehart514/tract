@@ -34,19 +34,20 @@ const goTo = async (page: Page, at: string) => {
 };
 
 test("a business is started from words typed at the bottom, with no code", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/");
   await expect(h1(page)).toBeVisible();
   await page.keyboard.press("/");
   await page.keyboard.type("Find something small shops near me would pay for every single month without fail");
   await page.getByRole("button", { name: "Start a business…" }).click();
   // The sentence went where a sentence goes; the name is asked for.
   await expect(page.getByLabel(/^Goal/)).toHaveValue(/^Find something small shops/);
-  await page.getByLabel("Name").fill("Corner Shop Care");
+  await page.getByRole("textbox", { name: "Name" }).fill("Corner Shop Care");
   await page.keyboard.press("Enter");
   await expect(h1(page)).toContainText("Find something small shops near me");
   await expect(main(page)).toContainText("No ideas yet.");
   goal = `${SPACE}/${new URL(page.url()).hash.split("at=")[1]?.replaceAll("%2F", "/") ?? ""}`;
   expect(existsSync(`${RUN_DIR}businesses/${SPACE}/.git`)).toBe(true);
+  await page.getByRole("button", { name: "Show every name" }).click();
   await expect(page.getByRole("link", { name: "Corner Shop Care" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /^Find something small shops/ }).first()).toBeVisible();
   await page.keyboard.press("Escape");
@@ -123,7 +124,7 @@ test("an idea is tried for real with the keyboard, and says so", async ({ page }
 });
 
 test("home takes words too", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/");
   await page.getByRole("button", { name: "Start another" }).click();
   await expect(box(page)).toBeFocused();
   await page.keyboard.type("Sell a class on fixing bikes");
@@ -134,7 +135,7 @@ test("home takes words too", async ({ page }) => {
   // What was just said is what it draws: nobody is asked again.
   await expect(page.getByRole("status").filter({ hasText: "No agent can start from here" })).toBeVisible();
   await expect(page.getByText("tract overhear")).toHaveCount(0);
-  await page.goto("/");
-  await expect(page.getByRole("region", { name: "Your businesses" }).getByRole("link", { name: /Bike class/ })).toBeVisible();
+  await page.goto("/#/");
+  await expect(page.getByRole("list", { name: "Your products" }).getByRole("link", { name: /Bike class/ })).toBeVisible();
   await page.screenshot({ path: "test-results/everything.png" });
 });

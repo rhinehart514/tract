@@ -65,10 +65,10 @@ test("a business is taken out of Cofork from Settings in two presses, and its fo
   const remove = sheet.getByRole("region", { name: "Remove" });
   await remove.getByRole("button", { name: "Remove" }).click();
   await remove.getByRole("button", { name: "Keep it" }).click();
-  await expect(page.getByRole("navigation", { name: "Places", includeHidden: true }).getByText("Strelva")).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "Places", includeHidden: true }).getByRole("link", { name: /^Strelva/, includeHidden: true })).toHaveCount(1);
   await remove.getByRole("button", { name: "Remove" }).click();
   await remove.getByRole("button", { name: "Yes, remove it" }).click();
   await expect(page).toHaveURL(/#\/$/);
-  await expect(page.getByRole("navigation", { name: "Places", includeHidden: true }).getByText("Strelva")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Places", includeHidden: true }).getByRole("link", { name: /^Strelva/, includeHidden: true })).toHaveCount(0);
   expect(existsSync(FILE)).toBe(true);
 });

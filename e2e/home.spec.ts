@@ -86,12 +86,17 @@ test.beforeAll(async ({ playwright }) => {
   await request.delete("/api/products/tract");
 });
 
-const ready = (page: Page) => page.getByRole("region", { name: "Ready for you" });
+const ready = (page: Page) => page.getByRole("region", { name: "What needs you" });
 const front = (page: Page) => ready(page).locator("[data-front]");
+const all = (page: Page) => ready(page).getByRole("button", { name: /Show all of them$/ });
 const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-// The one about these words, brought to the front from the list.
+// The one about these words, brought to the front from everything that waits on this product.
 const bring = async (page: Page, words: string) => {
-  await page.locator("button[data-ready]").filter({ hasText: words }).first().click();
+  await expect(front(page)).toBeVisible();
+  if (!((await front(page).textContent()) ?? "").includes(words)) {
+    await all(page).click();
+    await page.getByRole("menuitem").filter({ hasText: words }).first().click();
+  }
   await expect(front(page)).toContainText(words);
 };
 const waits = async () => (await things("", "waiting")).filter((t) => t.waits);
@@ -113,7 +118,7 @@ test("with nothing set to happen, Agents leads to the sentence box", async ({ pa
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeVisible();
 });
 
-test("what other clients do is on Home when it needs a yes, and with the agents when it doesn't", async ({ page }) => {
+test("what other clients do is on its product when it needs a yes, and with the agents when it doesn't", async ({ page }) => {
   for (const id of ["corner", "kiln"]) await product(id);
   // What a new product asks on its own is answered first, so what's counted below is only what's made here.
   for (const t of await waits()) await yes({ id: "", was: "waiting", at: t.at, ...(t.waits as NonNullable<typeof t.waits>) });
@@ -133,19 +138,27 @@ test("what other clients do is on Home when it needs a yes, and with the agents 
   await happens("corner", "complaint", "The box arrived crushed", "Mo");
   await expect.poll(async () => (await waits()).length, { timeout: 20_000 }).toBe(8);
 
-  // An old link to the list of what waits is Home now.
+  // An old link to the list of what waits is every product now, each with what waits on it.
   await page.goto("/#/waiting");
   await expect(page).toHaveURL(/#\/$/);
-  for (const who of NAMES) await expect(page.locator("button[data-ready]").filter({ hasText: who })).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "8 things wait for you" })).toBeVisible();
+  await page.getByRole("list", { name: "Your products" }).getByRole("link", { name: /Corner/ }).click();
+  for (const who of NAMES.slice(3)) await bring(page, who);
+  await page.goto("/#/in/acme");
+  for (const who of NAMES.slice(0, 3)) await bring(page, who);
   await bring(page, "Dana");
-  await expect(front(page).getByText(hello("Dana"))).toBeVisible();
-  await front(page).getByText("Details").click();
-  await expect(front(page)).toContainText("Tract sends nothing.");
-  await expect(front(page)).toContainText("Wrote a first hello.");
-  await expect(front(page).getByRole("link", { name: "example.com" })).toHaveAttribute("href", /example\.com\/thread/);
+  await front(page).getByRole("button", { name: "Read the answer" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("textbox")).toHaveValue(hello("Dana"));
+  await expect(sheet).toContainText("Cofork sends nothing.");
+  await expect(sheet.getByRole("link", { name: "See it there" })).toHaveAttribute("href", /example\.com\/thread/);
+  await page.keyboard.press("Escape");
   // A long plan is on screen whole before it can be agreed to.
   await bring(page, "Write up what every shop said");
-  await expect(front(page).getByText("24. Look at what shop 24 asked for")).toBeVisible();
+  await front(page).locator("[data-answer=yes]").click();
+  await expect(page.getByRole("dialog").getByText("24. Look at what shop 24 asked for")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // At most one solid button is on screen.
   await expect(page.getByRole("main").locator("button.bg-primary")).toHaveCount(1);
   await clean(page);
@@ -166,40 +179,52 @@ test("by thumb on a phone: yes, copy and open, posted or not, and what came back
   const ctx = await browser.newContext({ baseURL: BASE, ...phone, permissions: ["clipboard-read", "clipboard-write"] });
   await ctx.route("https://example.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>there</p>" }));
   const page = await ctx.newPage();
-  await page.goto("/");
+  await page.goto("/#/in/acme");
   await expect(ready(page)).toBeVisible();
   await clean(page);
+  const sheet = page.getByRole("dialog");
+  const went = sheet.getByRole("button", { name: "Yes, it’s sent" });
   for (const who of ["Dana", "Priya", "Marcus"]) {
     await bring(page, who);
-    const press = front(page).getByRole("button", { name: "Yes", exact: true });
-    expect((await press.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
-    await press.tap();
-    // Agreed to, the words are the person's to post.
-    await expect(async () => {
-      await page.locator("button[data-ready]").filter({ hasText: who }).first().click({ timeout: 1000 });
-      await expect(front(page)).toContainText(`Yours to send to ${who}`, { timeout: 1000 });
-    }).toPass({ timeout: 15_000 });
-    await expect(front(page)).toContainText(hello(who));
+    const read = front(page).getByRole("button", { name: "Read the answer" });
+    expect((await read.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
+    await read.tap();
+    await expect(sheet.getByRole("textbox")).toHaveValue(hello(who));
+    // Priya's is put in the person's own words first, and those exact words are what's agreed to.
+    const words = who === "Priya" ? `Hello ${who}! What were you looking for?` : hello(who);
+    if (who === "Priya") await sheet.getByRole("textbox").fill(words);
+    // Nothing covers the press: one tap is the yes, the copy and the page it goes to.
     const popup = ctx.waitForEvent("page");
-    await front(page).getByRole("button", { name: "Copy and open" }).tap();
+    await sheet.getByRole("button", { name: /^Yes, copy it and open/ }).tap();
     await (await popup).close();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(hello(who));
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(words);
+    await expect(went).toBeVisible();
     // Dana's is left for after the reload.
-    if (who === "Dana") continue;
-    await front(page).getByRole("button", { name: "Yes, posted" }).tap();
-    await expect(page.locator("button[data-ready]").filter({ hasText: who })).toHaveCount(0);
+    if (who === "Dana") await sheet.getByRole("button", { name: "Close" }).tap();
+    else await went.tap();
+    await expect(sheet).toHaveCount(0);
   }
-  await bring(page, "Lee");
-  await front(page).getByRole("button", { name: "No", exact: true }).tap();
-  await expect(page.getByText("You said no. Nothing changed.").first()).toBeVisible();
+  // Written down once Cofork has moved each step on, which is a moment after the yes.
+  await expect.poll(async () => (await things("acme", "sent")).length, { timeout: 20_000 }).toBe(2);
   await clean(page);
   await page.reload();
   await bring(page, "Dana");
-  await front(page).getByRole("button", { name: "Yes, posted" }).tap();
-  await expect(page.locator("button[data-ready]").filter({ hasText: "Dana" })).toHaveCount(0);
+  await front(page).getByRole("button", { name: "Send your answer" }).tap();
+  await went.tap();
+  await expect(ready(page)).not.toContainText("Dana");
+  await expect.poll(async () => (await things("acme", "sent")).length, { timeout: 20_000 }).toBe(3);
+  await page.goto("/#/in/corner");
+  await bring(page, "Lee");
+  await front(page).getByRole("button", { name: "Read the answer" }).tap();
+  await sheet.getByRole("button", { name: "Don’t answer" }).tap();
+  await expect(page.getByText("You said no. Nothing was sent.").first()).toBeVisible();
 
-  // Who was written to is a tap from heard.
-  await page.getByRole("link", { name: /^Agents/ }).tap();
+  // Who was written to is a tap from heard, on the product and for all of them.
+  await page.goto("/#/in/acme");
+  await page.getByRole("button", { name: /^Waiting to hear/ }).tap();
+  await expect(sheet.getByRole("listitem")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await page.goto("/#/agents");
   const sent = part(page, "Waiting to hear");
   await expect(sent.getByRole("listitem")).toHaveCount(3);
   await shot(page, "agents-phone");

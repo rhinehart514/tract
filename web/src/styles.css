@@ -131,4 +131,6 @@
    here applies in a browser. */
 html[data-mac] [data-bar] { -webkit-user-select: none; user-select: none; cursor: default; }
 html[data-mac="window"] [data-bar="lights"] { padding-left: calc(5.25rem / var(--mac-zoom, 1)); }
+/* Beside the rail, the buttons have passed it by this much. */
+html[data-mac="window"] [data-bar="beside"] { padding-left: calc(2.5rem / var(--mac-zoom, 1)); }
 @media (width < 42rem) { html[data-mac="window"] [data-bar="sheet"] { padding-left: calc(5.75rem / var(--mac-zoom, 1)); } }

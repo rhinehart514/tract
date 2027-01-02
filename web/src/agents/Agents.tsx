@@ -1,6 +1,7 @@
 // What goes on without the person: the work under way, with Stop and Pause, what came back, who they're
 // waiting to hear from, and what they've allowed to run by itself with everything done under it. What needs
-// their yes is on Home. Everything here is a look, and everything done is an act.
+// their yes leads each product's own picture. On a picture the same lists are about that one product, in a
+// sheet: the people, or what runs by itself. Everything here is a look, and everything done is an act.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { partsOfAddress } from "@protocol/client.ts";
@@ -24,16 +25,20 @@ const LINKED = "rounded-item underline underline-offset-4 outline-none focus-vis
 const QUIET = "text-sm text-muted-foreground";
 const OVER = new Set(["ended", "over"]);
 
-export function Agents() {
+// `only`: the people they're waiting on and what they said, or the work and what runs by itself.
+export function Agents({ space = null, only }: { space?: string | null; only?: "people" | "without" }) {
   const activity = useActivity();
   const businesses = useBusinesses();
   const { seen, error } = useLook(useMemo(() => placeQuery(""), []));
-  const allowed = useRows(useMemo(() => ({ kind: "authority", space: "*" }), []));
+  const allowed = useRows(useMemo(() => ({ kind: "authority", space: space ?? "*" }), [space]));
   const [opened, setOpened] = useState<Row | null>(null);
   const [giving, setGiving] = useState(false);
   const business = (s: string) => (s === "~" || s === "*" || !s ? "Every business" : (businesses.find((b) => b.space === s)?.name ?? s));
-  const whose = (t: Thing) => business(partsOfAddress(t.at).space);
-  const of = (kind: string): Group | undefined => seen?.groups.find((g) => g.kind === kind);
+  const ours = (t: Thing) => !space || partsOfAddress(t.at).space === space;
+  const whose = (t: Thing) => (space ? "" : business(partsOfAddress(t.at).space));
+  const of = (kind: string): Group | undefined => ((g) => g && { ...g, things: g.things.filter(ours) })(seen?.groups.find((g) => g.kind === kind));
+  const [people, rest] = [only !== "without", only !== "people"];
+  const [running, came] = [activity.running.filter(ours), activity.back.filter(ours)];
   const stop = (w: Thing) =>
     void sayMine({ space: partsOfAddress(w.at).space, act: "stop", on: w.at }).then(
       (r) => ((out) => note(out.says, out.bad))(receiptWords(r)),
@@ -41,15 +46,16 @@ export function Agents() {
     );
   // What holds now comes before what has ended.
   const rows = useMemo(() => [...(allowed.rows ?? [])].sort((a, b) => Number(OVER.has(a.state?.id ?? "")) - Number(OVER.has(b.state?.id ?? ""))), [allowed.rows]);
-  const own = seen?.thing?.more ?? [];
-  const starts = seen?.thing?.links ?? [];
+  const named = space ? business(space) : "";
+  const own = (seen?.thing?.more ?? []).filter((l) => !named || l.includes(named));
+  const starts = (seen?.thing?.links ?? []).filter((l) => !space || partsOfAddress(l.to).space === space);
   const open = (t: Thing) => <a href={hashOf(t.at)} className={cn(LINKED, "shrink-0 text-muted-foreground")}>Open<span className="sr-only">: {t.name}</span></a>;
   return (
-    <div className="max-w-3xl space-y-8 px-4 pt-3 pb-8">
-      <h1 className="text-lg font-medium tracking-tight">Agents</h1>
+    <div className={cn("max-w-3xl space-y-8 px-4 pt-3 pb-8", only && "min-h-0 flex-1 overflow-y-auto pt-4")}>
+      {!only && <h1 className="text-lg font-medium tracking-tight">Agents</h1>}
       {(error ?? allowed.error) && <p role="alert" className="text-sm text-destructive">Some of this couldn't be read. {(error ?? allowed.error)?.message}</p>}
 
-      <List name="Under way" of={activity.running} none={activity.ready ? "Nothing is being worked on." : "Reading…"} all>
+      {rest && <List name={only ? "Work Cofork handed out" : "Under way"} of={running} none={!activity.ready ? "Reading…" : only ? "None of it is being worked on." : "Nothing is being worked on."} all>
         {(w) => (
           <li key={w.at} className="space-y-2 py-2.5 text-sm">
             <div className="flex items-center gap-2">
@@ -63,15 +69,15 @@ export function Agents() {
             <ActButtons on={w.at} can={w.can?.filter((c) => c.act !== "stop")} name={w.name} small className="pl-3.5" />
           </li>
         )}
-      </List>
+      </List>}
 
-      {activity.back.length > 0 && (
-        <List name="Came back" of={activity.back}>
+      {rest && came.length > 0 && (
+        <List name="Came back" of={came}>
           {(w) => <Back key={w.at} work={w} whose={whose(w)} />}
         </List>
       )}
 
-      {(["sent", "unpaid"] as const).map((kind) => {
+      {people && (["sent", "unpaid"] as const).map((kind) => {
         const g = of(kind);
         if (!g || (kind === "unpaid" && !g.things.length)) return null;
         return (
@@ -86,14 +92,14 @@ export function Agents() {
         );
       })}
 
-      <section aria-labelledby="without-you" className="space-y-1">
+      {rest && <section aria-labelledby="without-you" className="space-y-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="without-you" className="text-base font-medium">What runs without you</h2>
+          <h2 id="without-you" className="text-base font-medium">{only ? "Runs by itself" : "What runs without you"}</h2>
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={() => setGiving(true)}>Give authority</Button>
         </div>
         {own.length > 0 && <ul>{own.map((line) => <li key={line} className="py-1 text-sm wrap-anywhere">{line}</li>)}</ul>}
         {starts.map((l) => <a key={l.to} href={hashOf(`${l.to}/flow/new`)} className={cn(LINKED, "text-sm")}>Say what should happen</a>)}
-        {!allowed.rows ? <p className={QUIET}>Reading…</p> : !rows.length ? <p className={QUIET}>You haven't allowed anything to run without asking.</p> : (
+        {!allowed.rows ? <p className={QUIET}>Reading…</p> : !rows.length ? <p className={QUIET}>{own.length ? "Nothing else is allowed to run without asking." : "You haven't allowed anything to run without asking."}</p> : (
           <Few of={rows}>
             {(r) => (
               <li key={r.at}>
@@ -105,9 +111,9 @@ export function Agents() {
             )}
           </Few>
         )}
-      </section>
+      </section>}
 
-      {(of("done")?.things.length ?? 0) > 0 && (
+      {rest && (of("done")?.things.length ?? 0) > 0 && (
         <List name={of("done")?.label ?? ""} of={of("done")?.things ?? []}>
           {(t) => (
             <li key={t.at + String(t.values?.[0]?.value ?? "")} className="flex items-baseline gap-3 py-2.5 text-sm">
@@ -118,11 +124,11 @@ export function Agents() {
         </List>
       )}
 
-      {(of("happened")?.things.length ?? 0) > 0 && (
+      {people && (of("happened")?.things.length ?? 0) > 0 && (
         <List name={of("happened")?.label ?? ""} of={of("happened")?.things ?? []}>
           {(t) => (
             <li key={t.at} className="space-y-1.5 py-2.5 text-sm">
-              <p className="flex items-baseline gap-3 text-muted-foreground"><span className="min-w-0 flex-1 wrap-anywhere">{whose(t)} · {t.name}</span>{open(t)}</p>
+              <p className="flex items-baseline gap-3 text-muted-foreground"><span className="min-w-0 flex-1 wrap-anywhere">{[whose(t), t.name].filter(Boolean).join(" · ")}</span>{open(t)}</p>
               <p className="wrap-anywhere">{t.says}</p>
               <ActButtons on={t.at} can={t.can} name={t.name} small />
             </li>
@@ -134,7 +140,7 @@ export function Agents() {
         {opened && <Detail key={opened.at} row={opened} rows={rows} business={business} businesses={businesses} edit={() => undefined} done={() => undefined} />}
       </Sheet>
       <Sheet open={giving} onOpenChange={setGiving} title="Give authority" className="max-w-xl">
-        {giving && <Give space={null} businesses={businesses} about="" done={() => setGiving(false)} />}
+        {giving && <Give space={space} businesses={businesses} about="" done={() => setGiving(false)} />}
       </Sheet>
     </div>
   );

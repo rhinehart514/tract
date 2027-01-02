@@ -95,7 +95,7 @@ test("numbers that can't be read say so and offer another try, never a calm sent
   await expect(page.getByRole("main")).toContainText("Can't read how it works: The store is busy.");
   await expect(page.getByRole("main")).not.toContainText("Nothing broke");
   await page.goto("/#/");
-  await expect(page.getByRole("status").filter({ hasText: "Can't read your businesses: The store is busy." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Can’t read what’s waiting: The store is busy." })).toBeVisible();
   await expect(page.getByRole("main")).not.toContainText("Nothing needs you");
   await page.goto("/#/?at=env%2Fchannel");
   await expect(page.getByRole("main")).toContainText("Can't read your businesses: The store is busy.");

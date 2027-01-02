@@ -1,8 +1,8 @@
-// A place in the app's address, and back: #/ is Home, #/agents what goes on without the person, #/in/acme
+// A place in the app's address, and back: #/ is every product, #/agents what goes on without the person, #/in/acme
 // one business, and what's in it
 // goes after ?at=, a page by its path (?at=/prices) and anything else by its kind (?at=change/a1b2).
-// A business alone is its drawing, and a part of it (?at=part/price) is the same drawing with that close
-// up; ?at=env/people and the like are panes over its records. A kind a business was taught has a / in its own
+// A product alone is its picture, and one piece of it (?at=picture/page:/prices) the same picture with that
+// close up; ?at=business/now is how it makes money, drawn, and ?at=part/price a part of that; ?at=env/people and the like are panes over its records. A kind a business was taught has a / in its own
 // name, written %2F. Any thing the protocol can name has a link.
 
 import { addressOf, partsOfAddress } from "../../../src/protocol/client.ts";
@@ -43,6 +43,25 @@ export const addressIn = (hash: string): Address => {
 // A project on this computer that isn't a business here yet, and all of them.
 export const foundHash = (id?: string): string => `#/found${id ? `/${id}` : ""}`;
 
+// The product somebody was on last, which is what an address that names nothing opens on.
+const LAST = "cofork:last";
+export const keepLast = (space: string): void => {
+  try {
+    window.localStorage.setItem(LAST, space);
+  } catch {
+    // It opens on the first one.
+  }
+};
+export const lastOne = (spaces: readonly string[]): string | null => {
+  let last: string | null = null;
+  try {
+    last = window.localStorage.getItem(LAST);
+  } catch {
+    // Kept nowhere.
+  }
+  return last && spaces.includes(last) ? last : (spaces[0] ?? null);
+};
+
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;
 
 // How far out the person is: every business, the agents, one business (its drawing), panes over its records, one intent in it, a
@@ -56,6 +75,8 @@ export interface Place {
   part?: string;
   // The business itself was asked for, whatever is drawn in it.
   whole?: boolean;
+  // The piece of its picture that's open.
+  piece?: string;
   out: string;
 }
 // A drawing fills the screen and has its own line to type on.
@@ -76,8 +97,10 @@ export const placeIn = (hash: string): Place => {
   if (kind === "flow") return { level: "flow", space, id, out: hashOf(space) };
   // The business itself, asked something: the words are the address, so Back and a link both work.
   if (kind === "view") return { level: "business", space, id, whole: true, out: hashOf(space) };
-  if (kind === "business" || kind === "system") return { level: "business", space, id: null, whole: true, out: "#/" };
+  if (kind === "business" || kind === "system") return { level: "business", space, id: null, whole: true, out: hashOf(space) };
   if ((kind === "part" || kind === "system-step") && id) return { level: "business", space, id: null, part: id, whole: true, out: hashOf(space) };
+  // Its picture, and one piece of it close up.
+  if (kind === "picture") return id && id !== "whole" ? { level: "business", space, id: null, piece: id, out: hashOf(space) } : { level: "business", space, id: null, out: "#/" };
   if (kind === "env") return { level: "numbers", space, id: null, out: hashOf(space) };
   // Anything written as nothing in particular is the business itself.
   if (!kind) return { level: "business", space, id: null, out: "#/" };

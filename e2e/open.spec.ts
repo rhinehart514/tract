@@ -6,11 +6,12 @@ import { RUN_DIR } from "../playwright.config.ts";
 test.beforeAll(async ({ request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
 });
-const business = (page: Page) => page.getByRole("region", { name: "Your businesses" }).getByRole("link", { name: /Strelva/ });
-const drawn = (page: Page) => page.getByRole("group", { name: "Strelva, how it runs" });
+const business = (page: Page) => page.getByRole("list", { name: "Your products" }).getByRole("link", { name: /Strelva/ });
+// No code is in its folder to draw, so it says that and stands on what it has.
+const drawn = (page: Page) => page.getByRole("heading", { level: 1, name: /^There’s no code for .+ here to read\.$/ });
 
 test("opened again, the last screen is there before anything answers, and says how old it is", async ({ page }) => {
-  for (const [path, there] of [["/", business], ["/#/in/strelva", drawn]] as const) {
+  for (const [path, there] of [["/#/", business], ["/#/in/strelva", drawn]] as const) {
     await page.goto(path);
     await expect(there(page)).toBeVisible();
     // Kept a moment after it's read.
@@ -41,7 +42,7 @@ test("two tabs work at once, and neither keeps a request open that the other wai
     return page;
   };
   const [one, two, three] = [await tab(), await tab(), await tab()];
-  await one.goto("/");
+  await one.goto("/#/");
   await expect(business(one)).toBeVisible();
   await two.goto("/#/in/strelva");
   await expect(drawn(two)).toBeVisible();
@@ -52,7 +53,7 @@ test("two tabs work at once, and neither keeps a request open that the other wai
 });
 
 test("a small file doesn't wait behind a slow screen", async ({ page, request }) => {
-  await page.goto("/");
+  await page.goto("/#/");
   await expect(business(page)).toBeVisible();
   const src = await page.locator("link[rel=stylesheet]").first().getAttribute("href");
   const looks = Promise.all(Array.from({ length: 6 }, () => page.reload().catch(() => null)));

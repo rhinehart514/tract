@@ -7,6 +7,7 @@ import { delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEY, PORT, RUN_DIR as run } from "../playwright.config.ts";
 import { makeHome } from "../scripts/demohome.ts";
+import { makeSample } from "../scripts/demoproduct.ts";
 import { stopHost } from "../src/shared/storehost.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -27,11 +28,13 @@ mkdirSync(`${run}home`);
 const fresh = process.env.E2E_SLOT === "found";
 if (fresh) makeHome(`${run}home`);
 mkdirSync(`${run}empty`);
+// The one about the whole product has made-up answers from GitHub, Claude Code and T3 Code. Everywhere else none of them is asked.
+const pretend = process.env.E2E_SLOT === "whole" ? makeSample(run).env : { TRACT_CLAUDE: "tract-test-no-agent", TRACT_T3: "tract-test-no-t3" };
 
 const server = spawn(process.execPath, [`${root}bin/tract.mjs`, "open", "--no-open"], {
   cwd: fresh ? `${run}empty` : root,
   stdio: "inherit",
-  env: { ...process.env, PATH: `${run}bin${delimiter}${process.env.PATH ?? ""}`, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_FOLDER: `${run}businesses`, TRACT_CLAUDE: "tract-test-no-agent", TRACT_LAUNCH_KEY: KEY, TRACT_HOME: `${run}home` },
+  env: { ...process.env, PATH: `${run}bin${delimiter}${process.env.PATH ?? ""}`, TRACT_DB: `${run}tract.db`, TRACT_STORE: `${run}tract.pg`, TRACT_STORE_IDLE_MS: "5000", TRACT_PORT: String(PORT), TRACT_YOU: `${run}you.tract`, TRACT_FOLDER: `${run}businesses`, ...pretend, TRACT_LAUNCH_KEY: KEY, TRACT_HOME: `${run}home` },
 });
 const stop = () => server.kill();
 process.on("SIGTERM", stop);

@@ -50,7 +50,7 @@ const URL = "/#/in/strelva?at=flow%2Fsomeone-has-the-problem";
 test("a new one is picked from the product and drawn", async ({ page }) => {
   await page.goto("/#/in/strelva");
   // What it sells is known, so it opens on that, and the first flow is asked for from there.
-  await expect(page.getByRole("group", { name: /, how it runs$/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^How .* makes money/ }).or(page.getByRole("heading", { name: /^There’s no code for .+ here to read\.$/ })).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: /sell, and to whom/ })).toHaveCount(0);
   await page.goto("/#/in/strelva?at=flow%2Fnew");
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeFocused();
@@ -63,12 +63,13 @@ test("a new one is picked from the product and drawn", async ({ page }) => {
   await page.waitForTimeout(500);
   await shot(page, "drawn");
   await clean(page);
-  // From then on the business opens on all of it, with this as a part.
-  await page.goto("/#/in/strelva");
+  // From then on how it makes money has this as a part.
+  await page.goto("/#/in/strelva?at=business%2Fnow");
   await expect(page.locator('[data-part^="loop:"]')).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "Say what you're after" })).toBeVisible();
   // Starting another business is asked for where there's a place to type it.
   await page.goto("/#/in/strelva");
+  await page.getByRole("button", { name: "Show every name" }).click();
   await page.getByRole("button", { name: "Start a business" }).click();
   await expect(page.getByRole("textbox", { name: "Say what you're after" })).toHaveValue("New business: ");
 });

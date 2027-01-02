@@ -1,0 +1,15 @@
+/* What every layout of the product shares: coming in, and one part growing out of the whole (docs/adr/0067).
+   How the parts are arranged is in layout/. */
+@keyframes wp-show { from { opacity: 0; } }
+.wp-strip { animation: wp-show 0.18s ease-out; }
+.wp-in { animation: wp-in 0.42s cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes wp-in { from { opacity: 0; transform: translateY(-8px); } }
+
+/* One part comes up out of the whole, and goes back where it was. */
+.wp-hero { view-transition-name: wp-part; }
+::view-transition-group(wp-part) { animation-duration: 0.36s; animation-timing-function: cubic-bezier(0.22, 0.8, 0.24, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.2s; }
+@media (prefers-reduced-motion: reduce) {
+  .wp-in { animation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

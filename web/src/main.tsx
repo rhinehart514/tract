@@ -8,6 +8,7 @@ import { keep, restore } from "@/lib/kept";
 import { begin, early } from "@/lib/protocol";
 import { createQueryClient, keys } from "@/lib/queries";
 import { placeIn } from "@/now/where";
+import { pictureQuery } from "@/whole/usePicture";
 import { App } from "./App";
 import "./styles.css";
 
@@ -16,8 +17,8 @@ if (!root) throw new Error("Missing #root");
 
 const queryClient = createQueryClient();
 const place = placeIn(window.location.hash);
-if (place.level === "portfolio") early({ kind: "flow", limit: 200 });
-else if (place.level === "business" && place.space) early({ at: addressOf(place.space), kind: "flow", limit: 50 });
+if (place.level === "business" && place.space) early(place.whole ? { at: addressOf(place.space), kind: "flow", limit: 50 } : pictureQuery(place.space));
+else if (place.level === "portfolio") early({ kind: "flow", limit: 200 });
 // What was here last time is on screen first, and brought up to date behind it.
 const kept = await restore();
 begin(kept);

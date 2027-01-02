@@ -76,29 +76,28 @@ test("on a phone the three are first, and the page is no wider than it", async (
   await clean(page);
 });
 
-test("brought in, it opens as the business it was drawn as, with one thing to do", async ({ page }) => {
+test("brought in, it opens on itself, with one thing to do and never asked what it sells", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Bring it in" }).click();
-  await expect(page.getByRole("group", { name: "Tinybatch, how it runs" })).toBeVisible();
-  await expect(page.getByText("Stripe is in it, and no price could be found.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /How Tinybatch makes money/ })).toBeVisible();
   await expect(page.getByText("What does Tinybatch sell")).toBeHidden();
-  const ready = page.getByRole("region", { name: "Ready for you" });
-  await expect(ready.getByRole("heading")).toHaveText("Write the price where buyers see it");
+  const ready = page.getByRole("region", { name: "What needs you" });
+  await expect(ready).toContainText("Write the price where buyers see it");
   await ready.getByRole("button", { name: "Have it done" }).click();
-  await expect(ready).toBeHidden();
+  await expect(ready).not.toContainText("Write the price");
   expect(existsSync(`${home}Projects/tinybatch-web/tinybatch.tract`)).toBe(true);
 });
 
-test("one begun since is offered on Home once, and a no is kept", async ({ page }) => {
-  await page.goto("/");
+test("one begun since is offered with every product once, and a no is kept", async ({ page }) => {
+  await page.goto("/#/");
   const fresh = page.getByRole("region", { name: "New on this computer" });
   await expect(fresh.getByRole("link", { name: "Plotpoint" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Your businesses" })).toContainText("Stripe is in it, and no price could be found.");
+  await expect(page.getByRole("list", { name: "Your products" })).toContainText("Tinybatch");
   await clean(page);
   await fresh.getByRole("link", { name: "Plotpoint" }).click();
   await expect(page.getByRole("region", { name: "Plotpoint", exact: true }).getByRole("heading")).toHaveText("RevenueCat is in it, and nothing shows it's in a store yet.");
   await page.goBack();
-  await fresh.getByRole("button", { name: "Plotpoint isn't a business" }).click();
+  await fresh.getByRole("button", { name: "Plotpoint isn’t a product" }).click();
   await expect(fresh).toBeHidden();
   await page.reload();
   await expect(page.getByRole("link", { name: /More on this computer/ })).toBeVisible();

@@ -1,7 +1,7 @@
-// The whole app's frame, after Linear: the places down the side, one panel holding the place itself, a line
-// over it saying where you are, and the one input at the foot. A drawing fills the panel and brings its own
-// input. Everything answers to the keyboard: ⌘K finds anything, G then a letter goes, [ folds the side
-// away, and Escape goes one out.
+// The whole app's frame: the places down the side as a narrow rail, one panel holding the place itself, a
+// line over it saying where you are, and the one input at the foot. A product's picture and a drawing fill
+// the panel and bring their own input. Everything answers to the keyboard: ⌘K finds anything, G then a
+// letter goes, [ opens the side out with every name on it, and Escape goes one out.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
@@ -19,10 +19,12 @@ import { useActivity } from "../activity/useActivity";
 import { Input, Noted } from "../input/Input";
 import { ActSheet } from "../acts/ActSheet";
 import { getHere, pick, setHere, useHere } from "./ctx";
-import { deckOf } from "@/desk/deck";
+import { deckOf } from "@/whole/deck";
 import { moveOf, useBusinesses } from "./data";
 import { Find } from "./Find";
+import { Rail } from "./Rail";
 import { Live, Needs, Sidebar } from "./Sidebar";
+import { Slot } from "@/whole/Slot";
 import { Bench } from "@/environment/Environment";
 import { envOf } from "@/environment/route";
 import { startOf } from "@/environment/starts";
@@ -33,9 +35,9 @@ import "./lab.css";
 const SHUT = "cofork:places";
 const folded = (): boolean => {
   try {
-    return window.localStorage.getItem(SHUT) === "shut";
+    return window.localStorage.getItem(SHUT) !== "open";
   } catch {
-    return false;
+    return true;
   }
 };
 const TO = "flex h-11 shrink-0 items-center gap-2 rounded-item px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection";
@@ -59,7 +61,7 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
   const fold = () => {
     setShut(!shut);
     try {
-      window.localStorage.setItem(SHUT, shut ? "" : "shut");
+      window.localStorage.setItem(SHUT, shut ? "open" : "shut");
     } catch {
       // Kept for as long as this page is open.
     }
@@ -138,7 +140,7 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
   const needs = waits.length;
   useDock({ businesses, waits, waiting: activity.waiting, work: activity.all, ready: activity.ready });
   const live = activity.running.filter((w) => w.state?.id === "running").length;
-  const crumbs: { label: string; href: string }[] = [{ label: "Home", href: "#/" }];
+  const crumbs: { label: string; href: string }[] = [{ label: "All products", href: "#/" }];
   // An environment over every business is kept in one, and isn't "in" it.
   if (place.space && !(place.level === "workspace" && here.all)) crumbs.push({ label: business ?? "", href: hashOf(place.space) });
   if (!place.space && /[?&]at=env/.test(window.location.hash)) crumbs.push({ label: startOf(envOf(window.location.hash))?.name ?? "", href: "" });
@@ -157,12 +159,12 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
 
   return (
     <div className="relative flex min-h-0 flex-1 bg-frame">
-      {wide && !shut && <aside className="w-58 shrink-0">{side}</aside>}
-      <div className={cn("flex min-w-0 flex-1 flex-col md:py-2 md:pr-2", shut && "md:pl-2")}>
+      {wide && <aside className={cn("shrink-0", shut ? "w-13" : "w-58")}>{shut ? <Rail businesses={businesses} place={place} needs={needs} live={live} waits={waits} onFind={() => setOpen("find")} onSettings={onSettings} /> : side}</aside>}
+      <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
         <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas md:rounded-panel md:shadow-card", !canvas && "canvas-quiet")}>
-          <header data-bar={!wide || shut ? "lights" : ""} className="relative z-bar flex h-11 shrink-0 items-center gap-1 border-b border-border bg-canvas px-2 md:px-3 pointer-coarse:h-14">
+          <header data-bar={!wide ? "lights" : shut ? "beside" : ""} className="relative z-bar flex h-11 shrink-0 items-center gap-1 border-b border-border bg-canvas px-2 md:px-3 pointer-coarse:h-14">
             {wide ? (
-              <Tooltip label={shut ? "Show the places" : "Hide the places"} keys="["><button type="button" aria-label={shut ? "Show the places" : "Hide the places"} aria-expanded={!shut} onClick={fold} className={ICON}><PanelLeft aria-hidden="true" className="size-4" /></button></Tooltip>
+              <Tooltip label={shut ? "Show every name" : "Fold the places away"} keys="["><button type="button" aria-label={shut ? "Show every name" : "Fold the places away"} aria-expanded={!shut} onClick={fold} className={ICON}><PanelLeft aria-hidden="true" className="size-4" /></button></Tooltip>
             ) : (
               <button type="button" aria-label="Places" aria-expanded={open === "places"} onClick={() => setOpen("places")} className={ICON}><PanelLeft aria-hidden="true" className="size-5" /></button>
             )}
@@ -184,9 +186,10 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
                 {failing && <button type="button" onClick={retry} className="rounded-item underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2">Try now</button>}
               </p>
             )}
-            {!wide && (
+            <Slot />
+            {!wide && !canvas && (
               <>
-                {!home && needs > 0 && <a href="#/" className={TO}><span className="sr-only">Home: </span><Needs n={needs} ready={activity.ready} /></a>}
+                {!home && needs > 0 && <a href="#/" className={TO}><span className="sr-only">All products: </span><Needs n={needs} ready={activity.ready} /></a>}
                 {place.level !== "agents" && <a href="#/agents" className={TO}>Agents<Live n={live} /></a>}
               </>
             )}
@@ -203,7 +206,7 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
           >
             {here.composing && !canvas && place.level !== "workspace" ? <Making {...here.composing} /> : <div key={key} className={cn(canvas || home ? "h-full" : "pt-2 pb-8", went.way)}>{children}</div>}
           </main>
-          {canvas ? <Noted className={cn("top-14 z-toast", place.level === "business" && "md:right-3 md:left-auto md:max-w-sm md:translate-x-0")} /> : <Input key={place.space ?? ""} space={place.space} />}
+          {canvas ? <Noted className={cn("z-toast max-w-[calc(100%-1.5rem)] max-md:top-14", place.level === "business" ? "md:bottom-20" : "md:top-14")} /> : <Input key={place.space ?? ""} space={place.space} />}
         </div>
       </div>
       <ActSheet />
