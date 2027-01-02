@@ -56,9 +56,12 @@ export type Lead =
   | { is: "failing"; key: string; space: string; piece: Piece; errors: Counted }
   | { is: "checks"; key: string; space: string; failed: string[]; url: string }
   | { is: "agent"; key: string; space: string; coder: Waiting }
+  | { is: "captain"; key: string; space: string; says: string; at: string; answer: boolean }
   | { is: "who"; key: string; space: string };
 
 const turn = (c: Lead): number => {
+  // What you asked it is answered first. What it brings by itself goes after somebody who wrote.
+  if (c.is === "captain") return c.answer ? -1 : 0.5;
   if (c.is === "answer" || c.is === "post") return c.theirs?.words ? 0 : c.move.kind === "asked" ? 3 : 4;
   if (c.is === "failing" || c.is === "checks") return 1;
   if (c.is === "agent") return 2;
@@ -72,6 +75,8 @@ export interface Shown {
   facts: Readonly<Record<string, Facts>>;
   whole: Whole | null;
   waiting: readonly Waiting[];
+  // What the product's captain last said, when there is one.
+  captain?: { id: number; says: string; at: string; because: string } | null;
 }
 export const leadsOf = (ready: readonly Ready[], p: Shown | null, gone: ReadonlySet<string> = new Set()): Lead[] => {
   const seen: Lead[] = [...ready];
@@ -82,6 +87,7 @@ export const leadsOf = (ready: readonly Ready[], p: Shown | null, gone: Readonly
     }
     if (p.whole?.checks.is === "failed") seen.push({ is: "checks", key: `checks ${p.whole.checks.url || p.whole.checks.at}`, space: p.space, failed: p.whole.checks.failed, url: p.whole.checks.url });
     for (const coder of p.waiting) seen.push({ is: "agent", key: `agent ${coder.at} ${coder.title}`, space: p.space, coder });
+    if (p.captain) seen.push({ is: "captain", key: `captain ${p.captain.id}`, space: p.space, says: p.captain.says, at: p.captain.at, answer: p.captain.because === "answer" });
     seen.push({ is: "who", key: "who", space: p.space });
   }
   return seen.map((c, i) => ({ c, i })).filter((x) => !gone.has(x.c.key)).sort((a, b) => turn(a.c) - turn(b.c) || a.i - b.i).map((x) => x.c);
@@ -91,6 +97,7 @@ export const lineOf = (c: Lead, business: string): string =>
   c.is === "failing" ? `${c.piece.name}: ${c.errors.value.toLocaleString("en-US")} ${c.errors.what}`
   : c.is === "checks" ? "Checks failed on the last merge"
   : c.is === "agent" ? `${c.coder.agent} is waiting for you`
+  : c.is === "captain" ? `Captain: ${c.says}`
   : c.is === "who" ? "Who to go after next"
   : (c.is === "answer" || c.is === "post") && c.theirs ? `${c.theirs.who} ${c.is === "post" ? "gets your answer" : "wrote"}`
   : rowOf(c, business).title;

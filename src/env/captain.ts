@@ -338,7 +338,7 @@ const turnNow = async (o: Port, product: string, c: Captain, turn: number, woke:
   const message = d.tell ? `${d.tell.says}${await factsAfter(o, d, back)}` : "";
   if (message) await gtm.activity.record(product, { who: "Captain", kind: "advice", said: message });
   await gtm.requests.resolve(r.id, d.why, "claude").catch(() => undefined);
-  await endEntry(gtm, turn, "done", { did: did.join(" ") || "Nothing needed doing.", why: d.why, tell: message });
+  await endEntry(gtm, turn, "done", { did: did.join(" ") || "Nothing needed doing.", why: d.why, tell: message, kind: message ? (d.tell?.because ?? "") : "" });
   return "ok";
 };
 
@@ -357,7 +357,9 @@ const cameBack = async (o: Port, product: string): Promise<Noticed[]> => {
     const says = c ? (ok ? (c.summary || "It's done.") : c.error) : (r?.response ?? "It was stopped.");
     if (!(await endEntry(o.gtm, e.id, ok ? "done" : "failed", { result: clip(says, 1000), cost: (c ? c.costUsd : r?.costUsd) ?? null }))) continue;
     if (e.request && e.part) await onPart(o.env, product, e.request, "none");
-    out.push({ why: "job", job: e.id, says: `“${e.title}”, which you handed out, ${ok ? "came back" : "didn't finish"}.` });
+    // Gone, with nobody having paused the captain: somebody pressed Stop on it.
+    const stopped = !ok && (r === null || (c !== null && /^Stopped/.test(c.error)));
+    out.push(stopped ? { why: "answer", says: `The person stopped “${e.title}”, which you handed out. Don't start it again unless they ask.` } : { why: "job", job: e.id, says: `“${e.title}”, which you handed out, ${ok ? "came back" : "didn't finish"}.` });
   }
   return out;
 };
@@ -530,7 +532,7 @@ export const CAPTAIN: Kind = {
       more: people ? entries.slice(0, 30).map((e) => (e.what === "turn" ? `${e.at.slice(0, 16)} woke: ${clip(whyWords(e.woke), 300)} ${e.state === "running" ? "Thinking now." : `${e.did} ${e.why}${e.result ? ` ${e.result}` : ""}`}${e.cost === null ? "" : ` (${money(e.cost)})`}` : `${e.at.slice(0, 16)} work, “${e.title}”: ${e.state === "running" ? "going on now" : clip(e.result, 300)}${e.cost === null ? "" : ` (${money(e.cost)})`}`)) : [],
       data: {
         is, aDay: cap.aDay, jobsADay: cap.jobsADay, may: cap.may, rules: cap.rules, used, held: room.held, jobs: room.jobs,
-        message: people && last ? { says: last.tell, at: last.at } : null,
+        message: people && last ? { id: last.id, says: last.tell, at: last.at, because: last.kind } : null,
         now: job ? { title: job.title, kind: job.kind, since: job.at } : thinking ? { title: "", kind: "thinking", since: thinking.at } : null,
         log: people ? entries.map((e) => ({ id: e.id, what: e.what, at: e.at, state: e.state, woke: e.woke.map((n) => n.says), did: e.what === "turn" ? e.did : "", why: e.why, tell: e.tell, title: e.title, kind: e.kind, result: e.result, cost: e.cost, turn: e.turn, ...(e.change === null ? {} : (branches.get(e.change) ?? {})) })) : [],
       },

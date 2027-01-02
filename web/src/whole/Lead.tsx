@@ -2,7 +2,7 @@
 // answered; then something failing, an agent's question, and what else waits, one at a time. J and K go
 // through them, Y, N and L answer, and the count opens all of them.
 
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Compass } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { brandAt, brandOf } from "@core/brands.ts";
@@ -19,6 +19,7 @@ import { modalOpen } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { LogoTile } from "@/logos/Logo";
 import { hashOf } from "@/now/where";
+import { markRead, useUnread, type CaptainData } from "./captain";
 import { CoderCard, type Move } from "./Coders";
 import { deckOf, leadsOf, lineOf, placeOf, rowOf, type Lead } from "./deck";
 import { Answering } from "./Answering";
@@ -30,17 +31,21 @@ const SHELL = "overflow-hidden px-3.5 pt-0.5 pb-2.5";
 type Run = () => Promise<{ says: string; bad: boolean }>;
 
 // Everything that can take the lead in one business, and what's been dealt with already.
-export const useLeads = (space: string, data: PictureData | null, coders: readonly Coder[], tick: number) => {
+export const useLeads = (space: string, data: PictureData | null, coders: readonly Coder[], tick: number, captain: CaptainData | null = null) => {
   const [mine, setMine] = useState(0);
   const next = useNext(space, tick + mine);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const told = useUnread(space, captain);
   const leads = useMemo(() => {
     const ready = deckOf(next.moves.map(moveOf), gone);
     if (!next.ready) return [];
     const waiting = coders.filter((c) => c.doing === "waiting").map((c) => ({ at: c.at, agent: c.agent, title: c.title, part: c.on?.key ? c.on.name : null }));
-    return leadsOf(ready, data ? { space, pieces: data.pieces, facts: data.facts, whole: data.whole, waiting } : { space, pieces: [], facts: {}, whole: null, waiting }, gone);
-  }, [next.moves, next.ready, gone, coders, data, space]);
-  const away = useCallback((key: string) => setGone((was) => new Set([...was, key])), []);
+    return leadsOf(ready, data ? { space, pieces: data.pieces, facts: data.facts, whole: data.whole, waiting, captain: told } : { space, pieces: [], facts: {}, whole: null, waiting, captain: told }, gone);
+  }, [next.moves, next.ready, gone, coders, data, space, told]);
+  const away = useCallback((key: string) => {
+    if (key.startsWith("captain ")) markRead(space, Number(key.slice(8)));
+    setGone((was) => new Set([...was, key]));
+  }, [space]);
   const again = useCallback(() => setMine((n) => n + 1), []);
   const done = useCallback((key: string, run: Run) => {
     away(key);
@@ -174,6 +179,11 @@ function Card({ card: c, name, of, coders, pieces, move, onPart, onSay, onWho, o
       buttons: <>{coder?.open && <Button size="sm" data-answer="yes" className={TALL} onClick={() => window.open(coder.open, "_blank", "noopener,noreferrer")}>Open in {coder.app}<ArrowUpRight /></Button>}{coder && !coder.on && <PutIt coder={coder} pieces={pieces} move={move} />}{later}</>,
     });
   }
+  if (c.is === "captain")
+    return frame({
+      mark: <Compass aria-hidden="true" className="size-4 shrink-0" />, title: "Captain", sub: agoWords(`${c.at.replace(" ", "T")}Z`), says: <span className="text-foreground">{c.says}</span>, quote: true,
+      buttons: <Button size="sm" data-answer="yes" className={TALL} onClick={() => of.away(c.key)}>Got it</Button>,
+    });
   if (c.is === "who")
     return frame({ title: "Who to go after next", says: of.leads.length === 1 ? "Nothing’s waiting on you. Worth a look: who else would want what this already does." : "Who else would want what this already does.", buttons: <Button size="sm" data-answer="yes" variant={of.leads.length === 1 ? "default" : "secondary"} className={TALL} onClick={onWho}>See who fits</Button> });
   if ((c.is === "answer" || c.is === "post") && c.theirs) {

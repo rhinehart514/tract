@@ -456,13 +456,13 @@ const wantMoves = (f: Facts): Move[] =>
     .filter((w) => w.live === 0 && !w.busy)
     .map((w): Move => w.plain && !w.forks ? {
       id: `want-${w.space}-${w.at.split("/").at(-1) ?? ""}`, space: w.space, kind: "want-idle",
-      move: `Nobody is on “${clip(w.says, 70)}”`,
+      move: `Nobody has picked up “${clip(w.says, 70)}”`,
       why: w.due ? `For ${w.business}, due ${shortDay(w.due)}.` : `For ${w.business}, wanted since ${shortDay(w.day)}.`,
       label: "Put an agent on it",
       press: [{ is: "want", space: w.space, act: "work", on: w.at, input: { ask: `Get on with “${clip(w.says, 400)}”. Pick it up first, say what you did, and hand it off with a note if you stop.` } }],
       open: w.at, rests: [{ at: w.at, name: clip(w.says, 120) }],
       cost: agentCost(f.agents, 1),
-      sure: { level: "known", says: "Nothing is on it." },
+      sure: { level: "known", says: "Nobody has said they’re on it." },
       items: [],
       // The sooner it's due, the higher.
       weight: w.due ? 3 + 1 / Math.max(1, (Date.parse(w.due) - Date.parse(f.today)) / 86_400_000) : 2,
@@ -474,7 +474,7 @@ const wantMoves = (f: Facts): Move[] =>
       press: [{ is: "want", space: w.space, act: "explore", on: w.at, input: { looking: "" } }],
       open: w.at, rests: [{ at: w.at, name: clip(w.says, 120) }],
       cost: agentCost(f.agents, 1),
-      sure: { level: "known", says: "Nothing is on it." },
+      sure: { level: "known", says: "Nobody has said they’re on it." },
       items: [],
       weight: w.forks ? 1 : 2,
     });

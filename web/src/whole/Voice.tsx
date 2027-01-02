@@ -22,6 +22,7 @@ import { askFor, askId, type Ask } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { answerHere, isQuestion, type OnPicture } from "./asked";
+import { usd, type CaptainHere } from "./captain";
 
 export interface VoiceHandle {
   say: (words: string) => void;
@@ -37,14 +38,17 @@ interface VoiceProps {
   crew?: ReactNode;
   // What it needs you for.
   lead?: ReactNode;
+  // The one agent that holds the whole product. While it's on, what's typed is said to it.
+  captain?: CaptainHere;
   // One part is open, so words that name none are about it.
   part: Piece | null;
   ref?: Ref<VoiceHandle>;
 }
 const list = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
+const TO_CAPTAIN = /^(hey |ask |tell )?(the )?captain[,:]?\s+(to )?/i;
 const TO_AGENT = /^(have|ask|get|tell) (an? |the )?(agent|claude|codex)( code)? (to )?/i;
 
-export function Voice({ space, text, onText, touches, here, part, crew, lead, ref }: VoiceProps) {
+export function Voice({ space, text, onText, touches, here, part, crew, lead, captain, ref }: VoiceProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [told, setTold] = useState<{ about: string; says: string; agent: boolean } | null>(null);
@@ -88,6 +92,19 @@ export function Voice({ space, text, onText, touches, here, part, crew, lead, re
   // Sent again because nobody heard back, it's the same ask.
   const sent = useRef<{ key: string; ask: Ask } | null>(null);
   const on = touches?.on.length ? touches.on : part ? [part] : [];
+  const led = captain?.data?.is !== undefined && !["off", "paused"].includes(captain.data.is);
+  const tellIt = async () => {
+    const words = t.replace(TO_CAPTAIN, "");
+    setBusy(true);
+    const o = await captain?.say(on.length ? `${words} (On the picture this touches ${on.map((p) => `${p.name}, part ${p.key}`).join("; ")}.)` : words);
+    if (o && !o.bad) {
+      note("The captain is reading that.");
+      onText("");
+      setTold(null);
+      box.current?.blur();
+    } else note(o?.says ?? "It couldn’t be told.", true);
+    setBusy(false);
+  };
   const hand = async (asWork = looks) => {
     const c = can?.find((k) => k.act === (asWork ? "work" : "code"));
     if (!c) return note(can ? "Cofork can’t hand that to an agent here." : "Still reading what an agent can do here. Press it again in a moment.", true);
@@ -117,6 +134,8 @@ export function Voice({ space, text, onText, touches, here, part, crew, lead, re
   const enter = () => {
     if (!t || busy) return;
     if (begin) return askInput(text);
+    // A question the screen can answer by itself costs nothing to ask.
+    if (led) return ((says) => (says ? setTold({ about: t, says, agent: false }) : void tellIt()))(question && told?.about !== t && !TO_CAPTAIN.test(t) ? answerHere(t, here) : null);
     if (!question) return void hand(looks || told?.about === t);
     if (told?.about === t && told.agent) return void hand(true);
     const says = answerHere(t, here);
@@ -138,14 +157,14 @@ export function Voice({ space, text, onText, touches, here, part, crew, lead, re
         {show && (
           <div role="status" className="wp-strip flex flex-wrap items-center gap-x-4 gap-y-2 py-2 pr-2 pl-3.5 text-sm">
             <div className="min-w-0 flex-1 basis-60 leading-snug">
-              {begin ? <p>Starts another business. Nothing here changes.</p> : answer ? <p className="text-base leading-snug">{answer.says}</p> : question ? <p className="text-muted-foreground">Answers it from what Cofork can read. Nothing changes.</p> : (
+              {begin ? <p>Starts another business. Nothing here changes.</p> : answer ? <p className="text-base leading-snug">{answer.says}</p> : led ? <><p>{on.length ? <>Touches <b className="font-medium">{list(on.map((p) => p.name))}</b>.</> : "The captain reads this now."}</p><p className="text-xs text-muted-foreground">It answers, or puts an agent on it, inside your {captain?.data ? usd(captain.data.aDay) : ""} a day.</p></> : question ? <p className="text-muted-foreground">Answers it from what Cofork can read. Nothing changes.</p> : (
                 <>
                   <p>{looks ? <>Looks into {on.length ? <b className="font-medium">{list(on.map((p) => p.name))}</b> : "it"}. Nothing changes.</> : on.length ? <>Touches <b className="font-medium">{list(on.map((p) => p.name))}</b>.{touches && touches.may.length > 0 && <span className="text-muted-foreground"> May be affected: {touches.may.length > 4 ? `${touches.may.slice(0, 3).map((p) => p.name).join(", ")} and ${touches.may.length - 3} more` : list(touches.may.map((p) => p.name))}.</span>}</> : "Cofork can’t tell which part that touches. The agent looks for it."}</p>
                   {act && <p className="text-xs text-muted-foreground">{act.then}</p>}
                 </>
               )}
             </div>
-            {(!answer || answer.agent) && <Button aria-disabled={busy} className="aria-disabled:opacity-50 pointer-coarse:min-h-11" onClick={enter}>{begin ? "Start it" : question && !answer ? "Ask" : busy ? "Handing it over" : "Give it to an agent"}<kbd className="font-sans text-xs text-primary-foreground/60 pointer-coarse:hidden">↵</kbd></Button>}
+            {(!answer || answer.agent) && <Button aria-disabled={busy} className="aria-disabled:opacity-50 pointer-coarse:min-h-11" onClick={enter}>{begin ? "Start it" : led ? (busy ? "Telling it" : "Tell the captain") : question && !answer ? "Ask" : busy ? "Handing it over" : "Give it to an agent"}<kbd className="font-sans text-xs text-primary-foreground/60 pointer-coarse:hidden">↵</kbd></Button>}
             {answer && !answer.agent && <Button variant="ghost" size="icon" aria-label="Done" onClick={() => (onText(""), setTold(null))}><X /></Button>}
           </div>
         )}
@@ -155,7 +174,7 @@ export function Voice({ space, text, onText, touches, here, part, crew, lead, re
             rows={1}
             value={text}
             aria-label={part ? `Say what should change on ${part.name}, or ask about it` : "Say what should change, or ask about it"}
-            placeholder={part ? `What should change on ${part.name}?` : "Say what should change, or ask"}
+            placeholder={led ? "Tell the captain anything, or ask" : part ? `What should change on ${part.name}?` : "Say what should change, or ask"}
             onChange={(e) => onText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

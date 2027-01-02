@@ -2,7 +2,7 @@
 // always said. Whether it's running is what its own tool says. Only one Cofork started can be stopped here.
 
 import { ArrowUpRight, Check, ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { brandOf } from "@core/brands.ts";
 import { isOurs, type Piece } from "@core/picture.ts";
 import { partsOfAddress } from "@protocol/client.ts";
@@ -95,11 +95,12 @@ export function CoderCard({ coder: c, pieces, move, flat = false }: { coder: Cod
 
 // The top of the panel the product speaks from: its name, and the agents on it, each with the part it says
 // it's on, or what it was asked while it hasn't said. The same tags are on the picture, so they read as the same few agents.
-export function Crew({ space, name, coders, pieces, move, onAll, most }: { space: string; name: string; coders: readonly Coder[]; pieces: readonly Piece[]; move: Move; onAll: () => void; most: number }) {
+export function Crew({ space, name, coders, pieces, move, onAll, most, captain }: { space: string; name: string; coders: readonly Coder[]; pieces: readonly Piece[]; move: Move; onAll: () => void; most: number; captain?: ReactNode }) {
   const shown = [...coders].sort((a, b) => ORDER.indexOf(a.doing) - ORDER.indexOf(b.doing)).slice(0, most);
   return (
     <div className="flex min-h-10 min-w-0 items-center gap-1 pt-1.5 pr-22 pb-0.5 pl-3.5">
       <span className="flex max-w-3/5 shrink-0 items-center gap-2 pr-1.5 text-sm font-medium"><Square space={space} name={name} className="size-5" /><span className="truncate">{name}</span></span>
+      {captain}
       {shown.map((c) => (
         <Popover
           key={c.at}

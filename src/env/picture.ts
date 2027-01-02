@@ -3,6 +3,7 @@
 // on. Read for a person's screen and an agent's look alike; nothing here can be written (docs/adr/0067).
 
 import { addDays } from "../core/dates.ts";
+import { isCaptain } from "../core/captain.ts";
 import { place } from "../core/placing.ts";
 import { homeOf, isOurs, pieceOf, type Piece } from "../core/picture.ts";
 import { sentenceOf, STATE_WORDS, stateOf, type Counted, type Facts, type Whole } from "../core/picturefacts.ts";
@@ -306,11 +307,12 @@ export const CODER: Kind = {
       soon(c.gtm.sessions(repo), { sessions: [], read: [], silent: [] }), soon<Copy[]>(c.gtm.copies(repo).catch(() => []), []), c.gtm.folders(repo), c.gtm.pictures.read(c.product), c.gtm.requests.list(c.product),
     ]);
     // What Cofork started itself: the only ones it can stop.
-    const ours = requests.filter((r) => r.status === "running" || r.status === "paused").map((r): Coder => ({
+    const ours = requests.filter((r) => (r.status === "running" || r.status === "paused") && !isCaptain(r.instruction)).map((r): Coder => ({
       ids: [`work:${r.id}`, ...(r.session ? [`claude:${r.session}`] : [])], agent: r.agent || "An agent", app: "Cofork", title: r.asked, doing: r.status === "paused" ? "idle" : quiet(r) ? "unseen" : "running", branch: "", folder: "", since: r.createdAt, open: "",
       work: addressOf(c.product, "work", String(r.id)), can: [...(fixed(r) ? [] : [canDo(r.status === "paused" ? "resume-run" : "pause")]), canDo("stop")], dir: "",
     }));
-    const mine = new Set(ours.flatMap((o) => o.ids));
+    // The captain's own reading has a place of its own, and is nobody at work on a part.
+    const mine = new Set([...ours.flatMap((o) => o.ids), ...requests.flatMap((r) => (isCaptain(r.instruction) && r.session ? [`claude:${r.session}`] : []))]);
     const others = seen.v.sessions.filter((s) => dirs.some((d) => under(d, s.dir)) && !s.ids.some((i) => mine.has(i))).map((s): Coder => ({ ...s, folder: s.dir.split("/").pop() ?? "", work: null, can: [] }));
     const all = [...ours, ...others];
     const on = await whoIsOn(c.gtm, c.product, Date.now(), all.map((k) => k.ids.join(" ")));

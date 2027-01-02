@@ -21,6 +21,8 @@ import { useLook } from "@/lib/protocol";
 import { inked } from "@/lib/ink";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
+import { useCaptain } from "./captain";
+import { CaptainSwitch } from "./CaptainSwitch";
 import { Crew } from "./Coders";
 import { wordsOf } from "./deck";
 import { LeadCard, useLeads } from "./Lead";
@@ -46,7 +48,8 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
   const seen = useCoders(space);
   const pieces = data?.pieces ?? NONE;
   const { coders, move } = useMoving(space, seen.all, pieces);
-  const leads = useLeads(space, data, coders, tick);
+  const captain = useCaptain(space);
+  const leads = useLeads(space, data, coders, tick, captain.data);
   const waiting = useLook({ at: space, kind: "sent" }).seen?.groups.find((g) => g.kind === "sent");
   const phone = useMedia("(max-width: 767px)");
   const roomy = useMedia("(min-width: 1360px)");
@@ -161,7 +164,7 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
         )}
       </div>
       {/* In the flow, under the picture, so nothing it says covers anything. */}
-      <Voice ref={voice} crew={!piece && <Crew space={space} name={name} coders={coders} pieces={pieces} move={move} onAll={() => setSide({ is: "without" })} most={phone ? 3 : roomy ? 4 : 3} />} lead={!piece && lead} space={space} text={text} onText={setText} touches={touches} part={part} here={{ name, pieces, facts, whole, agents: coders.map((k) => ({ agent: k.agent, title: k.title, doing: k.doing, part: k.on?.key ? k.on.name : null })) }} />
+      <Voice ref={voice} crew={!piece && <Crew space={space} name={name} coders={coders} pieces={pieces} move={move} onAll={() => setSide({ is: "without" })} most={phone ? 2 : roomy ? 4 : 3} captain={<CaptainSwitch space={space} name={name} of={captain} />} />} captain={captain} lead={!piece && lead} space={space} text={text} onText={setText} touches={touches} part={part} here={{ name, pieces, facts, whole, agents: coders.map((k) => ({ agent: k.agent, title: k.title, doing: k.doing, part: k.on?.key ? k.on.name : null })) }} />
       <Sides space={space} name={name} side={side} facts={facts} coders={coders} pieces={pieces} move={move} close={() => setSide(null)} onOpen={open} />
     </div>
   );
