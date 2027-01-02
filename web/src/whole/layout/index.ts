@@ -5,4 +5,4 @@
 export { Picture, type LayoutProps } from "./Picture";
 // The whole of it small, and one page drawn in its own words.
 export { Mini } from "./Mini";
-export { Page } from "./Tile";
+export { Page, plain } from "./Tile";

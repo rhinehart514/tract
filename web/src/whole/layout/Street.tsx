@@ -1,5 +1,6 @@
-// People going past the pages: as wide at each page as its visits, with a dot for some of them. It only
-// says how many looked at each page; who went from one to the next isn't known, so it's never said.
+// How many looked at each page: a mark under each, as tall as its visits, with a dot for some of them. Who
+// went from one to the next isn't known, so nothing joins them: one shape across all of them read as people
+// falling away, or as something going down.
 
 import { useReducedMotion } from "motion/react";
 import { useEffect, useRef } from "react";
@@ -24,26 +25,16 @@ export function Street({ pages, facts, known, down = false, onConnect }: StreetP
   // Half its width at each page, out of 50.
   const half = v.map((n) => (known ? 4 + Math.sqrt(n / top) * 42 : 3));
   const at = (i: number) => ((i + 0.5) / pages.length) * 1000;
-  const xy = (along: number, across: number) => (down ? `${across} ${along}` : `${along} ${across}`);
-  const points = [[0, half[0] ?? 4], ...half.map((h, i) => [at(i), h]), [1000, half.at(-1) ?? 4]] as [number, number][];
-  const side = (sign: 1 | -1, ps: [number, number][]) => ps.map(([x, h], i) => {
-    const was = ps[i - 1];
-    if (!was) return "";
-    const mid = (was[0] + x) / 2;
-    return `C${xy(mid, 50 + sign * was[1])} ${xy(mid, 50 + sign * h)} ${xy(x, 50 + sign * h)}`;
-  }).join("");
-  const back = [...points].reverse();
-  const path = `M${xy(0, 50 - (points[0]?.[1] ?? 4))}${side(-1, points)}L${xy(1000, 50 + (back[0]?.[1] ?? 4))}${side(1, back)}Z`;
   return (
     <div role="group" aria-label={known ? `Visits to each page${first ? ` in ${first.days} days, from ${first.from}` : ""}` : "Visits"} data-known={known ? "yes" : "no"} className={down ? "wp-street wp-street-down" : "wp-street"}>
-      <svg viewBox={down ? "0 0 100 1000" : "0 0 1000 100"} preserveAspectRatio="none" aria-hidden="true"><path d={path} vectorEffect="non-scaling-stroke" /></svg>
+      <svg viewBox={down ? "0 0 100 1000" : "0 0 1000 100"} preserveAspectRatio="none" aria-hidden="true">{half.map((h, i) => { const [a, w] = [(i / pages.length) * 1000 + 12, 1000 / pages.length - 24]; return <rect key={pages[i]?.key} {...(down ? { x: 50 - h, y: a, width: h * 2, height: w } : { x: a, y: 50 - h, width: w, height: h * 2 })} vectorEffect="non-scaling-stroke" />; })}</svg>
       {known && <Walking v={v} half={half} down={down} />}
       {known ? pages.map((p, i) => {
         const f = facts[p.key]?.visits;
         return (
           <Tooltip key={p.key} label={f ? `${p.name}: ${num(f.value)} ${f.what} in ${f.days} days, through ${shortDay(f.through)}, from ${f.from}` : `${p.name}: nothing counted`}>
             <span style={{ [down ? "top" : "left"]: `${at(i) / 10}%`, [down ? "left" : "top"]: "50%" }} className="absolute -translate-1/2 rounded-item bg-background px-1.5 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums ring-1 ring-border">
-              {f ? num(f.value) : "–"}{!down && i === 0 && f && <span className="font-normal text-muted-foreground"> {f.what}</span>}
+              {f ? num(f.value) : "–"}{!down && f && <span className="font-normal text-muted-foreground"> {f.what}</span>}
             </span>
           </Tooltip>
         );
@@ -73,8 +64,8 @@ function Walking({ v, half, down }: { v: number[]; half: number[]; down: boolean
     const born = (): Dot => {
       let r = Math.random() * total;
       const i = Math.max(0, counts.findIndex((x) => (r -= x) < 0));
-      const from = (i + Math.random() * 0.5) / n;
-      return { x: from, y: Math.random() * 1.3 - 0.65, to: from + 0.6 / n, v: (0.00008 + Math.random() * 0.00007) * (7 / Math.max(n, 3)), a: 0 };
+      const from = (i + 0.06 + Math.random() * 0.4) / n;
+      return { x: from, y: Math.random() * 1.3 - 0.65, to: from + 0.35 / n, v: (0.00008 + Math.random() * 0.00007) * (7 / Math.max(n, 3)), a: 0 };
     };
     const dots = Array.from({ length: Math.min(MOST, Math.ceil(Math.sqrt(total) * 1.6)) }, () => ((d) => ({ ...d, x: d.x + Math.random() * (d.to - d.x), a: Math.random() }))(born()));
     let frame = 0;

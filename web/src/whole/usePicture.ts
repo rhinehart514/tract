@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import type { Piece, Picture } from "@core/picture.ts";
 import type { Facts, Whole } from "@core/picturefacts.ts";
+import { shapeOf, type Shape, type ShapeId } from "@core/shape.ts";
 import type { Can, Thing } from "@protocol/types.ts";
 import { note } from "@/lab/shell/ctx";
 import { receiptWords } from "@/lab/shell/data";
@@ -12,13 +13,34 @@ import { sayMine, useLook } from "@/lib/protocol";
 export interface PictureData extends Picture {
   facts: Record<string, Facts>;
   whole: Whole | null;
+  shape: Shape;
 }
 export const pictureQuery = (space: string) => ({ at: space, kind: "picture" });
 const firstIn = (things: Thing[] | undefined) => things?.[0];
 export const usePicture = (space: string) => {
   const { seen, error, tick, retry } = useLook(useMemo(() => pictureQuery(space), [space]));
   const thing = firstIn(seen?.groups.find((g) => g.kind === "picture")?.things);
-  return { data: (thing?.data as unknown as PictureData | undefined) ?? null, says: thing?.says ?? "", name: thing?.name ?? "", read: seen !== null, error, tick, retry };
+  // It's drawn the new way as it's pressed, and goes back if that couldn't be written down.
+  const [chose, setChose] = useState<{ to: ShapeId | "auto"; was: string } | null>(null);
+  const data = useMemo((): PictureData | null => {
+    const d = thing?.data as unknown as (Omit<PictureData, "shape" | "whole"> & { shape?: Shape; whole: (Omit<Whole, "jobs"> & { jobs?: Whole["jobs"] }) | null }) | undefined;
+    if (!d) return null;
+    // A screen kept from before these were read still opens.
+    const own = shapeOf(d.pieces);
+    const shape = d.shape ?? { is: own.is, pick: own.is, why: own.why, yours: false };
+    const now = chose && chose.was === `${shape.is}${shape.yours}` ? { ...shape, is: chose.to === "auto" ? shape.pick : chose.to, yours: chose.to !== "auto" } : shape;
+    return { ...d, whole: d.whole && { ...d.whole, jobs: d.whole.jobs ?? [] }, shape: now };
+  }, [thing, chose]);
+  const draw = (to: ShapeId | "auto") => {
+    const had = (thing?.data as unknown as { shape?: Shape } | undefined)?.shape;
+    setChose({ to, was: `${had?.is}${had?.yours}` });
+    const back = (says: string) => (setChose(null), note(says, true));
+    void sayMine({ space, act: "show-as", on: space, input: { as: to } }).then(
+      (r) => ((o) => (o.bad ? back(o.says) : undefined))(receiptWords(r)),
+      (e: Error) => back(`${e.message} Nothing was changed.`),
+    );
+  };
+  return { data, draw, says: thing?.says ?? "", name: thing?.name ?? "", read: seen !== null, error, tick, retry };
 };
 
 export interface CoderData {

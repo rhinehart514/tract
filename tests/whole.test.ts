@@ -27,13 +27,13 @@ describe("where each piece goes", () => {
     expect(linesOf([], ROOMY)).toEqual([]);
   });
   it("has a place for a part that's no page, service or file: an agent the product runs, its steps, a model it calls, a person's check", () => {
-    const all = [piece("Intake", "agent", ["claims"]), piece("Claims", "workflow", ["reads"]), piece("Reads", "call"), piece("Sign-off", "review", ["claims"])];
-    expect(linesOf(all, ROOMY).map((l) => [l.id, l.shown.map((p) => p.name)])).toEqual([["work", ["Intake", "Claims", "Reads", "Sign-off"]]]);
-    const on: OnPicture = { name: "Sample", pieces: all, whole: null, agents: [{ agent: "Claude Code", title: "", doing: "running", part: "Intake" }], facts: { claims: { live: true, counts: [], errors: { value: 2, what: "errors", from: "Sentry", through: "2026-01-02", days: 7 } } } };
+    const all = [piece("Intake", "agent", ["sorting"]), piece("Sorting", "workflow", ["reads"]), piece("Reads", "call"), piece("Sign-off", "review", ["sorting"])];
+    expect(linesOf(all, ROOMY).map((l) => [l.id, l.shown.map((p) => p.name)])).toEqual([["work", ["Intake", "Reads", "Sign-off"]], ["keep", ["Sorting"]]]);
+    const on: OnPicture = { name: "Sample", pieces: all, whole: null, agents: [{ agent: "Claude Code", title: "", doing: "running", part: "Intake" }], facts: { sorting: { live: true, counts: [], errors: { value: 2, what: "errors", from: "Sentry", through: "2026-01-02", days: 7 } } } };
     expect(answerHere("who's on intake?", on)).toBe("Claude Code says it’s on Intake, running.");
-    expect(answerHere("what does sign-off lean on?", on)).toBe("Sign-off leans on Claims. Nothing leans on it.");
+    expect(answerHere("what does sign-off lean on?", on)).toBe("Sign-off leans on Sorting. Nothing leans on it.");
     expect(touchesOf("make intake ask for the date", all).on.map((p) => p.key)).toEqual(["intake"]);
-    expect(stateOf(on.facts.claims)).toBe("failing");
+    expect(stateOf(on.facts.sorting)).toBe("failing");
   });
   it("ties a piece both ways", () => {
     const all = [piece("Home", "page", ["pay"]), piece("Pay", "code", ["stripe"]), piece("Stripe", "service")];
@@ -51,7 +51,7 @@ describe("what was typed", () => {
   });
   const counted = (value: number, what: string) => ({ value, what, from: "Vercel Analytics", through: "2026-01-02", days: 7 });
   const facts: Record<string, Facts> = { home: { live: true, visits: counted(1200, "visits") }, order: { live: true, errors: counted(3, "errors"), visits: counted(40, "visits") }, pricing: { live: false }, reminders: { live: true, here: { files: ["a.ts"], on: [], at: 1 } } };
-  const whole: Whole = { checks: { is: "passed", failed: [], url: "", at: "" }, live: { at: "2026-01-01", url: "" }, github: "ok", shared: [], visits: true, errors: true, paid: null, reading: false };
+  const whole: Whole = { checks: { is: "passed", failed: [], url: "", at: "" }, live: { at: "2026-01-01", url: "" }, github: "ok", shared: [], visits: true, errors: true, paid: null, jobs: [], reading: false };
   const on: OnPicture = { name: "Sample", facts, whole, pieces: [piece("Home"), piece("Order", "page", ["reminders"]), piece("Pricing"), piece("Reminders", "code")], agents: [{ agent: "Claude Code", title: "", doing: "running", part: "Reminders" }] };
   const none: OnPicture = { ...on, facts: {}, whole: { ...whole, visits: false, errors: false, live: null, checks: { is: "unknown", failed: [], url: "", at: "" } } };
   it("answers about errors however it's asked", () => {

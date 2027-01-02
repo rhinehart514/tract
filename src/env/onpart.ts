@@ -177,7 +177,7 @@ export const PRODUCT_PART: Kind = {
     const on = await whoIsOn(c.gtm, c.product);
     const read = await c.gtm.pictures.now(c.product);
     // And what else is on the picture with code of its own, so an agent can say the part a person sees it on.
-    const listed: PickPart[] = [...(read?.list ?? []), ...(read?.picture.pieces ?? []).filter((p) => /^(code|job):/.test(p.key)).map((p): PickPart => ({ key: p.key, name: p.name, at: p.at, code: p.code.slice(0, 3), also: [] }))];
+    const listed: PickPart[] = [...(read?.list ?? []), ...(read?.picture.pieces ?? []).filter((p) => /^(code|job|ai):/.test(p.key)).map((p): PickPart => ({ key: p.key, name: p.name, at: p.at, code: p.code.slice(0, 3), also: [] }))];
     const parts = listed.map((p): Draft => {
       const here = on.filter((o) => o.part === p.key);
       const said = here.filter((o) => !o.moved);

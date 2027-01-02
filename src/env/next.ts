@@ -225,8 +225,11 @@ export const nextKind = (run: RunPort): Kind => ({
     return things(merged([f], agents, f.today));
   },
   async across(cs) {
-    const all = await Promise.all(cs.map(async (c) => factsOf(c, run, await nameOf(c)).catch(() => null)));
-    const good = all.flatMap((x) => x ?? []);
+    const all = await Promise.all(cs.map(async (c) => factsOf(c, run, await nameOf(c)).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))))));
+    const good = all.flatMap((x) => (x instanceof Error ? [] : [x]));
+    // One that can't be read is left out. When none can, that's said: it isn't the same as nothing waiting.
+    const broke = all.find((x) => x instanceof Error);
+    if (broke && !good.length) throw broke;
     const first = cs[0];
     if (!first || !good.length) return [];
     return things(merged(good, await agentsNow(first, run), good[0]?.today ?? ""));

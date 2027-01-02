@@ -1,9 +1,13 @@
-// The line under the picture: say what should change, or ask about it. While you type, the parts it touches
-// light up; Enter hands a change to an agent in the one way Cofork already does, on a copy, and a question
+// Where the product speaks and is spoken to: one panel, not three. Its name and the agents on it, the one
+// thing it needs you for, and the line to answer it or say something else. What you type is answered where
+// it was speaking, so nothing opens over the picture. An agent that speaks for the whole product goes here:
+// its switch and limit in `crew`'s row, its latest words in `lead`, and the line already talks to it.
+//
+// While you type, the parts it touches light up; Enter hands a change to an agent in the one way Cofork already does, on a copy, and a question
 // is answered from the picture, or from the business, or not at all, and then it says so.
 
 import { ArrowUp, X } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { addressOf } from "@protocol/client.ts";
 import type { Piece } from "@core/picture.ts";
 import type { Touches } from "@core/touches.ts";
@@ -15,27 +19,32 @@ import { useOnceAt } from "@/lab/shell/data";
 import { beginOf } from "@/lab/input/starting.ts";
 import { modalOpen } from "@/lib/focus";
 import { askFor, askId, type Ask } from "@/lib/protocol";
+import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
 import { answerHere, isQuestion, type OnPicture } from "./asked";
 
-export interface DockHandle {
+export interface VoiceHandle {
   say: (words: string) => void;
 }
-interface DockProps {
+interface VoiceProps {
   space: string;
   text: string;
   onText: (t: string) => void;
   touches: Touches | null;
   // What's on the picture, to answer from.
   here: OnPicture;
+  // The row at the top: whose voice this is, and who's working for it.
+  crew?: ReactNode;
+  // What it needs you for.
+  lead?: ReactNode;
   // One part is open, so words that name none are about it.
   part: Piece | null;
-  ref?: Ref<DockHandle>;
+  ref?: Ref<VoiceHandle>;
 }
 const list = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 const TO_AGENT = /^(have|ask|get|tell) (an? |the )?(agent|claude|codex)( code)? (to )?/i;
 
-export function Dock({ space, text, onText, touches, here, part, ref }: DockProps) {
+export function Voice({ space, text, onText, touches, here, part, crew, lead, ref }: VoiceProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [told, setTold] = useState<{ about: string; says: string; agent: boolean } | null>(null);
@@ -123,9 +132,11 @@ export function Dock({ space, text, onText, touches, here, part, ref }: DockProp
   const show = t.length > 2;
   return (
     <div className="relative z-bar flex shrink-0 justify-center px-3 pt-1.5 pb-3 md:pb-4" data-dock="">
-      <div className="relative w-full max-w-2xl">
+      <div className="relative w-full max-w-3xl rounded-panel bg-background shadow-float has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-foreground">
+        {crew}
+        {!show && lead}
         {show && (
-          <div role="status" className="wp-strip absolute bottom-full left-1/2 mb-1.5 flex w-[min(56rem,calc(100vw-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-2 rounded-panel bg-background py-2 pr-2 pl-4 text-sm shadow-float md:w-[min(56rem,calc(100vw-7rem))]">
+          <div role="status" className="wp-strip flex flex-wrap items-center gap-x-4 gap-y-2 py-2 pr-2 pl-3.5 text-sm">
             <div className="min-w-0 flex-1 basis-60 leading-snug">
               {begin ? <p>Starts another business. Nothing here changes.</p> : answer ? <p className="text-base leading-snug">{answer.says}</p> : question ? <p className="text-muted-foreground">Answers it from what Cofork can read. Nothing changes.</p> : (
                 <>
@@ -138,7 +149,7 @@ export function Dock({ space, text, onText, touches, here, part, ref }: DockProp
             {answer && !answer.agent && <Button variant="ghost" size="icon" aria-label="Done" onClick={() => (onText(""), setTold(null))}><X /></Button>}
           </div>
         )}
-        <form onSubmit={(e) => (e.preventDefault(), enter())} className="flex items-end gap-2 rounded-panel bg-background py-1.5 pr-1.5 pl-3.5 shadow-float focus-within:ring-1 focus-within:ring-foreground">
+        <form onSubmit={(e) => (e.preventDefault(), enter())} className={cn("flex items-end gap-2 py-1 pr-1.5 pl-3.5", (show || crew || lead) && "border-t border-border")}>
           <textarea
             ref={box}
             rows={1}

@@ -79,7 +79,7 @@ export function Every() {
 }
 
 function One({ space, name, waits }: { space: string; name: string; waits: Ready[] }) {
-  const { data, says, read } = usePicture(space);
+  const { data, says, read, error } = usePicture(space);
   const { all } = useCoders(space);
   const busy = all.filter((c) => c.doing !== "idle");
   const paid = data?.whole?.paid;
@@ -90,10 +90,10 @@ function One({ space, name, waits }: { space: string; name: string; waits: Ready
   ].filter(Boolean);
   return (
     <a href={hashOf(space)} style={inked(space)} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-4 rounded-tile px-2 py-3.5 outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-selection md:grid-cols-[11rem_minmax(0,1fr)_auto] md:gap-6">
-      {data?.pieces.length ? <Mini pieces={data.pieces} facts={data.facts} /> : read ? <span className="grid h-16 place-items-center rounded-tile bg-surface text-xs text-muted-foreground">No pages</span> : <Skeleton className="h-16 rounded-tile" />}
+      {data?.pieces.length ? <Mini pieces={data.pieces} facts={data.facts} shape={data.shape.is} /> : read ? <span className="grid h-16 place-items-center rounded-tile bg-surface text-xs text-muted-foreground">Nothing to draw</span> : error ? <span className="grid h-16 place-items-center rounded-tile bg-surface text-xs text-muted-foreground">Can’t be read</span> : <Skeleton className="h-16 rounded-tile" />}
       <span className="min-w-0 space-y-0.5">
         <span className="flex items-center gap-2"><Square space={space} name={name} /><span className="truncate font-medium">{name}</span></span>
-        <span className="line-clamp-2 block text-sm text-muted-foreground">{read ? says : "Reading it"}</span>
+        <span className="line-clamp-2 block text-sm text-muted-foreground">{read ? says : error ? (/^No \.tract file/.test(error.message) ? "Its folder isn’t where it was. Open it to find it again or take it out." : `Can’t read it: ${error.message}`) : "Reading it"}</span>
         {more.length > 0 && <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-sm text-muted-foreground">{more}</span>}
       </span>
       {paid && <span className="text-right text-sm max-md:hidden"><span className="block font-medium tabular-nums">{sumsOf(paid.totals)}</span><span className="text-muted-foreground">{num(paid.count)} paid in 30 days</span></span>}

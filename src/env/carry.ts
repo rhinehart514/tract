@@ -281,7 +281,8 @@ export const workedFor = async (c: Ctx, job: string): Promise<Draft[]> => {
   const mine = (await c.gtm.truth.pages(c.product).catch(() => ({ pages: [] }))).pages[0]?.offer;
   const here = words([job, mine?.promise, ...(mine?.audiences ?? []).map((a) => a.who)].filter(Boolean).join(" "));
   const found = await Promise.all(others.map(async (p) => {
-    const nodes = (await readBusiness({ ...c, product: p.id }, p.name)).nodes.filter((n) => n.kind === "fork" && n.is !== undefined && (n.is === "taken" || n.is === "standing" || n.steps.some((s) => s.reached && (s.id === "heard" || s.id === "paid"))));
+    // One whose folder is gone has nothing to offer, and takes nothing from this one.
+    const nodes = ((await readBusiness({ ...c, product: p.id }, p.name).catch(() => null))?.nodes ?? []).filter((n) => n.kind === "fork" && n.is !== undefined && (n.is === "taken" || n.is === "standing" || n.steps.some((s) => s.reached && (s.id === "heard" || s.id === "paid"))));
     if (!nodes.length) return [];
     const clean = await scrubber(c.gtm, p.id);
     return Promise.all(nodes.map(async (n) => {

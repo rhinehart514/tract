@@ -3,7 +3,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PORT, RUN_DIR } from "../playwright.config.ts";
-import { SESSION, sampleNumbers } from "../scripts/demoproduct.ts";
+import { makeRelay, SESSION, sampleNumbers } from "../scripts/demoproduct.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
 import { createClient, newId, type Client } from "../src/protocol/client.ts";
 import { makeKey } from "../src/protocol/sign.ts";
@@ -34,6 +34,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext({ baseURL: `http://127.0.0.1:${PORT}`, extraHTTPHeaders: { "x-tract-key": process.env.E2E_LAUNCH_KEY ?? "" } });
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}sample` } })).ok()).toBe(true);
+  expect((await request.post("/api/register", { data: { dir: makeRelay(RUN_DIR) } })).ok()).toBe(true);
   const k = await makeKey();
   const { token } = (await (await request.post("/api/key", { data: { public: k.public, name: "You" } })).json()) as { token: string };
   you = createClient({ url: `http://127.0.0.1:${PORT}/tract/v0`, token, key: k.key.privateKey });
@@ -66,7 +67,7 @@ test("a part opens close up at an address of its own, by key, and Escape goes ba
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/at=picture/);
   await expect(main(page).getByRole("heading", { level: 1, name: "Request" })).toBeVisible();
-  await expect(main(page)).toContainText("Leans on");
+  await expect(main(page)).toContainText("Uses");
   await clean(page);
   await page.reload();
   await expect(main(page).getByRole("heading", { level: 1, name: "Request" })).toBeVisible();
@@ -76,16 +77,16 @@ test("a part opens close up at an address of its own, by key, and Escape goes ba
 
 test("an agent is shown as its own word, and one press puts it where the person says", async ({ page }) => {
   await page.goto(AT);
-  const off = main(page).getByRole("button", { name: /Claude Code hasn’t said which part it’s on.*Waiting for you/ });
+  const off = main(page).getByRole("button", { name: /^Waiting\. Claude Code hasn’t said which part it’s on/ });
   await off.click();
   await expect(page.getByText("Keep the date on the request page").first()).toBeVisible();
   await expect(page.getByText("Cofork didn’t start this one, so it can’t stop or pause it.").first()).toBeVisible();
   await clean(page);
   await page.getByRole("group", { name: "Move it to" }).getByRole("button", { name: "Request", exact: true }).click();
-  await expect(main(page).getByRole("button", { name: /You said Claude Code is on Request/ })).toBeVisible();
+  await expect(main(page).locator("[data-coder]").filter({ hasText: "You put it here" })).toBeVisible();
   // It's kept as the person's answer, whatever asks next.
   await page.reload();
-  await expect(main(page).getByRole("button", { name: /You said Claude Code is on Request/ })).toBeVisible();
+  await expect(main(page).locator("[data-coder]").filter({ hasText: "You put it here" })).toBeVisible();
   const coder = (await you.look({ at: "sample", kind: "coder" })).groups[0]?.things.find((t) => String(t.data?.session).includes(SESSION));
   expect(coder?.data).toMatchObject({ on: { key: "request", yours: true }, doing: "waiting" });
 });
@@ -119,11 +120,30 @@ test("a change to a flow leads, says what it covers, and one yes runs exactly th
   await expect(page.getByText("Write one friendly line")).toHaveCount(0);
 });
 
+test("a product whose AI does the work shows that, says no jobs were seen, and one tap shows its parts instead", async ({ page }) => {
+  await page.goto("/#/in/relay");
+  const work = main(page).locator(".wp-work");
+  await expect(work).toContainText("AI does the work");
+  await expect(work).toContainText("No jobs seen yet");
+  await expect(work).toContainText("Not sure: ");
+  await clean(page);
+  await main(page).getByRole("button", { name: /^Showing the work its AI does/ }).click();
+  await clean(page);
+  await page.getByRole("button", { name: /^Just its parts/ }).click();
+  await expect(work).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // No tile is drawn over another one.
+  const over = await page.locator("[data-piece]").evaluateAll((all) => all.flatMap((a, i) => all.slice(i + 1).filter((b) => ((x, y) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1)(a.getBoundingClientRect(), b.getBoundingClientRect())).map((b) => `${a.textContent} / ${b.textContent}`)));
+  expect(over).toEqual([]);
+  await page.reload();
+  await expect(main(page).getByRole("button", { name: /^Showing just its parts\. You picked this/ })).toBeVisible();
+});
+
 test("every old way in lands somewhere that has it", async ({ page }) => {
   await page.goto("/#/in/sample?at=business%2Fnow");
   await expect(page.locator('[data-part="offer"]')).toBeVisible();
   await page.goto(AT);
-  await page.getByRole("button", { name: "Kept", exact: true }).click();
+  await page.getByRole("button", { name: "All records", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("its pages added up");
   await expect(page.getByRole("dialog").getByRole("region", { name: "On record" })).toBeVisible();
   // An address that names nothing is the product they were on last.

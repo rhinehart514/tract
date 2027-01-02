@@ -1,8 +1,8 @@
-// The one thing that takes the lead, over the picture it's about. Somebody who wrote is read before they're
+// The one thing that takes the lead, in the panel the product speaks from (Voice.tsx). Somebody who wrote is read before they're
 // answered; then something failing, an agent's question, and what else waits, one at a time. J and K go
 // through them, Y, N and L answer, and the count opens all of them.
 
-import { ArrowUpRight, ChevronDown, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { brandAt, brandOf } from "@core/brands.ts";
@@ -10,6 +10,7 @@ import { shortDay } from "@core/dates.ts";
 import type { Piece } from "@core/picture.ts";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { Popover } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
 import { useKeys } from "@/hooks/useKeys";
 import { moveOf, pressAll, useNext } from "@/lab/shell/data";
@@ -25,6 +26,7 @@ import { Reading } from "./Reading";
 import { agoWords, num, type Coder, type PictureData } from "./usePicture";
 
 const SEEN = 600;
+const SHELL = "overflow-hidden px-3.5 pt-0.5 pb-2.5";
 type Run = () => Promise<{ says: string; bad: boolean }>;
 
 // Everything that can take the lead in one business, and what's been dealt with already.
@@ -62,9 +64,8 @@ interface LeadProps {
   // Words for the typed line, for the person to finish and send.
   onSay: (words: string) => void;
   onWho: () => void;
-  phone: boolean;
 }
-export function LeadCard({ of, name, coders, pieces, move, onPart, onSay, onWho, phone }: LeadProps) {
+export function LeadCard({ of, name, coders, pieces, move, onPart, onSay, onWho }: LeadProps) {
   const { leads, ready, error } = of;
   const [held, setHeld] = useState<string | null>(null);
   // What's being read stays put, whatever else turns up; but somebody who wrote goes before who's next.
@@ -90,15 +91,13 @@ export function LeadCard({ of, name, coders, pieces, move, onPart, onSay, onWho,
   if (opened && opened !== reading) setReading(opened);
   const own = theirOwn(reading);
   const shut = () => setOpen(null);
-  const SHELL = cn("relative w-full overflow-hidden rounded-panel bg-background shadow-float", phone ? "p-3" : "p-3.5");
   if (!ready) return <section aria-label="What needs you" className={SHELL}><p role="status" className="text-sm text-muted-foreground">{error ? `Can’t read what’s waiting: ${error.message}` : "Reading what’s waiting for you"}</p></section>;
   if (!front) return null;
-  const theirs = (front.is === "answer" || front.is === "post") && front.theirs?.words;
   return (
-    <section aria-label="What needs you" className={cn(SHELL, theirs && "ring-1 ring-foreground")}>
+    <section aria-label="What needs you" className={SHELL}>
       {leads.length > 1 && (
         <Menu>
-          <MenuTrigger aria-label={`${i + 1} of ${leads.length}. Show all of them`} className="absolute top-2 right-2 z-raised flex h-7 items-center gap-1 rounded-item px-1.5 text-xs text-muted-foreground tabular-nums outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-9">
+          <MenuTrigger aria-label={`${i + 1} of ${leads.length}. Show all of them`} className="absolute top-1.5 right-1.5 z-raised flex h-7 items-center gap-1 rounded-item px-1.5 text-xs text-muted-foreground tabular-nums outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-9">
             {i + 1} of {leads.length}<ChevronDown aria-hidden="true" className="size-3.5" />
           </MenuTrigger>
           <MenuContent align="end" className="max-h-96 w-96 max-w-[calc(100vw-1rem)] overflow-y-auto">
@@ -106,11 +105,13 @@ export function LeadCard({ of, name, coders, pieces, move, onPart, onSay, onWho,
           </MenuContent>
         </Menu>
       )}
+      <div className="relative">
       <AnimatePresence mode="popLayout" initial={false}>
         <Turn key={front.key}>
           <Card card={front} name={name} coders={coders} pieces={pieces} move={move} of={of} onPart={onPart} onSay={onSay} onWho={onWho} onRead={() => setOpen(front.key)} />
         </Turn>
       </AnimatePresence>
+      </div>
       <Sheet open={open !== null && reading !== null} onOpenChange={(o) => !o && shut()} title={reading ? lineOf(reading, name) : ""} className="max-w-2xl">
         {open !== null && reading && (own ? <Answering key={own.key} card={own} of={of} close={shut} /> : reading.is === "answer" || reading.is === "post" || reading.is === "change" || reading.is === "move" ? <Reading key={reading.key} card={reading} of={of} close={shut} /> : null)}
       </Sheet>
@@ -146,10 +147,12 @@ interface CardProps {
 function Card({ card: c, name, of, coders, pieces, move, onPart, onSay, onWho, onRead }: CardProps) {
   const later = <Button size="sm" variant="ghost" data-answer="later" className={TALL} onClick={() => of.away(c.key)}>Later</Button>;
   const frame = (o: { mark?: ReactNode; title: ReactNode; sub?: ReactNode; says?: ReactNode; quote?: boolean; buttons: ReactNode }) => (
-    <div>
-      <p className="flex min-h-6 min-w-0 items-center gap-2 pr-16 text-sm">{o.mark}<span className="min-w-0 truncate font-medium">{o.title}</span>{o.sub && <span className="shrink-0 text-muted-foreground">{o.sub}</span>}</p>
-      {o.says && <p className={cn("mt-1 text-pretty wrap-anywhere", o.quote ? "line-clamp-4 text-base" : "line-clamp-3 text-sm text-muted-foreground")}>{o.says}</p>}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">{o.buttons}</div>
+    <div className="md:flex md:items-end md:gap-6">
+      <div className="min-w-0 flex-1">
+      <p className="flex min-h-6 min-w-0 items-center gap-2 text-sm">{o.mark}<span className="min-w-0 truncate font-medium">{o.title}</span>{o.sub && <span className="shrink-0 text-muted-foreground">{o.sub}</span>}</p>
+      {o.says && <p className={cn("mt-0.5 text-pretty wrap-anywhere", o.quote ? "line-clamp-4 text-base md:line-clamp-3" : "line-clamp-3 text-sm text-muted-foreground md:line-clamp-2")}>{o.says}</p>}
+      </div>
+      <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-1.5 md:mt-0 md:max-w-80 md:justify-end">{o.buttons}</div>
     </div>
   );
   if (c.is === "failing")
@@ -205,7 +208,8 @@ function Card({ card: c, name, of, coders, pieces, move, onPart, onSay, onWho, o
     ),
   });
 }
-function PutIt({ coder, pieces, move }: { coder: Coder; pieces: readonly Piece[]; move: Move }) {
-  const [on, setOn] = useState(false);
-  return on ? <div className="basis-full rounded-tile bg-surface p-2.5"><div className="flex justify-end"><button type="button" aria-label="Close" onClick={() => setOn(false)}><X aria-hidden="true" className="size-4 text-muted-foreground" /></button></div><CoderCard coder={coder} pieces={pieces} move={move} flat /></div> : <Button size="sm" variant="secondary" className={TALL} onClick={() => setOn(true)}>Say where it is</Button>;
-}
+const PutIt = ({ coder, pieces, move }: { coder: Coder; pieces: readonly Piece[]; move: Move }) => (
+  <Popover name={`Where ${coder.agent} is`} align="end" side="top" trigger={<Button size="sm" variant="secondary" className={TALL}>Say where it is</Button>}>
+    <CoderCard coder={coder} pieces={pieces} move={move} flat />
+  </Popover>
+);

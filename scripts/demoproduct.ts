@@ -104,6 +104,41 @@ esac
   const t3 = program("t3", `#!/bin/sh\ncase "$2" in\n  list) echo '${JSON.stringify(o.agents === false ? [] : [thread])}' ;;\n  show) echo '${JSON.stringify({ thread: { ...thread, worktreePath: branch, branch: "text-reminders" } })}' ;;\n  *) exit 1 ;;\nesac\n`);
   return { dir, env: { TRACT_GH: gh, TRACT_CLAUDE: claude, TRACT_T3: t3 } };
 };
+// A made-up product that's mostly the work its AI does: one job's steps, an agent, two calls to a model, a
+// place a person has to say yes, one that only might be, and a page to watch it on. Nobody's either.
+const WORK: Record<string, string> = {
+  "package.json": json({ name: "relay", dependencies: { next: "16", react: "19", ai: "7", "@ai-sdk/anthropic": "4", inngest: "4", resend: "6", "@supabase/supabase-js": "2" } }),
+  "tsconfig.json": json({ compilerOptions: { paths: { "@/*": ["./*"] } } }),
+  "supabase/migrations/001.sql": "create table requests (id uuid);\ncreate table answers (id uuid);\n",
+  "app/layout.tsx": "export default function L({ children }) { return <body>{children}</body>; }\n",
+  "app/page.tsx": page("Send a request. Get it back done.", "Relay reads it, does it, and asks a person when it should.", "Send one"),
+  "app/approvals/page.tsx": page("Waiting for a yes", "Anything Relay won’t do alone.", "Say yes", 'import { requests } from "@/lib/requests/requests";\n'),
+  "app/api/inngest/route.ts": 'import { intake } from "@/inngest/intake";\nexport const POST = () => intake;\n',
+  "inngest/intake.ts": 'import { Inngest } from "inngest";\nimport { sort } from "@/lib/desk/sort";\nimport { answer } from "@/lib/desk/answer";\nimport { look } from "@/lib/desk/double-check";\nimport { send } from "@/lib/email/send";\nexport const intake = new Inngest({ id: "relay" }).createFunction({ id: "handle-a-request" }, { event: "request/sent" }, async ({ step }) => {\n  await step.run("read-it", sort);\n  await step.run("do-it", answer);\n  await step.run("check-the-answer", look);\n  await step.run("send-it-back", send);\n});\n',
+  "lib/desk/sort.ts": 'import { generateObject } from "ai";\nexport const sort = () => generateObject({});\n',
+  "lib/desk/double-check.ts": 'import { generateText } from "ai";\nexport const look = () => generateText({});\n',
+  "lib/desk/answer.ts": 'import { ToolLoopAgent } from "ai";\nimport { requests } from "@/lib/requests/requests";\nexport const answer = new ToolLoopAgent({ model: "anthropic/claude", tools: { findRequest, changeDate, sendRefund }, toolApproval: { sendRefund: "user-approval" } });\n',
+  "lib/summary/write.ts": 'import { client } from "./model";\nexport const summary = () => client.chat.completions.create({});\n',
+  "app/api/summary/route.ts": 'import { summary } from "@/lib/summary/write";\nexport const GET = () => summary();\n',
+  "lib/requests/requests.ts": 'import { createClient } from "@supabase/supabase-js";\nconst db = createClient("x", "y");\nexport const requests = () => db.from("requests").select();\nexport const answers = () => db.from("answers").select();\n',
+  "lib/email/send.ts": 'import { Resend } from "resend";\nexport const send = () => new Resend("x");\n',
+  "relay.tract": "tract: 1\nproduct: relay\nname: Relay\npromise: Send a request and get it back done\noffer: Request handling by the month\nprice: $400 a month\naudiences:\n  - id: teams\n    who: Teams with more requests than people\n",
+};
+export const makeRelay = (root: string): string => {
+  const dir = join(root, "relay");
+  for (const [f, text] of Object.entries(WORK)) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    writeFileSync(join(dir, f), text);
+  }
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=Sample", "-c", "user.email=sample@example.com", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "The first Relay");
+  git("remote", "add", "origin", "https://github.com/example/relay.git");
+  git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
+  writeFileSync(join(dir, "lib/desk/answer.ts"), `${WORK["lib/desk/answer.ts"] ?? ""}// Shorter answers\n`);
+  return dir;
+};
 const pageAt = (path: string) => `sample/page/${encodeURIComponent(path)}`;
 // Seven days of visits and errors for each page, as an agent would file them.
 export const sampleNumbers = (days: readonly string[]): { metric: string; day: string; value: number; about: string }[] =>

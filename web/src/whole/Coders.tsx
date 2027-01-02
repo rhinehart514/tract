@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { note } from "@/lab/shell/ctx";
+import { Square } from "@/lab/shell/Sidebar";
 import { receiptWords } from "@/lab/shell/data";
 import { sayMine } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ import { agoWords, DOING, type Coder } from "./usePicture";
 export type Move = (c: Coder, key: string | null) => void;
 export const Dot = ({ doing }: { doing: Coder["doing"] }) => <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", doing === "running" ? "lab-live bg-success" : doing === "waiting" ? "bg-warning" : doing === "idle" ? "bg-muted-foreground/60" : "border border-dotted border-muted-foreground")} />;
 const SHORT: Record<Coder["doing"], string> = { running: "Running", waiting: "Waiting", idle: "Idle", unseen: "Can’t see in" };
+const ORDER: Coder["doing"][] = ["waiting", "running", "unseen", "idle"];
 const logo = (c: Coder) => <LogoTile brand={brandOf(c.agent)} name={c.agent} size="sm" />;
 
 // On the part it says it's on.
@@ -91,27 +93,30 @@ export function CoderCard({ coder: c, pieces, move, flat = false }: { coder: Cod
   );
 }
 
-// At the top of the picture: every one of them, whoever it's on.
-export function CoderChips({ coders, pieces, move, onAll, most = 3 }: { coders: Coder[]; pieces: readonly Piece[]; move: Move; onAll: () => void; most?: number }) {
+// The top of the panel the product speaks from: its name, and the agents on it, each with the part it says
+// it's on, or what it was asked while it hasn't said. The same tags are on the picture, so they read as the same few agents.
+export function Crew({ space, name, coders, pieces, move, onAll, most }: { space: string; name: string; coders: readonly Coder[]; pieces: readonly Piece[]; move: Move; onAll: () => void; most: number }) {
+  const shown = [...coders].sort((a, b) => ORDER.indexOf(a.doing) - ORDER.indexOf(b.doing)).slice(0, most);
   return (
-    <>
-      {coders.slice(0, most).map((c) => (
+    <div className="flex min-h-10 min-w-0 items-center gap-1 pt-1.5 pr-22 pb-0.5 pl-3.5">
+      <span className="flex max-w-3/5 shrink-0 items-center gap-2 pr-1.5 text-sm font-medium"><Square space={space} name={name} className="size-5" /><span className="truncate">{name}</span></span>
+      {shown.map((c) => (
         <Popover
           key={c.at}
           name={`${c.agent}, and where it is`}
-          align="end"
+          side="top"
           trigger={
-            <button type="button" aria-label={`${SHORT[c.doing]}. ${c.says}`} className="flex h-7 items-center gap-1.5 rounded-item px-1.5 text-sm whitespace-nowrap text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted pointer-coarse:h-11">
+            <button type="button" aria-label={`${SHORT[c.doing]}. ${c.says}`} className="flex h-7 min-w-0 items-center gap-1.5 rounded-item px-1 text-xs whitespace-nowrap text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted pointer-coarse:h-9">
               {logo(c)}
-              <span className={cn("max-lg:hidden", c.doing === "waiting" && "font-medium text-foreground")}>{SHORT[c.doing]}</span>
-              <span className="lg:hidden"><Dot doing={c.doing} /></span>
+              <span className="max-w-44 min-w-0 truncate max-md:hidden">{c.on?.key ? `on ${c.on.name}` : c.on?.isNew ? `on ${c.on.name}, not in the code` : c.title || (c.on ? "on no one part" : "hasn’t said where")}</span>
+              <Dot doing={c.doing} />
             </button>
           }
         >
           <CoderCard coder={c} pieces={pieces} move={move} />
         </Popover>
       ))}
-      {coders.length > most && <Tooltip label="Every agent on it"><button type="button" onClick={onAll} aria-label={`All ${coders.length} agents`} className="h-7 rounded-item px-1.5 text-sm text-muted-foreground tabular-nums outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">+{coders.length - most}</button></Tooltip>}
-    </>
+      {coders.length > shown.length && <Tooltip label="Every agent on it"><button type="button" onClick={onAll} aria-label={`All ${coders.length} agents`} className="h-7 shrink-0 rounded-item px-1.5 text-xs text-muted-foreground tabular-nums outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-9">+{coders.length - shown.length}</button></Tooltip>}
+    </div>
   );
 }

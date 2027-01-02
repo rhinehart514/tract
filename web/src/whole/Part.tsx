@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 import { isOurs, SORT_WORDS, type Piece } from "@core/picture.ts";
+import { isStep } from "@core/shape.ts";
 import { stateOf, STATE_WORDS, type Counted, type Whole } from "@core/picturefacts.ts";
 import { brandOf } from "@core/brands.ts";
 import { shortDay } from "@core/dates.ts";
@@ -11,7 +12,7 @@ import { inked } from "@/lib/ink";
 import { cn } from "@/lib/utils";
 import { LogoTile } from "@/logos/Logo";
 import { CoderCard, type Move } from "./Coders";
-import { Mini, Page } from "./layout";
+import { Mini, Page, plain } from "./layout";
 import { whenWords } from "./when";
 import { agoWords, num, type Coder, type PictureData } from "./usePicture";
 import type { Connects } from "./Sheets";
@@ -46,7 +47,7 @@ export function Part({ space, name, piece: p, data, coders, move, phone, onOpen,
   const go = (x: Piece) => <button key={x.key} type="button" onClick={() => onOpen(x.key)} className={cn(LINK, "flex items-center gap-1.5")}>{x.is === "service" && <LogoTile brand={x.brand ?? brandOf(x.name)} name={x.name} size="sm" className="-ml-1" />}{x.name}</button>;
   const back = (
     <button type="button" onClick={onBack} className={cn("rounded-panel bg-background text-left shadow-float outline-none hover:ring-1 hover:ring-foreground focus-visible:ring-2 focus-visible:ring-selection", phone ? "flex w-full items-center gap-3 p-2" : "block w-48 space-y-1.5 p-2")}>
-      <Mini pieces={data.pieces} facts={data.facts} on={p.key} className={phone ? "w-24 shrink-0" : ""} />
+      <Mini pieces={data.pieces} facts={data.facts} shape={data.shape.is} on={p.key} className={phone ? "w-24 shrink-0" : ""} />
       <span className="flex flex-1 items-center justify-between gap-2 text-xs text-muted-foreground"><span>Back to all of {name}</span><kbd className="font-sans pointer-coarse:hidden">Esc</kbd></span>
     </button>
   );
@@ -64,6 +65,17 @@ export function Part({ space, name, piece: p, data, coders, move, phone, onOpen,
           <p className="flex items-center gap-2 text-sm"><span aria-hidden="true" className={cn("size-2 rounded-full", s === "failing" ? "bg-destructive" : s === "changing" ? "bg-warning" : s === "live" ? "bg-success" : "border border-dotted border-muted-foreground")} />{p.is === "service" ? SORT_WORDS.service : STATE_WORDS[s].one}</p>
           <h1 tabIndex={-1} className="flex items-center gap-2.5 pt-1 text-2xl font-medium tracking-tight outline-none">{p.is === "service" && <LogoTile brand={p.brand ?? brandOf(p.name)} name={p.name} />}{p.name}</h1>
           <p className="pb-4 text-sm wrap-anywhere text-muted-foreground">{[page ? p.at.slice(0, 4).join("  ") : SORT_WORDS[p.is], p.when && whenWords(p.when), (p.page?.count ?? 0) > 1 && `${p.page?.count} pages`].filter(Boolean).join(" · ")}</p>
+
+          {(p.ai || p.maybe) && (
+            <Sec name={p.is === "review" || p.maybe ? "Who checks" : "What it does"}>
+              {p.maybe ? <p className="text-sm">Not sure. Its name says a person checks work here, and nothing else in the code does.</p>
+                : <p className="text-sm">{p.ai?.sure ? "In the code" : "Not sure. In the code"}, {p.ai?.because}.</p>}
+              {p.ai && p.ai.steps.length > 0 && <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">{p.ai.steps.map((x, i) => <li key={x} className="flex items-center gap-1.5">{i > 0 && <span aria-hidden="true" className="text-muted-foreground">→</span>}<span className="rounded-item bg-background px-2 py-0.5 ring-1 ring-border">{x}</span></li>)}</ol>}
+              {p.ai && p.ai.uses.length > 0 && <p className="text-sm"><span className="text-muted-foreground">It can use</span> {p.ai.uses.map(plain).join(", ")}</p>}
+              {isStep(p) && <p className="text-sm">{p.on.some((k) => k.startsWith("ai:check:")) ? "The code stops it for a person’s yes." : "Nothing in the code shows a person checking it. That doesn’t mean nobody does."}</p>}
+              {isStep(p) && <p className="text-sm text-muted-foreground">No jobs seen yet. Nothing tells Cofork what it has done, or what it’s trusted to do alone.</p>}
+            </Sec>
+          )}
 
           {page && (
             <Sec name="With people">
@@ -89,8 +101,8 @@ export function Part({ space, name, piece: p, data, coders, move, phone, onOpen,
           )}
 
           <Sec name="How it’s built">
-            {down.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-sm text-muted-foreground">Leans on</span>{down.map(go)}</div>}
-            {p.all ? <p className="text-sm">Every page leans on it.</p> : up.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-sm text-muted-foreground">Holds up</span>{up.map(go)}</div>}
+            {down.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-sm text-muted-foreground">Uses</span>{down.map(go)}</div>}
+            {p.all ? <p className="text-sm">Every page uses it.</p> : up.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-sm text-muted-foreground">Used by</span>{up.map(go)}</div>}
             {!down.length && !up.length && !p.all && <p className="text-sm">Nothing else here is tied to it.</p>}
             {p.code.length > 0 && <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{p.code.slice(0, 5).join("  ")}</p>}
           </Sec>

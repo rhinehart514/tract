@@ -47,6 +47,8 @@ export interface Whole {
   // Which of these somebody reads for this product.
   visits: boolean;
   errors: boolean;
+  // Work its AI did, when something counted it: "jobs finished", "jobs failed". Empty: no jobs seen.
+  jobs: Counted[];
   paid: { count: number; totals: [string, number][]; last: string } | null;
   // Payments somebody read in a tool and nobody has confirmed: never added to what was paid.
   told?: { count: number; totals: [string, number][]; from: string } | null;

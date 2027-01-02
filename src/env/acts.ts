@@ -32,6 +32,7 @@ import { LIVE_ACTS } from "./live.ts";
 import { EACH_ACTS } from "./bulk.ts";
 import { OBJECTIVE_ACTS } from "./objectives.ts";
 import { ON_PART_ACTS } from "./onpart.ts";
+import { SHOW_AS_ACTS } from "./showas.ts";
 import { PEOPLE_ACTS } from "./peopleacts.ts";
 import { PORTFOLIO_ACTS } from "./portfolio.ts";
 import { RESEARCH_ACTS } from "./research.ts";
@@ -228,6 +229,7 @@ export const ACTS: Record<string, Act> = {
   ...OBJECTIVE_ACTS,
   // ---- which part of the product an agent is on (./onpart.ts)
   ...ON_PART_ACTS,
+  ...SHOW_AS_ACTS,
   ...EACH_ACTS,
   // ---- what's been looked into, shared by everyone (./research.ts)
   ...RESEARCH_ACTS,

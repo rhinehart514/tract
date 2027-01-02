@@ -1,16 +1,18 @@
 // One piece of the picture: a page in its own words, or what's behind the pages with a mark for each page
 // that leans on it. How it's drawn says what's known of it, and nothing else does.
 
-import { Boxes, Clock3, Cog, Database, Folder, KeyRound, Mail, type LucideIcon } from "lucide-react";
+import { Bot, Boxes, Clock3, Cog, Database, Folder, KeyRound, ListOrdered, Mail, Sparkles, UserCheck, type LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { brandOf } from "@core/brands.ts";
 import type { PageWords } from "@core/pagewords.ts";
 import type { Piece } from "@core/picture.ts";
 import { stateOf, STATE_WORDS, type Facts, type StateId } from "@core/picturefacts.ts";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { LogoTile } from "@/logos/Logo";
 import { whenWords } from "../when";
 import { num } from "../usePicture";
+import { isCheck } from "./places";
 
 export type Lit = "on" | "may" | "off" | undefined;
 
@@ -34,10 +36,23 @@ export function Page({ piece, product }: { piece: Piece; product: string }) {
   );
 }
 
-const iconOf = (p: Piece): LucideIcon => (p.key.startsWith("data:") ? Database : p.key.startsWith("job:") ? Clock3 : p.key.startsWith("folder:") ? Folder : p.key === "code:email" ? Mail : /auth|sign-in/.test(p.key) ? KeyRound : p.is === "code" ? Cog : Boxes);
+const iconOf = (p: Piece): LucideIcon => (isCheck(p) ? UserCheck : p.is === "agent" ? Bot : p.is === "workflow" ? ListOrdered : p.is === "call" ? Sparkles : p.key.startsWith("data:") ? Database : p.key.startsWith("job:") ? Clock3 : p.key.startsWith("folder:") ? Folder : p.key === "code:email" ? Mail : /auth|sign-in/.test(p.key) ? KeyRound : p.is === "code" ? Cog : Boxes);
 
 // What a state adds to a tile's own line. Live and unknown are drawn, and counted at the top, not repeated.
 export const stateLine = (s: StateId, f: Facts | undefined): string => (s === "failing" ? `${num(f?.errors?.value ?? 0)} ${f?.errors?.what ?? "errors"}` : s === "changing" ? "Changed" : s === "out" ? "Not live yet" : "");
+
+// What a step of the AI's does, as far as its code says, and that it's only a guess where it is one.
+const doesOf = (p: Piece): string => {
+  if (p.maybe) return "Not sure: only its name says a person checks here";
+  if (!p.ai) return "";
+  if (!p.ai.sure) return `Not sure: ${p.ai.because}`;
+  if (p.is === "review") return p.ai.because.replace(/^./, (c) => c.toUpperCase());
+  if (p.ai.steps.length) return p.ai.steps.join(" → ");
+  const uses = p.ai.uses.length ? `, can use ${p.ai.uses.slice(0, 2).map(plain).join(" and ")}${p.ai.uses.length > 2 ? ` and ${p.ai.uses.length - 2} more` : ""}` : "";
+  return p.is === "agent" ? `An agent${uses}` : p.is === "workflow" ? "Works step by step" : `Asks a model${uses}`;
+};
+// "sendRefund", as somebody would say it.
+export const plain = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
 
 interface TileProps {
   piece: Piece;
@@ -47,11 +62,13 @@ interface TileProps {
   // The pages drawn above it, for its marks.
   pages: readonly Piece[];
   tags?: ReactNode;
+  // Work of the AI's that the code shows a person checking.
+  checked?: boolean;
   tab: number;
   onOpen: () => void;
   onPoint: (on: boolean) => void;
 }
-export function Tile({ piece: p, product, facts, lit, pages, tags, tab, onOpen, onPoint }: TileProps) {
+export function Tile({ piece: p, product, facts, lit, pages, tags, checked = false, tab, onOpen, onPoint }: TileProps) {
   const s = stateOf(facts);
   const line = stateLine(s, facts);
   const visits = facts?.visits;
@@ -80,6 +97,21 @@ export function Tile({ piece: p, product, facts, lit, pages, tags, tab, onOpen, 
         </button>
       </div>
     );
+  const does = p.ai || p.maybe ? doesOf(p) : "";
+  if (does)
+    return (
+      <div className="relative flex min-h-0">
+        <button type="button" {...common} data-sure={p.ai?.sure ? undefined : "no"} className="wp-tile wp-step flex-1 gap-0.5 px-2.5 py-2">
+          <span className="flex w-full items-start gap-1.5">
+            {createElement(iconOf(p), { "aria-hidden": true, className: "mt-0.5 size-3.5 shrink-0 text-muted-foreground" })}
+            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-tight font-medium wrap-break-word">{p.name}</span>
+            {mark || (checked && <Tooltip label="A person checks this one"><UserCheck aria-hidden="true" className="mt-px size-3.5 shrink-0" /></Tooltip>)}
+          </span>
+          <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">{does}</span>
+        </button>
+        {tags && <div className="wp-tags wp-tags-low">{tags}</div>}
+      </div>
+    );
   const sub = line ? null : p.when ? whenWords(p.when) : null;
   return (
     <div className="relative flex min-h-0">
@@ -91,7 +123,7 @@ export function Tile({ piece: p, product, facts, lit, pages, tags, tab, onOpen, 
           {tags && mark}
         </span>
         <span className="flex w-full items-center gap-1.5">
-          {(!tags && mark) || (tags ? null : sub ? <span className="line-clamp-1 text-xs text-muted-foreground">{sub}</span> : p.is === "page" ? <span className="text-xs text-muted-foreground">{visits ? `${num(visits.value)} ${visits.what}` : (p.page?.count ?? 0) > 1 ? `${p.page?.count} pages` : (p.at[0] ?? "")}</span> : <Leans piece={p} pages={pages} />)}
+          {(!tags && mark) || (tags ? null : sub ? <span className="line-clamp-1 text-xs text-muted-foreground">{sub}</span> : p.is === "page" ? <span className="line-clamp-1 text-xs break-all text-muted-foreground">{visits ? `${num(visits.value)} ${visits.what}` : (p.page?.count ?? 0) > 1 ? `${p.page?.count} pages` : (p.at[0] ?? "")}</span> : p.files ? <span className="text-xs text-muted-foreground">{num(p.files)} files</span> : <Leans piece={p} pages={pages} />)}
         </span>
       </button>
       {tags && <div className="wp-tags wp-tags-low">{tags}</div>}

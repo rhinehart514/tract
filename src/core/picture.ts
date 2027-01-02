@@ -6,13 +6,13 @@
 import type { BrandId } from "./brands.ts";
 import { IS_CODE, IS_TEST } from "./codefile.ts";
 import { WRAPS } from "./nextroutes.ts";
+import { NAMED_CHECK, type StepFound } from "./aisteps.ts";
 import { NO_WORDS, wordsFrom, type PageWords } from "./pagewords.ts";
 import { pickList, type PickPart } from "./partlist.ts";
 import { feels, partsNamed, wordsIn, type ProductMap } from "./productparts.ts";
 
-// What a part is. A page is only one sort: a product can be mostly the work its agents do. "agent",
-// "workflow", "call", "review" have no reader yet; anything that finds one puts it in with the rest, and
-// every screen, fact, sentence and agent's word works on it as it is.
+// What a part is. A page is only one sort: a product can be mostly the work its AI does, which is read by
+// ./aisteps.ts. Every screen, fact, sentence and agent's word works on any of them as it is.
 export const SORTS = ["page", "agent", "workflow", "call", "review", "code", "data", "timer", "service"] as const;
 export type Sort = (typeof SORTS)[number];
 export const SORT_WORDS: Record<Sort, string> = {
@@ -36,6 +36,13 @@ export interface Piece {
   brand?: BrandId | null;
   // The frame around every page uses it, so it's under all of them and tied to none.
   all?: true;
+  // Only for work its AI does and where a person checks it: what in the code shows it, and whether that's
+  // more than its name. Its own steps in the order they're written, and what it's handed to use.
+  ai?: { because: string; sure: boolean; steps: string[]; uses: string[] };
+  // A page whose name says a person checks things there. Nothing else does, so it's never said as so.
+  maybe?: "review";
+  // A folder nobody can say more about than how many files of code are in it.
+  files?: number;
   // When it runs on its own, as it's written: "0 9 * * *".
   when?: string;
 }
@@ -60,8 +67,10 @@ export interface Extra {
   asks: ReadonlyMap<string, readonly string[]>;
   // What runs on its own: the address, and when.
   jobs: readonly { at: string; when: string; file: string }[];
+  // What its AI does, by file.
+  steps: ReadonlyMap<string, readonly StepFound[]>;
 }
-export const NO_EXTRA: Extra = { words: new Map(), tables: new Map(), asks: new Map(), jobs: [] };
+export const NO_EXTRA: Extra = { words: new Map(), tables: new Map(), asks: new Map(), jobs: [], steps: new Map() };
 
 // ---- what a file says about what's kept
 
@@ -97,6 +106,12 @@ const byName = (a: Piece, b: Piece): number => (a.name < b.name ? -1 : a.name > 
 // Names that say what sort of code it is and nothing about what it does.
 const DULL = new Set("util utility helper type constant config configuration index cn class style theme lib common shared error schema validation validator format date string number env hook provider context client server action service query mutation api logger log cache test data database db db-client prisma drizzle supabase firebase model table route middleware seo metadata font icon site nav url fetch misc core base tool".split(" "));
 const HOLDS_WORK = /(^|\/)(lib|libs|server|services?|utils?|actions?|features|modules|core|integrations?|jobs|workers?|functions|emails?|convex|inngest|trigger)\//;
+// "lib/agents/triage.ts" is Triage, and "app/api/summarize/route.ts" is Summarize.
+const nameOfFile = (file: string): string => {
+  const bits = file.replace(/\.[a-z]+$/, "").split("/").filter((b) => !/^[[(@_]/.test(b));
+  const own = bits.reverse().find((b) => !DULL.has(wordsIn(b).join("-")) && !/^(src|app|lib|api|ai|llm|agents?|workflows?|functions|trigger|inngest|main|__init__)$/i.test(b));
+  return nameOf(own ?? bits[0] ?? file);
+};
 const nameOf = (s: string): string => {
   const w = s.replace(/\.[a-z]+$/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean).join(" ").toLowerCase();
   return w.charAt(0).toUpperCase() + w.slice(1);
@@ -108,7 +123,7 @@ const nameOf = (s: string): string => {
 export const homeOf = (map: ProductMap, pieces: readonly Piece[], file: string): string | null => {
   const own = map.partOf.get(file);
   if (own) return pieceOf(pieces, own)?.key ?? null;
-  const code = pieces.find((p) => (p.key.startsWith("code:") || p.key.startsWith("job:")) && p.code.includes(file));
+  const code = pieces.find((p) => /^(code|job|ai):/.test(p.key) && p.code.includes(file));
   if (code) return code.key;
   if (!IS_CODE.test(file) || IS_TEST.test(file)) return null;
   const bits = file.split("/");
@@ -131,6 +146,7 @@ export const pieceOf = (pieces: readonly Piece[], key: string): Piece | undefine
 
 const MOST_WORK = 12;
 const MOST_KEPT = 12;
+const MOST_STEPS = 40;
 
 export const pictureOf = (map: ProductMap, x: Extra = NO_EXTRA): Picture => {
   const list = pickList(map);
@@ -181,6 +197,35 @@ export const pictureOf = (map: ProductMap, x: Extra = NO_EXTRA): Picture => {
     if (!pieces.some((p) => p.key === key)) pieces.push({ key, name: nameOf(words.join(" ")) || "On a timer", is: "timer", at: [j.at], code: [j.file], on: [], when: j.when });
     follow([j.file], key);
   }
+  // The work its AI does. A file that does several of these is the biggest of them; where a person checks is
+  // always apart. What answers one address of its own keeps that part's name and key.
+  const steps: Piece[] = [];
+  const taken = new Set<string>();
+  const RANK = { workflow: 0, agent: 1, call: 2, review: 3 } as const;
+  const bySort = [...x.steps].flatMap(([file, found]) => ((f) => (f ? [{ file, f, found }] : []))([...found].sort((a, b) => RANK[a.is] - RANK[b.is])[0]))
+    .sort((a, b) => Number(b.f.sure) - Number(a.f.sure) || RANK[a.f.is] - RANK[b.f.is] || (a.file < b.file ? -1 : 1)).slice(0, MOST_STEPS);
+  for (const { file, f, found } of bySort) {
+    const part = map.partOf.get(file);
+    const own = part ? pieces.find((p) => p.key === keyed(part) && p.is === "code" && !p.ai) : undefined;
+    const name = nameOf(f.name) || nameOfFile(file);
+    const check = found.find((e) => e.is === "review");
+    let it: Piece | null = null;
+    if (f.is !== "review") {
+      it = own ?? { key: `ai:${file.replace(/\.[a-z]+$/, "")}`, name, is: f.is, at: [], code: [file], on: [] };
+      it.is = f.is;
+      if (own) own.code = [...new Set([file, ...own.code])];
+      else pieces.push(it);
+      it.ai = { because: f.because, sure: f.sure, steps: f.steps.map(nameOf), uses: f.uses };
+      steps.push(it);
+      follow([file], it.key);
+    }
+    if (check) {
+      const key = `ai:check:${file.replace(/\.[a-z]+$/, "")}`;
+      pieces.push({ key, name: nameOf(check.name) || `Check on ${it?.name ?? name}`, is: "review", at: [], code: [file], on: [], ai: { because: check.because, sure: check.sure, steps: [], uses: [] } });
+      it?.on.push(key);
+    }
+    taken.add(file);
+  }
   const leaners = (files: readonly string[]): Set<string> => new Set(files.flatMap((f) => [...(users.get(f) ?? [])]));
   const stand = (by: Iterable<string>, key: string): void => {
     for (const k of by) {
@@ -193,6 +238,10 @@ export const pictureOf = (map: ProductMap, x: Extra = NO_EXTRA): Picture => {
       if (p && p.key !== key && !p.on.includes(key)) p.on.push(key);
     }
   };
+  for (const p of steps) stand(leaners([p.code[0] ?? ""]), p.key);
+  // Work with no model anywhere in it is done on its own, and isn't AI's.
+  for (const p of steps) if (p.is === "workflow" && !x.steps.get(p.code[0] ?? "")?.some((f) => f.is === "call" || f.is === "agent") && !p.on.some((k) => steps.some((q) => q.key === k && q.is !== "workflow"))) delete p.ai;
+  if (steps.some((p) => p.ai)) for (const p of pieces) if (p.is === "page" && p.at.some((a) => NAMED_CHECK(`${a}/`))) p.maybe = "review";
   // A part with no page of its own holds up whichever pages use it.
   for (const p of pieces.filter((q) => q.is === "code")) {
     const files = [...map.has].filter((f) => IS_CODE.test(f) && !IS_TEST.test(f) && p.code.some((c) => f.startsWith(`${c}/`)));
@@ -206,7 +255,7 @@ export const pictureOf = (map: ProductMap, x: Extra = NO_EXTRA): Picture => {
   for (const s of map.services) for (const f of s.files) serves.set(f, [...(serves.get(f) ?? []), s.name]);
   const stems = new Map<string, { name: string; files: string[] }>();
   for (const f of map.has) {
-    if (!/\.(ts|js|mjs|mts)$/.test(f) || IS_TEST.test(f) || map.partOf.has(f) || !HOLDS_WORK.test(f)) continue;
+    if (!/\.(ts|js|mjs|mts)$/.test(f) || IS_TEST.test(f) || map.partOf.has(f) || taken.has(f) || !HOLDS_WORK.test(f)) continue;
     const bits = f.split("/");
     const base = (bits.pop() ?? "").replace(/\.[a-z]+$/, "");
     const dir = bits.pop() ?? "";
@@ -282,5 +331,5 @@ export const codeFolders = (files: readonly string[]): Piece[] => {
     }
   }
   return [...by].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 16)
-    .map(([dir]): Piece => ({ key: `folder:${dir}`, name: nameOf(dir.split("/").pop() ?? dir), is: "code", at: [], code: [dir], on: [] })).sort(byName);
+    .map(([dir, n]): Piece => ({ key: `folder:${dir}`, name: nameOf(dir.split("/").pop() ?? dir), is: "code", at: [], code: [dir], on: [], files: n })).sort(byName);
 };

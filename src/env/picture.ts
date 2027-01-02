@@ -6,6 +6,7 @@ import { addDays } from "../core/dates.ts";
 import { place } from "../core/placing.ts";
 import { homeOf, isOurs, pieceOf, type Piece } from "../core/picture.ts";
 import { sentenceOf, STATE_WORDS, stateOf, type Counted, type Facts, type Whole } from "../core/picturefacts.ts";
+import { shapeOf, type Shape } from "../core/shape.ts";
 import { partsNamed, wordsIn } from "../core/productparts.ts";
 import { addressOf } from "../protocol/client.ts";
 import type { Can, State } from "../protocol/types.ts";
@@ -18,6 +19,7 @@ import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { sessionsIn, whoIsOn, type OnIt } from "./onpart.ts";
 import { paymentMark, paymentsRead } from "./receiptsread.ts";
 import { fixed } from "./runs.ts";
+import { shownAs } from "./showas.ts";
 import { allows, pathOfPage } from "./said.ts";
 
 // Long enough for git on most projects, and short enough that nobody waits on one where it isn't.
@@ -47,11 +49,13 @@ const pageFor = (routes: ReturnType<typeof routesOf>, about: string): string | n
 
 const VISITS = /\b(visits?|visitors?|page\s?views?|sessions?)\b/i;
 const ERRORS = /\b(errors?|exceptions?|crashes)\b/i;
+// A job by its name, and how it ended. How many are open now isn't a number to add up over days.
+const JOBS = /\b(jobs?|runs?)\b.*\b(finished|done|completed|failed|handed|checked|approved)\b|\b(finished|completed|failed|approved)\b.*\b(jobs?|runs?)\b/i;
 const DAYS = 7;
-type Numbers = { visits: Map<string, Counted>; errors: Map<string, Counted>; counts: Map<string, Counted[]>; read: { visits: boolean; errors: boolean } };
+type Numbers = { jobs: Counted[]; visits: Map<string, Counted>; errors: Map<string, Counted>; counts: Map<string, Counted[]>; read: { visits: boolean; errors: boolean } };
 const numbersOf = async (c: Ctx, read: Read): Promise<Numbers> => {
   const routes = routesOf(read);
-  const out: Numbers = { visits: new Map(), errors: new Map(), counts: new Map(), read: { visits: false, errors: false } };
+  const out: Numbers = { jobs: [], visits: new Map(), errors: new Map(), counts: new Map(), read: { visits: false, errors: false } };
   const h = await c.happened().catch(() => null);
   const today = h?.today ?? c.today ?? "";
   const put = (key: string, n: Counted, search: boolean) => {
@@ -78,14 +82,22 @@ const numbersOf = async (c: Ctx, read: Read): Promise<Numbers> => {
       if (key) put(key, { value: Math.round(p.now * DAYS), what: search && g.metric === "views" ? "times shown in Google" : search ? `${g.metric} from Google` : g.metric, from: g.source, through, days: DAYS }, search);
     }
   }
-  // Numbers somebody filed page by page, said with whose they are.
-  if (!out.read.visits || !out.read.errors) {
+  // Numbers somebody filed, said with whose they are.
+  {
     const since = addDays(today, -DAYS * 2);
+    const jobs = new Map<string, { what: string; from: string; days: Map<string, number> }>();
     const rows = new Map<string, { key: string; what: string; from: string; days: Map<string, number> }>();
     for (const k of [...(await c.said.list(c.product, { is: ["saw"], numbers: true }))].reverse()) {
       if (k.s.is !== "saw") continue;
       for (const n of k.s.numbers ?? []) {
         const what = n.metric.split("/").at(-1)?.replace(/[-_]/g, " ") ?? n.metric;
+        if (JOBS.test(what) && !n.about && n.day >= since) {
+          const from = k.s.from === k.by.name ? k.by.name : `${k.s.from}, filed by ${k.by.name}`;
+          const row = jobs.get(`${what}\n${from}`) ?? { what, from, days: new Map() };
+          row.days.set(n.day, n.value);
+          jobs.set(`${what}\n${from}`, row);
+          continue;
+        }
         const kind = ERRORS.test(what) ? "errors" : VISITS.test(what) ? "visits" : null;
         if (!kind || n.day < since || (h?.parts ?? []).some((g) => g.source !== "Google search" && (kind === "errors" ? ERRORS : VISITS).test(g.metric))) continue;
         out.read[kind] = true;
@@ -97,8 +109,10 @@ const numbersOf = async (c: Ctx, read: Read): Promise<Numbers> => {
         rows.set(id, row);
       }
     }
+    const lately = (d: Map<string, number>) => [...d].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, DAYS);
+    for (const r of jobs.values()) out.jobs.push(((days) => ({ value: days.reduce((n, [, v]) => n + v, 0), what: r.what, from: r.from, through: days[0]?.[0] ?? "", days: days.length }))(lately(r.days)));
     for (const r of rows.values()) {
-      const days = [...r.days].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, DAYS);
+      const days = lately(r.days);
       put(r.key, { value: days.reduce((n, [, v]) => n + v, 0), what: r.what, from: r.from, through: days[0]?.[0] ?? "", days: days.length }, false);
     }
   }
@@ -167,7 +181,7 @@ const factsOf = async (c: Ctx, read: Read, repo: string): Promise<{ facts: Recor
       checks: "failed" in ch ? { is: ch.is, failed: ch.failed, url: ch.url, at: ch.at } : { is: ch.is, failed: [], url: "", at: "" },
       live: ship.v.live ? { at: ship.v.live.at, url: ship.v.live.url } : null,
       github: ship.v.github, shared: [...shared].slice(0, 50),
-      visits: numbers.read.visits, errors: numbers.read.errors,
+      visits: numbers.read.visits, errors: numbers.read.errors, jobs: numbers.jobs,
       paid: money.length ? { count: money.length, totals: [...totals], last: money.map((o) => o.observedAt).sort().at(-1) ?? "" } : null,
       told: read30.length ? { count: read30.length, totals: [...toldSums], from: [...new Set(read30.map((p) => p.from))].slice(0, 2).join(" and ") } : null,
       reading: copies.late,
@@ -202,8 +216,10 @@ export const PICTURE: Kind = {
     if (!repo || !read) return [{ at, kind: "picture", name, says: `There’s no code for ${name} here to read.`, data: { sort: "none", note: repo ? "Its folder isn’t kept in git, so Cofork can’t read what it’s made of." : "Its folder isn’t where it was.", pieces: [], facts: {}, whole: null, files: 0 } }];
     // Nothing could be read, so nothing is said about what's live or waiting to be.
     if (!read.picture.pieces.length) return [{ at, kind: "picture", name, says: `There’s no code for ${name} here to read.`, data: { sort: "none", note: "", pieces: [], facts: {}, whole: null, files: read.picture.files } }];
-    const { facts, whole } = await factsOf(c, read, repo);
-    return [{ at, kind: "picture", name, says: sentenceOf(name, read.picture.pieces, facts, whole), data: { sort: read.picture.sort, note: read.picture.note, files: read.picture.files, pieces: read.picture.pieces, facts, whole } }];
+    const [{ facts, whole }, chose] = await Promise.all([factsOf(c, read, repo), shownAs(c.gtm, c.product)]);
+    const pick = shapeOf(read.picture.pieces, { visits: whole.visits, jobs: whole.jobs.length > 0 });
+    const shape: Shape = { is: chose ?? pick.is, pick: pick.is, why: pick.why, yours: chose !== null };
+    return [{ at, kind: "picture", name, says: sentenceOf(name, read.picture.pieces, facts, whole), data: { sort: read.picture.sort, note: read.picture.note, files: read.picture.files, pieces: read.picture.pieces, facts, whole, shape } }];
   },
   async get(c, id) {
     if (id === "whole") return (await PICTURE.list(c))[0] ?? null;

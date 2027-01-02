@@ -59,7 +59,8 @@ export const usesOf = async (c: Ctx, from: Address[]): Promise<Use[]> => {
       if (!wants.length) return [];
       const settled = await c.said.settledBy(wants.map((k) => k.seq));
       const here: Ctx = { ...c, product: p.id };
-      const nodes = (await readBusiness(here, p.name)).nodes;
+      // One whose folder is gone can't say how it went there.
+      const nodes = (await readBusiness(here, p.name).catch(() => null))?.nodes ?? [];
       return wants.flatMap((k): Use[] => {
         const at = made(settled.get(k.seq)?.says ?? "", p.id, "idea");
         const n = at ? nodes.find((x) => x.at === at) : undefined;
