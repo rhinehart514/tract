@@ -106,6 +106,12 @@ describe("go-on", () => {
     expect((await t.gtm.statements.settledBy([seq])).get(seq)).toMatchObject({ yes: true, state: "done" });
     expect(await askGoOn(t.gtm, item)).toBe(seq);
   });
+  it("comes with what they said first, and where its words can be changed", async () => {
+    const { at } = await asking();
+    const items = (await t.list("next")).flatMap((m) => (m.data as unknown as { items: { theirs?: { who: string }; wake?: string; shows: string }[] }).items);
+    const it1 = items.find((i) => i.shows.includes("Hello there"));
+    expect(it1).toMatchObject({ wake: at, theirs: { who: "u-1" } });
+  });
   it("refuses a yes once it has moved on", async () => {
     const { item, seq } = await asking();
     const [w] = await waits();

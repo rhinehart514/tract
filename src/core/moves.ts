@@ -29,6 +29,16 @@ export interface Item {
   yes?: string | undefined;
   // Where who it's for came from, when that's a place with a name.
   place?: BrandId | undefined;
+  // For words written to somebody: what they said first, and the wake those words can be changed on.
+  theirs?: Theirs | undefined;
+  wake?: string | undefined;
+}
+export interface Theirs {
+  who: string;
+  // Their exact words, or "" when nobody kept any.
+  words: string;
+  url: string | null;
+  day: string;
 }
 export type Sure = "known" | "likely" | "guess";
 export interface Cost {
@@ -124,6 +134,8 @@ export interface Waits {
   // For an ask: who asked, and whether it was the person themselves.
   by: string;
   own: boolean;
+  theirs?: Theirs | undefined;
+  wake?: string | undefined;
 }
 
 export interface Wanting {
@@ -236,7 +248,7 @@ const saying = (w: Waits): string => {
   const reworded = /suggests: (“.+”) now proven by /.exec(w.title)?.[1];
   return reworded ? `${w.tidy ? "Better proof for" : "New words:"} ${reworded}` : w.title;
 };
-const itemOf = (w: Waits, many: boolean): Item => ({ at: w.at, says: many ? `${w.business}: ${saying(w)}` : saying(w), shows: w.shows, press: answer(w), ...(w.act === "use" ? { yes: "Use these words" } : {}), ...(w.place ? { place: w.place } : {}) });
+const itemOf = (w: Waits, many: boolean): Item => ({ at: w.at, says: many ? `${w.business}: ${saying(w)}` : saying(w), shows: w.shows, press: answer(w), ...(w.act === "use" ? { yes: "Use these words" } : {}), ...(w.place ? { place: w.place } : {}), ...(w.theirs ? { theirs: w.theirs } : {}), ...(w.wake ? { wake: w.wake } : {}) });
 const restOf = (w: Waits): Rest => ({ at: w.at, name: clip(w.title, 120) });
 
 // ---- which shape each waiting thing is

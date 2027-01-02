@@ -17,6 +17,7 @@ import { canonical } from "../protocol/sign.ts";
 import { hides, oneLine } from "../protocol/words.ts";
 import type { Can, State, Value } from "../protocol/types.ts";
 import { GtmError } from "../shared/errors.ts";
+import type { Theirs } from "../core/moves.ts";
 import type { Act, Doing } from "./acts.ts";
 import { flowsIn, readFlows } from "./flows.ts";
 import { LIVE, refOfItem, TRACTS, type Back, type Item, type Wake } from "./flowstore.ts";
@@ -70,6 +71,20 @@ const markPosted = async (gtm: Gtm, item: Item, by: string): Promise<Item | null
   const { post, ...walker } = item.walker;
   if (item.state !== "post" || !post) return null;
   return gtm.flows.save(item, { state: "going", why: "Posted.", walker: { ...walker, ready: true, posted: [...(walker.posted ?? []), { words: post.words, on: localDay() }] }, due: null }, { to: walker.at, why: "You posted it.", by });
+};
+
+// What somebody said before the words written to them, and the wake those words came back on: read first,
+// then changed if they're wrong. Empty when nobody's words started it.
+export const beforeWords = async (gtm: Gtm, item: Item, sigs: Map<string, Sig>): Promise<{ theirs?: Theirs; wake?: string }> => {
+  const sig = sigs.get(item.signal);
+  const { here } = await askedAbout(gtm, item);
+  const wake = item.state === "post" ? item.walker.post?.wake : here?.back?.words ? here.id : undefined;
+  // The last thing they said, which is what's being answered: what they first said, until they wrote back.
+  const words = typeof item.walker.facts.said === "string" ? item.walker.facts.said : (sig?.words ?? "");
+  return {
+    ...(sig && (sig.who || words) ? { theirs: { who: sig.who ?? item.name, words, url: sig.url, day: sig.day } } : {}),
+    ...(wake ? { wake: addressOf(item.space, "wake", String(wake)) } : {}),
+  };
 };
 
 // ---- asking to go on

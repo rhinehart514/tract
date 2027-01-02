@@ -49,8 +49,10 @@ import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
-import type { PickPart } from "./core/partlist.ts";
-import { createParts } from "./truth/productmap.ts";
+import { createCopies, foldersOf, type Copies } from "./truth/copies.ts";
+import { createPictures, type Pictures } from "./truth/picture.ts";
+import { createShipping, type ShippingOf } from "./truth/shipping.ts";
+import { createSessions, type Sessions } from "./signal/sessions.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
 import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, draftAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
@@ -176,8 +178,14 @@ export interface Gtm {
   reach: Reach;
   // Projects on this computer, whether or not they're a business here (src/truth/found.ts).
   projects: Projects;
-  // The parts of a product read from its code, for an agent to say which it's on (docs/adr/0066).
-  parts(product: string): Promise<PickPart[]>;
+  // What a product is made of, read from its code and kept up to date with it (docs/adr/0066, 0067).
+  pictures: Pictures;
+  // What's changed on each working copy and not merged yet, every folder those are in, what's been merged
+  // and put live, and the coding agents seen on this computer. All only read.
+  copies: Copies;
+  folders(repo: string): Promise<string[]>;
+  shipping: ShippingOf;
+  sessions: Sessions;
 
   logRun(product: string, agent: string, inputs: string[], outputs: string[]): Promise<void>;
   // The board as it is now, compared with the last one seen: what changed goes in the feed.
@@ -303,7 +311,7 @@ export { GMAIL_ASKED };
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
 // `pullRequests`: how a pull request's state is read (gh pr view).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; quotes?: Pages; brought?: Readers; hosting?: Hosting; reach?: ReachOptions } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; shipping?: ShippingOf; sessions?: Sessions; quotes?: Pages; brought?: Readers; hosting?: Hosting; reach?: ReachOptions } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -1709,7 +1717,11 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     quotes: createQuotes(db, pages.quotes),
     reach: createReach(db, pages.reach),
     projects: createProjects(),
-    parts: createParts((p) => truth.repoOf(p)),
+    pictures: createPictures((p) => truth.repoOf(p)),
+    copies: createCopies(),
+    folders: foldersOf,
+    shipping: pages.shipping ?? createShipping(),
+    sessions: pages.sessions ?? createSessions(),
     changes,
     proveFacts: (product, runner, o) => proveFacts(proving, runner, product, o),
     async observe(product, who, o = {}) {

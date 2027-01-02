@@ -24,11 +24,11 @@ const agent = (name: string): Speaker => ({ key: `mcp:${name}`, who: { name, is:
 const [claude, codex] = [agent("Claude Code"), agent("Codex")];
 const page = "export default function Page() { return null; }\n";
 const FILES: Record<string, string> = {
-  "package.json": JSON.stringify({ name: "bakery", dependencies: { next: "16" } }),
+  "package.json": JSON.stringify({ name: "sample", dependencies: { next: "16" } }),
   "next.config.ts": "export default {};",
   "app/page.tsx": page,
   "app/orders/page.tsx": page,
-  "app/recipes/page.tsx": page,
+  "app/reports/page.tsx": page,
   "app/unsubscribe/page.tsx": page,
   "app/bulk-unsubscribe/page.tsx": page,
   "app/files/page.tsx": page,
@@ -78,7 +78,7 @@ describe("the list to pick from", () => {
   it("has near twins as one, and keeps apart a name that holds two others", async () => {
     const list = pickList((await openProduct(folder(join(root, "shop")))).map);
     const keys = list.map((p) => p.key);
-    expect(keys).toEqual(expect.arrayContaining(["order", "recipe", "unsubscribe", "file", "permission", "file-permission"]));
+    expect(keys).toEqual(expect.arrayContaining(["order", "report", "unsubscribe", "file", "permission", "file-permission"]));
     expect(keys).not.toContain("bulk-unsubscribe");
     expect(picked(list, "bulk-unsubscribe")?.key).toBe("unsubscribe");
     expect(picked(list, "nothing-like-it")).toBeNull();
@@ -102,17 +102,17 @@ describe("saying which part you're on", () => {
   });
   it("moves when it's said again, and two agents can be on one part", async () => {
     await want(claude, { part: "order" });
-    await want(codex, { part: "shop/product-part/recipe" });
-    await want(claude, { part: "recipe" });
-    expect(await on()).toEqual(["Recipes: Claude Code, Codex on it"]);
+    await want(codex, { part: "shop/product-part/report" });
+    await want(claude, { part: "report" });
+    expect(await on()).toEqual(["Reports: Claude Code, Codex on it"]);
   });
   it("can be no one part, or one that isn't listed yet", async () => {
     await want(claude, { part: "order" });
     await want(claude, { part: "none" });
     expect(await on()).toEqual([]);
     expect((await whoIsOn(gtm, "shop"))[0]).toMatchObject({ part: null, isNew: false });
-    await want(claude, { part: "new", name: "Gift cards" });
-    expect(await on()).toEqual(["Gift cards: Claude Code on it"]);
+    await want(claude, { part: "new", name: "Saved views" });
+    expect(await on()).toEqual(["Saved views: Claude Code on it"]);
   });
   it("refuses a part that isn't there, another product's, and a new one with no name", async () => {
     for (const input of [{ part: "gift-card" }, { part: "cafe/product-part/order" }, { part: "new" }, { part: "" }, { part: "order", who: "Codex" }]) expect((await want(claude, input)).was, JSON.stringify(input)).toBe("refused");
@@ -125,10 +125,10 @@ describe("saying which part you're on", () => {
   });
   it("keeps two sessions of one agent apart", async () => {
     await want(claude, { part: "order", session: "a" });
-    await want(claude, { part: "recipe", session: "b" });
-    expect(await on()).toEqual(["Orders: Claude Code on it", "Recipes: Claude Code on it"]);
-    await want(claude, { part: "recipe", session: "a" });
-    expect(await on()).toEqual(["Recipes: Claude Code (2) on it"]);
+    await want(claude, { part: "report", session: "b" });
+    expect(await on()).toEqual(["Orders: Claude Code on it", "Reports: Claude Code on it"]);
+    await want(claude, { part: "report", session: "a" });
+    expect(await on()).toEqual(["Reports: Claude Code (2) on it"]);
   });
   it("has each connection's own session, whatever the agent claims", async () => {
     const call = async (server: McpServer, part: string) => {
@@ -148,7 +148,7 @@ describe("saying which part you're on", () => {
       await server.close();
     };
     await call(buildTwo(gtm, { product: "shop", cwd: join(root, "shop") }), "order");
-    await call(buildTwo(gtm, { product: "shop", cwd: join(root, "shop") }), "recipe");
-    expect(await on()).toEqual(["Orders: Claude Code on it", "Recipes: Claude Code on it"]);
+    await call(buildTwo(gtm, { product: "shop", cwd: join(root, "shop") }), "report");
+    expect(await on()).toEqual(["Orders: Claude Code on it", "Reports: Claude Code on it"]);
   });
 });

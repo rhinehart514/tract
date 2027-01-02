@@ -1,9 +1,11 @@
-// Home's pile (web/src/desk/deck.ts): one card for each yes, over the words it covers and no others.
+// The lead card's pile (web/src/whole/deck.ts): one card for each yes, over the words it covers and no others.
 
 import { describe, expect, it } from "vitest";
 import type { Move } from "../src/core/moves.ts";
+import type { Piece } from "../src/core/picture.ts";
+import type { Whole } from "../src/core/picturefacts.ts";
 import type { Thing } from "../src/protocol/types.ts";
-import { deckOf, placeOf, rowOf, runsOf, weekOf } from "../web/src/desk/deck.ts";
+import { deckOf, leadsOf, lineOf, placeOf, rowOf, weekOf } from "../web/src/whole/deck.ts";
 
 const move = (m: Partial<Move>): Move => ({ id: "m", space: "shop", kind: "read", move: "", why: "", label: "", press: [], open: null, items: [], cost: { usd: 0, says: "" }, ...m }) as unknown as Move;
 const said = (at: string, digest = "d1") => ({ at, shows: "", says: `Words at ${at}`, press: [{ is: "answer", to: at, digest }] });
@@ -50,9 +52,23 @@ describe("how a card reads as a row", () => {
     expect(row("Post to Nia H.", "Hi, lovely\nto meet you.")).toEqual({ title: "Post to Nia H.", sub: "Hi, lovely to meet you." });
     expect(row("New words: “Cakes”")).toEqual({ title: "New words: “Cakes”", sub: "They're written." });
   });
-  it("keeps the order they're ranked in, under a heading for each run", () => {
-    const deck = deckOf([move({ items: [said("a/w/1"), said("a/w/2")] as Move["items"] }), move({ id: "x", kind: "flow" }), move({ id: "y", items: [said("a/w/3")] as Move["items"] })]);
-    expect(runsOf(deck).map((r) => [r.says, r.cards.length])).toEqual([["To read", 2], ["Next", 1], ["To read", 1]]);
+});
+
+describe("what takes the lead", () => {
+  const piece = (key: string, name: string): Piece => ({ key, name, is: "page", at: [], code: [], on: [] });
+  const whole = (is: Whole["checks"]["is"]): Whole => ({ checks: { is, failed: ["Tests"], url: "", at: "" }, live: null, github: "ok", shared: [], visits: false, errors: true, paid: null, reading: false });
+  const shown = { space: "shop", pieces: [piece("home", "Home"), piece("order", "Order")], facts: { order: { live: null, errors: { value: 3, what: "errors", from: "Sentry", through: "2026-01-02", days: 7 } } }, whole: whole("failed"), waiting: [{ at: "shop/coder/1", agent: "Claude Code", title: "", part: null }] };
+  const wrote = { ...said("shop/w/1"), theirs: { who: "Dee", words: "Can you?" } };
+  const ready = deckOf([move({ id: "x", kind: "flow" }), move({ id: "q", kind: "asked", items: [said("shop/a/1")] as Move["items"] }), move({ items: [wrote] as unknown as Move["items"] })]);
+  it("puts somebody who wrote first, then what's failing, then an agent, then the rest, and who's next last", () => {
+    expect(leadsOf(ready, shown).map((c) => c.is)).toEqual(["answer", "failing", "checks", "agent", "answer", "move", "who"]);
+    expect(lineOf(leadsOf(ready, shown)[0] as never, "")).toBe("Dee wrote");
+  });
+  it("leaves out what was put off, and brings a failure back once there are more of them", () => {
+    const gone = new Set(leadsOf(ready, shown).map((c) => c.key));
+    expect(leadsOf([], shown, gone)).toEqual([]);
+    const more = { ...shown, facts: { order: { live: null, errors: { ...shown.facts.order.errors, value: 9 } } } };
+    expect(leadsOf([], more, gone).map((c) => c.is)).toEqual(["failing"]);
   });
 });
 

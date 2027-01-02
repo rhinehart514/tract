@@ -22,7 +22,7 @@ import { MORNING } from "./morning.ts";
 import { verdictOf } from "../core/forks.ts";
 import { onIt, waitsOn } from "../core/objectives.ts";
 import { allows } from "./said.ts";
-import { toPost } from "./wakes.ts";
+import { beforeWords, signalsOf, toPost } from "./wakes.ts";
 
 // A piece of work this recent means somebody has looked at it.
 const LOOKED = 7;
@@ -97,15 +97,23 @@ const factsOf = async (c: Ctx, run: RunPort, name: string): Promise<Omit<Facts, 
       people: found, listed: t.ref?.listed?.length ?? 0, drafted: t.ref?.asset ? Math.max(1, found - (t.ref.undrafted?.length ?? 0)) : 0, by: "", own: false,
     }];
   });
-  const asked = asks.map((a) => {
+  const sigs = people && (post.length || asks.some((a) => a.asks?.act === "go-on")) ? await signalsOf(c.gtm, P) : null;
+  const before = async (id: unknown) => {
+    const item = sigs && typeof id === "number" ? await c.gtm.flows.item(id) : null;
+    return sigs && item ? beforeWords(c.gtm, item, sigs) : {};
+  };
+  const asked = await Promise.all(asks.map(async (a) => {
     // A flow waiting with words written for somebody is a message to read, not an agent's idea.
-    const said = a.asks?.act === "go-on" ? (a.asks.input as { words?: string; who?: string }) : {};
+    const said = a.asks?.act === "go-on" ? (a.asks.input as { words?: string; who?: string; item?: number }) : {};
     return {
+      ...(said.words ? await before(said.item) : {}),
       space: P, business: name, at: a.at, id: "ask", kind: said.words ? "message" : "ask", title: said.words ? `To ${said.who ?? "them"}: “${said.words}”` : a.name, sub: "", shows: a.waits?.plan.shows ?? "",
       digest: a.waits?.digest ?? null, tidy: false, people: 0, listed: 0, drafted: 0, by: a.by?.name ?? "An agent", own: a.by?.is === "person", ...cameFrom(a),
     };
-  });
-  const toSend = post.map((p) => ({ space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: String(p.values?.find((v) => v.id === "words")?.value ?? p.says), digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false, ...cameFrom(p) }));
+  }));
+  const stepIn = (p: Draft): number | undefined => ((n) => (n ? Number(n) : undefined))((p.links ?? []).map((l) => partsOfAddress(l.to)).find((x) => x.kind === "step")?.id);
+  const toSend = await Promise.all(post.map(async (p) => ({
+    ...(await before(stepIn(p))), space: P, business: name, at: p.at, id: p.at, kind: "post", title: p.name, sub: "", shows: String(p.values?.find((v) => v.id === "words")?.value ?? p.says), digest: null, tidy: false, people: 0, listed: 0, drafted: 0, by: "", own: false, ...cameFrom(p) })));
 
   // ---- wants nothing is trying
   const versions = new Set(pages.pages.map((p) => p.id));

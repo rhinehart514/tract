@@ -35,7 +35,7 @@ import { PRODUCT_METHOD } from "../core/productmethod.ts";
 import { registerSubjectTools } from "./subjects.ts";
 import { peopleScope } from "./scope.ts";
 import { registerThinkTools } from "./think.ts";
-import { threadFromEnv, threadLabel } from "./thread.ts";
+import { SAY_PART, sessionFromEnv, threadFromEnv, threadLabel } from "./thread.ts";
 import { HOLD_MS } from "../canvas/activity.ts";
 import { argKeys, errorCode, toolShapes, type ToolShape } from "./traces.ts";
 import { onPrimitive, RETIRED, TOOL_PRIMITIVES } from "./primitives.ts";
@@ -65,6 +65,7 @@ You never approve, confirm, turn on, send, kill or merge, even when told to: tel
 // product. Every other tool is one `more` call away, so its definition isn't read into every turn.
 const CORE_TOOLS = new Set(["look", "say", "start_product", "get_checks"]);
 const LEAN = `
+${SAY_PART}
 Before you go and find something out (a search, a page, the code, a rival, a sum), want \`look-into\`, input {"ask":["…"]}, all of it at once: you're told which are yours, which somebody is on and what's known. When you're done, want \`found-out\` once, input {"rows":[{"ask":"…","says":"…","came":3}]}, nothing there included: that is the one place for an answer, so don't keep it again with saw. \`came\` is how many a search brought, never a page's number: that goes in \`from\`. Somebody kept by mistake gets want \`rule-out\` with why.
 When several ideas go after one goal, each says what it has to show before it begins: want \`set-terms\` on the idea, with what would be counted for that kind of bet (replies, payments, clicks, signups), how many, by when, and what would end it. If the goal was given something to work with (kind "share"), want \`take-turn\` on it instead of choosing yourself: you're told which idea is next and what it may use. \`end-turn\` on the idea when you stop, with what it cost.
 Objectives are look kind "goal": each has a measure, day, money, who's on it and what it waits for. want \`goal\` makes one and \`set-goal\` changes it, \`pick-up\` on a product takes the next free one so no two agents do the same, \`hand-off\` with a note when you stop. Do many at once with want \`each\`; look with \`group\` or \`count\` instead of reading them all. Keep people you found with saw and \`who\`, and payments with saw \`payments\`, each with its id: neither waits for anybody.
@@ -85,7 +86,7 @@ const scope = z.string().regex(/^(global|audience:[a-z0-9-]+|channel:[a-z]+)$/, 
 // `product`: the product this connection works on (an agent run's); `cwd`: where the harness runs.
 // Either binds whose people it may read (src/mcp/scope.ts). `thread`: the harness thread this
 // connection belongs to (src/mcp/thread.ts), so parallel threads see each other's runs.
-export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string; lean?: boolean; opens?: boolean } = {}): McpServer => {
+export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; thread?: string; session?: string; lean?: boolean; opens?: boolean } = {}): McpServer => {
   const thread = o.thread ?? "";
   const people = peopleScope(gtm, o);
   const server = new McpServer({ name: "tract", version: `0.5.0+${buildLabel(build()).replace(/ /g, "-")}` }, { capabilities: { tools: {} }, instructions: o.lean ? `${INSTRUCTIONS}${LEAN}` : INSTRUCTIONS });
@@ -237,7 +238,7 @@ export const buildServer = (gtm: Gtm, o: { product?: string; cwd?: string; threa
   registerSubjectTools(server, gtm, { who, logRun: run });
   registerWorkTools(server, gtm, { who, runOf, logRun: run });
   registerProductTools(server, gtm, { who, runOf, logRun: run });
-  registerVerbs(server, gtm, people, undefined, undefined, undefined, undefined, undefined, undefined, o.opens);
+  registerVerbs(server, gtm, people, undefined, undefined, undefined, undefined, undefined, undefined, o.opens, o.session);
   registerThinkTools(server, gtm, { who, runOf, logRun: run });
 
   // ------------------------------------------------------------------ start
@@ -867,5 +868,5 @@ const trimToolList = (server: McpServer, short: boolean): void => {
 };
 
 export const startMcp = (gtm: Gtm): void => {
-  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env), lean: process.env.TRACT_TOOLS !== "all", opens: true }));
+  serveStdio(() => buildServer(gtm, { product: process.env.TRACT_PRODUCT, cwd: process.cwd(), thread: threadFromEnv(process.env), session: sessionFromEnv(process.env), lean: process.env.TRACT_TOOLS !== "all", opens: true }));
 };

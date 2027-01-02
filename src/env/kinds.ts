@@ -33,6 +33,7 @@ import { PLAYS } from "./carry.ts";
 import { FOUND } from "./found.ts";
 import { LINEUP } from "./across.ts";
 import { PRODUCT_PART } from "./onpart.ts";
+import { CODER, PICTURE } from "./picture.ts";
 import { PART } from "./part.ts";
 import { BUSINESS, VIEW } from "./business.ts";
 import { AROUND, BET, HYPOTHESIS, QUESTION } from "./intent.ts";
@@ -226,13 +227,25 @@ const pageThings = (c: Ctx, h: Happened, granted: GrantedPack[]): Draft[] => {
 
 const recent = (h: Happened): ShiftSeen | undefined => h.shifts.find((s) => s.day >= addDays(h.today, -21));
 // Numbers someone filed that nobody has trusted to judge with: drawn, named by who filed them, and nothing more.
-// Ones a person trusted are the record's to draw, unless it has no site to put them on.
+// Ones a person trusted are the record's to draw, unless it has no site to put them on. Ones filed page by page
+// are added up, but only what can be: times something happened, never people (one person reads two pages) or an average.
+const ADDS = /\b(visits|(page )?views|sessions|clicks|errors|orders|signups)$/i;
 const unjudged = (said: Kept[], granted: GrantedPack[], since: string, drawn: Happened["lines"]): Series[] => {
   const by = new Map<string, { s: Series; on: Map<string, number> }>();
+  const paged = new Map<string, { k: Kept; metric: string; on: Map<string, Map<string, number>> }>();
   for (const k of [...said].reverse()) {
     if (k.s.is !== "saw") continue;
     for (const n of k.s.numbers ?? []) {
-      if (n.about || n.day < since) continue;
+      if (n.day < since) continue;
+      if (n.about) {
+        if (!ADDS.test(n.metric.split("/").at(-1)?.replace(/[-_]/g, " ") ?? "")) continue;
+        const id = `${k.key} ${n.metric}`;
+        const had = paged.get(id) ?? { k, metric: n.metric, on: new Map<string, Map<string, number>>() };
+        const day = had.on.get(n.day) ?? new Map<string, number>();
+        had.on.set(n.day, day.set(n.about, n.value));
+        paged.set(id, had);
+        continue;
+      }
       const g = granted.find((x) => x.pack.metrics?.some((y) => y.id === n.metric));
       const m = g?.pack.metrics?.find((y) => y.id === n.metric);
       if (g?.judge && g.key === k.key && drawn.some((l) => l.source === g.pack.name && l.metric === m?.many)) continue;
@@ -241,6 +254,11 @@ const unjudged = (said: Kept[], granted: GrantedPack[], since: string, drawn: Ha
       had.on.set(n.day, n.value);
       by.set(id, had);
     }
+  }
+  for (const [id, { k, metric, on }] of paged) {
+    const what = metric.split("/").at(-1)?.replace(/[-_]/g, " ") ?? metric;
+    if (by.has(id) || drawn.some((l) => l.metric === what)) continue;
+    by.set(id, { s: { metric, label: `${what}, its pages added up`, unit: what, from: { name: k.by.name, is: k.by.is }, good: "neither", judged: false, through: "", days: [], breaks: [] }, on: new Map([...on].map(([day, v]) => [day, [...v.values()].reduce((a, b) => a + b, 0)])) });
   }
   return [...by.values()].map(({ s, on }) => {
     const days = [...on.keys()].sort();
@@ -619,6 +637,8 @@ export const createKinds = (run: RunPort): Kind[] => [
   OWN_KINDS,
   PART,
   PRODUCT_PART,
+  PICTURE,
+  CODER,
   QUESTION,
   HYPOTHESIS,
   BET,

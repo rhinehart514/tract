@@ -46,7 +46,7 @@ const agentRules = {
 };
 
 export default tseslint.config(
-  { ignores: ["dist", "node_modules", "test-results", "design"] },
+  { ignores: ["dist", "node_modules", "test-results", "design", "e2e/.run"] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   ...tseslint.configs.strictTypeChecked.map((c) => ({ ...c, files: CODE })),
