@@ -253,10 +253,10 @@ const guessesFor = (read: Read, title: string, files: readonly string[]): { key:
   }
   return [...out.values()].slice(0, 3).map((p) => ({ key: p.key, name: p.name }));
 };
-const guessed = new WeakMap<Read, Map<string, ReturnType<typeof guessesFor>>>();
+const guessed = new WeakMap<Read["picture"], Map<string, ReturnType<typeof guessesFor>>>();
 const guesses = (read: Read, title: string, files: readonly string[]) => {
-  const by = guessed.get(read) ?? new Map<string, ReturnType<typeof guessesFor>>();
-  guessed.set(read, by);
+  const by = guessed.get(read.picture) ?? new Map<string, ReturnType<typeof guessesFor>>();
+  guessed.set(read.picture, by);
   const id = `${title}\n${files.join("\n")}`;
   const had = by.get(id) ?? guessesFor(read, title, files);
   by.set(id, had);

@@ -19,7 +19,10 @@ import { modalOpen } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { LogoTile } from "@/logos/Logo";
 import { hashOf } from "@/now/where";
-import { markRead, useUnread, type CaptainData } from "./captain";
+import { BroughtCard, BroughtWhole } from "./Brought";
+import { markRead, putOfferAway, useOffered, useUnread, type CaptainData } from "./captain";
+import { TurnOn } from "./CaptainSwitch";
+import type { CaptainHere } from "./captain";
 import { CoderCard, type Move } from "./Coders";
 import { deckOf, leadsOf, lineOf, placeOf, rowOf, type Lead } from "./deck";
 import { Answering } from "./Answering";
@@ -36,14 +39,16 @@ export const useLeads = (space: string, data: PictureData | null, coders: readon
   const next = useNext(space, tick + mine);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const told = useUnread(space, captain);
+  const offered = useOffered(space);
   const leads = useMemo(() => {
     const ready = deckOf(next.moves.map(moveOf), gone);
     if (!next.ready) return [];
     const waiting = coders.filter((c) => c.doing === "waiting").map((c) => ({ at: c.at, agent: c.agent, title: c.title, part: c.on?.key ? c.on.name : null }));
-    return leadsOf(ready, data ? { space, pieces: data.pieces, facts: data.facts, whole: data.whole, waiting, captain: told } : { space, pieces: [], facts: {}, whole: null, waiting, captain: told }, gone);
-  }, [next.moves, next.ready, gone, coders, data, space, told]);
+    return leadsOf(ready, data ? { space, pieces: data.pieces, facts: data.facts, whole: data.whole, waiting, captain: told, led: captain, offer: !offered && !captain?.log.length } : { space, pieces: [], facts: {}, whole: null, waiting, captain: told, led: captain, offer: !offered && !captain?.log.length }, gone);
+  }, [next.moves, next.ready, gone, coders, data, space, told, captain, offered]);
   const away = useCallback((key: string) => {
     if (key.startsWith("captain ")) markRead(space, Number(key.slice(8)));
+    if (key === "offer") return putOfferAway(space);
     setGone((was) => new Set([...was, key]));
   }, [space]);
   const again = useCallback(() => setMine((n) => n + 1), []);
@@ -65,12 +70,13 @@ interface LeadProps {
   coders: readonly Coder[];
   pieces: readonly Piece[];
   move: Move;
+  captain: CaptainHere;
   onPart: (key: string) => void;
   // Words for the typed line, for the person to finish and send.
   onSay: (words: string) => void;
   onWho: () => void;
 }
-export function LeadCard({ of, name, coders, pieces, move, onPart, onSay, onWho }: LeadProps) {
+export function LeadCard({ of, name, coders, pieces, move, captain, onPart, onSay, onWho }: LeadProps) {
   const { leads, ready, error } = of;
   const [held, setHeld] = useState<string | null>(null);
   // What's being read stays put, whatever else turns up; but somebody who wrote goes before who's next.
@@ -113,12 +119,12 @@ export function LeadCard({ of, name, coders, pieces, move, onPart, onSay, onWho 
       <div className="relative">
       <AnimatePresence mode="popLayout" initial={false}>
         <Turn key={front.key}>
-          <Card card={front} name={name} coders={coders} pieces={pieces} move={move} of={of} onPart={onPart} onSay={onSay} onWho={onWho} onRead={() => setOpen(front.key)} />
+          <Card card={front} name={name} coders={coders} pieces={pieces} move={move} of={of} captain={captain} onPart={onPart} onSay={onSay} onWho={onWho} onRead={() => setOpen(front.key)} />
         </Turn>
       </AnimatePresence>
       </div>
       <Sheet open={open !== null && reading !== null} onOpenChange={(o) => !o && shut()} title={reading ? lineOf(reading, name) : ""} className="max-w-2xl">
-        {open !== null && reading && (own ? <Answering key={own.key} card={own} of={of} close={shut} /> : reading.is === "answer" || reading.is === "post" || reading.is === "change" || reading.is === "move" ? <Reading key={reading.key} card={reading} of={of} close={shut} /> : null)}
+        {open !== null && reading && (reading.is === "brought" ? <BroughtWhole key={reading.key} space={reading.space} move={reading.move} settle={(run) => (of.done(reading.key, run), shut())} /> : own ? <Answering key={own.key} card={own} of={of} close={shut} /> : reading.is === "answer" || reading.is === "post" || reading.is === "change" || reading.is === "move" ? <Reading key={reading.key} card={reading} of={of} close={shut} /> : null)}
       </Sheet>
     </section>
   );
@@ -144,12 +150,13 @@ interface CardProps {
   coders: readonly Coder[];
   pieces: readonly Piece[];
   move: Move;
+  captain: CaptainHere;
   onPart: (key: string) => void;
   onSay: (words: string) => void;
   onWho: () => void;
   onRead: () => void;
 }
-function Card({ card: c, name, of, coders, pieces, move, onPart, onSay, onWho, onRead }: CardProps) {
+function Card({ card: c, name, of, coders, pieces, move, captain, onPart, onSay, onWho, onRead }: CardProps) {
   const later = <Button size="sm" variant="ghost" data-answer="later" className={TALL} onClick={() => of.away(c.key)}>Later</Button>;
   const frame = (o: { mark?: ReactNode; title: ReactNode; sub?: ReactNode; says?: ReactNode; quote?: boolean; buttons: ReactNode }) => (
     <div className="md:flex md:items-end md:gap-6">
@@ -179,6 +186,9 @@ function Card({ card: c, name, of, coders, pieces, move, onPart, onSay, onWho, o
       buttons: <>{coder?.open && <Button size="sm" data-answer="yes" className={TALL} onClick={() => window.open(coder.open, "_blank", "noopener,noreferrer")}>Open in {coder.app}<ArrowUpRight /></Button>}{coder && !coder.on && <PutIt coder={coder} pieces={pieces} move={move} />}{later}</>,
     });
   }
+  if (c.is === "brought") return <BroughtCard space={c.space} move={c.move} waiting={c.waiting} settle={(run) => of.done(c.key, run)} onLook={onRead} onLater={() => of.away(c.key)} />;
+  if (c.is === "going") return frame({ mark: <Compass aria-hidden="true" className="size-4 shrink-0" />, title: c.title, says: c.says, buttons: null });
+  if (c.is === "offer") return <TurnOn name={name} of={captain} onLater={() => of.away(c.key)} />;
   if (c.is === "captain")
     return frame({
       mark: <Compass aria-hidden="true" className="size-4 shrink-0" />, title: "Captain", sub: agoWords(`${c.at.replace(" ", "T")}Z`), says: <span className="text-foreground">{c.says}</span>, quote: true,

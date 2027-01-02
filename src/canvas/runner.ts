@@ -53,7 +53,7 @@ export const IDEAS_LIMIT_MS = 12 * 60 * 1000;
 // A captain's turn (src/env/captain.ts) reads and decides, and does nothing itself.
 export type RunKind = "board" | "start" | "mail" | "results" | "change" | "prove" | "captain";
 export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5", change: "claude-sonnet-5-5", prove: "claude-haiku-5-5", captain: "claude-sonnet-5-6" };
-export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1, change: 2, prove: 0.1, captain: 0.25 };
+export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1, change: 2, prove: 0.1, captain: 1 };
 // A code change reads, edits and maybe runs tests: it gets longer than a board run.
 const CHANGE_LIMIT_MS = 12 * 60 * 1000;
 // The only Tract tools a results pull gets: store a result by ref, and read what's stored.
@@ -594,9 +594,9 @@ export interface AgentRunner {
   // Changes the product's code in `work`, a fresh copy of the repo Tract made: the readers, edits,
   // and git plus the repo's test command, nothing else. Resolves when the run ends; Tract commits.
   change(request: AgentRequest, work: string, prompt: string, test: string | null, budgetUsd?: number): Promise<ChangeRun>;
-  // A captain's turn (src/env/captain.ts): it looks, reads the code, and hands back what it decided. It has
+  // A captain's turn, or its reading of a product (src/env/captain.ts): it looks, reads the code, and hands back what it decided. It has
   // nothing that writes, runs, sends or reaches the web. `look` answers it as the captain.
-  lead?(request: AgentRequest, repo: string, prompt: string, o: { look: (q: unknown) => Promise<string>; budgetUsd?: number }): Promise<LeadRun>;
+  lead?(request: AgentRequest, repo: string, prompt: string, o: { look: (q: unknown) => Promise<string>; budgetUsd?: number; schema?: Record<string, unknown> }): Promise<LeadRun>;
   // Looks for where the code makes each fact true (or says otherwise). Reads only.
   // `product`: whose facts, so its spend counts against the portfolio's day.
   prove(prompt: string, repo: string, budgetUsd?: number, product?: string): Promise<ProveRun>;
@@ -803,6 +803,8 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     return {
       abortController: abort,
       cwd: spec.cwd,
+      // Named as a file, that one runs, not the copy the SDK brings.
+      ...(bin.includes("/") ? { pathToClaudeCodeExecutable: bin } : {}),
       model: opts.model ?? spec.model ?? MODELS[spec.kind],
       maxBudgetUsd: capOf(spec),
       // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
@@ -1172,7 +1174,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       };
       try {
         const r = await drive(
-          { kind: "captain", product: request.product, prompt, cwd: repo, builtins: READERS, allowed: [LOOK, ...READERS], reads: [LOOK], strict: true, schema: TURN_SCHEMA, policy: readPolicy(repo), own: lookServer(o.look), ...(o.budgetUsd === undefined ? {} : { budgetUsd: o.budgetUsd }) },
+          { kind: "captain", product: request.product, prompt, cwd: repo, builtins: READERS, allowed: [LOOK, ...READERS], reads: [LOOK], strict: true, schema: o.schema ?? TURN_SCHEMA, policy: readPolicy(repo), own: lookServer(o.look), ...(o.budgetUsd === undefined ? {} : { budgetUsd: o.budgetUsd }) },
           abort,
           (m) => {
             // Its own tool can list it among the agents here: known by this, a turn is never news to the next.

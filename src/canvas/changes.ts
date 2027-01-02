@@ -43,6 +43,8 @@ export interface ChangePorts {
   copy(repo: string, from: string): Worktree;
   keep(repo: string, wt: Worktree, c: { branch: string; title: string; body: string }): { branch: string; base: string };
   stands(repo: string, branch: string, base: string): "open" | "merged" | "closed";
+  // Puts that branch into the main one on this computer, or says why it can't. `dry`: only says.
+  take(repo: string, branch: string, base: string, dry: boolean): void;
   // Runs the repo's own tests. Null when they couldn't be run, which says nothing either way.
   tests(dir: string, command: string): Promise<{ passed: boolean | null; says: string }>;
   // The facts a copy of the repo leaves untrue, in plain lines (empty when they all hold).
@@ -70,6 +72,9 @@ export interface CodeChanges {
   start(id: number, runner: AgentRunner | null, o?: Here): Promise<CodeChange>;
   // What work kept on this computer changed, as git shows it.
   diff(id: number): Promise<string>;
+  // The person's yes to work kept on this computer: into the main branch here, and pushed nowhere. Only what
+  // answers a person's own signed yes calls it (src/env/captainacts.ts). `dry`: throws if it couldn't be done.
+  take(id: number, dry?: boolean): Promise<CodeChange>;
   dismiss(id: number): Promise<CodeChange>;
   // Reads each waiting pull request's state from gh: merged marks the change done.
   refresh(product: string): Promise<CodeChange[]>;
@@ -255,7 +260,10 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
           await set(c.id, { checked: JSON.stringify(await ports.tests(wt.work, test)) });
         }
         // Stopped while the tests ran: the branch is there, and nobody is told it's ready.
-        if (!(await requests.exists(request.id))) return void (await set(c.id, { status: "failed", error: "Stopped before it was checked." }));
+        if (!(await requests.exists(request.id))) {
+          await set(c.id, { status: "failed", error: "Stopped before it was checked." });
+          return;
+        }
         await set(c.id, { status: "waiting" });
         await requests.resolve(request.id, `It's on the branch ${kept.branch}, on this computer.`, "claude");
         return;
@@ -327,6 +335,12 @@ export const createCodeChanges = (db: Sql, requests: AgentRequests, ports: Chang
       const p = prepare(running, taken, runner, repo, here).finally(() => inFlight.delete(id));
       inFlight.set(id, p);
       return running;
+    },
+    async take(id, dry = false) {
+      const c = await get(id);
+      if (c.status !== "waiting" || !c.kept) throw new GtmError("There's nothing finished on this computer to put in.", 409, "change_busy");
+      ports.take(await ports.repoOf(c.product), c.kept.branch, c.kept.base, dry);
+      return dry ? c : set(id, { status: "merged", done_at: new Date().toISOString() });
     },
     async dismiss(id) {
       const c = await get(id);

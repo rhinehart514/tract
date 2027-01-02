@@ -12,10 +12,12 @@ import { cn } from "@/lib/utils";
 import { usd, type CaptainData, type CaptainHere, type Logged } from "./captain";
 import { agoWords } from "./usePicture";
 
-const IS: Record<CaptainData["is"], string> = { off: "Captain is off", paused: "Captain is paused", thinking: "Captain is thinking", working: "Captain has an agent on it", limit: "Captain is at its limit", watching: "Captain is watching" };
-const SHORT: Record<CaptainData["is"], string> = { off: "Captain off", paused: "Paused", thinking: "Thinking", working: "Working", limit: "At its limit", watching: "Watching" };
-const DAYS = ["0.5", "1", "2", "5"].map((value) => ({ value, label: value === "0.5" ? "50¢" : `$${value}` }));
-const WORK = ["0", "1", "2", "4"].map((value) => ({ value, label: value === "0" ? "None" : value }));
+const IS: Record<CaptainData["is"], string> = { reading: "Captain is reading the product", off: "Captain is off", paused: "Captain is paused", thinking: "Captain is thinking", working: "Captain has an agent on it", limit: "Captain is at its limit", watching: "Captain is watching" };
+const SHORT: Record<CaptainData["is"], string> = { reading: "Reading", off: "Captain off", paused: "Paused", thinking: "Thinking", working: "Working", limit: "At its limit", watching: "Watching" };
+const DAYS = ["2", "5", "10", "20"].map((value) => ({ value, label: `$${value}` }));
+const WORK = ["0", "2", "4", "8"].map((value) => ({ value, label: value === "0" ? "None" : value }));
+const WHAT = "It reads the whole product, works out what would get it closer to real users, has Claude Code do it on its own copy, checks it, and brings it to you finished. You say yes, no, or do it differently.";
+const HOLDS = "It starts on things you can undo without asking. It can’t message anyone, spend, merge, put anything live, connect an account, or raise this limit. Your limit for agent work across everything still holds on top.";
 const TALL = "pointer-coarse:min-h-11";
 
 export function CaptainSwitch({ space, name, of }: { space: string; name: string; of: CaptainHere }) {
@@ -29,7 +31,7 @@ export function CaptainSwitch({ space, name, of }: { space: string; name: string
     note(r.says, r.bad);
     setBusy(false);
   };
-  const live = d.is === "thinking" || d.is === "working";
+  const live = d.is === "thinking" || d.is === "working" || d.is === "reading";
   return (
     <span className="flex shrink-0 items-center">
       <Popover
@@ -62,13 +64,13 @@ function Panel({ d, of, busy, press }: { d: CaptainData; of: CaptainHere; busy: 
     <div className="space-y-3 text-sm">
       <div>
         <p className="font-medium">{d.now?.title ? `An agent is on “${d.now.title}”` : IS[d.is]}</p>
-        <p className="text-pretty text-muted-foreground">{d.is === "off" ? "One agent that keeps this whole product in mind. It wakes when something happens, puts one Claude Code at a time on what’s worth doing, checks what comes back, and tells you." : `${usd(d.used)} of ${usd(d.aDay)} used in 24 hours, and ${d.jobs} of ${d.jobsADay} pieces of work handed out.`}</p>
+        <p className="text-pretty text-muted-foreground">{d.is === "off" ? WHAT : `${usd(d.used)} of ${usd(d.aDay)} used in 24 hours, and ${d.jobs} of ${d.jobsADay} pieces of work started.`}</p>
       </div>
       {stopped || change ? (
         <div className="space-y-2.5">
           <div className="space-y-1"><p className="text-xs text-muted-foreground">Most it may use in 24 hours</p><SegmentedControl label="Most it may use in 24 hours" options={days} value={aDay} onValueChange={setADay} /></div>
-          <div className="space-y-1"><p className="text-xs text-muted-foreground">Most work it may hand out in 24 hours</p><SegmentedControl label="Most work it may hand out in 24 hours" options={works} value={jobs} onValueChange={setJobs} /></div>
-          <p className="text-xs text-pretty text-muted-foreground">It can’t merge, send, spend, post, or raise this. Code it has made stays on a branch on this computer until you merge it.</p>
+          <div className="space-y-1"><p className="text-xs text-muted-foreground">Most pieces of work in 24 hours</p><SegmentedControl label="Most pieces of work in 24 hours" options={works} value={jobs} onValueChange={setJobs} /></div>
+          <p className="text-xs text-pretty text-muted-foreground">{HOLDS}</p>
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" aria-disabled={busy} className={TALL} onClick={() => void press(async () => ((r) => (r.bad || setChange(false), r))(await of.turnOn({ a_day: Number(aDay), jobs: Number(jobs), may: d.may, rules: d.rules })))}>{stopped ? "Turn it on" : "Set this limit"}</Button>
             {d.is === "paused" && <Button size="sm" variant="ghost" className={TALL} onClick={() => void press(of.off)}>Turn it off</Button>}
@@ -77,18 +79,45 @@ function Panel({ d, of, busy, press }: { d: CaptainData; of: CaptainHere; busy: 
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" className={TALL} onClick={() => void press(of.pause)}>{d.is === "working" || d.is === "thinking" ? "Stop it now" : "Pause"}</Button>
+          <Button size="sm" className={TALL} onClick={() => void press(of.pause)}>{d.is === "working" || d.is === "thinking" || d.is === "reading" ? "Stop it now" : "Pause"}</Button>
           <Button size="sm" variant="secondary" className={TALL} onClick={() => setChange(true)}>Change its limit</Button>
           <Button size="sm" variant="ghost" className={TALL} onClick={() => void press(of.off)}>Turn it off</Button>
         </div>
       )}
+      {!stopped && d.next.length > 0 && <div><p className="text-xs text-muted-foreground">Next on its list</p><ol className="list-inside list-decimal">{d.next.map((m) => <li key={m.id} className="text-pretty">{m.title}</li>)}</ol></div>}
       {d.log.length > 0 && <Log log={d.log} />}
     </div>
   );
 }
 
+// Where it's first met: what it would do, the limit it would have, and one press.
+export function TurnOn({ name, of, onLater }: { name: string; of: CaptainHere; onLater: () => void }) {
+  const d = of.data;
+  const [busy, setBusy] = useState(false);
+  const [aDay, setADay] = useState(String(d?.aDay ?? 5));
+  if (!d) return null;
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    const r = await of.turnOn({ a_day: Number(aDay), jobs: d.jobsADay, may: d.may, rules: d.rules });
+    note(r.says, r.bad);
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-2 pr-16">
+      <p className="flex min-h-6 items-center gap-2 text-sm font-medium"><Compass aria-hidden="true" className="size-4 shrink-0" />Give {name} a captain</p>
+      <p className="text-base text-pretty">{WHAT}</p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="text-sm text-muted-foreground">At most</span><SegmentedControl label="Most it may use in 24 hours" options={DAYS} value={aDay} onValueChange={setADay} /><span className="text-sm text-muted-foreground">and {d.jobsADay} pieces of work in any 24 hours</span>
+      </div>
+      <p className="text-xs text-pretty text-muted-foreground">{HOLDS}</p>
+      <div className="flex gap-1.5"><Button size="sm" data-answer="yes" aria-disabled={busy} className={TALL} onClick={() => void go()}>{busy ? "Turning it on" : "Turn it on"}</Button><Button size="sm" variant="ghost" data-answer="later" className={TALL} onClick={onLater}>Later</Button></div>
+    </div>
+  );
+}
+
 const when = (at: string) => agoWords(`${at.replace(" ", "T")}Z`);
-// What it did and why, newest first. Most times it did nothing, and that's told too.
+// What it did and why, newest first.
 function Log({ log }: { log: Logged[] }) {
   const [open, setOpen] = useState(false);
   return (
@@ -98,8 +127,8 @@ function Log({ log }: { log: Logged[] }) {
         <ul className="max-h-72 space-y-3 overflow-y-auto pt-1">
           {log.slice(0, 40).map((e) => (
             <li key={e.id} className="space-y-0.5 wrap-anywhere">
-              <p className="text-xs text-muted-foreground">{when(e.at)}{e.cost !== null && ` · ${usd(Math.round(e.cost * 100) / 100)}`}{e.what === "job" && " · work"}</p>
-              {e.what === "job" ? <><p className="font-medium">{e.title}</p><p className="text-muted-foreground">{e.state === "running" ? "Being worked on now." : e.result}</p>{e.branch && <p className="font-mono text-xs text-muted-foreground">{e.branch}</p>}</> : <><p className="line-clamp-3 text-muted-foreground">{e.woke.join(" ")}</p><p>{e.state === "running" ? "Thinking now." : e.state === "done" ? e.did : e.result}</p>{e.why && <p className="text-muted-foreground">{e.why}</p>}</>}
+              <p className="text-xs text-muted-foreground">{when(e.at)}{e.cost !== null && ` · ${usd(Math.round(e.cost * 100) / 100)}`}{e.what === "job" ? " · work" : e.what === "read" && " · reading"}</p>
+              {e.what === "job" ? <><p className="font-medium">{e.title}</p><p className="text-muted-foreground">{e.state === "running" ? "Being worked on now." : e.result}</p>{e.branch && <p className="font-mono text-xs text-muted-foreground">{e.branch}</p>}</> : <><p className="line-clamp-3 text-muted-foreground">{e.woke.join(" ")}</p><p>{e.state === "running" ? (e.what === "read" ? "Reading now." : "Thinking now.") : e.state === "done" ? e.did : e.result}</p>{e.why && <p className="text-muted-foreground">{e.why}</p>}</>}
             </li>
           ))}
         </ul>

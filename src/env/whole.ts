@@ -15,7 +15,7 @@ import { clip, oneLine } from "../core/text.ts";
 import { HOW_TO_READ, wholeWords, type Line, type Rests, type Section } from "../core/whole.ts";
 import { addressOf } from "../protocol/client.ts";
 import type { Who } from "../protocol/types.ts";
-import { readCaptain, CAPTAIN_KEY } from "./captainread.ts";
+import { CAPTAIN_KEY, movesOf, readCaptain, readingOf } from "./captainread.ts";
 import { readThinking } from "./ideas.ts";
 import type { Ctx, Draft, Kind } from "./kinds.ts";
 import { CODER, PICTURE } from "./picture.ts";
@@ -75,7 +75,7 @@ const gather = async (c: Ctx): Promise<Gathered> => {
 
 // ---- lines
 
-const COME: Record<Told["answer"], string> = { worked: "It worked", seen: "More people saw it, hardly anyone came", hurt: "Numbers went down after", none: "No difference", waiting: "Too early to tell" } as Record<Told["answer"], string>;
+const COME: Record<Told["answer"], string> = { worked: "It worked", seen: "More people saw it, hardly anyone came", hurt: "Numbers went down after", none: "No difference", waiting: "Too early to tell" };
 const done = (g: Gathered, t: Told): Line => {
   const by = g.by.get(t.id);
   const came = t.late || (t.answer === "none" && !t.judged) ? "Whether it helped can't be told from the numbers" : `${COME[t.answer]}${t.because && t.answer !== "waiting" ? `: ${t.because}` : ""}${t.ask && t.answer === "waiting" ? ` until ${shortDay(t.ask)}` : ""}`;
@@ -115,7 +115,7 @@ const sectionsOf = async (g: Gathered, waiting: Draft[]): Promise<Section[]> => 
   const { c } = g;
   const P = c.product;
   const people = allows(c.from.people, P);
-  const [offer, b, thinking, looked, came, captain] = await Promise.all([c.gtm.truth.offer(P), c.gtm.becoming.read(P).catch(() => null), readThinking(c.gtm, P), RESEARCH.list(c), people ? c.gtm.outcomes.list(P) : Promise.resolve([]), readCaptain(c.gtm, P)]);
+  const [offer, b, thinking, looked, came, captain, reading, moves] = await Promise.all([c.gtm.truth.offer(P), c.gtm.becoming.read(P).catch(() => null), readThinking(c.gtm, P), RESEARCH.list(c), people ? c.gtm.outcomes.list(P) : Promise.resolve([]), readCaptain(c.gtm, P), readingOf(c.gtm, P), movesOf(c.gtm, P)]);
   const line = (r: Rests, says: string, at?: string): Line => ({ rests: r, says, at });
   const some = (r: Rests, label: string, v: string | undefined | null): Line[] => (v?.trim() ? [line(r, `${label}: ${v}`)] : []);
   const agreed = (by: string): Rests => (/^(you|the person)$/i.test(by) || !by ? "said" : "agent");
@@ -136,15 +136,16 @@ const sectionsOf = async (g: Gathered, waiting: Draft[]): Promise<Section[]> => 
   const visits = g.pieces.flatMap((p) => ((v) => (v ? [{ p, v }] : []))(g.facts[p.key]?.visits)).sort((x, y) => y.v.value - x.v.value);
   const known = looked.filter((q) => q.state?.id === "known" || q.state?.id === "nothing");
   const unknown = looked.filter((q) => !known.includes(q));
-  const turned = [...(b?.ideas ?? []).filter((i) => i.is === "turned-down").map((i) => line(agreed(i.by), `${i.says}. ${i.why}${i.reopen ? `. Worth another look if ${i.reopen}` : ""}`)), ...thinking.ideas.filter((i) => i.away).slice(0, 4).map((i) => line(rests(i.by), `${i.says} (put away)`, i.at))];
+  const turned = [...(people ? moves.filter((m) => m.state === "no").slice(0, 6).map((m) => line("said", `No to “${m.title}”${m.reason ? `: ${m.reason}` : ""}`)) : []), ...(b?.ideas ?? []).filter((i) => i.is === "turned-down").map((i) => line(agreed(i.by), `${i.says}. ${i.why}${i.reopen ? `. Worth another look if ${i.reopen}` : ""}`)), ...thinking.ideas.filter((i) => i.away).slice(0, 4).map((i) => line(rests(i.by), `${i.says} (put away)`, i.at))];
   const changing = g.pieces.flatMap((p) => stateLine(g, p) ?? []);
   const checks = g.whole?.checks;
   const unproven = offer.claims.filter((x) => x.status !== "verified");
 
   return [
     { title: `WHAT ${g.name.toUpperCase()} IS`, room: 900, lines: [
+      ...(reading ? [line("agent", `An agent read all of it on ${shortDay(reading.at.slice(0, 10))}: ${plain(reading.is)} For: ${plain(reading.who)}`)] : []),
       ...some("said", "Promise", offer.primaryPromise), ...some("said", "For", offer.audiences.map((a) => a.who).filter(Boolean).join("; ")), ...some("said", "Price", offer.price), ...some("said", "Not for", offer.disqualifiers.join("; ")),
-      ...(g.pieces.length ? [line("fact", `Made of: ${g.pieces.slice(0, 24).map((p) => `${p.name} (${p.key})`).join(", ")}${g.pieces.length > 24 ? ` and ${g.pieces.length - 24} more` : ""}`)] : []),
+      ...(g.pieces.length ? [line(g.pieces.some((p) => p.by === "agent") ? "agent" : "fact", `Made of: ${g.pieces.slice(0, 24).map((p) => `${p.name} (${p.key})`).join(", ")}${g.pieces.length > 24 ? ` and ${g.pieces.length - 24} more` : ""}`)] : []),
     ] },
     { title: "WHERE IT'S GOING", note: "Only the person changes this", room: 1500, rest: "the tool get_product", lines: [
       ...some("said", "Mission", b?.mission?.says),
@@ -157,7 +158,7 @@ const sectionsOf = async (g: Gathered, waiting: Draft[]): Promise<Section[]> => 
     { title: "WHAT MATTERS NOW", room: 1900, rest: `look at kind "goal"`, lines: [...aims, ...bet, ...readings(g)] },
     { title: "WHO'S WORKING ON WHAT", note: "Don't start what somebody is on", room: 1000, rest: `look at kind "coder"`, lines: [
       ...g.agents.filter((a) => a.k.doing !== "idle").map(agentLine),
-      ...(captain.on ? [line("fact", `A captain looks after this product${captain.paused ? ", paused now" : ""}. It hands out work by itself, within the person's limits.`)] : []),
+      ...(captain.on ? [line("fact", `A captain looks after this product${captain.paused ? ", paused now" : ""}. It reads it, picks what's worth doing and has it done, within the person's limits.`)] : []),
       ...changing,
     ] },
     { title: "WHAT PEOPLE SAID AND DID", room: 1500, rest: `look at kind "signal"`, lines: [...results, ...g.signals.filter((s) => s.sort !== "payment").slice(0, 14).map(voice), ...(visits.length ? [line("fact", `Most visited in ${visits[0]?.v.days ?? 7} days: ${visits.slice(0, 3).map((x) => `${x.p.name} ${x.v.value.toLocaleString("en-US")} ${x.v.what}`).join(", ")} (${visits[0]?.v.from ?? ""})`)] : [])] },
@@ -170,11 +171,12 @@ const sectionsOf = async (g: Gathered, waiting: Draft[]): Promise<Section[]> => 
       ...(!paid.length ? [line("fact", unsure.length ? "Whether anyone really paid: payments were read, none confirmed." : "Whether anyone pays: no payment is here.")] : []),
       ...(checks?.is === "failed" ? [line("fact", `Checks failed on the last merge${checks.failed.length ? `: ${checks.failed.slice(0, 3).join(", ")}` : ""}.`)] : []),
       ...(g.whole && !g.whole.live ? [line("fact", "What's live: nothing that can be read says so.")] : []),
+      ...(reading?.missing ?? []).slice(0, 5).map((m) => line("agent", `Missing: ${plain(m.says)} (${m.files[0] ?? ""})`)),
       ...g.blind.slice(0, 2).map((x) => line("fact", x)),
       ...unproven.slice(0, 3).map((x) => line("fact", `Said of the product and not proven: ${x.text}`)),
       ...unknown.slice(0, 4).map((q) => line("agent", `${q.name}${q.state?.id === "held" ? " (somebody is finding out)" : ""}`, q.at)),
     ] },
-    { title: "WAITING FOR THE PERSON", room: 500, rest: `look at kind "waiting"`, lines: waiting.map((w) => line(w.by ? rests(w.by) : "fact", w.name, w.at)) },
+    { title: "WAITING FOR THE PERSON", room: 500, rest: `look at kind "waiting"`, lines: [...(people ? moves.filter((m) => m.state === "ready").slice(0, 4).map((m) => line("agent", `Finished by the captain: ${m.title}. ${m.asks}`)) : []), ...waiting.map((w) => line(w.by ? rests(w.by) : "fact", w.name, w.at))] },
   ];
 };
 const goCloser = (P: string): string =>
@@ -193,6 +195,7 @@ const partSections = (g: Gathered, p: Piece): Section[] => {
   const state = stateLine(g, p);
   return [
     { title: p.name.toUpperCase(), room: 900, lines: [
+      ...(p.does ? [{ rests: "agent" as const, says: p.does }] : []),
       { rests: "fact", says: `${p.at.length ? `At ${p.at.join(", ")}. ` : ""}${p.code.length ? `Code in ${p.code.slice(0, 6).join(", ")}.` : ""}` },
       ...(p.on.length ? [{ rests: "fact" as const, says: `Leans on ${names(p.on)}.` }] : []),
       ...(up.length ? [{ rests: "fact" as const, says: `${names(up.map((x) => x.key))} ${up.length === 1 ? "leans" : "lean"} on it, so a change here reaches ${up.length === 1 ? "it" : "them"}.` }] : []),

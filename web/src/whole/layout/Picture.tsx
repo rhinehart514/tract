@@ -40,7 +40,8 @@ export interface LayoutProps {
   onOpen: (key: string) => void;
   // Everything there was no room for, under one name.
   onRest: (name: string, pieces: readonly Piece[]) => void;
-  onConnect: () => void;
+  // Null while the captain is on it: its place says that instead.
+  onConnect: (() => void) | null;
 }
 export function Picture({ space, name, pieces, facts, whole, coders, move, only, touches, size, shape, slots, onOpen, onRest, onConnect }: LayoutProps) {
   const phone = size === "phone";

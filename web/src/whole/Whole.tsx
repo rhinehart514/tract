@@ -1,7 +1,7 @@
 // The main screen (docs/adr/0067): one whole product and its state, drawn from its own code, with the one
 // thing that needs the person beside it, every coding agent where it says it is, who came and what was paid,
 // and one line to say what should change. A part comes up out of it and goes back into it; nothing else is
-// another screen. What nobody could read says so, with one button to connect it.
+// another screen. What isn't known says what the captain is doing about it, or has one button to connect it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addressOf } from "@protocol/client.ts";
@@ -21,7 +21,7 @@ import { useLook } from "@/lib/protocol";
 import { inked } from "@/lib/ink";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
-import { useCaptain } from "./captain";
+import { useCaptain, type Coming } from "./captain";
 import { CaptainSwitch } from "./CaptainSwitch";
 import { Crew } from "./Coders";
 import { wordsOf } from "./deck";
@@ -78,6 +78,7 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
   const counts = STATES.map((s) => ({ s, n: pieces.filter((p) => isOurs(p) && stateOf(facts[p.key]) === s).length })).filter((c) => c.n > 0);
   const visits = pieces.flatMap((p) => facts[p.key]?.visits ?? []);
 
+  const gaps = captain.data && captain.data.is !== "off" ? captain.data.gaps : {};
   const people = waiting && waiting.total > 0 && (
     <button type="button" onClick={() => setSide({ is: "people" })} className="group w-full space-y-1.5 rounded-tile text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11">
           <span aria-hidden="true" className="flex -space-x-1">{waiting.things.slice(0, 4).map((t) => <span key={t.at} className="grid size-6 place-items-center rounded-full bg-(--ink) text-xs font-semibold text-background ring-2 ring-canvas">{t.name.replace(/^(a|the) |^u\/|^@/i, "").charAt(0).toUpperCase()}</span>)}</span>
@@ -86,7 +87,7 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
   );
   const came = whole?.visits && visits.length > 0 ? (
     <p className="text-sm leading-snug"><span className="block text-xl font-medium tracking-tight tabular-nums">{num(visits.reduce((n, v) => n + v.value, 0))}</span><span className="text-muted-foreground">{visits[0]?.what}{/visitor/.test(visits[0]?.what ?? "") ? ", page by page," : ""} in {visits[0]?.days} days</span></p>
-  ) : phone && whole && !whole.visits && pieces.some((p) => p.is === "page") && (
+  ) : whole && !whole.visits && gaps.visits ? <OnItsWay move={gaps.visits} /> : phone && whole && !whole.visits && pieces.some((p) => p.is === "page") && (
     <button type="button" onClick={() => setSide({ is: "connect", what: "visits" })} className="rounded-item text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11"><span className="block text-muted-foreground">Who comes isn’t known.</span>Connect visits</button>
   );
   const right = whole && (whole.paid ? (
@@ -103,7 +104,7 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
         <span className="text-muted-foreground">read in {whole.told.from}, not confirmed</span>
       </button>
     </Tooltip>
-  ) : (
+  ) : gaps.money ? <OnItsWay move={gaps.money} right={phone} /> : (
     <button type="button" onClick={() => setSide({ is: "connect", what: "money" })} className={cn("rounded-tile text-left text-sm leading-snug outline-none focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:min-h-11", phone && "text-right")}>
       <span className="block text-muted-foreground">No payment on record in 30 days.</span><span className="underline decoration-border underline-offset-4">Connect payments</span>
     </button>
@@ -127,20 +128,20 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
           ))}
         </div>
       )}
-      {whole && (whole.github === "cant-ask" || whole.github === "no-remote" ? (
+      {whole && (whole.github === "cant-ask" || whole.github === "no-remote" ? gaps.live ? <OnItsWay move={gaps.live} /> : (
         <p className={QUIET}>{whole.github === "no-remote" ? "It isn’t on GitHub, so what’s live can’t be known." : <>GitHub can’t be asked from here, so checks and what’s live aren’t known. <button type="button" onClick={() => setSide({ is: "connect", what: "github" })} className="rounded-item text-foreground underline decoration-border underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-selection">Connect it</button></>}</p>
       ) : line && <p className={QUIET}>{line.charAt(0).toUpperCase() + line.slice(1)}</p>)}
       {data && data.pieces.length > 0 && <ShapePick shape={data.shape} onPick={draw} />}
       {data?.note && <p className={QUIET}>{data.note}</p>}
     </div>
   );
-  const lead = <LeadCard of={leads} name={name} coders={coders} pieces={pieces} move={move} onPart={open} onSay={(w) => voice.current?.say(w)} onWho={who} />;
+  const lead = <LeadCard of={leads} name={name} coders={coders} pieces={pieces} move={move} captain={captain} onPart={open} onSay={(w) => voice.current?.say(w)} onWho={who} />;
   const size = phone ? "phone" : roomy ? "roomy" : "small";
   const body = !read && !data ? (
     error ? <div className="space-y-2 text-sm"><p role="alert" className="text-destructive">Can’t read {name}: {error.message}</p><Button variant="secondary" onClick={retry}>Try again</Button></div>
       : <div aria-busy="true" aria-label={`Reading ${name}`} className="flex flex-1 flex-col gap-2.5"><Skeleton className="min-h-56 flex-1 rounded-tile" /><Skeleton className="h-16 rounded-tile" /><Skeleton className="h-16 rounded-tile" /></div>
   ) : data && data.pieces.length > 0 ? (
-    <Picture space={space} name={name} pieces={pieces} facts={facts} whole={whole} coders={coders} move={move} only={only} touches={touches} size={size} shape={data.shape.is} slots={{ people, visits: came, money: right }} onOpen={open} onRest={(called, rest) => setSide({ is: "parts", name: called, pieces: rest })} onConnect={() => setSide({ is: "connect", what: "visits" })} />
+    <Picture space={space} name={name} pieces={pieces} facts={facts} whole={whole} coders={coders} move={move} only={only} touches={touches} size={size} shape={data.shape.is} slots={{ people, visits: came, money: right }} onOpen={open} onRest={(called, rest) => setSide({ is: "parts", name: called, pieces: rest })} onConnect={gaps.visits ? null : () => setSide({ is: "connect", what: "visits" })} />
   ) : <NoCode space={space} name={name} slots={{ people, visits: came, money: right }} />;
 
   return (
@@ -169,6 +170,10 @@ export function Whole({ space, name, piece }: { space: string; name: string; pie
     </div>
   );
 }
+
+// Where a fact would be and isn't yet: what's being done about it, in place of saying it isn't known.
+const ON_ITS_WAY: Record<Coming["state"], string> = { ready: "Ready for your yes", doing: "Being done now", todo: "Next on the captain’s list" };
+const OnItsWay = ({ move, right = false }: { move: Coming; right?: boolean }) => <p className={cn("text-sm leading-snug text-pretty", right && "text-right")}><span className="block font-medium">{move.title}</span><span className="text-muted-foreground">{ON_ITS_WAY[move.state]}</span></p>;
 
 const drawnIn = (text: string): Flow | null => {
   try {

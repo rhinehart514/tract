@@ -97,11 +97,11 @@ export function Tile({ piece: p, product, facts, lit, pages, tags, checked = fal
         </button>
       </div>
     );
-  const does = p.ai || p.maybe ? doesOf(p) : "";
+  const does = p.by === "agent" ? (p.does ?? "") : p.ai || p.maybe ? doesOf(p) : "";
   if (does)
     return (
       <div className="relative flex min-h-0">
-        <button type="button" {...common} data-sure={p.ai?.sure ? undefined : "no"} className="wp-tile wp-step flex-1 gap-0.5 px-2.5 py-2">
+        <button type="button" {...common} data-sure={p.ai?.sure || p.by === "agent" ? undefined : "no"} className="wp-tile wp-step flex-1 gap-0.5 px-2.5 py-2">
           <span className="flex w-full items-start gap-1.5">
             {createElement(iconOf(p), { "aria-hidden": true, className: "mt-0.5 size-3.5 shrink-0 text-muted-foreground" })}
             <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-tight font-medium wrap-break-word">{p.name}</span>

@@ -66,7 +66,8 @@ export function Part({ space, name, piece: p, data, coders, move, phone, onOpen,
           <h1 tabIndex={-1} className="flex items-center gap-2.5 pt-1 text-2xl font-medium tracking-tight outline-none">{p.is === "service" && <LogoTile brand={p.brand ?? brandOf(p.name)} name={p.name} />}{p.name}</h1>
           <p className="pb-4 text-sm wrap-anywhere text-muted-foreground">{[page ? p.at.slice(0, 4).join("  ") : SORT_WORDS[p.is], p.when && whenWords(p.when), (p.page?.count ?? 0) > 1 && `${p.page?.count} pages`].filter(Boolean).join(" · ")}</p>
 
-          {(p.ai || p.maybe) && (
+          {p.does && <Sec name="What it does"><p className="text-sm text-pretty">{p.does} <span className="text-muted-foreground">An agent read this in the code.</span></p></Sec>}
+          {p.by !== "agent" && (p.ai || p.maybe) && (
             <Sec name={p.is === "review" || p.maybe ? "Who checks" : "What it does"}>
               {p.maybe ? <p className="text-sm">Not sure. Its name says a person checks work here, and nothing else in the code does.</p>
                 : <p className="text-sm">{p.ai?.sure ? "In the code" : "Not sure. In the code"}, {p.ai?.because}.</p>}

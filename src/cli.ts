@@ -43,7 +43,7 @@ import { BADGE_FILE, PAGE_FILE, proofBadge, proofLine, proofPage } from "./core/
 import { checkStartable, expandHome, hookInstalled, installHook, MARKETING_NOTES, marketingNotes, startRepo } from "./truth/start.ts";
 import { CODEX_PROJECT, configureDriver, driverMissing, MCP_FILE, teammateCommand, TEAMMATE_DRIVER, writeAttributes, writeProjectMcp } from "./truth/team.ts";
 import { workText } from "./core/work.ts";
-import { becomingText, productLine } from "./core/becoming.ts";
+import { becomingText } from "./core/becoming.ts";
 import { findTract, mergeTractTexts, peopleInFile, promoteDevCopy } from "./truth/files.ts";
 import { peopleFindingLine } from "./core/peopledata.ts";
 import { movedTo, phraseLine, type WebProof } from "./truth/anchors.ts";
@@ -68,7 +68,7 @@ import { recordAsAgent } from "./env/money.ts";
 import type { Speaker } from "./env/said.ts";
 import { terminal } from "./env/terminal.ts";
 import { speakerOf, startTwo } from "./mcp/two.ts";
-import { happenedBrief, happenedText, type Reading } from "./core/record.ts";
+import { happenedText, type Reading } from "./core/record.ts";
 import { pathOf, siteOf } from "./core/overhear.ts";
 import { heardBefore, heardFromHook } from "./record/past.ts";
 import { DRAFT_ASKED, DRAFT_BOARD } from "./core/asks.ts";

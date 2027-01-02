@@ -540,22 +540,3 @@ export const happenedText = (h: Happened): string => {
   out.push(...h.blind.map((b) => `Blind: ${b}`));
   return out.join("\n");
 };
-
-// What a session needs before it starts, in at most four lines: the newest shift, what was done about
-// it, the next question that can be answered, and what nobody is reading.
-export const happenedBrief = (h: Happened): string[] => {
-  const recent = h.shifts.find((s) => daysFrom(s.day, h.today) <= 21);
-  const out: string[] = [];
-  if (recent) {
-    out.push(`- ${shiftWords(recent)}`);
-    if (recent.after < recent.before && recent.since[0]) {
-      const c = recent.since[0];
-      out.push(`- Done about it: ${c.day} ${clip(c.says, 100)}${askOn(c.day) > h.today ? `. Whether it helped can be told from ${askOn(c.day)}` : ""}.`);
-    }
-  }
-  const next = recent && recent.after < recent.before ? undefined : h.waiting[0];
-  const ask = next ? best(next)?.ask : null;
-  if (next && ask) out.push(`- Too early to judge until ${ask}: ${clip(next.says, 100)}`);
-  if (h.blind[0]) out.push(`- ${h.blind[0]}`);
-  return out;
-};

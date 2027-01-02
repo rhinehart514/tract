@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
-import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, SECTION_HEAD, sessionBrief, type Openings } from "../src/core/think.ts";
+import { besideCard, CARD_W, intoFrame, isSaid, looseNotes, SECTION_HEAD } from "../src/core/think.ts";
 import type { ArchNode, Architecture } from "../src/core/types.ts";
 import { buildServer } from "../src/mcp/server.ts";
 import { memoryStore } from "../src/shared/store.ts";
@@ -176,38 +176,5 @@ describe("what a session starts with", () => {
   it("leaves a note that backs an idea out of the loose ones", () => {
     const a: Architecture = { nodes: [{ id: "n", kind: "note", label: "N", status: "idea" }, { id: "i", kind: "value", label: "I", status: "idea" }], edges: [{ from: "n", to: "i", label: "backs" }] };
     expect(looseNotes(a)).toEqual([]);
-  });
-});
-
-describe("tract context", () => {
-  it("is short, plain, and leads with what the product is going for", () => {
-    const openings: Openings = {
-      unsaid: [{ id: "keys", text: "The agent never handles a client's credentials" }],
-      asks: Array.from({ length: 10 }, (_, i) => ({ id: i, quote: `Ask ${i}`, source: "hn", url: null, on: "2026-12-01", cards: [] })),
-      loose: [{ id: "n1", label: "Owners hate logins" }],
-      work: Array.from({ length: 20 }, (_, i) => ({ sha: `a${i}`, subject: `Commit ${i}`, on: "2026-12-02", files: [] })),
-    };
-    const text = sessionBrief({
-      name: "Strelva",
-      promise: "Your agent builds each client what they need.",
-      buyer: "Agency owners",
-      bet: { says: "Agencies pay", pass: "3 paying", by: "2027-02-01", n: 1 },
-      gtm: "Main",
-      notes: Array.from({ length: 30 }, (_, i) => ({ label: `Note ${i}`, by: i % 2 ? "claude" : "you", on: i % 2 ? "Homepage" : null, act: i % 2 ? "Park it" : null })),
-      openings,
-    });
-    const lines = text.split("\n");
-    expect(lines[0]).toBe("Tract: Strelva. Your agent builds each client what they need.");
-    expect(text).toContain("Bet: Agencies pay (pass: 3 paying, by 2027-02-01, 1 so far)");
-    expect(text).toContain("- Claude on Homepage: Note 1 [Park it]");
-    expect(text).toContain("True, not said anywhere yet");
-    expect(lines.length).toBeLessThanOrEqual(40);
-    expect(lines.at(-1)).toMatch(/look first/);
-  });
-
-  it("leaves out what the file doesn't say yet", () => {
-    const text = sessionBrief({ name: "Snowday", promise: "", buyer: "", bet: null, gtm: "Main", notes: [], openings: { unsaid: [], asks: [], loose: [], work: [] } });
-    expect(text.split("\n")[0]).toBe("Tract: Snowday.");
-    expect(text).not.toMatch(/Buyer|Bet:/);
   });
 });

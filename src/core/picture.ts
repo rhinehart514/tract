@@ -9,6 +9,7 @@ import { WRAPS } from "./nextroutes.ts";
 import { NAMED_CHECK, type StepFound } from "./aisteps.ts";
 import { NO_WORDS, wordsFrom, type PageWords } from "./pagewords.ts";
 import { pickList, type PickPart } from "./partlist.ts";
+import { partOfFile } from "./reading.ts";
 import { feels, partsNamed, wordsIn, type ProductMap } from "./productparts.ts";
 
 // What a part is. A page is only one sort: a product can be mostly the work its AI does, which is read by
@@ -45,13 +46,16 @@ export interface Piece {
   files?: number;
   // When it runs on its own, as it's written: "0 9 * * *".
   when?: string;
+  // What it does in an agent's words, and that the whole part is an agent's reading (./reading.ts).
+  does?: string;
+  by?: "agent";
 }
 // Somebody else's service has no state of its own here: nothing about it is changed, merged or live.
 export const isOurs = (p: Piece): boolean => p.is !== "service";
 export interface Picture {
   // "next": read in full. "code": not a Next.js product, so its folders and services are all there is.
-  // "none": nothing here could be read.
-  sort: "next" | "code" | "none";
+  // "read": an agent read it and its parts stand in for the folders. "none": nothing here could be read.
+  sort: "next" | "code" | "read" | "none";
   // What to know before reading it, in a sentence. Empty when there's nothing.
   note: string;
   pieces: Piece[];
@@ -123,8 +127,8 @@ const nameOf = (s: string): string => {
 export const homeOf = (map: ProductMap, pieces: readonly Piece[], file: string): string | null => {
   const own = map.partOf.get(file);
   if (own) return pieceOf(pieces, own)?.key ?? null;
-  const code = pieces.find((p) => /^(code|job|ai):/.test(p.key) && p.code.includes(file));
-  if (code) return code.key;
+  const code = pieces.find((p) => /^(code|job|ai):/.test(p.key) && p.code.includes(file))?.key ?? partOfFile(pieces, file);
+  if (code) return code;
   if (!IS_CODE.test(file) || IS_TEST.test(file)) return null;
   const bits = file.split("/");
   for (let i = bits.length - 1; i >= 0; i--) {

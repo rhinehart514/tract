@@ -156,8 +156,17 @@ export const freshWorktree = (repo: string, run: GhRun = runCommand): Worktree =
   return { work, base, done };
 };
 
-// A copy for work that stays on this computer: off the repo's own main branch as it is here, or off a
-// branch of Tract's that's being gone on with. Nothing is asked of the remote, and none is needed.
+// The branch the person's own copy is on, when it's one of theirs.
+const onBranch = (repo: string, run: GhRun): string | null => {
+  try {
+    const b = run("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], repo);
+    return b && !b.startsWith("tract/") ? b : null;
+  } catch {
+    return null;
+  }
+};
+// A copy for work that stays on this computer: off the branch the person's own copy is on, which is the code
+// that was read and where a yes puts it back, or off a branch of Tract's that's being gone on with. Nothing is asked of the remote, and none is needed.
 export const localWorktree = (repo: string, from = "", run: GhRun = runCommand): Worktree => {
   const has = (b: string): boolean => {
     try {
@@ -169,7 +178,7 @@ export const localWorktree = (repo: string, from = "", run: GhRun = runCommand):
   };
   let base: string;
   try {
-    base = ["main", "master"].find(has) ?? run("git", ["symbolic-ref", "--short", "HEAD"], repo);
+    base = onBranch(repo, run) ?? ["main", "master"].find(has) ?? run("git", ["symbolic-ref", "--short", "HEAD"], repo);
   } catch {
     throw new GtmError("This product's folder isn't a git repo with a branch to work from.", 409, "no_repo");
   }
@@ -214,6 +223,33 @@ export const branchState = (repo: string, branch: string, base: string, run: GhR
     return "merged";
   } catch {
     return "open";
+  }
+};
+
+// Puts a branch kept here into the branch it was made from, on this computer, for the person who said yes to it. Nothing is
+// pushed. It only happens where the person's own copy is on that branch with nothing unsaved, and only when
+// the two fit together (the product's own record aside, which no branch of Tract's touches); `dry` says whether it would, and changes nothing.
+export const takeBranch = (repo: string, branch: string, base: string, dry: boolean, run: GhRun = runCommand): void => {
+  branchName(branch, base);
+  const mine = `Your copy is as it was. To do it yourself: git merge ${branch}`;
+  const on = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], repo);
+  if (on !== base) throw new GtmError(`Your copy of the code is on ${on}, not ${base}, so this can't be put in from here. ${mine}`, 409, "merge_blocked");
+  if (run("git", ["status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)*.tract"], repo)) throw new GtmError(`Your copy of the code has unsaved changes, so this can't be put in from here. ${mine}`, 409, "merge_blocked");
+  try {
+    run("git", ["merge-tree", "--write-tree", `refs/heads/${base}`, `refs/heads/${branch}`], repo);
+  } catch {
+    throw new GtmError(`The code changed since in the same places, so this doesn't fit any more. Ask for it again and it starts from the code as it is now. ${mine}`, 409, "merge_blocked");
+  }
+  if (dry) return;
+  try {
+    run("git", ["-c", "core.hooksPath=/dev/null", "merge", "--quiet", "--no-ff", "--no-edit", `refs/heads/${branch}`], repo);
+  } catch (e) {
+    try {
+      run("git", ["merge", "--abort"], repo);
+    } catch {
+      // It never got as far as starting.
+    }
+    throw new GtmError(`It couldn't be put in: ${why(e)}. ${mine}`, 409, "merge_blocked");
   }
 };
 

@@ -37,7 +37,7 @@ import { createEvidence } from "./signal/evidence.ts";
 import { createPreviews, pageExcerpt, type FetchHtml, type Previews } from "./signal/previews.ts";
 import { createShots, type Shoot, type Shots } from "./signal/shots.ts";
 import { claimSentences, pageChanges, type ThingRival, type Things, type ThingShot } from "./core/things.ts";
-import { createReach, type Reach, type ReachOptions } from "./signal/capabilities.ts";
+import { createReach, visit, type Reach, type ReachOptions } from "./signal/capabilities.ts";
 import { createQuotes, type Pages, type Quotes } from "./signal/quotes.ts";
 import { createReadings, type Readings } from "./signal/readings.ts";
 import { createOutcomes, type OutcomeInput, type Outcomes } from "./signal/outcomes.ts";
@@ -57,7 +57,7 @@ import { createSessions, type Sessions } from "./signal/sessions.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
 import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, draftAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
-import { branchState, freshWorktree, keepBranch, localWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
+import { branchState, freshWorktree, keepBranch, localWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, takeBranch, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerLines, offerOn, offerTitle, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
@@ -84,6 +84,7 @@ import { createActivity, type Activity } from "./canvas/activity.ts";
 import { createTraces, type Traces } from "./canvas/traces.ts";
 import { ownHostOf } from "./core/hosts.ts";
 import { createRecord, type RecordStore } from "./record/index.ts";
+import { readingOf } from "./env/captainread.ts";
 import { createFlowStore, type FlowStore } from "./env/flowstore.ts";
 import { createSaid, type Said } from "./env/said.ts";
 import { createWorkStore, type WorkStore } from "./env/workstore.ts";
@@ -181,6 +182,8 @@ export interface Gtm {
   projects: Projects;
   // What a product is made of, read from its code and kept up to date with it (docs/adr/0066, 0067).
   pictures: Pictures;
+  // Which of these addresses the product's own site says aren't there. Empty when it can't be asked.
+  missing(product: string, paths: readonly string[]): Promise<string[]>;
   // What's changed on each working copy and not merged yet, every folder those are in, what's been merged
   // and put live, and the coding agents seen on this computer. All only read.
   copies: Copies;
@@ -365,6 +368,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     copy: (repo, from) => localWorktree(repo, from, gh),
     keep: (repo, wt, c) => keepBranch(repo, wt, c, gh),
     stands: (repo, branch, base) => branchState(repo, branch, base, gh),
+    take: (repo, branch, base, dry) => takeBranch(repo, branch, base, dry, gh),
     tests: pages.tests ?? runTests,
     factProblems: async (dir) => checkOffer(await truth.inspect(dir)).flatMap((f) => (f.level === "fail" ? [f.what] : [])),
     // A merge seen by the watch is a domain event: "it shipped" is drafted from Product Truth's side.
@@ -1722,7 +1726,13 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     quotes: createQuotes(db, pages.quotes),
     reach: createReach(db, pages.reach),
     projects: createProjects(),
-    pictures: createPictures((p) => truth.repoOf(p)),
+    pictures: createPictures((p) => truth.repoOf(p), Date.now, (p) => readingOf({ activity }, p)),
+    async missing(product, paths) {
+      const site = await siteOf(product).catch(() => null);
+      if (!site) return [];
+      const asked = paths.filter((p) => !/[[\]:*{}<>]/.test(p)).slice(0, 12);
+      return (await Promise.all(asked.map((p) => visit(new URL(p, site)).then((r) => (r.status === 404 || r.status === 410 ? [p] : []), () => [])))).flat();
+    },
     copies: createCopies(),
     folders: foldersOf,
     shipping: pages.shipping ?? createShipping(),

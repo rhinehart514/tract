@@ -3,39 +3,11 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { Can, Receipt } from "@protocol/types.ts";
+import type { CaptainData } from "@core/captainview.ts";
 import { receiptWords } from "@/lab/shell/data";
 import { askFor, askId, sayMine, useLook } from "@/lib/protocol";
 
-export interface Logged {
-  id: number;
-  what: "turn" | "job";
-  at: string;
-  state: "running" | "done" | "failed" | "stopped";
-  woke: string[];
-  did: string;
-  why: string;
-  tell: string;
-  title: string;
-  kind: string;
-  result: string;
-  cost: number | null;
-  turn: number | null;
-  branch?: string;
-  passed?: boolean | null;
-}
-export interface CaptainData {
-  is: "off" | "paused" | "thinking" | "working" | "limit" | "watching";
-  aDay: number;
-  jobsADay: number;
-  may: string[];
-  rules: string;
-  used: number;
-  held: number;
-  jobs: number;
-  message: { id: number; says: string; at: string; because: string } | null;
-  now: { title: string; kind: string; since: string } | null;
-  log: Logged[];
-}
+export type { Brought, CaptainData, Coming, Logged } from "@core/captainview.ts";
 export const usd = (n: number): string => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
 
 type Said = { says: string; bad: boolean };
@@ -79,3 +51,7 @@ export const useUnread = (space: string, captain: CaptainData | null): CaptainDa
   // The same one while it's the same, so nothing on screen is worked out again for it.
   return useMemo(() => (m && m.id > read ? m : null), [m?.id, read]); // eslint-disable-line react-hooks/exhaustive-deps
 };
+
+// The offer to turn it on, put away on this computer.
+export const useOffered = (space: string): boolean => useSyncExternalStore(follow, () => localStorage.getItem(readKey(`${space}:offer`)) !== null);
+export const putOfferAway = (space: string): void => markRead(`${space}:offer`, 1);

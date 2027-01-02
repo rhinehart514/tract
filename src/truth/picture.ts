@@ -7,8 +7,9 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { wordsOn, type PageWords } from "../core/pagewords.ts";
 import { pickList, type PickPart } from "../core/partlist.ts";
-import { codeFolders, IS_SCHEMA, pictureOf, tablesAsked, tablesIn, type Picture } from "../core/picture.ts";
+import { codeFolders, foldInto, IS_SCHEMA, pictureOf, tablesAsked, tablesIn, type Picture } from "../core/picture.ts";
 import type { ProductMap } from "../core/productparts.ts";
+import { pickOf, withReading, type Reading } from "../core/reading.ts";
 import { CAN_HOLD_STEPS, stepsOf, type StepFound } from "../core/aisteps.ts";
 import { headOf } from "../shared/gitref.ts";
 import { folder, openProduct, type OpenProduct, type Source } from "./productmap.ts";
@@ -138,7 +139,22 @@ export interface Pictures {
   // Read with everything that has changed up to now.
   now(product: string): Promise<Read | null>;
 }
-export const createPictures = (repoOf: (product: string) => Promise<string>, now: () => number = Date.now): Pictures => {
+// `readingOf`: what an agent that read the whole product said it's made of, when one has.
+export const createPictures = (repoOf: (product: string) => Promise<string>, now: () => number = Date.now, readingOf: (product: string) => Promise<Reading | null> = async () => null): Pictures => {
+  const joined = new WeakMap<Picture, { at: string; picture: Picture; list: PickPart[] }>();
+  const joinedTo = async (product: string, r: Read | null): Promise<Read | null> => {
+    const said = r && (await readingOf(product).catch(() => null));
+    if (!r || !said) return r;
+    let had = joined.get(r.picture);
+    if (had?.at !== said.at) {
+      const picture = withReading(r.picture, said);
+      const list = picture.sort === "read" ? [...r.list.filter((p) => picture.pieces.some((q) => q.key === p.key)), ...pickOf(said)] : r.list;
+      foldInto(picture.pieces, r.list);
+      had = { at: said.at, picture, list };
+      joined.set(r.picture, had);
+    }
+    return { ...r, picture: had.picture, list: had.list };
+  };
   const held = new Map<string, { h: Promise<Held | null>; at: number; busy: Promise<unknown> | null }>();
   const open = (dir: string) => {
     const had = held.get(dir);
@@ -172,7 +188,7 @@ export const createPictures = (repoOf: (product: string) => Promise<string>, now
       const e = open(dir);
       const h = await e.h;
       if (h && now() - e.at > FRESH) refresh(dir, e).catch(() => undefined);
-      return h?.read ?? null;
+      return joinedTo(product, h?.read ?? null);
     },
     async now(product) {
       const dir = await dirOf(product);
@@ -180,7 +196,7 @@ export const createPictures = (repoOf: (product: string) => Promise<string>, now
       const e = open(dir);
       const h = await e.h;
       if (h && now() - e.at > 300) await refresh(dir, e);
-      return h?.read ?? null;
+      return joinedTo(product, h?.read ?? null);
     },
   };
 };

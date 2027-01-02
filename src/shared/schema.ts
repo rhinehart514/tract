@@ -534,14 +534,14 @@ const SKETCH = `
 alter table agent_requests add column sketch text not null default '';
 `;
 
-// A product's captain (docs/adr/0069): one row each time it woke, and one for each piece of work it handed
-// out. Whether it's on, and its limits, aren't here: those are what a person said yes to.
+// A product's captain (docs/adr/0069): one row each time it woke, each time it had the product read, and for
+// each piece of work it had done; and every move it came up with, with what the person said to it. Whether it's on, and its limits, aren't here: those are what a person said yes to.
 const CAPTAIN = `
 alter table code_changes add column checked text not null default '';
 create table env_captain (
   id bigint generated always as identity primary key,
   space text not null,
-  what text not null check (what in ('turn', 'job')),
+  what text not null check (what in ('turn', 'job', 'read')),
   at text not null default tract_now(),
   ended_at text,
   state text not null default 'running',
@@ -561,6 +561,27 @@ create table env_captain (
   result text not null default ''
 );
 create index env_captain_by_space on env_captain (space, id);
+create table env_moves (
+  id bigint generated always as identity primary key,
+  space text not null,
+  at text not null default tract_now(),
+  title text not null,
+  says text not null default '',
+  why_now text not null default '',
+  gap text not null default 'other',
+  asks text not null default '',
+  sources text not null default '[]',
+  work text not null default '',
+  changed text not null default '',
+  rank bigint not null default 0,
+  state text not null default 'todo' check (state in ('todo', 'doing', 'ready', 'yes', 'no', 'dropped')),
+  brought text not null default '',
+  reason text not null default '',
+  answered_at text,
+  job bigint
+);
+create index env_moves_by_space on env_moves (space, state, rank);
+create trigger env_moves_changed after insert or update or delete on env_moves for each statement execute function tract_changed();
 create trigger env_captain_changed after insert or update or delete on env_captain for each statement execute function tract_changed();
 `;
 

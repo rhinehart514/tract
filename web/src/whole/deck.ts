@@ -5,6 +5,7 @@
 
 import { brandsIn, type BrandId } from "../../../src/core/brands.ts";
 import type { Item, Move, Theirs } from "../../../src/core/moves.ts";
+import type { Brought, CaptainData } from "../../../src/core/captainview.ts";
 import type { Piece } from "../../../src/core/picture.ts";
 import type { Counted, Facts, Whole } from "../../../src/core/picturefacts.ts";
 import type { Thing } from "../../../src/protocol/types.ts";
@@ -56,12 +57,20 @@ export type Lead =
   | { is: "failing"; key: string; space: string; piece: Piece; errors: Counted }
   | { is: "checks"; key: string; space: string; failed: string[]; url: string }
   | { is: "agent"; key: string; space: string; coder: Waiting }
+  // What the captain finished, what it's in the middle of, and the offer to turn it on.
+  | { is: "brought"; key: string; space: string; move: Brought; waiting: number }
+  | { is: "going"; key: string; space: string; title: string; says: string }
+  | { is: "offer"; key: string; space: string }
   | { is: "captain"; key: string; space: string; says: string; at: string; answer: boolean }
   | { is: "who"; key: string; space: string };
 
 const turn = (c: Lead): number => {
   // What you asked it is answered first. What it brings by itself goes after somebody who wrote.
   if (c.is === "captain") return c.answer ? -1 : 0.5;
+  // Somebody who wrote is waiting, so they go before what it finished.
+  if (c.is === "brought") return 0.4;
+  if (c.is === "offer") return -0.5;
+  if (c.is === "going") return 8;
   if (c.is === "answer" || c.is === "post") return c.theirs?.words ? 0 : c.move.kind === "asked" ? 3 : 4;
   if (c.is === "failing" || c.is === "checks") return 1;
   if (c.is === "agent") return 2;
@@ -77,7 +86,16 @@ export interface Shown {
   waiting: readonly Waiting[];
   // What the product's captain last said, when there is one.
   captain?: { id: number; says: string; at: string; because: string } | null;
+  // How it stands, and whether it's still to be offered.
+  led?: CaptainData | null;
+  offer?: boolean;
 }
+export const goingWords = (c: CaptainData): { title: string; says: string } =>
+  c.is === "reading" ? { title: c.read ? "Reading what changed" : "Reading the whole product", says: c.read ? "So what it does next fits the code as it is now." : "Every part of it, what it’s for and what’s missing. Then it starts on the best thing to do." }
+  : c.doing ? { title: c.doing.title, says: `${c.doing.says} An agent is on it now, and it comes to you finished.` }
+  : c.is === "thinking" ? { title: "Working out what to do next", says: c.next[0] ? `Next on its list: ${c.next[0].title}.` : "From everything it knows about the product." }
+  : c.is === "limit" ? { title: "It’s used what you allow in a day", says: c.next[0] ? `Next on its list: ${c.next[0].title}. It starts when there’s money for it again.` : "It goes on as the day’s use runs off." }
+  : { title: "Nothing needs you", says: c.next[0] ? `Next on its list: ${c.next[0].title}.` : "The captain is watching, and brings you the next thing when there’s one worth it." };
 export const leadsOf = (ready: readonly Ready[], p: Shown | null, gone: ReadonlySet<string> = new Set()): Lead[] => {
   const seen: Lead[] = [...ready];
   if (p) {
@@ -88,7 +106,13 @@ export const leadsOf = (ready: readonly Ready[], p: Shown | null, gone: Readonly
     if (p.whole?.checks.is === "failed") seen.push({ is: "checks", key: `checks ${p.whole.checks.url || p.whole.checks.at}`, space: p.space, failed: p.whole.checks.failed, url: p.whole.checks.url });
     for (const coder of p.waiting) seen.push({ is: "agent", key: `agent ${coder.at} ${coder.title}`, space: p.space, coder });
     if (p.captain) seen.push({ is: "captain", key: `captain ${p.captain.id}`, space: p.space, says: p.captain.says, at: p.captain.at, answer: p.captain.because === "answer" });
-    seen.push({ is: "who", key: "who", space: p.space });
+    const led = p.led;
+    const on = led && led.is !== "off" && led.is !== "paused";
+    if (led?.move) seen.push({ is: "brought", key: `move ${led.move.id} ${led.move.says}`, space: p.space, move: led.move, waiting: led.waiting });
+    if (led?.is === "off" && p.offer) seen.push({ is: "offer", key: "offer", space: p.space });
+    if (on && !led.move) seen.push({ is: "going", key: `going ${led.is} ${led.doing?.id ?? ""}`, space: p.space, ...goingWords(led) });
+    // It looks for who else would want this by itself, so that's only offered where it's off.
+    if (!on) seen.push({ is: "who", key: "who", space: p.space });
   }
   return seen.map((c, i) => ({ c, i })).filter((x) => !gone.has(x.c.key)).sort((a, b) => turn(a.c) - turn(b.c) || a.i - b.i).map((x) => x.c);
 };
@@ -97,6 +121,9 @@ export const lineOf = (c: Lead, business: string): string =>
   c.is === "failing" ? `${c.piece.name}: ${c.errors.value.toLocaleString("en-US")} ${c.errors.what}`
   : c.is === "checks" ? "Checks failed on the last merge"
   : c.is === "agent" ? `${c.coder.agent} is waiting for you`
+  : c.is === "brought" ? c.move.title
+  : c.is === "going" ? c.title
+  : c.is === "offer" ? "Turn on the captain"
   : c.is === "captain" ? `Captain: ${c.says}`
   : c.is === "who" ? "Who to go after next"
   : (c.is === "answer" || c.is === "post") && c.theirs ? `${c.theirs.who} ${c.is === "post" ? "gets your answer" : "wrote"}`

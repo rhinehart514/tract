@@ -16,7 +16,7 @@ interface StreetProps {
   // Whether anything reads visits here at all.
   known: boolean;
   down?: boolean;
-  onConnect: () => void;
+  onConnect: (() => void) | null;
 }
 export function Street({ pages, facts, known, down = false, onConnect }: StreetProps) {
   const v = pages.map((p) => facts[p.key]?.visits?.value ?? 0);
@@ -38,7 +38,7 @@ export function Street({ pages, facts, known, down = false, onConnect }: StreetP
             </span>
           </Tooltip>
         );
-      }) : !down && (
+      }) : !down && onConnect && (
         <button type="button" onClick={onConnect} className="absolute top-1/2 left-1/2 -translate-1/2 rounded-item bg-background px-2.5 py-1 text-sm whitespace-nowrap ring-1 ring-border outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection">
           <span className="text-muted-foreground">Who comes isn’t known.</span> Connect visits
         </button>
