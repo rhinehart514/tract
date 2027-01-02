@@ -485,6 +485,8 @@ export interface Ask {
   input: Record<string, unknown>;
   why?: string;
   read?: string;
+  // The plan's own words that were on screen in full beside the button, when more than the act's are needed.
+  shown?: string[];
 }
 export const askId = newId;
 
@@ -516,7 +518,7 @@ const wasRead = (p: Plan, a: Ask): boolean => {
   const typed = `With: ${JSON.stringify(a.input, null, 2)}`;
   return p.shows.split("\n\n").every((part) => {
     const words = plainly(part.replace(/, outside Tract\.$/, "."));
-    return words === "" || part === typed || screen.some((x) => x.includes(` ${words} `)) || theirs.some((t) => t.includes(part.replace(/^Why: /, "").trim()));
+    return words === "" || part === typed || a.shown?.includes(part) || screen.some((x) => x.includes(` ${words} `)) || theirs.some((t) => t.includes(part.replace(/^Why: /, "").trim()));
   });
 };
 

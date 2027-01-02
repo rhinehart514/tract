@@ -3,6 +3,7 @@
 // What can be checked without a model is checked here: a claim whose files aren't there is dropped and
 // counted, and a part's address is kept apart from ones the code itself shows. Pure.
 
+import { shortDay } from "./dates.ts";
 import { NO_WORDS } from "./pagewords.ts";
 import type { PickPart } from "./partlist.ts";
 import type { Picture, Piece, Sort } from "./picture.ts";
@@ -169,7 +170,7 @@ const toPiece = (p: ReadPart): Piece => ({
 // The reading put into what the code showed by itself. Where pages can be read from the code, those stand, and
 // say in the agent's words what they do. Where only folders could be, the agent's parts take their place.
 export const withReading = (picture: Picture, r: Reading): Picture => {
-  const when = r.at.slice(0, 10);
+  const when = shortDay(r.at.slice(0, 10));
   if (picture.sort === "next") {
     const said = new Map<string, string>();
     for (const q of r.parts) {

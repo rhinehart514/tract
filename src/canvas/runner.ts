@@ -852,10 +852,13 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
     const began = Date.now();
     const used = new Map<string, Usage>();
     // Stopped before it could say: counted from what each answer used.
-    const cut = (error: string): Outcome => ({ output: null, error, ...counted(used.values()), durationMs: Date.now() - began, model });
+    // Gone before it said anything at all, it never reached the model: that's known to cost nothing.
+    let heard = false;
+    const cut = (error: string): Outcome => ({ output: null, error, ...counted(used.values()), ...(heard ? {} : { costUsd: 0 }), durationMs: Date.now() - began, model });
     try {
       const deny = await deniedServers(spec);
       for await (const m of query({ prompt: spec.prompt, options: optionsFor(spec, abort, onDenied, deny) })) {
+        heard = true;
         each(m);
         if (m.type === "assistant") {
           const msg = m.message as { id?: string; usage?: Usage };
@@ -1278,8 +1281,8 @@ const notesFor = (dir: string): string => {
 // causes that exit, never just a number.
 export const why = (stderr: string, said: string, code: number | string | null): string => {
   const last = stderr.trim().split("\n").filter((l) => l.trim()).pop()?.trim() ?? "";
-  const line = last || said.trim();
-  if (/api key|unauthori[sz]ed|401|log ?in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)} Run \`claude\` in a terminal to sign in, then try again.`;
+  const line = (last || said.trim()).replace(/^Claude Code process exited with code \d+\.? *(?:stderr: *)?/i, "") || last;
+  if (/api key|unauthori[sz]ed|401|log ?in|logged in|authenticat/i.test(line)) return `Claude Code isn't signed in: ${line.slice(0, 200)}${/\brun \S/i.test(line) ? "" : " Run `claude` in a terminal to sign in, then try again."}`;
   if (/credit|quota|rate.?limit|429|overloaded|529/i.test(line)) return `Claude is out of usage or busy: ${line.slice(0, 200)}`;
   if (/ENOENT|not found|command not found/i.test(line)) return `Claude Code wasn't found: ${line.slice(0, 200)} Run \`tract doctor\`.`;
   if (line) return line.slice(0, 300);

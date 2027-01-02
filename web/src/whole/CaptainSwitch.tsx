@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip } from "@/components/ui/tooltip";
+import { captainTerms } from "@core/captain.ts";
 import { note } from "@/lab/shell/ctx";
 import { cn } from "@/lib/utils";
 import { usd, type CaptainData, type CaptainHere, type Logged } from "./captain";
@@ -16,8 +17,9 @@ const IS: Record<CaptainData["is"], string> = { reading: "Captain is reading the
 const SHORT: Record<CaptainData["is"], string> = { reading: "Reading", off: "Captain off", paused: "Paused", thinking: "Thinking", working: "Working", limit: "At its limit", watching: "Watching" };
 const DAYS = ["2", "5", "10", "20"].map((value) => ({ value, label: `$${value}` }));
 const WORK = ["0", "2", "4", "8"].map((value) => ({ value, label: value === "0" ? "None" : value }));
-const WHAT = "It reads the whole product, works out what would get it closer to real users, has Claude Code do it on its own copy, checks it, and brings it to you finished. You say yes, no, or do it differently.";
-const HOLDS = "It starts on things you can undo without asking. It can’t message anyone, spend, merge, put anything live, connect an account, or raise this limit. Your limit for agent work across everything still holds on top.";
+// The same words the yes is given to, in the order they were written: what it does, then its limits.
+const termsOf = (d: CaptainData, aDay: string, jobs: number) => captainTerms({ a_day: Number(aDay), jobs, may: d.may, rules: d.rules }).map((t) => t.replaceAll("'", "’"));
+const Terms = ({ lines }: { lines: string[] }) => <div className="max-w-prose space-y-1.5 text-xs text-pretty text-muted-foreground">{lines.map((l) => <p key={l}>{l}</p>)}</div>;
 const TALL = "pointer-coarse:min-h-11";
 
 export function CaptainSwitch({ space, name, of }: { space: string; name: string; of: CaptainHere }) {
@@ -31,6 +33,7 @@ export function CaptainSwitch({ space, name, of }: { space: string; name: string
     note(r.says, r.bad);
     setBusy(false);
   };
+  const short = d.trouble ? "Can’t start" : SHORT[d.is];
   const live = d.is === "thinking" || d.is === "working" || d.is === "reading";
   return (
     <span className="flex shrink-0 items-center">
@@ -38,9 +41,10 @@ export function CaptainSwitch({ space, name, of }: { space: string; name: string
         name={`${name}’s captain`}
         side="top"
         trigger={
-          <button type="button" data-captain={d.is} aria-label={`${IS[d.is]}. ${d.is === "off" ? "Turn it on, or see what it is" : `${usd(d.used)} of ${usd(d.aDay)} used in 24 hours. Pause it, or see what it did`}`} className="flex h-7 items-center gap-1.5 rounded-item px-1.5 text-xs whitespace-nowrap text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted pointer-coarse:h-9">
+          <button type="button" data-captain={d.is} aria-label={d.is === "off" ? `${SHORT.off}. Turn it on, or see what it is` : `${short} ${usd(d.used)} of ${usd(d.aDay)} used in 24 hours. The captain: pause it, or see what it did`} className="flex h-7 items-center gap-1.5 rounded-item px-1.5 text-xs whitespace-nowrap text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection data-popup-open:bg-muted pointer-coarse:h-9">
             <Compass aria-hidden="true" className={cn("size-3.5", d.is !== "off" && d.is !== "paused" && "text-foreground")} />
-            <span>{SHORT[d.is]}</span>
+            <span>{short}</span>
+            {d.is !== "off" && " "}
             {d.is !== "off" && <span className="tabular-nums max-md:hidden">{usd(d.used)} of {usd(d.aDay)}</span>}
             {live && <span aria-hidden="true" className="lab-live size-1.5 rounded-full bg-success" />}
           </button>
@@ -60,17 +64,19 @@ function Panel({ d, of, busy, press }: { d: CaptainData; of: CaptainHere; busy: 
   const [jobs, setJobs] = useState(String(d.jobsADay));
   const days = DAYS.some((o) => o.value === aDay) ? DAYS : [...DAYS, { value: aDay, label: usd(Number(aDay)) }];
   const works = WORK.some((o) => o.value === jobs) ? WORK : [...WORK, { value: jobs, label: jobs }];
+  const [what = "", ...limits] = termsOf(d, aDay, Number(jobs));
   return (
     <div className="space-y-3 text-sm">
       <div>
-        <p className="font-medium">{d.now?.title ? `An agent is on “${d.now.title}”` : IS[d.is]}</p>
-        <p className="text-pretty text-muted-foreground">{d.is === "off" ? WHAT : `${usd(d.used)} of ${usd(d.aDay)} used in 24 hours, and ${d.jobs} of ${d.jobsADay} pieces of work started.`}</p>
+        <p className="font-medium">{d.now?.title ? `An agent is on “${d.now.title}”` : d.trouble ? "Captain can’t start" : IS[d.is]}</p>
+        {d.trouble && <p className="text-pretty wrap-anywhere">{d.trouble}</p>}
+        <p className="text-pretty text-muted-foreground">{d.is === "off" ? what : `${usd(d.used)} of ${usd(d.aDay)} used in 24 hours, and ${d.jobs} of ${d.jobsADay} pieces of work started.`}</p>
       </div>
       {stopped || change ? (
         <div className="space-y-2.5">
           <div className="space-y-1"><p className="text-xs text-muted-foreground">Most it may use in 24 hours</p><SegmentedControl label="Most it may use in 24 hours" options={days} value={aDay} onValueChange={setADay} /></div>
           <div className="space-y-1"><p className="text-xs text-muted-foreground">Most pieces of work in 24 hours</p><SegmentedControl label="Most pieces of work in 24 hours" options={works} value={jobs} onValueChange={setJobs} /></div>
-          <p className="text-xs text-pretty text-muted-foreground">{HOLDS}</p>
+          <Terms lines={d.is === "off" ? limits : [what, ...limits]} />
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" aria-disabled={busy} className={TALL} onClick={() => void press(async () => ((r) => (r.bad || setChange(false), r))(await of.turnOn({ a_day: Number(aDay), jobs: Number(jobs), may: d.may, rules: d.rules })))}>{stopped ? "Turn it on" : "Set this limit"}</Button>
             {d.is === "paused" && <Button size="sm" variant="ghost" className={TALL} onClick={() => void press(of.off)}>Turn it off</Button>}
@@ -103,14 +109,15 @@ export function TurnOn({ name, of, onLater }: { name: string; of: CaptainHere; o
     note(r.says, r.bad);
     setBusy(false);
   };
+  const [what = "", ...limits] = termsOf(d, aDay, d.jobsADay);
   return (
     <div className="space-y-2 pr-16">
       <p className="flex min-h-6 items-center gap-2 text-sm font-medium"><Compass aria-hidden="true" className="size-4 shrink-0" />Give {name} a captain</p>
-      <p className="text-base text-pretty">{WHAT}</p>
+      <p className="text-base text-pretty">{what}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-sm text-muted-foreground">At most</span><SegmentedControl label="Most it may use in 24 hours" options={DAYS} value={aDay} onValueChange={setADay} /><span className="text-sm text-muted-foreground">and {d.jobsADay} pieces of work in any 24 hours</span>
+        <span className="text-sm text-muted-foreground">At most</span><SegmentedControl label="Most it may use in 24 hours" options={DAYS} value={aDay} onValueChange={setADay} /><span className="text-sm text-muted-foreground">in any 24 hours</span>
       </div>
-      <p className="text-xs text-pretty text-muted-foreground">{HOLDS}</p>
+      <Terms lines={limits} />
       <div className="flex gap-1.5"><Button size="sm" data-answer="yes" aria-disabled={busy} className={TALL} onClick={() => void go()}>{busy ? "Turning it on" : "Turn it on"}</Button><Button size="sm" variant="ghost" data-answer="later" className={TALL} onClick={onLater}>Later</Button></div>
     </div>
   );
@@ -124,7 +131,7 @@ function Log({ log }: { log: Logged[] }) {
     <div className="border-t border-border pt-2">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-7 items-center gap-1 rounded-item text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11">What it did, and why<ChevronDown aria-hidden="true" className={cn("size-3.5 transition-transform", open && "rotate-180")} /></button>
       {open && (
-        <ul className="max-h-72 space-y-3 overflow-y-auto pt-1">
+        <ul tabIndex={0} aria-label="What it did" className="max-h-72 space-y-3 overflow-y-auto pt-1 outline-none">
           {log.slice(0, 40).map((e) => (
             <li key={e.id} className="space-y-0.5 wrap-anywhere">
               <p className="text-xs text-muted-foreground">{when(e.at)}{e.cost !== null && ` · ${usd(Math.round(e.cost * 100) / 100)}`}{e.what === "job" ? " · work" : e.what === "read" && " · reading"}</p>

@@ -28,6 +28,8 @@ A **part** is one piece of a product read from its code: a page, what makes one 
 
 The **map** is every loop in every business on one picture (docs/specs/growth-map.md). A **signal** is something that happened that should change what's done next: said on screen as what happened, with what it **cost** whoever sent it (money, words, a click) and what proves it. A **flow** is what should happen when something happens: a drawing of **boxes**, **turned on** with a signed yes and three limits (how many a day, how much, until when), and **turned off** without one. A **wake** is one turn of work waiting for an agent or a person: **taken** for an hour, **handed back** or **let go**. What waits for your yes is **waiting on you**; what was done with nobody asked is **done without you**.
 
+The **captain** is the one standing agent for a product, **off** until a person turns it on. A **move** is one thing it would do next; it's **brought** when it's finished and needs a yes. Its **reading** is what it says the product is made of, always marked as an agent's.
+
 The product's `.tract` file holds **main** and its **branches** (one is open), each with cards. What was written on the old board and its notes page is read-only, as the `card` kind.
 
 Each branch has its own **offer** (its promise, price, offer line and who it sells to, or the product's). In copy, a named value reads as **{price}** in the words and is shown filled in under **As it reads**; a template is copy **filled in for many**, approved with **Approve the template** after **Read these first**; a pull request is **Open a pull request**.

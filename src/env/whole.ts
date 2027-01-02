@@ -151,7 +151,7 @@ const sectionsOf = async (g: Gathered, waiting: Draft[]): Promise<Section[]> => 
       ...some("said", "Mission", b?.mission?.says),
       ...(b?.line ? [line(agreed(b.line.by), `Today: ${b.line.today}`), line(agreed(b.line.by), `Becoming: ${b.line.becomes} (agreed ${shortDay(b.line.on)})`)] : []),
       ...(b?.lines ?? []).slice(-2).reverse().map((l) => line(agreed(l.by), `It used to be headed for “${l.becomes}”. Changed because: ${l.learned}`)),
-      ...(b?.waiting ? [line("agent", `Proposed and waiting for the person, so not agreed: ${b.waiting.becomes}`)] : []),
+      ...(b?.waiting ? [line("agent", "An agent has proposed a new direction. It waits for the person, and steers nobody until they agree")] : []),
       ...(b?.areas ?? []).filter((a) => a.fate !== "stays").slice(0, 6).map((a) => line("agent", `${a.name} ${a.fate}: ${a.becomes}`)),
     ] },
     { title: "TURNED DOWN", note: "Don't bring these back unless something changed", room: 700, rest: "the tool get_product", lines: turned },

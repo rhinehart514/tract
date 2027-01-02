@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGtm, type Gtm } from "../src/app.ts";
 import type { AgentRunner, LeadRun } from "../src/canvas/runner.ts";
-import { A_DAY_USD, jobOf, JOBS_A_DAY, sameMove, sortMoves, type Move } from "../src/core/captain.ts";
+import { A_DAY_USD, captainTerms, JOB_KINDS, jobOf, JOBS_A_DAY, sameMove, sortMoves, type Move } from "../src/core/captain.ts";
 import type { CaptainData } from "../src/core/captainview.ts";
 import { partOfFile, readingIn, staleIn } from "../src/core/reading.ts";
 import { captainsOnce } from "../src/env/captain.ts";
@@ -134,7 +134,9 @@ describe("turning it on", () => {
     expect(asked).toHaveLength(0);
     const r = await say(claude, "captain", { a_day: 20 });
     if (r.was !== "waiting") throw new Error(r.was);
-    expect(r.plan.shows).toMatch(/\$20 in any 24 hours/);
+    // The screen shows these words beside the button, and a press is a yes to them and nothing more.
+    expect(r.plan.shows).toBe(captainTerms({ a_day: 20, jobs: JOBS_A_DAY, may: [...JOB_KINDS], rules: "" }).join("\n\n"));
+    expect(r.plan.shows).toMatch(/\$20 of agent work in any 24 hours/);
     expect(r.plan.shows).toMatch(/can't message anyone, spend, merge, put anything live/);
     await pass();
     expect(asked).toHaveLength(0);

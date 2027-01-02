@@ -41,6 +41,8 @@ export interface CaptainData {
   move: Brought | null;
   // Why its last run didn't happen, in a line a person can act on.
   trouble: string;
+  // Whether there's an agent on this computer that can be one.
+  able: boolean;
   waiting: number;
   doing: { id: number; title: string; says: string } | null;
   next: { id: number; title: string; says: string }[];

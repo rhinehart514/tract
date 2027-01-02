@@ -59,7 +59,7 @@ export type Lead =
   | { is: "agent"; key: string; space: string; coder: Waiting }
   // What the captain finished, what it's in the middle of, and the offer to turn it on.
   | { is: "brought"; key: string; space: string; move: Brought; waiting: number }
-  | { is: "going"; key: string; space: string; title: string; says: string }
+  | { is: "going"; key: string; space: string; title: string; says: string; first: boolean }
   | { is: "offer"; key: string; space: string }
   | { is: "captain"; key: string; space: string; says: string; at: string; answer: boolean }
   | { is: "who"; key: string; space: string };
@@ -70,7 +70,8 @@ const turn = (c: Lead): number => {
   // Somebody who wrote is waiting, so they go before what it finished.
   if (c.is === "brought") return 0.4;
   if (c.is === "offer") return -0.5;
-  if (c.is === "going") return 8;
+  // Just turned on, or unable to start: that's what they're looking for. Any other day it stays out of the way.
+  if (c.is === "going") return c.first ? -0.5 : 8;
   if (c.is === "answer" || c.is === "post") return c.theirs?.words ? 0 : c.move.kind === "asked" ? 3 : 4;
   if (c.is === "failing" || c.is === "checks") return 1;
   if (c.is === "agent") return 2;
@@ -91,7 +92,7 @@ export interface Shown {
   offer?: boolean;
 }
 export const goingWords = (c: CaptainData): { title: string; says: string } =>
-  c.trouble ? { title: "The captain couldn’t start", says: `${c.trouble} It tries again every couple of minutes.` }
+  c.trouble ? { title: "The captain couldn’t start", says: `${c.trouble.replace(/[^.!?]$/, "$&.")} It tries again every couple of minutes.` }
   : c.is === "reading" ? { title: c.read ? "Reading what changed" : "Reading the whole product", says: c.read ? "So what it does next fits the code as it is now." : "Every part of it, what it’s for and what’s missing. Then it starts on the best thing to do." }
   : c.doing ? { title: c.doing.title, says: `${c.doing.says} An agent is on it now, and it comes to you finished.` }
   : c.is === "thinking" ? { title: "Working out what to do next", says: c.next[0] ? `Next on its list: ${c.next[0].title}.` : "From everything it knows about the product." }
@@ -111,7 +112,7 @@ export const leadsOf = (ready: readonly Ready[], p: Shown | null, gone: Readonly
     const on = led && led.is !== "off" && led.is !== "paused";
     if (led?.move) seen.push({ is: "brought", key: `move ${led.move.id} ${led.move.says}`, space: p.space, move: led.move, waiting: led.waiting });
     if (led?.is === "off" && p.offer) seen.push({ is: "offer", key: "offer", space: p.space });
-    if (on && !led.move) seen.push({ is: "going", key: `going ${led.is} ${led.doing?.id ?? ""}`, space: p.space, ...goingWords(led) });
+    if (on && !led.move) seen.push({ is: "going", key: led.trouble ? "going stuck" : `going ${led.is} ${led.doing?.id ?? ""}`, space: p.space, ...goingWords(led), first: Boolean(led.trouble) || (led.read === null && led.is === "reading") });
     // It looks for who else would want this by itself, so that's only offered where it's off.
     if (!on) seen.push({ is: "who", key: "who", space: p.space });
   }

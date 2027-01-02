@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
-import type { AgentRunner } from "../canvas/runner.ts";
+import { doing, type AgentRunner } from "../canvas/runner.ts";
 import { briefOf, glanceOf } from "../core/brief.ts";
 import { localDay, realDay } from "../core/dates.ts";
 import type { Happened } from "../core/record.ts";
@@ -273,7 +273,7 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
   const context = (from: Speaker, product: string, memo: Ctx["memo"] = new Map()): Ctx => {
     const had = new Map<string, Promise<Happened>>();
     return {
-      gtm, said, from, product, memo, today: today(),
+      gtm, said, from, product, memo, today: today(), leads: typeof doing(runner(), "captain")?.lead === "function",
       happened(pages) {
         let h = had.get(pages ?? "");
         if (!h) had.set(pages ?? "", (h = gtm.record.happened({ product, ...(pages ? { pages: pages.split(",") } : {}) })));

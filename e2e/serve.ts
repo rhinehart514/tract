@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEY, PORT, RUN_DIR as run } from "../playwright.config.ts";
+import { makeCaptain } from "../scripts/democaptain.ts";
 import { makeHome } from "../scripts/demohome.ts";
 import { makeSample } from "../scripts/demoproduct.ts";
 import { stopHost } from "../src/shared/storehost.ts";
@@ -28,8 +29,9 @@ mkdirSync(`${run}home`);
 const fresh = process.env.E2E_SLOT === "found";
 if (fresh) makeHome(`${run}home`);
 mkdirSync(`${run}empty`);
-// The one about the whole product has made-up answers from GitHub, Claude Code and T3 Code. Everywhere else none of them is asked.
-const pretend = process.env.E2E_SLOT === "whole" ? makeSample(run).env : { TRACT_CLAUDE: "tract-test-no-agent", TRACT_T3: "tract-test-no-t3" };
+// The one about the whole product has made-up answers from GitHub, Claude Code and T3 Code. The captain's
+// has a stand-in for Claude Code that answers as it would. Everywhere else none of them is asked.
+const pretend = process.env.E2E_SLOT === "whole" ? makeSample(run).env : process.env.E2E_SLOT === "captain" ? makeCaptain(run).env : { TRACT_CLAUDE: "tract-test-no-agent", TRACT_T3: "tract-test-no-t3" };
 
 const server = spawn(process.execPath, [`${root}bin/tract.mjs`, "open", "--no-open"], {
   cwd: fresh ? `${run}empty` : root,

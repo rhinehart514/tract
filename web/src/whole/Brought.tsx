@@ -42,20 +42,20 @@ function Answers({ space, move: m, settle, onLook, onLater }: { space: string; m
   };
   if (why)
     return (
-      <form className="mt-2.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:w-80 md:justify-end" onSubmit={(e) => (e.preventDefault(), send())}>
+      <form className={cn("mt-2.5 flex flex-wrap items-center gap-1.5", onLook && "md:mt-0 md:w-80 md:justify-end")} onSubmit={(e) => (e.preventDefault(), send())}>
         <Input autoFocus className="w-full" aria-label={why === "no" ? "Why not" : "What should be different"} placeholder={why === "no" ? "Why not? It picks better next time" : "What should be different?"} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setWhy(null))} />
         <Button size="sm" type="submit" aria-disabled={why === "different" && text.trim().length < 3} className={cn(TALL, "aria-disabled:opacity-50")}>{why === "no" ? "Drop it" : "Do it this way"}</Button>
         <Button size="sm" variant="ghost" type="button" className={TALL} onClick={() => setWhy(null)}>Back</Button>
       </form>
     );
   return (
-    <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-1.5 md:mt-0 md:max-w-96 md:justify-end">
+    <div className={cn("mt-2.5 flex shrink-0 flex-wrap items-center gap-1.5", onLook && "md:mt-0 md:max-w-[28rem] md:justify-end")}>
       <Button size="sm" data-answer="yes" className={TALL} onClick={() => settle(answer(space, "move-yes", { move: m.id }))}>{YES[m.kind] ?? "Yes"}</Button>
       {onLook && m.look && <Button size="sm" variant="secondary" className={TALL} onClick={onLook}>{m.look.is === "code" ? "See the change" : "Read it"}</Button>}
       <Button size="sm" variant="secondary" className={TALL} onClick={() => setWhy("different")}>Do it differently</Button>
       <Button size="sm" variant="ghost" data-answer="no" className={TALL} onClick={() => setWhy("no")}>No</Button>
       {onLater && <Button size="sm" variant="ghost" data-answer="later" className={TALL} onClick={onLater}>Later</Button>}
-      <span className="basis-full text-xs text-pretty text-muted-foreground md:text-right">{THEN[m.kind] ?? THEN[""]}</span>
+      <span className={cn("basis-full text-xs text-pretty text-muted-foreground", onLook && "md:text-right")}>{THEN[m.kind] ?? THEN[""]}</span>
     </div>
   );
 }

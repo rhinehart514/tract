@@ -6,7 +6,7 @@
 import { z } from "zod";
 import type { Gtm } from "../app.ts";
 import { doing, type AgentRunner } from "../canvas/runner.ts";
-import { JOB_WORDS, type JobKind } from "../core/captain.ts";
+import { captainTerms } from "../core/captain.ts";
 import { money } from "../core/ideas.ts";
 import { GtmError } from "../shared/errors.ts";
 import type { Move } from "../core/captain.ts";
@@ -31,8 +31,6 @@ const signedFor = (d: Doing): void => {
 };
 // The branch a move's work is on, when it's code.
 const codeOf = async (d: Doing, m: Move): Promise<number | null> => (m.job === null ? null : ((await entryOf(d.gtm, d.space, m.job))?.change ?? null));
-const mayWords = (may: readonly JobKind[]): string => may.map((k) => JOB_WORDS[k]).join("; ");
-
 // Stops what's running for it, at once. In a process that runs no agents (a terminal) nothing can be
 // stopped from here, so it's left to the one that does, which sees the switch and does the same.
 export const haltCaptain = async (gtm: Gtm, runner: AgentRunner | null, product: string, why: string): Promise<number> => {
@@ -60,14 +58,7 @@ export const CAPTAIN_ACTS: Record<string, Act> = {
     then: "It reads the whole product, works out what would get it closer to real users, has it done, and brings you each one finished.",
     undo: "Pause it or turn it off any time. What's running stops at once.",
     shows(i) {
-      const c = CaptainIn.parse(i);
-      return [
-        "One standing agent for this product. It reads all of it, picks what would get it closer to real users, and starts on the best one without asking. It brings you each one finished, with the one yes it needs. It wakes when something happens: code changes, an agent finishes, a check fails, somebody writes or pays, you answer or tell it something, or a new day starts.",
-        c.jobs && c.may.length ? `Without asking, it may have one agent at a time do work you can undo, up to ${c.jobs} ${c.jobs === 1 ? "piece" : "pieces"} in any 24 hours: ${mayWords(c.may)}.` : "It only tells you what's worth doing. It has nothing done.",
-        `All of it, its own reading and thinking too, stops at ${money(c.a_day)} in any 24 hours. Your usual limit for agent work across everything still holds on top.`,
-        ...(c.rules ? [`Your rules: ${c.rules}`] : []),
-        "It can't message anyone, spend, merge, put anything live, connect an account, approve anything, or change these limits. Code it has made stays on a branch on this computer until you say yes to it.",
-      ].join("\n\n");
+      return captainTerms(CaptainIn.parse(i)).join("\n\n");
     },
     async check(_, d) {
       if (d.runner && !(doing(d.runner, "captain") && d.runner.lead)) throw new GtmError("The captain runs on Claude Code, and that isn't on this computer.", 409, "no_runner");

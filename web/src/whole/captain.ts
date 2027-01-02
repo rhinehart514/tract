@@ -3,6 +3,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { Can, Receipt } from "@protocol/types.ts";
+import { captainTerms } from "@core/captain.ts";
 import type { CaptainData } from "@core/captainview.ts";
 import { receiptWords } from "@/lab/shell/data";
 import { askFor, askId, sayMine, useLook } from "@/lib/protocol";
@@ -27,7 +28,7 @@ export const useCaptain = (space: string) => {
     turnOn: useCallback(async (input: { a_day: number; jobs: number; may: string[]; rules: string }): Promise<Said> => {
       if (!on || !thing) return { says: "Still reading. Press it again in a moment.", bad: true };
       try {
-        const r = await askFor({ id: askId(), space, can: on satisfies Can, on: thing.at, input });
+        const r = await askFor({ id: askId(), space, can: on satisfies Can, on: thing.at, input, shown: captainTerms(input) });
         return r.was === "done" ? { says: r.says, bad: false } : { says: "says" in r && r.says ? r.says : r.was === "waiting" ? "It’s waiting for your yes, under what waits on you." : "What this does has changed. Look again.", bad: r.was !== "waiting" };
       } catch (e) {
         return words(e);

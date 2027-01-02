@@ -25,6 +25,14 @@ export const JOB_WORDS: Record<JobKind, string> = { code: "change the code, on a
 // Enough to read a product and finish a few real pieces of work in a day.
 export const A_DAY_USD = 5;
 export const JOBS_A_DAY = 4;
+// All a person agrees to when they turn it on. The plan they say yes to is these words, and the screen beside
+// the button shows the same ones, so their press is a yes to what they read.
+export const captainTerms = (c: { a_day: number; jobs: number; may: readonly string[]; rules: string }): string[] => [
+  "It reads the whole product, works out what would get it closer to real users, has Claude Code do it on its own copy, checks it, and brings it to you finished. You say yes, no, or do it differently.",
+  `At most ${Number.isInteger(c.a_day) ? `$${c.a_day}` : `$${c.a_day.toFixed(2)}`} of agent work in any 24 hours, its own reading and thinking included. ${c.jobs && c.may.length ? `Without asking, it starts up to ${c.jobs} ${c.jobs === 1 ? "piece" : "pieces"} of work in that time, one at a time, and only what you can undo: ${c.may.map((k) => JOB_WORDS[k as JobKind] ?? k).join("; ")}.` : "It only tells you what's worth doing, and has nothing done."}`,
+  ...(c.rules ? [`Your rules: ${c.rules}`] : []),
+  "It can't message anyone, spend, merge, put anything live, connect an account, or raise this limit. Your limit for agent work across everything still holds on top.",
+];
 // The most one turn of thinking may cost, and how many it gets in 24 hours however cheap they are.
 export const TURN_USD = 0.5;
 export const TURNS_A_DAY = 24;

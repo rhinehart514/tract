@@ -44,7 +44,7 @@ export const useLeads = (space: string, data: PictureData | null, coders: readon
     const ready = deckOf(next.moves.map(moveOf), gone);
     if (!next.ready) return [];
     const waiting = coders.filter((c) => c.doing === "waiting").map((c) => ({ at: c.at, agent: c.agent, title: c.title, part: c.on?.key ? c.on.name : null }));
-    return leadsOf(ready, data ? { space, pieces: data.pieces, facts: data.facts, whole: data.whole, waiting, captain: told, led: captain, offer: !offered && !captain?.log.length } : { space, pieces: [], facts: {}, whole: null, waiting, captain: told, led: captain, offer: !offered && !captain?.log.length }, gone);
+    return leadsOf(ready, data ? { space, pieces: data.pieces, facts: data.facts, whole: data.whole, waiting, captain: told, led: captain, offer: !offered && captain?.able === true && !captain.log.length } : { space, pieces: [], facts: {}, whole: null, waiting, captain: told, led: captain, offer: !offered && captain?.able === true && !captain.log.length }, gone);
   }, [next.moves, next.ready, gone, coders, data, space, told, captain, offered]);
   const away = useCallback((key: string) => {
     if (key.startsWith("captain ")) markRead(space, Number(key.slice(8)));

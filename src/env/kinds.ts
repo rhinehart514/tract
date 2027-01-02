@@ -62,6 +62,8 @@ export interface Ctx {
   product: string;
   // The day it's read on, when that isn't today's.
   today?: string;
+  // Whether an agent that can be a product's captain is on this computer.
+  leads?: boolean;
   // Read once per look, however many kinds ask.
   happened(pages?: string): Promise<Happened>;
   // Shared by every product read in one look, then gone, so never stale.

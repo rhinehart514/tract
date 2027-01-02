@@ -739,18 +739,19 @@ export const CAPTAIN: Kind = {
     }
     const last = entries.find((e) => e.tell);
     const is = !cap.on ? "off" : cap.paused ? "paused" : readingNow ? "reading" : job ? "working" : thinking ? "thinking" : leftOf(room) < TURN_USD / 2 ? "limit" : "watching";
+    const trouble = ((e) => (cap.on && !cap.paused && e?.state === "failed" ? e.result : ""))(entries.find((e) => e.what !== "job" && e.state !== "running"));
     const used = Math.round((room.spent + Number.EPSILON) * 100) / 100;
     const branches = new Map((await c.gtm.changes.list(c.product)).map((x) => [x.id, { branch: x.kept?.branch ?? "", status: x.status, passed: x.checked?.passed ?? null }]));
     const thing: Draft = {
       at: addressOf(c.product, "captain", "now"), kind: "captain", name: "Captain",
-      says: !cap.on ? "Off. Turned on, it reads the whole product, works out what would get it closer to real users, has it done, and brings it to you finished." : lead ? `${lead.title}. ${lead.brought || lead.says} ${lead.asks}` : people && last ? last.tell : cap.paused ? "Paused. It starts nothing until you turn it on again." : readingNow ? "It's reading the whole product." : job ? `An agent is on “${job.title}”.` : "It's watching, and has nothing finished for you yet.",
+      says: !cap.on ? "Off. Turned on, it reads the whole product, works out what would get it closer to real users, has it done, and brings it to you finished." : lead ? `${lead.title}. ${lead.brought || lead.says} ${lead.asks}` : people && last ? last.tell : cap.paused ? "Paused. It starts nothing until you turn it on again." : readingNow ? "It's reading the whole product." : job ? `An agent is on “${job.title}”.` : trouble ? `It couldn't start, and tries again every couple of minutes. ${trouble}` : "It's watching, and has nothing finished for you yet.",
       state: STATES[is],
       values: [{ id: "used", label: "Used in 24 hours", value: used, unit: "$" }, { id: "limit", label: "Most in 24 hours", value: cap.aDay, unit: "$" }, { id: "jobs", label: "Pieces of work in 24 hours", value: `${room.jobs} of ${cap.jobsADay}` }],
       can: cap.on ? [canDo("captain-say"), ...(cap.paused ? [canDo("captain")] : [canDo("captain-pause")]), canDo("captain-off"), ...(cap.paused ? [] : [canDo("captain")])] : [canDo("captain")],
       more: people ? [...open.slice(0, 10).map((m) => `Move ${m.id}, ${m.state === "ready" ? "waiting for the person's answer" : m.state === "doing" ? "being done" : "next"}: ${m.title}. ${m.brought || m.says} ${m.whyNow}`), ...entries.slice(0, 30).map((e) => (e.what === "read" ? `${e.at.slice(0, 16)} read the product: ${e.state === "running" ? "going on now" : e.did || e.result}${e.cost === null ? "" : ` (${money(e.cost)})`}` : e.what === "turn" ? `${e.at.slice(0, 16)} woke: ${clip(whyWords(e.woke), 300)} ${e.state === "running" ? "Thinking now." : `${e.did} ${e.why}${e.result ? ` ${e.result}` : ""}`}${e.cost === null ? "" : ` (${money(e.cost)})`}` : `${e.at.slice(0, 16)} work, “${e.title}”: ${e.state === "running" ? "going on now" : clip(e.result, 300)}${e.cost === null ? "" : ` (${money(e.cost)})`}`))] : [],
       data: { ...({
         move: lead ? { id: lead.id, title: lead.title, says: lead.brought || lead.says, whyNow: lead.whyNow, asks: lead.asks, kind: lead.work?.kind ?? "", changed: lead.changed, sources: lead.sources, look } : null,
-        trouble: ((e) => (cap.on && !cap.paused && e?.state === "failed" ? e.result : ""))(entries.find((e) => e.what !== "job" && e.state !== "running")),
+        trouble, able: c.leads ?? false,
         waiting: people ? open.filter((m) => m.state === "ready").length : 0,
         doing: doingNow && people ? { id: doingNow.id, title: doingNow.title, says: doingNow.says } : null,
         next: people ? open.filter((m) => m.state === "todo").slice(0, 5).map((m) => ({ id: m.id, title: m.title, says: m.says })) : [],

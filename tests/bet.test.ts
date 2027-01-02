@@ -164,6 +164,8 @@ describe("what happened", () => {
 describe("a failed agent run", () => {
   it("says why in words a person can act on, never just an exit code", async () => {
     expect(why("", "Invalid API key · Please run /login", 1)).toMatch(/^Claude Code isn't signed in/);
+    // The harness's own wrapping goes, and a line that says what to run isn't given a second thing to run.
+    expect(why("Claude Code process exited with code 1. stderr: Not logged in: no sign-in here. Run sign-in", "", "error")).toBe("Claude Code isn't signed in: Not logged in: no sign-in here. Run sign-in");
     expect(why("Error: rate limit exceeded (429)\n", "", 1)).toMatch(/^Claude is out of usage or busy/);
     expect(why("", "", 1)).toMatch(/exit 1\) without saying why\. Run `tract doctor`/);
     expect(why("something odd\n\n", "", 1)).toBe("something odd");
