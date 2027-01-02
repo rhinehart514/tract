@@ -63,10 +63,10 @@ const ownerOf = (map: ProductMap, file: string): string | null => {
 };
 
 // The ways a file can say which part it's in. What each is worth is in placingweights.ts.
-export const WAYS = ["own", "folder", "inFolder", "first", "file", "inFile", "users", "talk", "most", "app", "hasPage", "says"] as const;
+export const WAYS = ["own", "folder", "inFolder", "first", "file", "inFile", "users", "talk", "most", "app", "share", "talkShare", "hasPage", "says"] as const;
 export type Way = (typeof WAYS)[number];
 export type Signs = Record<Way, number>;
-const none = (): Signs => ({ own: 0, folder: 0, inFolder: 0, first: 0, file: 0, inFile: 0, users: 0, talk: 0, most: 0, app: 0, hasPage: 0, says: 0 });
+const none = (): Signs => ({ own: 0, folder: 0, inFolder: 0, first: 0, file: 0, inFile: 0, users: 0, talk: 0, most: 0, app: 0, share: 0, talkShare: 0, hasPage: 0, says: 0 });
 type Said = Map<string, Partial<Signs>>;
 const say = (s: Said, key: string, way: Way, n: number) => {
   const e = s.get(key) ?? {};
@@ -92,8 +92,9 @@ const namedFor = (map: ProductMap, file: string): Said => {
     }
     if (hits.length) first = false;
   });
-  // "settings/api-keys" is about API keys: Settings is only where they're kept.
-  if (said.size > 1) said.delete("setting");
+  // "settings/api-keys" is about API keys, and "groups/expenses" about expenses: the other is where they're kept.
+  const inside = [...said.keys()].filter((key) => !map.ways.has(key));
+  if (inside.length) for (const key of map.ways) said.delete(key);
   return said;
 };
 
@@ -118,7 +119,6 @@ const talkOf = (map: ProductMap, text: string): Votes => {
 
 const saidBy = (map: ProductMap, t: Touched): Said => {
   const beside = map.parts.find((p) => p.dir && t.path.startsWith(`${p.dir}/`));
-  if (beside && !beside.behind) return new Map([[beside.key, { own: 1, app: 1 }]]);
   const said = namedFor(map, t.path);
   if (beside) say(said, beside.key, "app", 1);
   if (!IS_CODE.test(t.path)) return said;
@@ -157,8 +157,13 @@ export const signsOf = (map: ProductMap, touched: readonly Touched[], before: Pr
       parts.set(key, to);
     }
   }
+  // How much of all that was said was said for this one.
+  const named = (e: Signs): number => e.own + e.folder + e.file + (e.inFolder + e.inFile) / 2 + e.users + e.app / 2;
+  const [names, talks] = [[...parts.values()].reduce((n, e) => n + named(e), 0) || 1, [...parts.values()].reduce((n, e) => n + e.talk, 0) || 1];
   const sort = new Map(map.parts.map((p) => [p.key, p.sort]));
   for (const [key, e] of parts) {
+    e.share = named(e) / names;
+    e.talkShare = e.talk / talks;
     e.hasPage = sort.get(key) === "pages" ? 1 : 0;
     e.says = map.says.get(key) ?? 0.5;
   }

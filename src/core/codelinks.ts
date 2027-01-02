@@ -23,7 +23,11 @@ export interface Project {
   code: ReadonlyMap<string, CodeFacts>;
   packages: readonly Package[];
   aliases: readonly Alias[];
+  // Where each import goes, kept from the last read while no file has come or gone.
+  find?: Finder;
 }
+// The file an import in another file means, or null for one outside the project.
+export type Finder = (from: string, spec: string) => string | null;
 export interface Links {
   // What leans on a file, through the names it really takes.
   back: Map<string, Set<string>>;
@@ -53,7 +57,7 @@ const fill = (pattern: string, spec: string, to: string): string | null => {
   return spec.length >= head.length + tail.length && spec.startsWith(head) && spec.endsWith(tail) ? to.replace("*", spec.slice(head.length, spec.length - tail.length)) : null;
 };
 
-const resolver = ({ files, packages, aliases }: Project) => {
+export const finderFor = ({ files, packages, aliases }: Pick<Project, "files" | "packages" | "aliases">): Finder => {
   const have = new Set(files);
   const at = (path: string): string | null => {
     const p = tidy(path);
@@ -115,7 +119,7 @@ const packageOf = (spec: string): string | null => (/^(\.|\/|~\/|@\/|#|node:)/.t
 
 export const linksIn = (project: Project, routes: readonly Route[]): Links => {
   const { code, files } = project;
-  const find = resolver(project);
+  const find = project.find ?? finderFor(project);
   const [back, through, outside] = [new Map<string, Set<string>>(), new Map<string, Set<string>>(), new Map<string, Set<string>>()];
   const put = (map: Map<string, Set<string>>, k: string, v: string) => {
     if (k === v) return;
@@ -124,7 +128,15 @@ export const linksIn = (project: Project, routes: readonly Route[]): Links => {
     else map.set(k, new Set([v]));
   };
   // The file a name really comes from, past any that only pass it on.
+  const from = new Map<string, string>();
   const source = (file: string, name: string, depth = 0): string => {
+    if (depth) return follow(file, name, depth);
+    const k = `${file}\n${name}`;
+    const hit = from.get(k) ?? follow(file, name, 0);
+    from.set(k, hit);
+    return hit;
+  };
+  const follow = (file: string, name: string, depth: number): string => {
     const facts = code.get(file);
     if (!facts || depth > 6 || facts.gives.has(name)) return file;
     for (const p of facts.passes) {

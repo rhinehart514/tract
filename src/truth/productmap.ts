@@ -6,7 +6,7 @@ import { execFile, spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { IS_CODE, readCode, type CodeFacts } from "../core/codefile.ts";
-import type { Alias, Package } from "../core/codelinks.ts";
+import { finderFor, type Alias, type Finder, type Package } from "../core/codelinks.ts";
 import { mapOf, type ProductMap } from "../core/productparts.ts";
 
 // Where a project's files come from: the folder as it is now, or a commit.
@@ -138,8 +138,11 @@ export const openProduct = async (source: Source): Promise<OpenProduct> => {
   const code = new Map<string, CodeFacts>();
   const packages = new Map<string, Package>();
   const aliases = new Map<string, Alias>();
+  let find: Finder | null = null;
   const take = (read: Map<string, string | null>) => {
     for (const [path, text] of read) {
+      // A file come or gone, or the settings that say where imports go, can move any of them.
+      if (files.has(path) !== (text !== null) || PACKAGE.test(path) || PATHS.test(path)) find = null;
       for (const m of [code, packages, aliases]) m.delete(path);
       if (text === null) {
         files.delete(path);
@@ -157,7 +160,11 @@ export const openProduct = async (source: Source): Promise<OpenProduct> => {
       }
     }
   };
-  const draw = () => mapOf({ files: [...files].filter((f) => !LEFT_OUT.test(f)), code, packages: [...packages.values()], aliases: [...aliases.values()] });
+  const draw = () => {
+    const project = { files: [...files].filter((f) => !LEFT_OUT.test(f)), code, packages: [...packages.values()], aliases: [...aliases.values()] };
+    find ??= finderFor(project);
+    return mapOf({ ...project, find });
+  };
   take(await source.read([...files].filter(wanted)));
   const open: OpenProduct = {
     map: draw(),
