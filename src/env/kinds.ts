@@ -33,6 +33,7 @@ import { PLAYS } from "./carry.ts";
 import { FOUND } from "./found.ts";
 import { LINEUP } from "./across.ts";
 import { PRODUCT_PART } from "./onpart.ts";
+import { CAPTAIN } from "./captain.ts";
 import { CODER, PICTURE } from "./picture.ts";
 import { PART } from "./part.ts";
 import { BUSINESS, VIEW } from "./business.ts";
@@ -43,6 +44,7 @@ import { namedBranches } from "./named.ts";
 import { APPROACHES, MONEY, OFFERS } from "./panekinds.ts";
 import { ACCESS } from "./access.ts";
 import { standsKind } from "./stands.ts";
+import { wholeKind } from "./whole.ts";
 import { SURFACES, WORKSPACES } from "./workspaces.ts";
 import { SHARES } from "./portfolio.ts";
 import { RESEARCH } from "./research.ts";
@@ -639,6 +641,8 @@ export const createKinds = (run: RunPort): Kind[] => [
   PRODUCT_PART,
   PICTURE,
   CODER,
+  wholeKind((c) => waitingAll(c, run)),
+  CAPTAIN,
   QUESTION,
   HYPOTHESIS,
   BET,

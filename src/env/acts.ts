@@ -18,6 +18,7 @@ import { BindingSchema } from "../truth/files.ts";
 import { installHook } from "../truth/start.ts";
 import { BROUGHT_ACTS } from "./brought.ts";
 import { CAPABILITY_ACTS } from "./capabilities.ts";
+import { CAPTAIN_ACTS } from "./captainacts.ts";
 import { FOUND_ACTS } from "./found.ts";
 import { COVER_ACTS, pageOn, waitingOn } from "./coveracts.ts";
 import { itemOfRef } from "./flowstore.ts";
@@ -25,6 +26,7 @@ import { FLOW_ACTS, putAwayAct } from "./flows.ts";
 import { bringBackOnlyStopped, FORK_ACTS, heldWhileAside } from "./forkacts.ts";
 import { PLAY_ACTS } from "./carry.ts";
 import { GROWTH_ACTS } from "./growth.ts";
+import { DIRECTION_ACTS } from "./direction.ts";
 import { HANDOVER_ACTS } from "./handover.ts";
 import { AUTHORITY_ACTS, authorities, callOffUnder, markOf } from "./authority.ts";
 import { dayIsSpent, IDEA_ACTS } from "./ideas.ts";
@@ -237,6 +239,9 @@ export const ACTS: Record<string, Act> = {
   ...PEOPLE_ACTS,
   // ---- a goal agents work on by themselves, inside limits (./handover.ts)
   ...HANDOVER_ACTS,
+  // ---- the one agent that watches a whole product (./captain.ts)
+  ...CAPTAIN_ACTS,
+  ...DIRECTION_ACTS,
   // ---- what should happen when something happens, and whose turn it is (./flows.ts, ./wakes.ts)
   ...FLOW_ACTS,
   // ---- loops that learn from each other (./growth.ts)

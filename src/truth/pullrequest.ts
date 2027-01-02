@@ -156,6 +156,67 @@ export const freshWorktree = (repo: string, run: GhRun = runCommand): Worktree =
   return { work, base, done };
 };
 
+// A copy for work that stays on this computer: off the repo's own main branch as it is here, or off a
+// branch of Tract's that's being gone on with. Nothing is asked of the remote, and none is needed.
+export const localWorktree = (repo: string, from = "", run: GhRun = runCommand): Worktree => {
+  const has = (b: string): boolean => {
+    try {
+      run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`], repo);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let base: string;
+  try {
+    base = ["main", "master"].find(has) ?? run("git", ["symbolic-ref", "--short", "HEAD"], repo);
+  } catch {
+    throw new GtmError("This product's folder isn't a git repo with a branch to work from.", 409, "no_repo");
+  }
+  const tmp = mkdtempSync(join(tmpdir(), "tract-work-"));
+  const work = join(tmp, "work");
+  const done = () => {
+    try {
+      run("git", ["worktree", "remove", "--force", work], repo);
+    } catch {
+      // Already gone, or never made: nothing to clean.
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  };
+  try {
+    run("git", ["worktree", "add", "--quiet", "--detach", work, from && has(from) ? `refs/heads/${from}` : `refs/heads/${base}`], repo);
+  } catch (e) {
+    done();
+    throw new GtmError(`Couldn't make a copy of ${base}: ${why(e)}`, 502, "worktree_failed");
+  }
+  return { work, base, done };
+};
+// Commit what's staged in a copy and leave it on a tract/ branch on this computer. Nothing is pushed.
+export const keepBranch = (repo: string, wt: Worktree, c: { branch: string; title: string; body: string }, run: GhRun = runCommand): { branch: string; base: string } => {
+  const branch = branchName(c.branch, wt.base);
+  try {
+    run("git", ["commit", "--quiet", "--no-verify", "-m", c.title, "-m", c.body], wt.work);
+    run("git", ["branch", branch, run("git", ["rev-parse", "HEAD"], wt.work)], repo);
+  } catch (e) {
+    throw new GtmError(`Couldn't keep the work on a branch: ${why(e)}`, 409, "commit_failed");
+  }
+  return { branch, base: wt.base };
+};
+// Whether a branch kept here has gone into the main branch, or is gone.
+export const branchState = (repo: string, branch: string, base: string, run: GhRun = runCommand): "open" | "merged" | "closed" => {
+  try {
+    run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], repo);
+  } catch {
+    return "closed";
+  }
+  try {
+    run("git", ["merge-base", "--is-ancestor", `refs/heads/${branch}`, `refs/heads/${base}`], repo);
+    return "merged";
+  } catch {
+    return "open";
+  }
+};
+
 // The one rule that matters most here: the default branch is never the one pushed.
 export const branchName = (raw: string, base: string): string => {
   const branch = raw.replace(/[^A-Za-z0-9._/-]+/g, "-").replace(/\.{2,}/g, ".").replace(/\/+$/, "");

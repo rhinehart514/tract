@@ -27,6 +27,8 @@ export const STANDS: Record<string, Rule> = {
   "product-part": byState({ on: "believed" }, "observed"),
   // The whole is read from code, git and GitHub. Where a coding agent is, is its word or the person's.
   picture: "observed", coder: "believed",
+  // Each line of the whole says what it rests on, and a captain's log is what it did.
+  whole: null, captain: null,
   // Not real until someone says yes or does it.
   waiting: "proposed", next: "proposed", want: byState({ done: null, failed: null, no: null }, "proposed"),
   surface: (d) => (d.data?.shows === "model" ? "simulated" : null),

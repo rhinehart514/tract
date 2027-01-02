@@ -59,7 +59,8 @@ import { countsOf, peopleLine, RELATIONSHIP_STAGES } from "./core/relationships.
 import { readSaid, SAID_KINDS, type SaidChoice, type SaidKind } from "./core/said.ts";
 import { peopleCount } from "./core/ship.ts";
 import { SUBJECT_KIND_WORDS, SUBJECT_KINDS } from "./core/types.ts";
-import { sessionBrief } from "./core/think.ts";
+import { startCaptains } from "./env/captain.ts";
+import { addressOf } from "./protocol/client.ts";
 import { startRounds } from "./env/handover.ts";
 import { landDrawing } from "./env/land.ts";
 import { createEnv } from "./env/index.ts";
@@ -658,6 +659,11 @@ switch (cmd) {
       startRounds(g, createEnv(g, { runner: () => runner }), runner, (ticks) => {
         for (const t of ticks) if (t.did !== "waits") out(`✓ ${t.product}: working on a goal you handed over.`);
       });
+    // While it runs: the captain of every product whose person turned one on (TRACT_ROUNDS=off stops them all).
+    if (runner && !dev && process.env.TRACT_ROUNDS !== "off")
+      await startCaptains(g, createEnv(g, { runner: () => runner }), runner, (ticks) => {
+        for (const t of ticks) out(t.did === "woke" ? `✓ ${t.product}: the captain is reading what happened.` : `✓ ${t.product}: the captain is ${t.says}, and its work is stopped.`);
+      });
     // While it runs: flows that are on move. With no agent of Tract's (or TRACT_ROUNDS=off) they still do,
     // and agents elsewhere take the work. A dev build leaves that to the Tract you use.
     if (!dev) {
@@ -974,25 +980,9 @@ switch (cmd) {
       const g = await createGtm(await connectStore());
       const known = (await g.truth.list()).find((p) => resolve(p.dir) === repo);
       const product = known?.id ?? (await g.truth.register(repo)).product;
-      const offer = await g.truth.offer(product);
-      const row = (await g.portfolioRow(product).catch(() => null))?.row ?? null;
-      const n = row?.primary?.value ?? row?.counted?.n ?? row?.bet?.count?.n ?? offer.bet?.count?.n ?? null;
-      const board = await g.truth.architecture(product);
-      const { pages, page } = await g.truth.pages(product);
-      const label = (id: string | undefined) => board.nodes.find((x) => x.id === id)?.label || id || null;
-      out(
-        sessionBrief({
-          name: offer.name,
-          promise: offer.primaryPromise,
-          product: productLine(await g.becoming.raw(product), page),
-          buyer: offer.audiences.find((a) => a.id === "default")?.who ?? offer.audiences[0]?.who ?? "",
-          bet: offer.bet ? { says: offer.bet.says, pass: offer.bet.test?.pass || null, by: offer.bet.test?.by || null, n: row?.uncounted ? null : n } : null,
-          gtm: pages.find((p) => p.id === page)?.name ?? page,
-          notes: board.nodes.filter((x) => x.kind === "note").map((x) => ({ label: x.label, by: x.by === "claude" ? "claude" : "you", on: x.on ? label(x.on) : null, act: x.act ?? null })),
-          openings: await g.openings(product),
-          happened: await g.record.happened({ product }).then(happenedBrief, () => []),
-        }),
-      );
+      // The whole product, the same words an agent's look gives (src/env/whole.ts).
+      const t = (await createEnv(g).look({ at: addressOf(product, "whole", "now") }, { key: "starting", who: { name: "A session", is: "agent" }, publicKey: "", reads: [product], speaks: [], people: [product] })).thing;
+      if (t) out(`${t.name}, from Cofork. ${t.says}\n\n${(t.more ?? []).join("\n\n")}`);
     } catch {
       // A brief is a nicety: a session starts without one.
     }

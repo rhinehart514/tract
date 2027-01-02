@@ -534,6 +534,36 @@ const SKETCH = `
 alter table agent_requests add column sketch text not null default '';
 `;
 
+// A product's captain (docs/adr/0069): one row each time it woke, and one for each piece of work it handed
+// out. Whether it's on, and its limits, aren't here: those are what a person said yes to.
+const CAPTAIN = `
+alter table code_changes add column checked text not null default '';
+create table env_captain (
+  id bigint generated always as identity primary key,
+  space text not null,
+  what text not null check (what in ('turn', 'job')),
+  at text not null default tract_now(),
+  ended_at text,
+  state text not null default 'running',
+  woke text not null default '[]',
+  did text not null default '',
+  why text not null default '',
+  tell text not null default '',
+  title text not null default '',
+  kind text not null default '',
+  part text not null default '',
+  request bigint,
+  change bigint,
+  turn bigint,
+  after bigint,
+  cap double precision not null default 0,
+  cost double precision,
+  result text not null default ''
+);
+create index env_captain_by_space on env_captain (space, id);
+create trigger env_captain_changed after insert or update or delete on env_captain for each statement execute function tract_changed();
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "workspace", sql: WORKSPACE },
   { version: 2, name: "embeddings", sql: EMBEDDINGS },
@@ -564,4 +594,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 27, name: "looks", sql: LOOKS },
   { version: 28, name: "receipts", sql: RECEIPTS },
   { version: 29, name: "drawings being written", sql: SKETCH },
+  { version: 30, name: "captain", sql: CAPTAIN },
 ];

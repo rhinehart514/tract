@@ -8,6 +8,7 @@ import { z } from "zod";
 import { GMAIL_ASKED, quiet } from "../canvas/requests.ts";
 import { localDay } from "../core/dates.ts";
 import { writeFlow } from "../core/flow.ts";
+import { isCaptain, jobOf } from "../core/captain.ts";
 import { roundOf } from "../core/rounds.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { wakeOf } from "../core/wakes.ts";
@@ -28,7 +29,7 @@ export interface HandOff {
 export const sameAgent = (a: string, b: string): boolean => Boolean(a && b) && (a.toLowerCase().includes(b.toLowerCase()) || b.toLowerCase().includes(a.toLowerCase()));
 // Runs that somebody else in Tract is counting on as they are: they can be stopped, and nothing else.
 export const fixed = (r: AgentRequest): string | null =>
-  wakeOf(r.instruction) || roundOf(r.instruction) ? "This is a turn Tract is taking for a flow or a goal. Stop it, or let it finish." : r.asked === GMAIL_ASKED || r.instruction.startsWith("Change the product: ") ? "This one can only be stopped." : null;
+  isCaptain(r.instruction) || jobOf(r.instruction) ? "This is the captain's. Pause or stop the captain, or tell it something." : wakeOf(r.instruction) || roundOf(r.instruction) ? "This is a turn Tract is taking for a flow or a goal. Stop it, or let it finish." : r.asked === GMAIL_ASKED || r.instruction.startsWith("Change the product: ") ? "This one can only be stopped." : null;
 // Who put these on record: whoever checks them starts from scratch, and is somebody else where it can be.
 const makersOf = (all: AgentRequest[], on: string[]): string[] => [...new Set(all.filter((r) => r.agent && r.made?.some((m) => on.includes(m.at))).map((r) => r.agent))];
 export const madeByIt = async (d: Pick<Doing, "gtm" | "space">, r: AgentRequest, agent: string): Promise<boolean> => {

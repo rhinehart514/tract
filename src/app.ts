@@ -46,6 +46,7 @@ import { readSaid, type SaidAsk, type SaidChoice, type SaidKind } from "./core/s
 import { answeredAsks, askedAssetId, countsOf, maybeShippedId, maybeShippedTitle, peopleLine, relationshipsOf, type Relationship, type Shipped } from "./core/relationships.ts";
 import { atMs, countWords, currencyOf, MONEY_KINDS, nearRef, PULL_CEILING_USD, shortLine, spentInDay, totalsByAsset, totalsLine, totalsOf, type BetCount, type Outcome, type Totals } from "./core/outcomes.ts";
 import { SAVED_IN_GMAIL, type AgentRunner } from "./canvas/runner.ts";
+import { runTests } from "./canvas/testrun.ts";
 import { createCodeChanges, type CodeChanges } from "./canvas/changes.ts";
 import { proveFacts, type ProveResult } from "./canvas/proving.ts";
 import { checkOffer } from "./truth/check.ts";
@@ -56,7 +57,7 @@ import { createSessions, type Sessions } from "./signal/sessions.ts";
 import { parseAnchor, proofLines, readAnchor } from "./truth/anchors.ts";
 import { agentWord } from "./core/text.ts";
 import { approveAsset, approveItem, approveTemplate, decideSuggestion, deleteAsset, DELIVERED, deliverAsset, draftAsset, itemsMissing, itemValues, listAssets, publishAsPullRequest, publishAsset, saveAsset, settlePullRequests, suggestAsset, type ItemInput } from "./truth/assets.ts";
-import { freshWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
+import { branchState, freshWorktree, keepBranch, localWorktree, lookWithGh, originOf, pullRequestReady, pushAndOpen, runCommand, watchPullRequests, type GhRun, type PullRequestLook } from "./truth/pullrequest.ts";
 import { namedValues, offerLines, offerOn, offerTitle, ownAudiences } from "./core/offers.ts";
 import { createProductTruth, type ProductTruth } from "./truth/index.ts";
 import { recentWork, unannounced, unannouncedDetail, type ShippedDetail } from "./truth/shipped.ts";
@@ -311,7 +312,7 @@ export { GMAIL_ASKED };
 // their link preview).
 // `gh`: how git and gh run for pull requests (tests pass one that records what it was asked).
 // `pullRequests`: how a pull request's state is read (gh pr view).
-export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; shipping?: ShippingOf; sessions?: Sessions; quotes?: Pages; brought?: Readers; hosting?: Hosting; reach?: ReachOptions } = {}): Promise<Gtm> => {
+export const createGtm = async (db: WorkspaceStore, discover: Discover = discoverWithClaude(), pages: { fetchHtml?: FetchHtml; freshMs?: number; timeoutMs?: number; shoot?: Shoot | null; pullRequests?: PullRequestLook; gh?: GhRun; shipping?: ShippingOf; sessions?: Sessions; quotes?: Pages; brought?: Readers; hosting?: Hosting; reach?: ReachOptions; tests?: typeof runTests } = {}): Promise<Gtm> => {
   const events = eventBus(db);
   const evidence = createEvidence(db);
   const shots = createShots(db, pages.shoot ?? null);
@@ -361,6 +362,10 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     // The same gh pr view the copy's pull requests are read with, uncached: the schedule paces it.
     state: async (repo, url) => (await (pages.pullRequests ?? lookWithGh)(url, repo))?.state ?? null,
     git: (args, cwd) => gh("git", args, cwd),
+    copy: (repo, from) => localWorktree(repo, from, gh),
+    keep: (repo, wt, c) => keepBranch(repo, wt, c, gh),
+    stands: (repo, branch, base) => branchState(repo, branch, base, gh),
+    tests: pages.tests ?? runTests,
     factProblems: async (dir) => checkOffer(await truth.inspect(dir)).flatMap((f) => (f.level === "fail" ? [f.what] : [])),
     // A merge seen by the watch is a domain event: "it shipped" is drafted from Product Truth's side.
     merged: (c) => events.emit({ type: "ChangeMerged", product: c.product, change: c.id }),

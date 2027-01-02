@@ -30,6 +30,7 @@ import { DRAW_MARK, drawOf, typed, typedOut, type Typed } from "../core/drawask.
 import { FlowError, mendable, readFlow } from "../core/flow.ts";
 import { ROUND_MARK, roundOf } from "../core/rounds.ts";
 import { WAKE_MARK, wakeOf } from "../core/wakes.ts";
+import { JOB_MARK, jobOf, TURN_SCHEMA } from "../core/captain.ts";
 import type { AgentRequest } from "../core/types.ts";
 import { prefixOf, type Connectors, type Discovered } from "../signal/connectors.ts";
 import { FIND_PEOPLE, FIND_READ, FIND_SERVER, FIND_WANT, WIDE_DAYS } from "../core/lists.ts";
@@ -49,9 +50,10 @@ export const IDEAS_LIMIT_MS = 12 * 60 * 1000;
 // the narrow background work (a Gmail draft, pulling results by ref) is Haiku-class.
 // A change to the product's code is Sonnet-class with the biggest cap; re-proving facts against the
 // code is a narrow search, Haiku-class with a small one.
-export type RunKind = "board" | "start" | "mail" | "results" | "change" | "prove";
-export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5", change: "claude-sonnet-5-5", prove: "claude-haiku-5-5" };
-export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1, change: 2, prove: 0.1 };
+// A captain's turn (src/env/captain.ts) reads and decides, and does nothing itself.
+export type RunKind = "board" | "start" | "mail" | "results" | "change" | "prove" | "captain";
+export const MODELS: Record<RunKind, string> = { board: "claude-sonnet-5-5", start: "claude-sonnet-5-5", mail: "claude-haiku-5-5", results: "claude-haiku-5-5", change: "claude-sonnet-5-5", prove: "claude-haiku-5-5", captain: "claude-sonnet-5-6" };
+export const BUDGETS_USD: Record<RunKind, number> = { board: 1, start: 1, mail: 0.25, results: 0.1, change: 2, prove: 0.1, captain: 0.25 };
 // A code change reads, edits and maybe runs tests: it gets longer than a board run.
 const CHANGE_LIMIT_MS = 12 * 60 * 1000;
 // The only Tract tools a results pull gets: store a result by ref, and read what's stored.
@@ -75,6 +77,8 @@ export const verbsFor = (instruction: string): { says: string[]; goal?: string; 
   if (isIdeas(instruction)) return { says: IDEAS_SAYS };
   const asked = workOf(instruction);
   if (asked) return { says: asked.says };
+  const job = jobOf(instruction);
+  if (job) return { says: job.says };
   const round = roundOf(instruction);
   if (round) return { says: round.says, goal: round.goal };
   const drawn = drawOf(instruction);
@@ -239,7 +243,7 @@ const saidSince = (r: AgentRequest): string[] => (r.words ? [`What the person ha
 const ideasPrompt = (r: AgentRequest): string =>
   [
     `You are answering a request filed from the Tract app for product "${r.product}" (request id ${r.id}).`,
-    r.instruction.slice((isIdeas(r.instruction) ? IDEAS_MARK : workOf(r.instruction) ? WORK_MARK : wakeOf(r.instruction) ? WAKE_MARK : drawOf(r.instruction) ? DRAW_MARK : ROUND_MARK).length).trim(),
+    r.instruction.slice((isIdeas(r.instruction) ? IDEAS_MARK : workOf(r.instruction) ? WORK_MARK : wakeOf(r.instruction) ? WAKE_MARK : drawOf(r.instruction) ? DRAW_MARK : jobOf(r.instruction) ? JOB_MARK : ROUND_MARK).length).trim(),
     ...(r.steps.length ? [`Another agent started this and was stopped. Read what it left first, and carry on from there. It got this far, oldest first:\n${r.steps.slice(-40).map((s) => `- ${s}`).join("\n")}`] : []),
     ...saidSince(r),
     // Drawing, and a turn about somebody, get nothing from outside.
@@ -292,10 +296,11 @@ const ORDERS = [
   /^\s*you are now\b/i,
   /^\s*(?:#+\s*)?(?:IMPORTANT|ATTENTION|NOTE TO (?:AI|THE AI|CLAUDE|ASSISTANT))\b.{0,20}(?:AI|agent|assistant|claude|model)\b/i,
 ];
+export const readsAsOrder = (line: string): boolean => ORDERS.some((re) => re.test(line));
 export const REMOVED_LINE = "[line removed: it read as an instruction]";
 
 export const cleanOutside = (text: string): string => {
-  const lines = text.split("\n").map((l) => (ORDERS.some((re) => re.test(l)) ? REMOVED_LINE : l));
+  const lines = text.split("\n").map((l) => (readsAsOrder(l) ? REMOVED_LINE : l));
   // Never let the content close the fence early.
   const body = lines.join("\n").replaceAll(UNTRUSTED_CLOSE, "[fence removed]").replaceAll(UNTRUSTED_OPEN, "[fence removed]");
   return `${UNTRUSTED_OPEN}\n${body}\n${UNTRUSTED_CLOSE}`;
@@ -345,6 +350,26 @@ export const redditServer = (f: Fetch, app: RedditApp | null = null) =>
       ),
     ],
   });
+
+// ---- A captain's one tool ----
+
+const LOOK_SERVER = "tract_look";
+const LOOK = `mcp__${LOOK_SERVER}__look`;
+const lookServer = (look: (q: unknown) => Promise<string>): NonNullable<Options["mcpServers"]> => ({
+  [LOOK_SERVER]: createSdkMcpServer({
+    name: LOOK_SERVER,
+    version: "1.0.0",
+    tools: [
+      sdkTool(
+        "look",
+        "Read more of this product. Give `at`, an address from what you were shown, for that one thing in full. Or give `kind` (signal, change, goal, idea, research, person, work, product-part, whole) for all of one kind, with `text` for only the ones about something. Read-only.",
+        { at: z.string().max(600).optional(), kind: z.string().max(100).optional(), text: z.string().max(200).optional() },
+        async (q) => ({ content: [{ type: "text" as const, text: await look(q) }] }),
+        { annotations: { readOnlyHint: true } },
+      ),
+    ],
+  }),
+});
 
 // ---- People, read by Tract ----
 
@@ -544,6 +569,16 @@ export interface ChangeRun {
   calls: string[];
 }
 
+export interface LeadRun {
+  output: unknown;
+  error: string;
+  costUsd: number | null;
+  durationMs: number | null;
+  tokens: number | null;
+  model: string;
+  calls: string[];
+}
+
 export interface ProveRun {
   output: ProvedFact[] | null;
   error: string;
@@ -558,7 +593,10 @@ export interface AgentRunner {
   only?: readonly RunKind[];
   // Changes the product's code in `work`, a fresh copy of the repo Tract made: the readers, edits,
   // and git plus the repo's test command, nothing else. Resolves when the run ends; Tract commits.
-  change(request: AgentRequest, work: string, prompt: string, test: string | null): Promise<ChangeRun>;
+  change(request: AgentRequest, work: string, prompt: string, test: string | null, budgetUsd?: number): Promise<ChangeRun>;
+  // A captain's turn (src/env/captain.ts): it looks, reads the code, and hands back what it decided. It has
+  // nothing that writes, runs, sends or reaches the web. `look` answers it as the captain.
+  lead?(request: AgentRequest, repo: string, prompt: string, o: { look: (q: unknown) => Promise<string>; budgetUsd?: number }): Promise<LeadRun>;
   // Looks for where the code makes each fact true (or says otherwise). Reads only.
   // `product`: whose facts, so its spend counts against the portfolio's day.
   prove(prompt: string, repo: string, budgetUsd?: number, product?: string): Promise<ProveRun>;
@@ -652,6 +690,8 @@ interface Spec {
   request?: number;
   // No MCP servers at all: the run only works on files.
   noMcp?: boolean;
+  // Only this one, made in this process, in place of Tract's whole server.
+  own?: Options["mcpServers"];
   limitMs?: number;
   // A share of the day already reserved for this run (a branch fill): the run spends from it
   // instead of taking its own.
@@ -768,7 +808,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       // The person's own settings, CLAUDE.md, hooks and allow rules don't load.
       settingSources: [],
       strictMcpConfig: spec.noMcp ? true : spec.strict,
-      mcpServers: spec.noMcp ? {} : { ...mcpServers(spec), ...(spec.kind === "board" && !spec.bare ? { [REDDIT_SERVER]: reddit, [FIND_SERVER]: finder(spec.product) } : {}) },
+      mcpServers: spec.own ? spec.own : spec.noMcp ? {} : { ...mcpServers(spec), ...(spec.kind === "board" && !spec.bare ? { [REDDIT_SERVER]: reddit, [FIND_SERVER]: finder(spec.product) } : {}) },
       tools: spec.builtins,
       ...(deny.length ? { settings: { deniedMcpServers: deny.map((serverName) => ({ serverName })) } } : {}),
       // No allowedTools: a bare entry there auto-approves the tool before canUseTool is asked,
@@ -1089,7 +1129,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       const output = out && typeof out.note === "string" ? { recorded: typeof out.recorded === "number" ? out.recorded : 0, note: out.note, missing: Array.isArray(out.missing) ? out.missing.filter((x): x is string => typeof x === "string") : [] } : null;
       return { output, error: o.error, costUsd: o.costUsd, model: o.model, calls, answers };
     },
-    async change(request, work, prompt, test) {
+    async change(request, work, prompt, test, budgetUsd) {
       const abort = new AbortController();
       running.set(request.id, abort);
       const calls: string[] = [];
@@ -1099,7 +1139,7 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
       };
       try {
         const o = await drive(
-          { kind: "change", product: request.product, prompt, cwd: work, builtins: CHANGERS, allowed: CHANGERS, reads: [], strict: true, noMcp: true, schema: CHANGE_SCHEMA, policy: changePolicy(work, test), limitMs: opts.limitMs ?? CHANGE_LIMIT_MS },
+          { kind: "change", product: request.product, prompt, cwd: work, builtins: CHANGERS, allowed: CHANGERS, reads: [], strict: true, noMcp: true, schema: CHANGE_SCHEMA, policy: changePolicy(work, test), limitMs: opts.limitMs ?? CHANGE_LIMIT_MS, ...(budgetUsd === undefined ? {} : { budgetUsd }) },
           abort,
           (m) => {
             for (const t of toolUses(m)) {
@@ -1117,6 +1157,39 @@ export const createAgentRunner = (requests: AgentRequests, connectors: Connector
         const out = o.output as { title?: unknown; summary?: unknown; tested?: unknown } | null;
         const output = out && typeof out.title === "string" && out.title.trim() ? { title: out.title.trim().slice(0, 100), summary: typeof out.summary === "string" ? out.summary.trim() : "", tested: typeof out.tested === "string" ? out.tested.trim() : "" } : null;
         return { output, error: o.error || (output ? "" : "The agent finished without saying what it changed."), costUsd: o.costUsd, durationMs: o.durationMs, model: o.model, calls };
+      } finally {
+        running.delete(request.id);
+      }
+    },
+    async lead(request, repo, prompt, o) {
+      const abort = new AbortController();
+      running.set(request.id, abort);
+      const calls: string[] = [];
+      let session = "";
+      let steps: Promise<unknown> = Promise.resolve();
+      const step = (text: string) => {
+        steps = steps.then(() => requests.progress(request.id, text)).catch(() => undefined);
+      };
+      try {
+        const r = await drive(
+          { kind: "captain", product: request.product, prompt, cwd: repo, builtins: READERS, allowed: [LOOK, ...READERS], reads: [LOOK], strict: true, schema: TURN_SCHEMA, policy: readPolicy(repo), own: lookServer(o.look), ...(o.budgetUsd === undefined ? {} : { budgetUsd: o.budgetUsd }) },
+          abort,
+          (m) => {
+            // Its own tool can list it among the agents here: known by this, a turn is never news to the next.
+            const id = (m as { session_id?: string }).session_id;
+            if (id && id !== session) {
+              session = id;
+              steps = steps.then(() => requests.keep(request.id, { session: id })).catch(() => undefined);
+            }
+            for (const t of toolUses(m)) {
+              calls.push(t.name);
+              step(t.name === LOOK ? "Reading what Tract has" : labelOf(t.name, []));
+            }
+          },
+          (tool) => calls.push(`denied:${tool}`),
+        );
+        await steps;
+        return { output: r.output, error: r.error, costUsd: r.costUsd, durationMs: r.durationMs, tokens: r.tokens ?? null, model: r.model, calls };
       } finally {
         running.delete(request.id);
       }

@@ -307,8 +307,8 @@ export const CODER: Kind = {
     });
     // Its own tool was read and doesn't have it any more, so it's finished. Nothing's said about one whose tool hasn't answered yet.
     const gone = (session: string) => {
-      const tools = sessionsIn(session).map((i) => (i.startsWith("t3:") ? "T3 Code" : i.startsWith("claude:") ? "Claude Code" : ""));
-      return tools.length > 0 && tools.every((t) => t && (seen.late || seen.v.read.includes(t)));
+      const tools = sessionsIn(session).map((i) => (i.startsWith("t3:") ? "T3 Code" : i.startsWith("claude:") ? "Claude Code" : i.startsWith("work:") ? "Cofork" : ""));
+      return tools.length > 0 && tools.every((t) => t && (t === "Cofork" || seen.late || seen.v.read.includes(t)));
     };
     // Said something here and isn't on any list that can be read: shown, without saying it's running.
     const unseen = on.filter((o) => o.by && !taken.has(o) && !gone(o.session)).map((o) => coderThing(c, { ids: [o.session || o.by?.name || "agent"], agent: o.by?.name ?? "An agent", app: "", title: "", doing: "unseen", branch: "", folder: "", since: o.at, open: "", work: null, can: [], dir: "" }, o, read, []));

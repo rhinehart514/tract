@@ -567,6 +567,10 @@ export interface CodeChange {
   request: number | null;
   // `title`: the pull request's own title, what "it shipped" names.
   pr: { url: string; branch: string; base: string; title: string } | null;
+  // Work that stays on this computer: the branch it's on. Nothing was pushed, and there's no pull request.
+  kept: { branch: string; base: string; title: string } | null;
+  // What Tract itself saw when it ran the repo's tests on it. Passed is null when they couldn't be run.
+  checked: { passed: boolean | null; says: string } | null;
   // What the run says it changed, and how it checked it.
   summary: string;
   tested: string;
