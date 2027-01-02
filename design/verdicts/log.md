@@ -2,6 +2,10 @@
 
 Jacob's own verdicts on rendered screens, newest first. See the design-verdicts skill.
 
+## 2027-01-01 · Side by side, On record, the Activity drawer, the timeline and the different-code warning (Cofork) · cut
+> "yeah make those cuts"
+What he reacted to: a walk through every screen that asked for five of them to go, leaving Home, a business and its flows. What only they could do moved to one plain page, Agents, and to Settings ([adr 0064](../../docs/adr/0064-the-last-screen-at-once-and-no-held-requests.md)). Agents hasn't been designed or judged.
+
 ## 2027-01-01 · outside tools named in gray words (Cofork) · wants their real logos, in the pictures
 ![](shots/2027-01-01-linear-business.png)
 > "Can we use actual visualizations and icons from these from external different things? UIUX, we should have components using 24 staff, build these other things where we understand and use their logos in visualizations that make it more coherence for the user that is using this tool."

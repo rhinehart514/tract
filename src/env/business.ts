@@ -216,21 +216,6 @@ export const modelIn = (c: Ctx): ReturnType<typeof factsNow> => {
 
 // ---- the business, now or as it stood on a day
 
-// The days worth going back to: when it was started, when something changed, and when money came.
-const daysOf = (f: BusinessFacts): { from: string; to: string; days: { day: string; in: number; came: number; says: string[] }[] } => {
-  const by = new Map<string, { in: number; came: number; says: string[] }>();
-  const on = (d: string) => {
-    const x = by.get(d) ?? { in: 0, came: 0, says: [] };
-    by.set(d, x);
-    return x;
-  };
-  const back = addDays(f.today, -180);
-  for (const t of f.took) if (t.day >= back) on(t.day).in += t.value;
-  for (const l of f.loops) for (const w of l.went) if (w.via === null && w.day >= back) on(w.day).came += 1;
-  for (const x of f.changes) if (x.day >= back) on(x.day).says.push(x.says);
-  const days = [...by].map(([day, v]) => ({ day, in: Math.round(v.in * 100) / 100, came: v.came, says: v.says.slice(0, 4) })).sort((a, b) => (a.day < b.day ? -1 : 1));
-  return { from: days[0]?.day ?? f.today, to: f.today, days };
-};
 const onDay = async (c: Ctx, day: string | null): Promise<{ f: BusinessFacts; m: Model; past: boolean }> => {
   const { facts: now, model } = await modelIn(c);
   if (day === null || day >= now.today) return { f: now, m: model, past: false };
@@ -245,7 +230,7 @@ const businessThing = async (c: Ctx, day: string | null): Promise<Draft> => {
     at: addressOf(c.product, "business", day ?? "now"), kind: "business", name: m.name, says: clip(m.holds.says, 300), state: stateOf(m),
     more: [...(past ? ["As it stood that day. What's written down, like the price and who it's for, is as it is now."] : []), ...modelWords(m)],
     values: m.money.lines.map((l) => ({ id: l.id, label: l.label, value: l.num.v, unit: m.unit })),
-    data: { model: m, days: daysOf((await modelIn(c)).facts) } as unknown as Record<string, unknown>,
+    data: { model: m } as unknown as Record<string, unknown>,
     links: m.parts.flatMap((p) => (p.at ? [{ as: p.kind, to: p.at, name: clip(p.name, 100) }] : [])).slice(0, 40),
     can: past ? [] : ["shape-business", "describe", "branch", "idea", "set-system", "aim", "assume-step", "expect", "end-bet", "give-budget"].map((a) => canDo(a)),
   };

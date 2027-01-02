@@ -99,7 +99,7 @@ describe("what you shipped counts only since Tract started following", () => {
   };
   const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
-  it("never the commit that added the .tract file, nor the history before it", () => {
+  it("never the commit that added the .tract file, nor the history before it", async () => {
     const repo = temp("shipped");
     execFileSync("git", ["init", "-q", repo]);
     commit(repo, "Owners can sign up", daysAgo(5));
@@ -107,10 +107,10 @@ describe("what you shipped counts only since Tract started following", () => {
     commit(repo, "init", daysAgo(3), "product.tract");
     commit(repo, "Owners can undo a change", daysAgo(2));
     commit(repo, "Receipts for every change", daysAgo(1));
-    expect(unannounced(repo, null).commits.map((c) => c.subject)).toEqual(["Receipts for every change", "Owners can undo a change"]);
+    expect((await unannounced(repo, null)).commits.map((c) => c.subject)).toEqual(["Receipts for every change", "Owners can undo a change"]);
   });
 
-  it("since a bare day counts from that day's start, not from this time of day", () => {
+  it("since a bare day counts from that day's start, not from this time of day", async () => {
     const repo = temp("shipped");
     execFileSync("git", ["init", "-q", repo]);
     commit(repo, "init", daysAgo(3), "product.tract");
@@ -118,18 +118,18 @@ describe("what you shipped counts only since Tract started following", () => {
     const y = new Date(Date.now() - 86_400_000);
     const day = localDay(y.getTime());
     commit(repo, "Slack alerts", new Date(`${day}T00:00:01`).toISOString());
-    expect(unannounced(repo, day).commits.map((c) => c.subject)).toEqual(["Slack alerts"]);
+    expect((await unannounced(repo, day)).commits.map((c) => c.subject)).toEqual(["Slack alerts"]);
   });
 
-  it("with the .tract file not committed yet, the work before it was written is history", () => {
+  it("with the .tract file not committed yet, the work before it was written is history", async () => {
     const repo = temp("shipped");
     execFileSync("git", ["init", "-q", repo]);
     commit(repo, "init", daysAgo(3));
     commit(repo, "Owners can sign up", daysAgo(1));
     writeFileSync(join(repo, "product.tract"), "tract: 1\n");
-    expect(unannounced(repo, null).commits).toEqual([]);
+    expect((await unannounced(repo, null)).commits).toEqual([]);
     commit(repo, "Owners can undo a change", new Date(Date.now() + 120_000).toISOString());
-    expect(unannounced(repo, null).commits.map((c) => c.subject)).toEqual(["Owners can undo a change"]);
+    expect((await unannounced(repo, null)).commits.map((c) => c.subject)).toEqual(["Owners can undo a change"]);
   });
 });
 

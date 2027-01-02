@@ -1,11 +1,11 @@
-// What's going on across every business, in Activity (docs/specs/business-lab.md): what needs a yes,
-// cleared one after another with a thumb or a few keys, words copied and posted; what got done on its
-// own; what happened that nobody is on.
+// What's going on across every business. Home has what needs a yes, each read whole and answered with a
+// thumb, and the words that are the person's to post. Agents has what goes on without them: the work, who
+// they're waiting to hear from, what they've allowed, what got done and what happened that nobody is on.
 // Everything here is filled in through the protocol, by another client, as a person's agents would.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { PORT, RUN_DIR } from "../playwright.config.ts";
 import { createGtm } from "../src/app.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
@@ -86,37 +86,37 @@ test.beforeAll(async ({ playwright }) => {
   await request.delete("/api/products/tract");
 });
 
-const activity = (page: Page) => page.getByRole("dialog", { name: "Activity" });
-const waiting = (page: Page) => page.getByRole("region", { name: "Waiting on you" });
-const rows = (page: Page) => waiting(page).locator("li[data-row]");
-const rowOf = async (page: Page, words: string) => page.locator(`li[data-row="${(await rows(page).filter({ hasText: words }).getAttribute("data-row")) ?? ""}"]`);
-const open = async (row: Locator) => {
-  await row.locator("> button").click();
-  return row;
+const ready = (page: Page) => page.getByRole("region", { name: "Ready for you" });
+const front = (page: Page) => ready(page).locator("[data-front]");
+const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+// The one about these words, brought to the front from the list.
+const bring = async (page: Page, words: string) => {
+  await page.locator("button[data-ready]").filter({ hasText: words }).first().click();
+  await expect(front(page)).toContainText(words);
 };
-const yours = (page: Page) => page.getByRole("region", { name: "Yours to post" });
+const waits = async () => (await things("", "waiting")).filter((t) => t.waits);
 const shot = (page: Page, name: string) => page.screenshot({ path: `${RUN_DIR}home-${name}.png` });
 const clean = async (page: Page) => {
+  // One card takes the other's place first.
+  await page.waitForTimeout(600);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ").slice(0, 300)}`)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
-test("a product with nothing set to happen leads to the sentence box", async ({ page }) => {
-  await page.goto("/#/waiting");
-  await expect(activity(page)).toContainText("Nothing happens by itself yet.");
-  const go = activity(page).getByRole("link", { name: "Say what should happen" });
-  await expect(go).toBeVisible();
-  await shot(page, "first");
-  await go.click();
+test("with nothing set to happen, Agents leads to the sentence box", async ({ page }) => {
+  await page.goto("/#/agents");
+  await expect(part(page, "What runs without you")).toContainText("Nothing happens by itself yet.");
+  await expect(part(page, "Under way")).toContainText("Nothing is being worked on.");
+  await page.getByRole("link", { name: "Say what should happen" }).click();
   await expect(page.getByRole("textbox", { name: "What should happen" })).toBeVisible();
 });
 
-test("what needs a yes leads, costliest first, and is filled by other clients", async ({ page }) => {
+test("what other clients do is on Home when it needs a yes, and with the agents when it doesn't", async ({ page }) => {
   for (const id of ["corner", "kiln"]) await product(id);
   // What a new product asks on its own is answered first, so what's counted below is only what's made here.
-  for (const t of (await things("", "waiting")).filter((x) => x.waits)) await yes({ id: "", was: "waiting", at: t.at, ...(t.waits as NonNullable<typeof t.waits>) });
+  for (const t of await waits()) await yes({ id: "", was: "waiting", at: t.at, ...(t.waits as NonNullable<typeof t.waits>) });
   await turnOn("acme", "Welcome", flow("joined", "asks first", "write a first hello"));
   await turnOn("corner", "Welcome", flow("joined", "asks first", "write a first hello"));
   await turnOn("kiln", "Tidy up", flow("waitlist", "on its own", "note who joined"));
@@ -131,43 +131,34 @@ test("what needs a yes leads, costliest first, and is filled by other clients", 
   await happens("kiln", "cancelled", "Cancelled the Pro plan: too dear for one van", "Ray");
   await happens("kiln", "cancelled", "Cancelled: moved to a spreadsheet", "Jo");
   await happens("corner", "complaint", "The box arrived crushed", "Mo");
+  await expect.poll(async () => (await waits()).length, { timeout: 20_000 }).toBe(8);
 
-  await expect.poll(async () => (await things("", "waiting")).filter((t) => t.waits).length, { timeout: 20_000 }).toBe(8);
+  // An old link to the list of what waits is Home now.
   await page.goto("/#/waiting");
-  await expect(rows(page)).toHaveCount(8);
-  // No yes is on screen until its row is opened, and then the words are whole.
-  await expect(waiting(page).getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
-  const dana = await open(await rowOf(page, "Dana"));
-  await expect(dana.getByText(hello("Dana"))).toBeVisible();
-  await expect(dana.getByRole("button", { name: "Yes", exact: true })).toBeVisible();
-  await dana.getByText("Details").click();
-  await expect(dana).toContainText("Tract sends nothing.");
-  await expect(dana).toContainText("Wrote a first hello.");
-  await expect(dana.getByRole("link", { name: "example.com" })).toHaveAttribute("href", /example\.com\/thread/);
+  await expect(page).toHaveURL(/#\/$/);
+  for (const who of NAMES) await expect(page.locator("button[data-ready]").filter({ hasText: who })).toHaveCount(1);
+  await bring(page, "Dana");
+  await expect(front(page).getByText(hello("Dana"))).toBeVisible();
+  await front(page).getByText("Details").click();
+  await expect(front(page)).toContainText("Tract sends nothing.");
+  await expect(front(page)).toContainText("Wrote a first hello.");
+  await expect(front(page).getByRole("link", { name: "example.com" })).toHaveAttribute("href", /example\.com\/thread/);
+  // A long plan is on screen whole before it can be agreed to.
+  await bring(page, "Write up what every shop said");
+  await expect(front(page).getByText("24. Look at what shop 24 asked for")).toBeVisible();
   // At most one solid button is on screen.
-  expect(await activity(page).locator("button.bg-primary").count()).toBeLessThanOrEqual(1);
-  await expect(activity(page).getByRole("region", { name: "Done without you" })).toContainText("Answered a question on the landlord forum");
-  const happened = activity(page).getByRole("region", { name: "Happened" });
+  await expect(page.getByRole("main").locator("button.bg-primary")).toHaveCount(1);
+  await clean(page);
+
+  await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: /^Agents/ }).click();
+  await expect(part(page, "Done without you")).toContainText("Answered a question on the landlord forum");
+  const happened = part(page, "Happened");
   await expect(happened).toContainText("And 1 more like it.");
   await expect(happened.getByRole("button", { name: "Draw what happens next" })).toHaveCount(1);
   await expect(happened.getByRole("button", { name: "Have an agent on it" })).toHaveCount(1);
-  await expect(activity(page).getByRole("region", { name: "On by itself" })).toContainText(/“Welcome” in .* is on until/);
-  await shot(page, "desktop");
+  await expect(part(page, "What runs without you")).toContainText(/“Welcome” in .* is on until/);
+  await shot(page, "agents");
   await clean(page);
-  await page.goto("/");
-  for (const name of ["Acme", "Corner", "Kiln"]) await expect(page.getByRole("main").getByRole("link", { name: new RegExp(name) }).first()).toBeVisible();
-});
-
-test("a long plan is opened before there's a yes to press", async ({ page }) => {
-  await page.goto("/#/waiting");
-  const row = await rowOf(page, "Write up what every shop said");
-  await expect(row.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
-  await row.focus();
-  await page.keyboard.press("y");
-  await expect(row.getByText("24. Look at what shop 24 asked for")).toBeVisible();
-  await expect(row.getByRole("group", { name: /What you're saying yes or no to/ })).toBeVisible();
-  // Opening it answered nothing.
-  expect((await things("", "waiting")).filter((t) => t.waits)).toHaveLength(8);
 });
 
 test("by thumb on a phone: yes, copy and open, posted or not, and what came back", async ({ browser }) => {
@@ -175,101 +166,72 @@ test("by thumb on a phone: yes, copy and open, posted or not, and what came back
   const ctx = await browser.newContext({ baseURL: BASE, ...phone, permissions: ["clipboard-read", "clipboard-write"] });
   await ctx.route("https://example.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>there</p>" }));
   const page = await ctx.newPage();
-  await page.goto("/#/waiting");
-  await expect(rows(page)).toHaveCount(8);
-  await shot(page, "phone");
+  await page.goto("/");
+  await expect(ready(page)).toBeVisible();
   await clean(page);
-  // What's to post, by who it's for.
-  const post = (who: string) => yours(page).locator("[data-at]").filter({ hasText: `for ${who}` });
   for (const who of ["Dana", "Priya", "Marcus"]) {
-    const row = await open(await rowOf(page, who));
-    const press = row.getByRole("button", { name: "Yes", exact: true });
+    await bring(page, who);
+    const press = front(page).getByRole("button", { name: "Yes", exact: true });
     expect((await press.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
     await press.tap();
-    await expect(post(who)).toContainText(hello(who));
-    if (who === "Dana") await shot(page, "phone-post");
+    // Agreed to, the words are the person's to post.
+    await expect(async () => {
+      await page.locator("button[data-ready]").filter({ hasText: who }).first().click({ timeout: 1000 });
+      await expect(front(page)).toContainText(`Yours to send to ${who}`, { timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+    await expect(front(page)).toContainText(hello(who));
     const popup = ctx.waitForEvent("page");
-    await post(who).getByRole("button", { name: "Copy and open" }).tap();
+    await front(page).getByRole("button", { name: "Copy and open" }).tap();
     await (await popup).close();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(hello(who));
-    // Then whether it went out. Dana's is left for after the reload.
+    // Dana's is left for after the reload.
     if (who === "Dana") continue;
-    await post(who).getByRole("button", { name: "Yes, posted" }).tap();
-    await expect(post(who)).toHaveCount(0);
+    await front(page).getByRole("button", { name: "Yes, posted" }).tap();
+    await expect(page.locator("button[data-ready]").filter({ hasText: who })).toHaveCount(0);
   }
-  await shot(page, "phone-posted");
-  const lee = await open(await rowOf(page, "Lee"));
-  await lee.getByRole("button", { name: "No", exact: true }).tap();
-  await expect(activity(page)).toContainText("You said no.");
+  await bring(page, "Lee");
+  await front(page).getByRole("button", { name: "No", exact: true }).tap();
+  await expect(page.getByText("You said no. Nothing changed.").first()).toBeVisible();
   await clean(page);
-  // After a reload, what's still to post is here, and who was written to is a tap from heard.
   await page.reload();
-  await expect(post("Dana")).toContainText(hello("Dana"));
-  await post("Dana").getByRole("button", { name: "Yes, posted" }).tap();
-  const sent = activity(page).getByRole("region", { name: "Waiting to hear" });
+  await bring(page, "Dana");
+  await front(page).getByRole("button", { name: "Yes, posted" }).tap();
+  await expect(page.locator("button[data-ready]").filter({ hasText: "Dana" })).toHaveCount(0);
+
+  // Who was written to is a tap from heard.
+  await page.getByRole("link", { name: /^Agents/ }).tap();
+  const sent = part(page, "Waiting to hear");
+  await expect(sent.getByRole("listitem")).toHaveCount(3);
+  await shot(page, "agents-phone");
+  await clean(page);
   const priya = sent.getByRole("listitem").filter({ hasText: "Priya" });
   await priya.getByRole("button", { name: "They paid" }).tap();
   await priya.getByRole("textbox").fill("22");
   await priya.getByRole("button", { name: "Save" }).tap();
   await expect(priya).toHaveCount(0);
-  await sent.getByRole("listitem").filter({ hasText: "Marcus" }).getByRole("button", { name: "They replied" }).tap();
-  await expect(sent.getByRole("listitem").filter({ hasText: "Marcus" })).toHaveCount(0);
+  const marcus = sent.getByRole("listitem").filter({ hasText: "Marcus" });
+  await marcus.getByRole("button", { name: "They replied" }).tap();
+  await expect(marcus).toHaveCount(0);
   await ctx.close();
 });
 
-test("by keyboard: j and k move, y and n answer, Enter never does", async ({ page }) => {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.context().route("https://example.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>there</p>" }));
-  await page.goto("/#/waiting");
-  await expect(rows(page).first()).toBeVisible();
-  await page.keyboard.press("j");
-  await expect(rows(page).nth(0)).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(rows(page).nth(1)).toBeFocused();
-  await page.keyboard.press("k");
-  await expect(rows(page).nth(0)).toBeFocused();
-  const before = (await things("", "waiting")).filter((t) => t.waits).length;
-  const first = (await rows(page).nth(0).getAttribute("data-row")) ?? "";
-  await page.keyboard.press("Enter");
-  await expect(rows(page).nth(0).getByRole("button", { name: "Yes", exact: true })).toBeVisible();
-  expect((await things("", "waiting")).filter((t) => t.waits)).toHaveLength(before);
-  await page.keyboard.press("y");
-  await expect.poll(async () => (await bot.look({ at: first })).thing?.waits).toBeUndefined();
-  // The words that became theirs to post are dealt with: they didn't go out.
-  await yours(page).getByRole("button", { name: "Copy and open" }).click();
-  await page.bringToFront();
-  await yours(page).getByRole("button", { name: "Didn't" }).click();
-  await expect(yours(page)).toHaveCount(0);
-  await expect(rows(page).first()).toBeVisible();
-  await rows(page).nth(1).focus();
-  const second = (await rows(page).nth(1).getAttribute("data-row")) ?? "";
-  // The first n on a closed row only opens it.
-  await page.keyboard.press("n");
-  await expect(page.locator(`li[data-row="${second}"]`).getByRole("button", { name: "No", exact: true })).toBeVisible();
-  expect((await bot.look({ at: second })).thing?.waits).toBeDefined();
-  await page.keyboard.press("n");
-  await expect.poll(async () => (await bot.look({ at: second })).thing?.waits).toBeUndefined();
-});
-
-test("one that changed is read again before anyone can agree to it", async ({ page }) => {
-  const pack = (then: string) => ({ judge: false, pack: { id: "ads.example", version: "1", name: "Ads", says: "Runs ads.", acts: [{ id: "ads.example/run", label: "Run the ad", input: { type: "object", properties: {}, additionalProperties: false }, then, undo: null }] } });
-  await yes(await bot.say({ id: newId(), space: "~", is: "want", act: "pack", input: pack("It runs for a day.") }).then(([r]) => r as Receipt));
-  await say("acme", { is: "want", act: "ads.example/run", on: "acme", input: {} });
-  await page.goto("/#/waiting");
-  const row = await open(await rowOf(page, "Run the ad"));
-  await expect(row.getByText(/It runs for a day/)).toBeVisible();
-  await yes(await bot.say({ id: newId(), space: "~", is: "want", act: "pack", input: pack("It runs for a whole week.") }).then(([r]) => r as Receipt));
-  await expect(row.getByText(/It runs for a whole week/)).toHaveCount(0);
-  await row.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(row.getByText(/It changed while you were reading/)).toBeVisible();
-  await expect(row.getByText(/It runs for a whole week/)).toBeVisible();
-  await row.getByRole("button", { name: "No", exact: true }).click();
-  await expect(activity(page).getByText(/You said no/).first()).toBeVisible();
+test("agent work is seen and stopped from Agents, and an old link to what was allowed lands there", async ({ page }) => {
+  const plan = (await waits()).find((t) => t.name.includes("quote page") || t.waits?.plan.shows.includes("quote page"));
+  if (!plan?.waits) throw new Error("the ask isn't waiting");
+  await yes({ id: "", was: "waiting", at: plan.at, ...plan.waits });
+  await page.goto("/#/in/kiln?at=env%2Fauthority");
+  await expect(page).toHaveURL(/#\/agents$/);
+  const row = part(page, "Under way").getByRole("listitem").filter({ hasText: "Find out why the quote page lost people" });
+  await expect(row).toContainText("Kiln");
+  await row.getByRole("button", { name: /^Stop/ }).click();
+  await expect(row).toHaveCount(0);
+  const after = (await things("kiln", "work")).find((w) => w.name.includes("quote page"));
+  expect(["running", "open", "queued"]).not.toContain(after?.state?.id);
 });
 
 test("what happened is one press from an agent or a drawing", async ({ page }) => {
-  await page.goto("/#/waiting");
-  const happened = activity(page).getByRole("region", { name: "Happened" });
+  await page.goto("/#/agents");
+  const happened = part(page, "Happened");
   await happened.getByRole("button", { name: "Draw what happens next" }).click();
   const form = page.getByRole("form", { name: "Draw what happens next" });
   await expect(form.getByRole("textbox").first()).toHaveValue("When something like this happens (cancelled), draft what I'd say for me to check");
@@ -278,16 +240,4 @@ test("what happened is one press from an agent or a drawing", async ({ page }) =
   await happened.getByRole("button", { name: "Have an agent on it" }).click();
   await page.getByRole("form", { name: "Have an agent on it" }).getByRole("button", { name: "Have an agent on it" }).click();
   await expect(happened.getByText("The box arrived crushed")).toHaveCount(0);
-});
-
-test("with nothing left, it says so and what's running", async ({ page }) => {
-  for (const t of (await things("", "waiting")).filter((x) => x.waits)) {
-    expect((await you.answer({ space: t.at.split("/")[0] ?? "", at: t.at, digest: t.waits?.digest ?? "" }, false)).was).toBe("done");
-  }
-  await page.goto("/#/waiting");
-  await expect(activity(page)).toContainText("Nothing needs you.");
-  await expect(activity(page).getByRole("region", { name: "On by itself" }).getByText(/“Welcome” in .* is on until/).first()).toBeVisible();
-  await expect(waiting(page)).toHaveCount(0);
-  await shot(page, "empty");
-  await clean(page);
 });

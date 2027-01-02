@@ -22,11 +22,11 @@ export const useActivity = () => {
   return {
     moves: next.moves,
     running: work.filter((w) => LIVE.includes(w.state?.id ?? "")),
-    back: work.filter((w) => !LIVE.includes(w.state?.id ?? "")).slice(0, 5),
+    back: work.filter((w) => !LIVE.includes(w.state?.id ?? "")),
     waiting: waiting?.things ?? NONE,
     total: waiting?.total ?? 0,
     all: work,
-    ready: next.ready && waiting !== undefined,
+    ready: next.ready && waiting !== undefined && looked.seen !== null,
   };
 };
 const NONE: Thing[] = [];

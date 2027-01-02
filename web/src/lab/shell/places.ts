@@ -1,10 +1,9 @@
 // Everywhere there is to go, read once for the sidebar and the menu that finds things.
 
 import { useMemo } from "react";
-import { addressOf, partsOfAddress } from "@protocol/client.ts";
+import { partsOfAddress } from "@protocol/client.ts";
 import type { Address } from "@protocol/types.ts";
 import { useLook } from "@/lib/protocol";
-import { hashOf } from "@/now/where";
 import { sentence } from "./words";
 
 export interface Spot {
@@ -31,6 +30,3 @@ export const useSpots = (): Spot[] => {
     [goals, flows, spaces],
   );
 };
-
-// What's on record about one business, or every one of them side by side.
-export const standHash = (space: string | null): string => (space ? `${hashOf(addressOf(space))}?at=env%2Fstand` : "#/?at=env%2Fstand");

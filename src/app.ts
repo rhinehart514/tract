@@ -908,7 +908,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     const shipped: Shipped[] = [
       // A merged change built for a theme, its replies not drafted (merged before it knew its askers).
       ...all.filter((c) => c.status === "merged" && c.theme && !c.replies.length).map((c): Shipped => ({ kind: "change", id: String(c.id), text: c.pr?.title ?? c.title, on: c.doneAt ?? c.createdAt, theme: c.theme, answers: c.answers })),
-      ...unannounced(repo, oldest).commits.map((c): Shipped => ({ kind: "commit", id: c.sha, text: c.subject, on: c.at })),
+      ...(await unannounced(repo, oldest)).commits.map((c): Shipped => ({ kind: "commit", id: c.sha, text: c.subject, on: c.at })),
       ...assets.flatMap((a): Shipped[] => {
         const on = a.published?.on ?? (a.kind !== "email" ? a.delivered?.on : undefined);
         return on && !a.id.startsWith("asked-") ? [{ kind: "copy", id: a.id, text: `${a.title}\n${a.body}`, on, ...(a.replies.length ? { answers: a.replies } : {}) }] : [];
@@ -1235,7 +1235,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
     }
     items.push(...changeItems);
     const repo = repoDir;
-    const shipped = unannounced(repo, assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
+    const shipped = await unannounced(repo, assets.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null);
     if (shipped.commits.length && !(await announcing(product, assets)))
       items.push({ id: "ship", kind: "ship", title: `Tell people what you shipped: ${shipped.commits.length >= 50 ? "50+" : shipped.commits.length} ${shipped.commits.length === 1 ? "change" : "changes"}`, sub: `Latest: “${shipped.commits[0]?.subject ?? ""}”.`, ref: null });
     // People who asked for what shipped: one decision per theme, and their drafted replies inside it.
@@ -1730,7 +1730,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 40)
         .map((x) => ({ id: x.id, quote: (x.evidence.trim() || x.title).slice(0, 400), source: x.sourceName, url: x.sourceUrl, on: x.createdAt.slice(0, 10), cards: pinned.get(x.id) ?? [] }));
-      const work = recentWork(await truth.repoOf(product));
+      const work = await recentWork(await truth.repoOf(product));
       return {
         unsaid: unsaidFacts(offer.claims, said),
         asks,
@@ -1934,7 +1934,7 @@ export const createGtm = async (db: WorkspaceStore, discover: Discover = discove
         recentResults: allOutcomes.filter((o) => Date.now() - atMs(o.createdAt) < 30 * 86_400_000).slice(-500),
         pulls: { last: last ? { at: last.at, ok: last.ok, recorded: last.recorded, note: last.note, missing: last.missing, costUsd: last.costUsd } : null, spent: spentInDay(recent, Date.now()), ceiling: PULL_CEILING_USD },
         // Commits since the changelog was last published: what you shipped that nobody's heard about.
-        unshipped: unannounced(repo, copy.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
+        unshipped: await unannounced(repo, copy.find((a) => a.kind === "changelog" && a.published)?.published?.on ?? null),
         said: await saidOf(product),
         threads: await threadsOf(product, copy),
         bet: offer.bet,

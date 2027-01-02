@@ -53,7 +53,7 @@ export function Detail({ row, rows, business, businesses, edit, done }: { row: R
       {move && (
         <div className="flex gap-2">
           {move.press.length > 0 && !move.items?.length && <Button size="sm" onClick={() => void pressAll(move.press).then((r) => (note(r.says, r.bad), done()), (e: Error) => note(e.message, true))}>{move.label}</Button>}
-          {move.items?.length ? <a href="#/waiting" className="underline underline-offset-4">Read them and answer</a> : null}
+          {move.items?.length ? <a href="#/" className="underline underline-offset-4">Read them and answer</a> : null}
         </div>
       )}
       {!move && !t && !approach && (error ? <ErrorState message="It couldn't be read." detail={error.message} onRetry={retry} /> : <Skeleton className="h-16 w-full rounded-tile" />)}

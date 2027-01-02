@@ -10,10 +10,9 @@ import { connectStore } from "../src/shared/storehost.ts";
 
 test("a site that broke heads the home, and opens to the day it broke", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto("/#/?at=env%2Fchannel");
   const says = page.getByRole("heading", { level: 1 });
-  // What the fixture asks for on its own is counted over everything; with nothing read, no calm is claimed.
-  await expect(page.getByRole("button", { name: /need(s)? you/ })).toBeVisible();
+  // With nothing read, no calm is claimed.
   await expect(page.getByRole("main")).not.toContainText("Nothing broke");
   await page.getByText("Read numbers your agents already found").click();
   await expect(page.getByText("tract overhear --past")).toBeVisible();
@@ -39,10 +38,10 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/in\/strelva$/);
   await expect(says).toContainText("Strelva");
-  const record = page.getByRole("region", { name: "On record" });
-  await page.goto("/#/in/strelva?at=env%2Fstand");
-  await record.getByRole("button", { name: /^Parts of the site/ }).click();
-  await record.getByRole("link", { name: "/prices" }).click();
+  // Found by its name, from the box.
+  await page.goto("/#/in/strelva?at=env%2Fpeople");
+  await page.getByRole("textbox", { name: "Say what you're after" }).fill("prices");
+  await page.getByRole("list", { name: "Go to" }).getByRole("link", { name: /\/prices/ }).first().click();
   await expect(page).toHaveURL(/#\/in\/strelva\?at=%2Fprices$/);
   await expect(page.getByRole("navigation", { name: "Where you are" })).toContainText("Strelva");
   await expect(page.getByRole("main")).toContainText(/fell 94%/);
@@ -54,7 +53,7 @@ test("a site that broke heads the home, and opens to the day it broke", async ({
   await expect(page.getByText(/1 day wasn't read/)).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fstand$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fpeople$/);
 });
 
 test("days are picked by dragging, from the keyboard, or by their dates", async ({ page, request }) => {
@@ -92,13 +91,13 @@ test("days are picked by dragging, from the keyboard, or by their dates", async 
 test("numbers that can't be read say so and offer another try, never a calm sentence", async ({ page, request }) => {
   expect((await request.post("/api/register", { data: { dir: `${RUN_DIR}strelva` } })).ok()).toBe(true);
   await page.route("**/tract/v0/look", (r) => r.fulfill({ status: 500, json: { code: "internal", says: "The store is busy." } }));
-  await page.goto("/#/in/strelva?at=env%2Fstand");
+  await page.goto("/#/in/strelva?at=env%2Fchannel");
   await expect(page.getByRole("main")).toContainText("Can't read how it works: The store is busy.");
   await expect(page.getByRole("main")).not.toContainText("Nothing broke");
   await page.goto("/#/");
   await expect(page.getByRole("status").filter({ hasText: "Can't read your businesses: The store is busy." })).toBeVisible();
   await expect(page.getByRole("main")).not.toContainText("Nothing needs you");
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto("/#/?at=env%2Fchannel");
   await expect(page.getByRole("main")).toContainText("Can't read your businesses: The store is busy.");
   await page.unroute("**/tract/v0/look");
   // Each pane asks again for itself.

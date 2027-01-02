@@ -5,7 +5,6 @@ import { QueryClient } from "@tanstack/react-query";
 
 export const keys = {
   state: ["state"] as const,
-  build: ["build"] as const,
   offer: (product: string) => ["offer", product] as const,
   portfolio: ["portfolio"] as const,
   connectors: (product: string) => ["connectors", product] as const,

@@ -64,5 +64,3 @@ export const takeAsked = (): string | null => {
   wanted = null;
   return t;
 };
-export const ACTIVITY = "lab:activity";
-export const openActivity = (): void => void window.dispatchEvent(new CustomEvent(ACTIVITY));

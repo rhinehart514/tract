@@ -1140,11 +1140,11 @@ describe("What you shipped", () => {
     writeFileSync(join(repo, "shop.tract"), "product: shop\nbet: x\n");
     git("add", ".");
     git("commit", "-q", "-m", "after first open");
-    const r = unannounced(repo, null);
+    const r = await unannounced(repo, null);
     expect(r.problem).toBeNull();
     expect(r.commits.map((c) => c.subject)).toEqual(["Let owners undo a change", "Add receipts for every change"]);
-    expect(unannounced(repo, new Date(Date.now() + 60_000).toISOString()).commits).toEqual([]);
-    expect(unannounced(mkdtempSync(join(tmpdir(), "tract-nogit-")), null)).toEqual({ commits: [], problem: null });
+    expect((await unannounced(repo, new Date(Date.now() + 60_000).toISOString())).commits).toEqual([]);
+    expect(await unannounced(mkdtempSync(join(tmpdir(), "tract-nogit-")), null)).toEqual({ commits: [], problem: null });
   });
 });
 

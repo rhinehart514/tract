@@ -34,7 +34,7 @@ export const receiptWords = (r: Receipt): { says: string; bad: boolean } => {
   if (r.was === "done") return { says: r.says.replace(/\s+(?:as|to)\s+[^\s:/]+\/(?:workspace|surface|work|flow|version|idea|business)\/[^\s]+?(?=\.?(?:\s|$))/g, "").replace(/:?\s+[^\s:/]+\/(?:workspace|surface|work|flow|version|idea|business)\/[^\s]+/g, ".").replace(/\.{2,}/g, "."), bad: false };
   if (r.was === "refused") return { says: r.says, bad: true };
   if (r.was === "stale") return { says: r.says, bad: true };
-  if (r.was === "waiting") return { says: "It's waiting for your yes, in Activity.", bad: false };
+  if (r.was === "waiting") return { says: "It's waiting for your yes, on Home.", bad: false };
   return { says: "Said.", bad: false };
 };
 

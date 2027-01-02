@@ -66,8 +66,7 @@ test.afterAll(async () => {
 });
 
 test("the sentence makes three linked panes, and picking narrows the others until it's let go", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fstand");
-  await expect(page.getByRole("region", { name: "Objectives" }).getByRole("row").first()).toBeVisible();
+  await page.goto("/#/?at=env%2Fpeople");
   const box = page.getByRole("textbox", { name: "Say what you're after" });
   await box.fill("a place to plan Q1: objectives beside the money and the people who replied");
   await box.press("Enter");
@@ -82,7 +81,10 @@ test("the sentence makes three linked panes, and picking narrows the others unti
 });
 
 test("many objectives are paused at once, kept picked in another form, and put back", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto("/#/?at=env%2Fwaiting");
+  const say = page.getByRole("textbox", { name: "Say what you're after" });
+  await say.fill("add the objectives");
+  await say.press("Enter");
   const goals = page.getByRole("region", { name: "Objectives" });
   await goals.getByRole("checkbox", { name: "Pick Objective 1 of north" }).click();
   await goals.getByRole("checkbox", { name: "Pick Objective 1 of south" }).click();
@@ -113,7 +115,7 @@ test("a pane is added by words, taken away by hand, and both are undone", async 
 });
 
 test("authority starts from a sentence, is read whole before the yes, and ending it takes two presses", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fauthority");
+  await page.goto("/#/agents");
   await page.getByRole("button", { name: "Give authority", exact: true }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("textbox", { name: "What may happen without you?" }).fill("Mail up to 5 a day for two weeks");
@@ -131,17 +133,20 @@ test("authority starts from a sentence, is read whole before the yes, and ending
   await expect.poll(async () => (await you.look({ kind: "authority" })).groups[0]?.things.length).toBe(1);
   expect(sent).toBe(0);
   await expect(sheet).toHaveCount(0);
-  await page.getByRole("region", { name: "Authority" }).getByRole("row").first().getByRole("button", { name: /^Open / }).click();
+  await page.getByRole("region", { name: "What runs without you" }).getByRole("listitem").filter({ hasText: "North" }).getByRole("button").click();
   await page.getByRole("button", { name: "End this authority" }).click();
   await page.getByRole("button", { name: "End it now" }).click();
   await expect.poll(async () => (await you.look({ kind: "authority" })).groups[0]?.things[0]?.state?.id).toBe("ended");
+  // Over, it's still there to read.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "What runs without you" }).getByRole("listitem").filter({ hasText: "North" })).toContainText("Ended");
 });
 
 test("a business taught what to keep has it in panes, added to by hand, and one kit is in one house", async ({ page }) => {
   expect((await mine("north", "pack", { pack: SEALING }))[0]?.was).toBe("done");
   const saw = (kind: string, key: string, name: string, fields: Record<string, string | number | boolean> = {}) => ({ id: newId(), space: "north", is: "saw" as const, from: "seen by me", record: { kind: `sealing.example/${kind}`, key, name, fields } });
   for (const r of await you.say(saw("kit", "k1", "Kit 1"), saw("kit", "k2", "Kit 2"), saw("trial", "h1", "House 1", { kit: "k1" }))) expect(r.was).toBe("kept");
-  await page.goto("/#/in/north?at=env%2Fstand");
+  await page.goto("/#/in/north?at=env%2Fpeople");
   const box = page.getByRole("textbox", { name: "Say what you're after" });
   await box.fill("kits and house checks as a table");
   await box.press("Enter");
@@ -171,12 +176,15 @@ test("a business taught what to keep has it in panes, added to by hand, and one 
 
 test("on a phone there's one pane at a time and nothing runs off the side", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const start of ["stand", "approaches", "bets", "people", "channel", "waiting", "authority"]) {
+  for (const start of ["approaches", "bets", "people", "channel", "waiting"]) {
     await page.goto(`/#/?at=env%2F${start}`);
     await expect(page.getByRole("tablist", { name: "Panes" })).toBeVisible();
     await expect(page.locator("[data-surface]:visible")).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   }
-  await page.goto("/#/?at=work&kind=goal");
-  await expect(page).toHaveURL(/env%2Fstand/);
+  // What's gone lands somewhere that does its job.
+  for (const [was, now] of [["/#/?at=work&kind=goal", /#\/$/], ["/#/?at=env%2Fstand", /#\/$/], ["/#/in/north?at=env%2Fstand", /#\/in\/north$/], ["/#/in/north?at=env%2Fauthority", /#\/agents$/]] as const) {
+    await page.goto(was);
+    await expect(page, was).toHaveURL(now);
+  }
 });

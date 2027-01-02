@@ -178,6 +178,14 @@ describe("on a computer", () => {
     expect((await named("Tinybatch")).more?.join("\n")).toContain("Takes payment: Stripe (tinybatch-api/package.json)");
     expect((await named("Plotpoint")).state?.label).toBe("New");
   });
+  it("is the very same list until something in it moves, however many ask at once", async () => {
+    const here = createProjects(home);
+    const [a, b] = await Promise.all([here.all(), here.all()]);
+    expect(a).toBe(b);
+    expect(await here.all()).toBe(a);
+    put("elsewhere/kiln/about.html", "<title>About Kiln</title>");
+    expect(await here.all()).not.toBe(a);
+  });
   it("opens no secret and no chat", async () => {
     const read = await createProjects(home).all();
     expect(JSON.stringify(read)).toContain("shiftboard.cafe");

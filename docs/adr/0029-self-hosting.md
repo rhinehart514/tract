@@ -13,7 +13,7 @@ Decided, from Jacob's description on 2026-12-16:
 - **Low change lead time on three paths.** Screens through Vite HMR (`pnpm dev`), the server through
   `node --watch`, the tools through a front that stays up, passes calls to a worker that reloads, and
   sends `notifications/tools/list_changed`. `pnpm loop-speed` measures each, save to seen.
-- **No version skew without a warning.** Every process says which commit it runs; the app shows when the
+- **No version skew without a warning.** (The warning was taken out in 0064; the handover below stands.) Every process says which commit it runs; the app shows when the
   page, server, tools or store host differ. A store host on older code hands over to a newer client, since
   only a host's start migrates and the front would otherwise keep an old host alive forever.
 - **stage0.** A checkout of main, kept beside the data. The front runs it when the code can't start, so

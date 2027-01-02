@@ -1,4 +1,4 @@
-// Asking for any act from anywhere: the input, a thing, a business, a step or Activity. One form, drawn
+// Asking for any act from anywhere: the input, a thing, a business, a step or Agents. One form, drawn
 // from the act's own declaration (ActForm), so a pack's act needs no screen of its own.
 
 import { partsOfAddress } from "@protocol/client.ts";

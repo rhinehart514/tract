@@ -1,6 +1,6 @@
 // Set once and left alone: which tools Claude may read for this product, who you are
 // (shared by every product), and the rules your copy follows (mostly made from your own
-// edits). One sheet, three sections. Opened from the home, it asks which product's tools and
+// edits), and taking a business out of Cofork. One sheet. Opened from the home, it asks which product's tools and
 // rules first; from a product, it's that one.
 
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { HOSTED } from "@/lib/hosted";
 import { keys } from "@/lib/queries";
 import { ConnectorsView } from "./ConnectorsView";
 import { DailyBudget } from "./DailyBudget";
+import { RemoveBusiness } from "./RemoveBusiness";
 import { YouView } from "./YouView";
 
 const RULE_WORDS = (r: StrategyRule): string => {
@@ -80,6 +81,11 @@ export function SettingsView({ product: given, products, onChanged }: { product:
           </ul>
         )}
       </section>
+      {product && (
+        <section aria-label="Remove" className="border-t border-border px-6 py-5">
+          <RemoveBusiness key={product} space={product} name={productName || product} onGone={onChanged} />
+        </section>
+      )}
     </div>
   );
 }

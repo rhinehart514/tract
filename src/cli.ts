@@ -18,13 +18,12 @@ import { SMALLEST_RUN_USD } from "./canvas/budget.ts";
 import { withoutPeople } from "./mcp/portfolio.ts";
 import { startFront } from "./mcp/front.ts";
 import { mcpToolNames, mcpToolShapes, startMcp } from "./mcp/server.ts";
-import { announce } from "./shared/build.ts";
 import { pathsView, tracesView } from "./mcp/traces.ts";
 import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, askForPeople, boardLink, ensureApp, nodeLauncher, portFree, serverLog, tractAt, trimLog } from "./server/launch.ts";
-import { alwaysOn, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
+import { alwaysOn, freshen, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
 import { watchLive } from "./env/live.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
@@ -619,6 +618,7 @@ switch (cmd) {
     const stay = args.includes("--stay");
     if (stay) {
       trimLog(serverLog());
+      if (freshen()) out("Tract was being started as background work, which a busy Mac leaves for last. Run `tract on` once to change that now; otherwise it changes the next time you sign in.");
       await waitTurn(port);
     }
     const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });
@@ -645,7 +645,6 @@ switch (cmd) {
       fail((e as NodeJS.ErrnoException).code === "EADDRINUSE" ? `Port ${port} is taken by another program. Run Tract on a free one: TRACT_PORT=${port === 4317 ? 4318 : port + 1} tract open` : `The app couldn't start on port ${port}: ${e instanceof Error ? e.message : String(e)}`),
     );
     out(`Tract is running at ${url}  (data: ${g.store.where})`);
-    announce("app");
     // Keep the portfolio's rows worked out (src/home.ts): now, and again through the day, so the home
     // opens at once, even on the first look of a new day.
     const warm = () => void g.home().catch(() => undefined);
@@ -1116,7 +1115,6 @@ switch (cmd) {
       startFront({ source: ROOT.replace(/\/$/, ""), stage0: stage0Dir() });
       break;
     }
-    announce("tools");
     // A clone whose .gitattributes asks for the merge rule gets it set up here, the first time its agent runs Tract.
     if (driverMissing(cwd)) {
       const bin = driverBin();

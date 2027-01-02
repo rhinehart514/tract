@@ -3,7 +3,7 @@
 
 import { useEffect } from "react";
 import type { Seen, Thing } from "@protocol/types.ts";
-import { client } from "@/lib/protocol";
+import { watch } from "@/lib/protocol";
 
 const FINISHED: Record<string, string> = { done: "An agent finished", failed: "An ask didn't finish" };
 
@@ -24,9 +24,7 @@ export function useNotify(): void {
         had = new Set(now.map((x) => x.key));
         if (fresh.length) news(fresh.map((x) => x.t));
       };
-      void client()
-        .then((c) => c.watch({ kind, limit: 200 }, see, signal))
-        .catch(() => undefined);
+      void watch({ kind, limit: 200 }, see, signal);
     };
     const onVisibility = () => {
       stop?.abort();

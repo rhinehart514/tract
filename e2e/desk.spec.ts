@@ -23,7 +23,8 @@ const toChange = async (page: Page) => {
   const no = ready(page).getByRole("button", { name: "Not this" });
   await expect(ready(page)).toBeVisible();
   await expect(async () => {
-    if (!(await no.count())) await ready(page).locator("[data-front] [data-answer=later]").click({ timeout: 1000 });
+    // Never the change itself, come to the front since it was looked for.
+    if (!(await no.count())) await ready(page).locator('[data-front]:not(:has-text("Not this")) [data-answer=later]').click({ timeout: 1000 });
     await expect(no).toBeVisible({ timeout: 800 });
   }).toPass();
 };

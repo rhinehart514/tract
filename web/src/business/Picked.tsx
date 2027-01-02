@@ -21,7 +21,7 @@ export interface Doing {
   test: (step: StepData, t: { what: string; low: number; high: number }) => void;
 }
 // Everything of this kind on record, past the one part.
-const ALL: Partial<Record<Part["kind"], { env: string; says: string }>> = { money: { env: "stand", says: "Every payment" }, who: { env: "people", says: "Everyone you know of" }, offer: { env: "approaches", says: "Every approach" } };
+const ALL: Partial<Record<Part["kind"], { env: string; says: string }>> = { money: { env: "people", says: "Every payment" }, who: { env: "people", says: "Everyone you know of" }, offer: { env: "approaches", says: "Every approach" } };
 const FOLLOW = "rounded-item text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-3";
 
 // One thing changed, started beside what runs now.
@@ -66,7 +66,7 @@ function Cost({ m, busy, say }: { m: Model; busy: boolean; say: Doing["say"] }) 
   );
 }
 
-export function Picked({ p, m, busy, past, act, onClose }: { p: Part; m: Model; busy: boolean; past: boolean; act: Doing; onClose: () => void }) {
+export function Picked({ p, m, busy, act, onClose }: { p: Part; m: Model; busy: boolean; act: Doing; onClose: () => void }) {
   const price = m.money.each.price.v;
   const small = "pointer-coarse:min-h-11";
   const group = p.of.length > 1;
@@ -100,28 +100,24 @@ export function Picked({ p, m, busy, past, act, onClose }: { p: Part; m: Model; 
           ))}
         </ul>
       )}
-      {!past && (
-        <>
-          {p.kind === "who" && !group && <Another key={p.id} part="buyer" m={m} busy={busy} say={act.say} />}
-          {p.kind === "offer" && <Another key={p.id} part="promise" m={m} busy={busy} say={act.say} />}
-          {p.kind === "price" && m.money.each.price.is !== "counted" && <Priced key={p.id} m={m} busy={busy} say={act.say} />}
-          {p.kind === "make" && <Cost key={p.id} m={m} busy={busy} say={act.say} />}
-          <div className="flex flex-wrap items-center gap-2 empty:hidden">
-            {group && <Button size="sm" variant="secondary" className={small} onClick={() => act.open(p.id)}>Open all {p.of.length}</Button>}
-            {p.kind === "price" && price !== null && [Math.max(1, Math.round(price * 0.85)), nextPrice(price)].map((n) => <Button key={n} size="sm" variant="secondary" className={small} onClick={() => act.ask(`Charge ${cash(n, m.unit)}`)}>What if it's {cash(n, m.unit)}</Button>)}
-            {p.kind === "way" && p.nums.some((n) => n.id === "made") && !group && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("What if twice as many people came from this")}>What if twice as many came</Button>}
-            {p.kind === "way" && p.nums.some((n) => n.id === "made") && !group && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("What if I stop this")}>What if it stopped</Button>}
-            {p.kind === "loop" && p.at && !group && <Button size="sm" className={small} onClick={() => void (window.location.hash = hashOf(p.at ?? ""))}>Open it</Button>}
-            {p.kind === "loop" && p.at && !group && p.state === "on" && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("What if I turn this off")}>What if it was off</Button>}
-            {(p.kind === "limit" || p.kind === "needs") && !group && <Button size="sm" variant="secondary" aria-disabled={busy} className={small} onClick={() => act.say("shape-business", { say: [{ is: p.kind, name: p.name, drop: true }] })}>It doesn't limit me any more</Button>}
-            {p.kind === "money" && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("Where does the money go")}>Where it goes</Button>}
-            {p.at && p.kind !== "loop" && <a href={hashOf(p.at)} className={FOLLOW}>See it</a>}
-            {ALL[p.kind] && <a href={`#/in/${encodeURIComponent(m.space)}?at=env%2F${ALL[p.kind]?.env}`} className={FOLLOW}>{ALL[p.kind]?.says}</a>}
-          </div>
-          <p className="text-xs text-muted-foreground">{p.may}</p>
-          {!group && <Behind key={`behind ${p.id}`} p={p} m={m} busy={busy} act={act} />}
-        </>
-      )}
+      {p.kind === "who" && !group && <Another key={p.id} part="buyer" m={m} busy={busy} say={act.say} />}
+      {p.kind === "offer" && <Another key={p.id} part="promise" m={m} busy={busy} say={act.say} />}
+      {p.kind === "price" && m.money.each.price.is !== "counted" && <Priced key={p.id} m={m} busy={busy} say={act.say} />}
+      {p.kind === "make" && <Cost key={p.id} m={m} busy={busy} say={act.say} />}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {group && <Button size="sm" variant="secondary" className={small} onClick={() => act.open(p.id)}>Open all {p.of.length}</Button>}
+        {p.kind === "price" && price !== null && [Math.max(1, Math.round(price * 0.85)), nextPrice(price)].map((n) => <Button key={n} size="sm" variant="secondary" className={small} onClick={() => act.ask(`Charge ${cash(n, m.unit)}`)}>What if it's {cash(n, m.unit)}</Button>)}
+        {p.kind === "way" && p.nums.some((n) => n.id === "made") && !group && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("What if twice as many people came from this")}>What if twice as many came</Button>}
+        {p.kind === "way" && p.nums.some((n) => n.id === "made") && !group && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("What if I stop this")}>What if it stopped</Button>}
+        {p.kind === "loop" && p.at && !group && <Button size="sm" className={small} onClick={() => void (window.location.hash = hashOf(p.at ?? ""))}>Open it</Button>}
+        {p.kind === "loop" && p.at && !group && p.state === "on" && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("What if I turn this off")}>What if it was off</Button>}
+        {(p.kind === "limit" || p.kind === "needs") && !group && <Button size="sm" variant="secondary" aria-disabled={busy} className={small} onClick={() => act.say("shape-business", { say: [{ is: p.kind, name: p.name, drop: true }] })}>It doesn't limit me any more</Button>}
+        {p.kind === "money" && <Button size="sm" variant="secondary" className={small} onClick={() => act.ask("Where does the money go")}>Where it goes</Button>}
+        {p.at && p.kind !== "loop" && <a href={hashOf(p.at)} className={FOLLOW}>See it</a>}
+        {ALL[p.kind] && <a href={`#/in/${encodeURIComponent(m.space)}?at=env%2F${ALL[p.kind]?.env}`} className={FOLLOW}>{ALL[p.kind]?.says}</a>}
+      </div>
+      <p className="text-xs text-muted-foreground">{p.may}</p>
+      {!group && <Behind key={`behind ${p.id}`} p={p} m={m} busy={busy} act={act} />}
     </section>
   );
 }

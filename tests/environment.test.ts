@@ -39,16 +39,21 @@ describe("authority said in words", () => {
 });
 
 describe("which environment an address opens", () => {
-  it("opens the start named, or where things stand", () => {
+  it("opens the start named, or the first", () => {
     expect(envOf("#/?at=env%2Fapproaches")).toBe("approaches");
-    expect(envOf("#/in/acme")).toBe("stand");
-    expect(envOf("#/?at=env%2Fnothing")).toBe("stand");
+    expect(envOf("#/in/acme")).toBe("approaches");
+    expect(envOf("#/?at=env%2Fnothing")).toBe("approaches");
   });
   it("sends the screens that are gone to the environment that does their job", () => {
-    expect(redirected("#/?at=work&kind=goal")).toBe("#/?at=env%2Fstand");
+    expect(redirected("#/?at=work&kind=goal")).toBe("#/");
     expect(redirected("#/in/acme?at=work&kind=approach")).toBe("#/in/acme?at=env%2Fapproaches");
     expect(redirected("#/?at=channel")).toBe("#/?at=env%2Fchannel");
-    expect(redirected("#/in/acme")).toBeNull();
+    expect(redirected("#/waiting")).toBe("#/");
+    expect(redirected("#/?at=env%2Fstand")).toBe("#/");
+    expect(redirected("#/in/acme?at=env%2Fstand")).toBe("#/in/acme");
+    expect(redirected("#/in/acme?at=env%2Fnobody-made-this")).toBe("#/in/acme");
+    for (const was of ["#/?at=env%2Fauthority", "#/in/acme?at=env%2Fauthority", "#/?at=work&kind=authority", "#/in/acme?at=work&kind=receipt"]) expect(redirected(was), was).toBe("#/agents");
+    for (const still of ["#/in/acme", "#/in/acme?at=env%2Fpeople", "#/agents", "#/"]) expect(redirected(still), still).toBeNull();
   });
   it("looks across every business only when there's none", () => {
     for (const s of STARTS) expect(scoped(s.panes, true).every((p) => !p.look || p.look.space === "*")).toBe(true);

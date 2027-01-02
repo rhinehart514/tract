@@ -16,8 +16,10 @@ export const passedOn = (env: Record<string, string | undefined>): [string, stri
 export const plistPath = (label: string): string => join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
 
 // `script` runs in a login shell, which finds node when it runs (nodeLauncher), so an upgrade doesn't
-// silently stop it. `when` is the plist's own keys for when it runs.
-export const plistXml = (o: { label: string; script: string; when: string; log: string; env: [string, string][] }): string => `<?xml version="1.0" encoding="UTF-8"?>
+// silently stop it. `when` is the plist's own keys for when it runs. `as`: how much of the Mac it gets.
+// macOS gives a Background job what's left over, which on a busy Mac is next to nothing (a screen took 35
+// seconds that takes one), so that's only for what nobody is waiting on.
+export const plistXml = (o: { label: string; script: string; when: string; as: "Interactive" | "Background"; log: string; env: [string, string][] }): string => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -30,7 +32,7 @@ export const plistXml = (o: { label: string; script: string; when: string; log: 
     <string>${xml(o.script)}</string>
   </array>
 ${o.when}
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>${o.as}</string>
   <key>StandardOutPath</key><string>${xml(o.log)}</string>
   <key>StandardErrorPath</key><string>${xml(o.log)}</string>
 ${o.env.length ? `  <key>EnvironmentVariables</key>\n  <dict>\n${o.env.map(([k, v]) => `    <key>${xml(k)}</key><string>${xml(v)}</string>`).join("\n")}\n  </dict>\n` : ""}</dict>

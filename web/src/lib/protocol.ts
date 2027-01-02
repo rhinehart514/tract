@@ -1,10 +1,12 @@
 // This app as a client of the Tract protocol (src/protocol/README.md): the only way the home reads or
-// does anything. It enrols once per browser, keeps what it has seen so going back is instant, and
-// follows whatever is on screen with one open request.
+// does anything. It enrols once per browser, keeps what it has seen so going back is instant and opening
+// it again starts from the last of each screen (kept.ts), and looks again at whatever is on screen when
+// the server says something moved, and every few seconds for what moves without saying.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createClient, newId, partsOfAddress, Refused, type Client } from "@protocol/client.ts";
 import { canonical, digestOf, makeKey, signWant } from "@protocol/sign.ts";
+import { keep, type Kept } from "./kept";
 import type { Address, Can, Group, Look, Plan, Receipt, Seen, Statement, Thing, Want } from "@protocol/types.ts";
 
 export const DOOR = "/tract/v0";
@@ -69,7 +71,7 @@ const again = (was: Me): Promise<Me> => {
   });
 };
 
-// A request held open longer than the server ever holds one isn't coming back.
+// A request out longer than this isn't coming back.
 const HUNG = 40_000;
 const send: typeof fetch = async (url, init = {}) => {
   const go = (m: Me) => {
@@ -102,12 +104,17 @@ export interface Looked {
   tick: number;
 }
 interface Cell {
+  key: string;
   at: Looked;
   right: number;
   subs: Set<() => void>;
   stop: AbortController | null;
   late: number | undefined;
   asked: Promise<void> | null;
+  // The server has confirmed it since this page opened. What's only kept from last time never counts as fresh.
+  live: boolean;
+  // When it was last written down (kept.ts).
+  saved: number;
   // One more look, for something that changed while one was on its way.
   next: Promise<void> | null;
 }
@@ -117,7 +124,7 @@ const keyOf = (q: Look) => JSON.stringify(q);
 const cellOf = (q: Look): Cell => {
   const k = keyOf(q);
   let c = cells.get(k);
-  if (!c) cells.set(k, (c = { at: EMPTY, right: 0, subs: new Set(), stop: null, late: undefined, asked: null, next: null }));
+  if (!c) cells.set(k, (c = { key: k, at: EMPTY, right: 0, subs: new Set(), stop: null, late: undefined, asked: null, next: null, live: false, saved: 0 }));
   return c;
 };
 // Names by address, so a link that carries only an address can still be read.
@@ -133,25 +140,92 @@ const put = (c: Cell, next: Partial<Looked>) => {
   for (const f of anyone) f();
 };
 const anyone = new Set<() => void>();
-// The server holds a watch 25 seconds: nothing heard for longer than this means nobody is listening.
-const QUIET = 35_000;
+// It's looked at again every few seconds: nothing heard for longer than this means nobody is answering.
+const QUIET = 20_000;
 // One dropped connection that's back at once isn't worth a word.
 const GRACE = 1500;
+// What's kept from last time is shown at once, and says so unless the answer is right behind it.
+const CATCH_UP = 700;
 const lateIn = (c: Cell, ms: number) => {
   window.clearTimeout(c.late);
   c.late = window.setTimeout(() => c.at.seen && put(c, { old: c.right }), ms);
 };
 const good = (c: Cell, s: Seen | null) => {
   c.right = Date.now();
+  c.live = true;
   if (s?.thing) learn(s);
   put(c, { ...(s?.thing ? { seen: s } : {}), error: null, old: null, tick: c.at.tick + 1 });
   if (c.subs.size) lateIn(c, QUIET);
+  else window.clearTimeout(c.late);
+  const now = c.at.seen;
+  if (now && (s?.thing || c.right - c.saved > 60_000)) {
+    c.saved = c.right;
+    keep(`look ${c.key}`, now);
+  }
+};
+// What was on each screen when this browser last had it, before anything is drawn.
+export const begin = (kept: ReadonlyMap<string, Kept>): void => {
+  for (const [k, x] of kept) {
+    if (!k.startsWith("look ")) continue;
+    const c = cellOf(JSON.parse(k.slice(5)) as Look);
+    if (c.at.seen) continue;
+    c.at = { ...EMPTY, seen: x.v as Seen };
+    c.right = x.at;
+    learn(x.v as Seen);
+  }
 };
 // Resolves once what the screen opens on has been answered (early, below).
 let gate: Promise<void> = Promise.resolve();
-const HELD = 3;
 const AGAIN = 4000;
-let holding = 0;
+// Who is waiting to look again. The server says when anything it holds moves (hooks/useLiveEvents.ts),
+// and everyone looks then; what moves without it saying (git, a file) is found by looking anyway. No
+// request is ever held open for it: a browser gives one address six connections however many tabs are
+// open, and two tabs holding four each left the second one blank for half a minute.
+const waiting = new Set<() => void>();
+const APART = 400;
+let last = 0;
+let soon: number | undefined;
+export const moved = (): void => {
+  if (soon !== undefined) return;
+  soon = window.setTimeout(() => {
+    soon = undefined;
+    last = Date.now();
+    for (const f of [...waiting]) f();
+  }, Math.max(0, last + APART - Date.now()));
+};
+const until = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((r) => {
+    const done = () => {
+      window.clearTimeout(t);
+      waiting.delete(done);
+      signal.removeEventListener("abort", done);
+      r();
+    };
+    const t = window.setTimeout(done, ms);
+    waiting.add(done);
+    signal.addEventListener("abort", done);
+  });
+// Looks, and looks again, for as long as it's wanted. `see` hears what's there when it changes.
+export const watch = async (q: Look, see: (s: Seen) => void, signal: AbortSignal, down: (e: Error | null) => void = () => undefined, had?: string): Promise<void> => {
+  let version = had;
+  for (let slow = 500; !signal.aborted; ) {
+    try {
+      // Enrolling can fail too, and is tried again the same way.
+      const s = await (await client()).look({ ...q, ...(version ? { unless: version } : {}) }, signal);
+      if (signal.aborted) return;
+      if (s.thing) see(s);
+      else down(null);
+      version = s.version;
+      slow = 500;
+      await until(AGAIN, signal);
+    } catch (e) {
+      if (signal.aborted) return;
+      down(e as Error);
+      await new Promise((r) => setTimeout(r, slow));
+      slow = Math.min(slow * 2, 15_000);
+    }
+  }
+};
 const follow = (q: Look, c: Cell) => {
   if (c.stop) return;
   const stop = new AbortController();
@@ -159,61 +233,28 @@ const follow = (q: Look, c: Cell) => {
   // A failure from a look ahead isn't this one's: it's being asked again now.
   if (!c.at.seen && c.at.error) c.at = { ...c.at, error: null };
   // Seen a while ago and not heard about since: said to be old unless an answer comes right away.
-  if (c.at.seen) lateIn(c, Date.now() - c.right > QUIET ? GRACE : QUIET);
-  const run = async () => {
-    await gate;
+  if (c.at.seen) lateIn(c, !c.live ? CATCH_UP : Date.now() - c.right > QUIET ? GRACE : QUIET);
+  let failed = false;
+  const down = (e: Error | null) => {
     if (stop.signal.aborted) return;
-    let failed = false;
-    const see = (s: Seen) => good(c, s);
-    const down = (e: Error | null) => {
-      if (stop.signal.aborted) return;
-      if (!e) {
-        failed = false;
-        return good(c, null);
-      }
-      // Gone, or never there: what was shown isn't old, it's wrong.
-      const gone = e instanceof Refused && e.status === 404;
-      put(c, { error: e, ...(gone ? { seen: null } : {}) });
-      if (!failed && c.at.seen) lateIn(c, GRACE);
-      failed = true;
-    };
-    // Enrolling can fail too, and is tried again the same way. A browser gives one server six
-    // connections and a held look keeps one, so only a few are held: the rest look again shortly, and
-    // nothing that's asked for once ever waits behind them.
-    let version: string | undefined;
-    for (let slow = 500; !stop.signal.aborted; ) {
-      try {
-        const k = await client();
-        if (holding < HELD) {
-          holding++;
-          try {
-            return await k.watch(q, see, stop.signal, down);
-          } finally {
-            holding--;
-          }
-        }
-        const s = await k.look({ ...q, ...(version ? { unless: version } : {}) }, stop.signal);
-        down(null);
-        if (s.thing) see(s);
-        version = s.version;
-        slow = 500;
-        await new Promise((r) => setTimeout(r, AGAIN));
-      } catch (e) {
-        if (stop.signal.aborted) return;
-        down(e as Error);
-        await new Promise((r) => setTimeout(r, slow));
-        slow = Math.min(slow * 2, 15_000);
-      }
+    if (!e) {
+      failed = false;
+      return good(c, null);
     }
+    // Gone, or never there: what was shown isn't old, it's wrong.
+    const gone = e instanceof Refused && e.status === 404;
+    put(c, { error: e, ...(gone ? { seen: null } : {}) });
+    if (!failed && c.at.seen) lateIn(c, GRACE);
+    failed = true;
   };
-  void run();
+  void gate.then(() => watch(q, (s) => ((failed = false), good(c, s)), stop.signal, down, c.at.seen?.version));
 };
 const unfollow = (c: Cell) => {
   c.stop?.abort();
   c.stop = null;
   window.clearTimeout(c.late);
 };
-// A tab nobody can see lets go of its open request: a browser gives one server only six.
+// A tab nobody can see stops asking.
 const HIDDEN = 30_000;
 const following = new Map<Cell, Look>();
 if (typeof document !== "undefined") {
@@ -258,24 +299,32 @@ export const useLook = (q: Look | null): Looked & { retry: () => void } => {
 
 // Whether anything on screen is old, whichever look it came from, and asking for all of it again.
 const watchAll = (f: () => void) => (anyone.add(f), () => void anyone.delete(f));
-const anyOld = () => [...following.keys()].some((c) => c.at.old !== null);
-const retryAll = () =>
+// Looked at once, and on screen now.
+const shown = new Map<Cell, number>();
+const onScreen = () => [...following.keys(), ...shown.keys()].filter((c) => c.at.old !== null);
+// The oldest of it (ms), or null while all of it is current.
+const oldest = (): number | null => onScreen().reduce<number | null>((n, c) => Math.min(n ?? Infinity, c.at.old ?? Infinity), null);
+// Whether it was asked for and couldn't be had, rather than only being on its way.
+const failing = () => onScreen().some((c) => c.at.error !== null);
+const retryAll = () => {
   following.forEach((q, c) => {
     unfollow(c);
     follow(q, c);
   });
-export const useStale = () => ({ stale: useSyncExternalStore(watchAll, anyOld), retry: retryAll });
+  for (const c of shown.keys()) if (!following.has(c)) void once(JSON.parse(c.key) as Look, true);
+};
+export const useStale = () => ({ since: useSyncExternalStore(watchAll, oldest), failing: useSyncExternalStore(watchAll, failing), retry: retryAll });
 
 // Looks once and keeps the answer; a fresh one isn't asked for twice.
 const FRESH = 8000;
 const once = (q: Look, anew = false): Promise<void> => {
   const c = cellOf(q);
-  if (!anew && c.at.seen && Date.now() - c.right < FRESH) return Promise.resolve();
+  if (!anew && c.live && c.at.seen && Date.now() - c.right < FRESH) return Promise.resolve();
   // One already on its way was asked before whatever just changed: its answer may not have it.
   if (anew && c.asked) return (c.next ??= c.asked.then(() => ((c.next = null), once(q, true))));
   c.asked ??= gate
     .then(client)
-    .then((k) => k.look(q))
+    .then((k) => k.look({ ...q, ...(c.at.seen ? { unless: c.at.seen.version } : {}) }))
     .then(
       (s) => good(c, s),
       (e: Error) => put(c, { error: e }),
@@ -360,12 +409,20 @@ export const useOnce = (q: Look | null, tick = 0): Pick<Looked, "seen" | "error"
   const [, seen] = useState(0);
   useEffect(() => {
     let on = true;
+    const c = key ? cellOf(JSON.parse(key) as Look) : null;
+    if (c) {
+      shown.set(c, (shown.get(c) ?? 0) + 1);
+      if (c.at.seen && !c.live) lateIn(c, CATCH_UP);
+    }
     const look = () => void once(JSON.parse(key) as Look, tick > 0).then(() => on && seen((x) => x + 1));
     const late = key && tick > 0 && cells.get(key)?.at.seen ? window.setTimeout(look, SETTLE) : undefined;
     if (key && late === undefined) look();
     return () => {
       on = false;
       window.clearTimeout(late);
+      const n = c ? (shown.get(c) ?? 1) - 1 : 0;
+      if (c && n) shown.set(c, n);
+      else if (c) shown.delete(c);
     };
   }, [key, tick]);
   return (key && cells.get(key)?.at) || EMPTY;

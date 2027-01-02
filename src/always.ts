@@ -4,7 +4,7 @@
 // A computer that's asleep or off still stops everything: `tract on` says so.
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { nodeLauncher, portFree, serverLog } from "./server/launch.ts";
@@ -24,9 +24,21 @@ export const alwaysPlist = (o: At): string =>
     label: ALWAYS_LABEL,
     script: nodeLauncher(o.bin, ["open", "--no-open", "--stay"], o.node),
     when: "  <key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n  <key>ThrottleInterval</key><integer>10</integer>",
+    // Somebody is looking at what it draws.
+    as: "Interactive",
     log: serverLog(),
     env: envOf(o),
   });
+// One turned on before that was known was started as background work. Its file is put right here; macOS
+// reads it again at the next sign-in, or at once with `tract on`.
+export const freshen = (path = plistPath(ALWAYS_LABEL)): boolean => {
+  if (process.platform !== "darwin" || !existsSync(path)) return false;
+  const had = readFileSync(path, "utf8");
+  const now = had.replace(/(<key>ProcessType<\/key>\s*<string>)Background(<\/string>)/, "$1Interactive$2");
+  if (now === had) return false;
+  writeFileSync(path, now);
+  return true;
+};
 
 const quoted = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 export const alwaysUnit = (o: At): string => `[Unit]

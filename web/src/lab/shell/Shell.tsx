@@ -15,16 +15,16 @@ import { placeQuery, useStale, useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 import { hashOf, onCanvas, type Level, type Place } from "@/now/where";
 import { useActivity } from "../activity/useActivity";
-import { Activity } from "../activity/Activity";
 import { Input, Noted } from "../input/Input";
 import { ActSheet } from "../acts/ActSheet";
-import { ACTIVITY, getHere, pick, setHere, useHere } from "./ctx";
+import { getHere, pick, setHere, useHere } from "./ctx";
 import { deckOf } from "@/desk/deck";
 import { moveOf, useBusinesses } from "./data";
 import { Find } from "./Find";
-import { standHash } from "./places";
-import { Counts, Sidebar } from "./Sidebar";
+import { Live, Needs, Sidebar } from "./Sidebar";
 import { Bench } from "@/environment/Environment";
+import { envOf } from "@/environment/route";
+import { startOf } from "@/environment/starts";
 import { previewEnv } from "@/environment/useEnv";
 import { sentence } from "./words";
 import "./lab.css";
@@ -37,16 +37,22 @@ const folded = (): boolean => {
     return false;
   }
 };
+const TO = "flex h-11 shrink-0 items-center gap-2 rounded-item px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-selection";
+// When what's shown was last right: a time today, and the day before that.
+const whenOf = (at: number): string => {
+  const d = new Date(at);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+};
 // G, then one of these, within a second.
 const THEN = 1000;
 
-const DEPTH: Record<Level, number> = { portfolio: 0, found: 1, business: 1, numbers: 2, workspace: 2, flow: 2, thing: 2 };
+const DEPTH: Record<Level, number> = { portfolio: 0, found: 1, agents: 1, business: 1, numbers: 2, workspace: 2, flow: 2, thing: 2 };
 
-export function Shell({ place, waiting, onSettings, children }: { place: Place; waiting: boolean; onSettings: () => void; children: ReactNode }) {
+export function Shell({ place, onSettings, children }: { place: Place; onSettings: () => void; children: ReactNode }) {
   const businesses = useBusinesses();
   const here = useHere();
   const activity = useActivity();
-  const [open, setOpen] = useState<"places" | "find" | "activity" | null>(null);
+  const [open, setOpen] = useState<"places" | "find" | null>(null);
   const wide = useMedia("(min-width: 768px)");
   const [shut, setShut] = useState(folded);
   const fold = () => {
@@ -90,11 +96,6 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
     }, 50);
     return () => window.clearInterval(settle);
   }, [key]);
-  useEffect(() => {
-    const on = () => setOpen("activity");
-    window.addEventListener(ACTIVITY, on);
-    return () => window.removeEventListener(ACTIVITY, on);
-  }, []);
   useKeys((e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && (open === "find" || !modalOpen())) return e.preventDefault(), setOpen(open === "find" ? null : "find");
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || modalOpen() || (e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable],[role=menu]"))) return;
@@ -102,7 +103,7 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
     const after = Date.now() - g.current < THEN;
     g.current = e.key === "g" && !after ? Date.now() : 0;
     if (!after) return;
-    const go = { h: () => (window.location.hash = "#/"), a: () => setOpen("activity"), s: () => (window.location.hash = standHash(null)) }[e.key];
+    const go = { h: () => (window.location.hash = "#/"), a: () => (window.location.hash = "#/agents") }[e.key];
     if (go) return e.preventDefault(), void go();
   });
   useKeys((e) => {
@@ -114,7 +115,8 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
   });
 
   // Said on every screen, and in the tab: nothing old is read as how things are.
-  const { stale, retry } = useStale();
+  const { since, failing, retry } = useStale();
+  const stale = since !== null;
   useEffect(() => {
     if (!stale) return;
     const title = document.title;
@@ -135,15 +137,16 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
   const crumbs: { label: string; href: string }[] = [{ label: "Home", href: "#/" }];
   // An environment over every business is kept in one, and isn't "in" it.
   if (place.space && !(place.level === "workspace" && here.all)) crumbs.push({ label: business ?? "", href: hashOf(place.space) });
-  if (!place.space && /[?&]at=env/.test(window.location.hash)) crumbs.push({ label: "Every business", href: "" });
+  if (!place.space && /[?&]at=env/.test(window.location.hash)) crumbs.push({ label: startOf(envOf(window.location.hash))?.name ?? "", href: "" });
+  if (place.level === "agents") crumbs.push({ label: "Agents", href: "" });
   if (place.level === "found") crumbs.push({ label: "On this computer", href: "" });
   if (place.level === "workspace") crumbs.push({ label: sentence(here.workspace?.name ?? here.composing?.words ?? "Workspace"), href: "" });
   if (place.level === "flow") crumbs.push({ label: place.id === "new" ? "Something new" : (flow ?? "A drawing"), href: "" });
-  if (place.level === "numbers") crumbs.push({ label: "On record", href: "" });
+  if (place.level === "numbers") crumbs.push({ label: startOf(envOf(window.location.hash))?.name ?? "", href: "" });
   if (place.level === "thing") crumbs.push({ label: here.selection[0]?.name ?? "One thing", href: "" });
 
   const side = (
-    <Sidebar businesses={businesses} place={place} needs={needs} live={live} ready={activity.ready} activity={open === "activity"} onActivity={() => setOpen(open === "activity" ? null : "activity")} onFind={() => setOpen("find")} onSettings={onSettings} onGone={wide ? undefined : () => setOpen(null)} />
+    <Sidebar businesses={businesses} place={place} needs={needs} live={live} ready={activity.ready} onFind={() => setOpen("find")} onSettings={onSettings} onGone={wide ? undefined : () => setOpen(null)} />
   );
   const back = place.level === "portfolio" && !place.space ? null : crumbs.at(-2);
   const ICON = "grid size-7 shrink-0 place-items-center rounded-item text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11";
@@ -172,16 +175,16 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
               })}
             </nav>
             {stale && (
-              <p role="status" className="flex shrink-0 items-center gap-2 text-sm text-destructive">
-                <span className="max-sm:sr-only">Not up to date. Tract stopped answering.</span>
-                <button type="button" onClick={retry} className="rounded-item underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2">Try now</button>
+              <p role="status" className={cn("flex shrink-0 items-center gap-2 text-sm", failing ? "text-destructive" : "text-muted-foreground")}>
+                <span>As of {whenOf(since)}<span className="max-sm:sr-only">. {failing ? "Cofork isn't answering." : "Getting the latest."}</span></span>
+                {failing && <button type="button" onClick={retry} className="rounded-item underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2">Try now</button>}
               </p>
             )}
             {!wide && (
-              <button type="button" onClick={() => setOpen(open === "activity" ? null : "activity")} aria-expanded={open === "activity"} className="flex h-11 shrink-0 items-center gap-2 rounded-item px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-selection">
-                <span className={needs || live ? "sr-only" : "text-muted-foreground"}>{needs || live ? "Activity: " : activity.ready ? "Quiet" : "Activity"}</span>
-                <Counts needs={needs} live={live} ready={activity.ready} />
-              </button>
+              <>
+                {!home && needs > 0 && <a href="#/" className={TO}><span className="sr-only">Home: </span><Needs n={needs} ready={activity.ready} /></a>}
+                {place.level !== "agents" && <a href="#/agents" className={TO}>Agents<Live n={live} /></a>}
+              </>
             )}
           </header>
           <main
@@ -200,7 +203,7 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
         </div>
       </div>
       <ActSheet />
-      <Find open={open === "find"} onOpen={(o) => setOpen(o ? "find" : null)} space={place.space} businesses={businesses} onActivity={() => setOpen("activity")} onSettings={onSettings} />
+      <Find open={open === "find"} onOpen={(o) => setOpen(o ? "find" : null)} space={place.space} businesses={businesses} onSettings={onSettings} />
       <Dialog.Root open={open === "places" && !wide} onOpenChange={(o) => setOpen(o ? "places" : null)}>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-overlay bg-foreground/15 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
@@ -210,8 +213,6 @@ export function Shell({ place, waiting, onSettings, children }: { place: Place; 
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
-      {/* A link to what waits on you opens it here. */}
-      {(open === "activity" || waiting) && <Activity data={activity} all={waiting} onClose={() => (setOpen(null), waiting && window.location.replace("#/"))} />}
     </div>
   );
 }

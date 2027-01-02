@@ -120,6 +120,7 @@ export const digestPlistXml = (o: { bin: string; node: string; env?: Record<stri
     label: DIGEST_LABEL,
     script: nodeLauncher(o.bin, ["digest"], o.node),
     when: `  <key>StartCalendarInterval</key>\n  <dict><key>Hour</key><integer>${at.hour}</integer><key>Minute</key><integer>${at.minute}</integer></dict>\n  <key>RunAtLoad</key><false/>`,
+    as: "Background",
     log: join(stateDir(), "launchd.log"),
     env: passedOn(o.env ?? {}),
   });

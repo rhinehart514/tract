@@ -245,6 +245,9 @@ const mentioned = (text: string): string[] => [...new Set([...text.matchAll(/\[\
 // How long a kept answer is good for without a look behind it, and past which it isn't given at all.
 const KEPT_FRESH = 5_000;
 const KEPT_LONGEST = 600_000;
+// What a screen looks at again is worked out once for every tab asking about then.
+const TOGETHER = 2_000;
+const KEPT_MOST = 200;
 // The reads a screen opens on, which touch everything Tract holds.
 const KEPT_KINDS = new Set(["next", "forks"]);
 
@@ -631,11 +634,20 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     await watching;
     const before = writes;
     const s = await once(q, from);
-    if (before === writes) kept.set(key, { seen: s, at: Date.now(), old: false, again: false });
+    if (before !== writes) return s;
+    // The one longest without an answer goes first.
+    kept.delete(key);
+    kept.set(key, { seen: s, at: Date.now(), old: false, again: false });
+    for (const k of kept.keys()) if (kept.size > KEPT_MOST) kept.delete(k);
     return s;
   };
+  const keptKey = (q: Look, from: Speaker) => JSON.stringify([{ ...q, at: q.at || undefined }, from.reads, from.speaks, from.people]);
+  const current = async (q: Look, from: Speaker): Promise<Seen> => {
+    const v = kept.get(keptKey(q, from));
+    return v && !v.old && Date.now() - v.at < TOGETHER ? v.seen : work(keptKey(q, from), q, from);
+  };
   const quickly = (q: Look, from: Speaker): Promise<Seen> => {
-    const key = JSON.stringify([{ ...q, at: q.at || undefined }, from.reads, from.speaks, from.people]);
+    const key = keptKey(q, from);
     const v = kept.get(key);
     if (!v || Date.now() - v.at > KEPT_LONGEST) return work(key, q, from);
     if (!v.again && (v.old || Date.now() - v.at > KEPT_FRESH)) {
@@ -645,6 +657,13 @@ export const createEnv = (gtm: Gtm, o: { runner?: () => AgentRunner | null; toda
     return Promise.resolve(v.seen);
   };
   const seen = async (q: Look, from: Speaker, signal?: AbortSignal): Promise<Seen> => {
+    // Looking again at what's on screen, every few seconds and from every tab: worked out once for all of them.
+    // Not the folders on this computer: nothing says when those move, and they're looked at again because one may have.
+    if (q.unless && !q.wait && q.kind !== "found" && o.quick && from.who.is === "person") {
+      const { unless, ...rest } = q;
+      const s = await current(rest, from);
+      return s.version === unless ? { ...s, thing: null, groups: [], path: [] } : s;
+    }
     if (!q.unless) return o.quick && from.who.is === "person" && KEPT_KINDS.has(q.kind ?? "") ? quickly(q, from) : once(q, from);
     const end = Date.now() + (q.wait ?? 0) * 1000;
     let wake: () => void = () => undefined;

@@ -16,7 +16,7 @@ test("the app sends the key the server wrote into its page; a call without it is
       if (new URL(r.url()).pathname === "/api/state") sent.push(r.headers()["x-tract-key"] ?? null);
     });
     const state = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/state");
-    await page.goto("/#/waiting");
+    await page.goto("/");
     expect((await state).status()).toBe(200);
     const key = await page.locator('meta[name="tract-key"]').getAttribute("content");
     expect(key).toBeTruthy();

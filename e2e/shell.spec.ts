@@ -23,7 +23,7 @@ test("links to the old board land on their product", async ({ page }) => {
 });
 
 test("settings opens over where you are, with the day's budget, and Back closes it", async ({ page }) => {
-  await page.goto("/#/in/strelva?at=env%2Fstand");
+  await page.goto("/#/in/strelva?at=env%2Fpeople");
   // Settings is at the foot of the places.
   await page.getByRole("button", { name: "Settings" }).first().click();
   await expect(page).toHaveURL(/#\/in\/strelva\/s\/settings/);
@@ -36,7 +36,7 @@ test("settings opens over where you are, with the day's budget, and Back closes 
   await expect(sheet.getByText(/of|left/).first()).toBeVisible();
   await page.goBack();
   await expect(sheet).toBeHidden();
-  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fstand$/);
+  await expect(page).toHaveURL(/#\/in\/strelva\?at=env%2Fpeople$/);
 });
 
 test("a .tract file deleted in a commit comes back from git", async ({ page }) => {
@@ -56,4 +56,19 @@ test("a .tract file deleted in a commit comes back from git", async ({ page }) =
   } finally {
     if (!existsSync(FILE)) writeFileSync(FILE, original);
   }
+});
+
+// Last: it takes the business out.
+test("a business is taken out of Cofork from Settings in two presses, and its folder stays", async ({ page }) => {
+  await page.goto("/#/in/strelva/s/settings");
+  const sheet = page.getByRole("dialog", { name: "Settings" });
+  const remove = sheet.getByRole("region", { name: "Remove" });
+  await remove.getByRole("button", { name: "Remove" }).click();
+  await remove.getByRole("button", { name: "Keep it" }).click();
+  await expect(page.getByRole("navigation", { name: "Places", includeHidden: true }).getByText("Strelva")).toHaveCount(1);
+  await remove.getByRole("button", { name: "Remove" }).click();
+  await remove.getByRole("button", { name: "Yes, remove it" }).click();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.getByRole("navigation", { name: "Places", includeHidden: true }).getByText("Strelva")).toHaveCount(0);
+  expect(existsSync(FILE)).toBe(true);
 });
