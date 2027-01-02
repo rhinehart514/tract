@@ -24,7 +24,7 @@ const PATHS = /(^|\/)(tsconfig|jsconfig)(\.base)?\.json$/;
 const wanted = (f: string): boolean => !LEFT_OUT.test(f) && (IS_CODE.test(f) || PACKAGE.test(f) || PATHS.test(f));
 
 const git = (dir: string, args: string[]): Promise<string> =>
-  new Promise((done, fail) => execFile("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }, (err, out) => (err ? fail(err) : done(out))));
+  new Promise((done, fail) => execFile("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }, (err, out) => (err ? fail(new Error(err.message)) : done(out))));
 
 export const folder = (dir: string): Source => ({
   // What's in git and what isn't yet, without what it's told to ignore.

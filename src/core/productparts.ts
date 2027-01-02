@@ -94,7 +94,7 @@ interface Step {
   words: string[];
   key: string;
 }
-// The folders of a route that could name it. "(ee)", "[slug]" and "app.dub.co" are about who and where.
+// The folders of a route that could name it. "(ee)", "[slug]" and "app.example.com" are about who and where.
 const stepsOf = (r: Route): Step[] =>
   r.path
     .filter((s) => !/^[([@]/.test(s) && !/\.(com|co|io|dev|app|ai|sh|so|org|net)$/.test(s) && !/^v\d/.test(s))
