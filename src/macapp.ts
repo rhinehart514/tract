@@ -7,14 +7,14 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALWAYS_LABEL } from "./always.ts";
-import { nodeLauncher } from "./server/launch.ts";
+import { appUrl, nodeLauncher } from "./server/launch.ts";
 
 const SOURCE = fileURLToPath(new URL("../app/Tract.swift", import.meta.url));
 const ICON = fileURLToPath(new URL("../app/Tract.icns", import.meta.url));
 
 export type Made = { kind: "window" } | { kind: "launcher"; why: string };
 
-const infoPlist = (version: string, kind: Made["kind"]): string => `<?xml version="1.0" encoding="UTF-8"?>
+const infoPlist = (version: string, kind: Made["kind"], port: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Tract</string>
@@ -24,6 +24,7 @@ const infoPlist = (version: string, kind: Made["kind"]): string => `<?xml versio
 <key>CFBundleIconFile</key><string>Tract</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
+<key>TractPort</key><string>${port}</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.business</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -41,16 +42,20 @@ ${["Desktop", "Documents", "Downloads"].map((f) => `<key>NS${f}FolderUsageDescri
 // there are never two; else this copy is started, and goes on after the app is quit.
 export const startScript = (): string => `#!/bin/zsh -l
 # What the Tract app runs when nothing answers: the Tract that's kept on, or else one of its own.
-port=\${TRACT_PORT:-4317}
+# The address the window is looking at wins over anything the login shell sets.
+export TRACT_PORT=\${1:-4317}
+port=$TRACT_PORT
 url=http://127.0.0.1:$port/
 job=gui/$(id -u)/${ALWAYS_LABEL}
 plist=$HOME/Library/LaunchAgents/${ALWAYS_LABEL}.plist
 up() { /usr/bin/curl -sf -o /dev/null -m 3 $url }
 
 up && exit 0
-# The one kept on is only ever at the usual address.
-if [ "$port" != 4317 ] || [ ! -f "$plist" ]; then
-  exec /bin/zsh -l "\${0:h}/own"
+# The one kept on answers at the address it was turned on with, the usual one unless it was given another.
+kept() { /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:TRACT_PORT" "$plist" 2>/dev/null }
+if [ ! -f "$plist" ] || [ "$port" != "\${$(kept):-4317}" ]; then
+  # In this same shell, which already has the address.
+  . "\${0:h}/own"
 fi
 # At sign-in macOS may be about to start it: give it a moment before asking.
 for i in {1..10}; do launchctl print $job >/dev/null 2>&1 && break; sleep 0.5; done
@@ -95,7 +100,7 @@ export const writeMacApp = (o: { app: string; bin: string; node: string; version
       script(join(resources, "own"), nodeLauncher(o.bin, ["window", "--no-open"], o.node));
     } else script(exe, nodeLauncher(o.bin, ["window"], o.node));
     copyFileSync(ICON, join(resources, "Tract.icns"));
-    writeFileSync(join(next, "Contents", "Info.plist"), infoPlist(o.version, why === null ? "window" : "launcher"));
+    writeFileSync(join(next, "Contents", "Info.plist"), infoPlist(o.version, why === null ? "window" : "launcher", new URL(appUrl()).port));
     // Signed for this Mac only: notifications and opening at login ask who's asking.
     spawnSync("codesign", ["--force", "--sign", "-", next], { stdio: "ignore" });
     if (existsSync(o.app)) renameSync(o.app, join(work, "old.app"));

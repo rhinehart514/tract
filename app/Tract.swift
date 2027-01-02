@@ -19,7 +19,9 @@ final class Page: WKWebView {
 }
 
 final class Tract: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
-  let port = ProcessInfo.processInfo.environment["TRACT_PORT"] ?? "4317"
+  // Opened from Finder it has none of the terminal's settings, so setup wrote down the address it saw.
+  // The start script is handed this same one: the two can't disagree.
+  let port = ProcessInfo.processInfo.environment["TRACT_PORT"] ?? Bundle.main.object(forInfoDictionaryKey: "TractPort") as? String ?? "4317"
   lazy var home = URL(string: "http://127.0.0.1:\(port)/")!
   var window: NSWindow!
   var web: WKWebView!
@@ -120,6 +122,7 @@ final class Tract: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     let p = Process()
     let err = Pipe()
     p.executableURL = script
+    p.arguments = [port]
     p.standardOutput = FileHandle.nullDevice
     p.standardError = err
     p.terminationHandler = { p in
