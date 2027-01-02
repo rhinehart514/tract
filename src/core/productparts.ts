@@ -116,6 +116,16 @@ const partsOf = (routes: readonly Route[], files: readonly string[], packages: r
       }
     }
   }
+  // So is one that holds most of the app: every page of a bill-splitter is under "/groups/[id]".
+  const kept = new Map<string, number>();
+  for (const r of routes) if (r.kind === "page") for (const at of stepsOf(r).map((_, i, all) => `${r.app}|${all.slice(0, i + 1).map((s) => s.key).join("/")}`)) kept.set(at, (kept.get(at) ?? 0) + 1);
+  const pagesOf = new Map<string, number>();
+  for (const r of routes) if (r.kind === "page") pagesOf.set(r.app, (pagesOf.get(r.app) ?? 0) + 1);
+  const isWay = (app: string, steps: readonly Step[]): boolean => {
+    const at = `${app}|${steps.map((s) => s.key).join("/")}`;
+    const kinds = below.get(at)?.size ?? 0;
+    return kinds >= MANY || (kinds >= 2 && (kept.get(at) ?? 0) >= (pagesOf.get(app) ?? 0) * 0.4);
+  };
   const named = new Map<string, string>();
   const partOf = new Map<string, string>();
   const give = (r: Route, s: { key: string; as: string }) => {
@@ -132,7 +142,7 @@ const partsOf = (routes: readonly Route[], files: readonly string[], packages: r
       const next = rest[0];
       // An admin area is one place, whatever it has in it.
       if (s.key === "admin" || !next) return s;
-      const way = isOne(s, HOLDS) || isOne(s, CARRIES) || isSetting(s) || s.key === "api" || (below.get(`${r.app}|${steps.slice(0, i + 1).map((x) => x.key).join("/")}`)?.size ?? 0) >= MANY;
+      const way = isOne(s, HOLDS) || isOne(s, CARRIES) || isSetting(s) || s.key === "api" || isWay(r.app, steps.slice(0, i + 1));
       if (!way && !(pageKeys?.has(next.key) && (pageKeys.has(s.key) ? [...below].some(([k, v]) => k.endsWith(`/${s.key}`) && v.size >= MANY) : false))) return s;
       if (steps[i + 1] !== next) return isSetting(s) || isOne(s, HOLDS) ? next : s;
     }
@@ -194,9 +204,66 @@ const partsOf = (routes: readonly Route[], files: readonly string[], packages: r
   const within = (key: string): boolean => [...named.keys()].some((k) => k.split("-").every((b) => key.split("-").includes(b)));
   const code = [...folders].filter(([key, e]) => !PLUMBING.has(key) && e.files >= 6 && (e.feature || (e.places.size >= 2 && !within(key))));
   for (const [key, e] of code) named.set(key, nameOf(key, e.as));
+  // "view" and "viewer", "eval" and "evaluation": one thing said two ways. The one with pages keeps its name.
+  const weight = (k: string): number => (pageKeys.has(k) ? 1e6 : 0) + [...partOf.values()].filter((v) => v === k).length * 1e3 + (folders.get(k)?.files ?? 0);
+  const into = new Map<string, string>();
+  for (const a of [...named.keys()].sort((x, y) => x.length - y.length))
+    for (const b of named.keys()) {
+      if (a === b || a.length < 4 || a.includes("-") || !b.startsWith(a) || !/^(er|or|ing|ion|ation|ator|uation|uator|ment)$/.test(b.slice(a.length)) || into.has(a) || into.has(b) || (pageKeys.has(a) && pageKeys.has(b))) continue;
+      const [keep, drop] = weight(a) >= weight(b) ? [a, b] : [b, a];
+      into.set(drop, keep);
+    }
+  for (const [drop, keep] of into) {
+    named.delete(drop);
+    for (const [f, k] of partOf) if (k === drop) partOf.set(f, keep);
+  }
   // Other apps in the same folder: a phone app, a browser extension.
   const beside = packages.filter((p) => /^apps\/[^/]+$/.test(p.dir) && !apps.includes(p.dir) && !/docs?|storybook|e2e/.test(p.dir)).map((p) => p.dir);
-  return { named, partOf, pageKeys, code: new Set(code.map(([k]) => k)), beside };
+  return { named, partOf, pageKeys, code: new Set(code.map(([k]) => k)), beside, into };
+};
+
+// Code with a name and no page is part of whatever page part uses it most: permissions that only links
+// ask about are Links. It stays a part of its own when it's used all over, or hardly at all.
+const underPages = (named: ReadonlyMap<string, string>, partOf: ReadonlyMap<string, string>, pageKeys: ReadonlySet<string>, code: ReadonlySet<string>, files: readonly string[], links: Links): [string, string][] => {
+  const words = [...named.keys()].map((k): [string[], string] => [k.split("-"), k]).sort((a, b) => b[0].length - a[0].length);
+  const home = new Map<string, string>();
+  for (const f of files) {
+    if (!IS_CODE.test(f) || IS_TEST.test(f)) continue;
+    const at = partOf.get(f);
+    if (at) home.set(f, at);
+    else
+      for (const b of f.split("/").reverse()) {
+        const hit = partsNamed(wordsIn(b.replace(/\.[a-z]+$/, "")), words).sort((x, y) => y.share - x.share)[0];
+        if (!hit) continue;
+        home.set(f, hit.key);
+        break;
+      }
+  }
+  const users = new Map<string, Map<string, number>>();
+  for (const [f, key] of home) {
+    if (pageKeys.has(key)) continue;
+    for (const u of links.back.get(f) ?? []) {
+      const by = home.get(u);
+      if (!by || by === key) continue;
+      const m = users.get(key) ?? new Map<string, number>();
+      m.set(by, (m.get(by) ?? 0) + 1);
+      users.set(key, m);
+    }
+  }
+  const most = (key: string, seen: string[] = []): string | null => {
+    const m = [...(users.get(key) ?? [])].sort((a, b) => b[1] - a[1]);
+    const all = m.reduce((n, [, c]) => n + c, 0);
+    const [top] = m;
+    if (!top || all < 3 || top[1] / all < 0.7 || seen.includes(top[0])) return null;
+    return pageKeys.has(top[0]) ? top[0] : most(top[0], [...seen, key]);
+  };
+  const out: [string, string][] = [];
+  for (const key of named.keys()) {
+    if (pageKeys.has(key) || !(code.has(key) || partOf.size)) continue;
+    const to = most(key) ?? (key === "stripe" && named.has("billing") ? "billing" : null);
+    if (to && to !== "setting" && to !== "home") out.push([key, to]);
+  }
+  return out;
 };
 
 export const appKey = (dir: string): string => `app:${dir}`;
@@ -215,7 +282,13 @@ export const mapOf = (project: Project): ProductMap => {
   for (const p of packages) if (BEHIND.test(p.dir)) scope.add(p.dir);
   const scopes = [...scope];
   const inScope = (f: string): boolean => scopes.some((s) => s === "" || f.startsWith(`${s}/`));
-  const { named, partOf, pageKeys, code, beside } = partsOf(routes, files, packages, apps, inScope);
+  const { named, partOf, pageKeys, code, beside, into } = partsOf(routes, files, packages, apps, inScope);
+  for (const [drop, keep] of underPages(named, partOf, pageKeys, code, files, links)) {
+    into.set(drop, keep);
+    for (const [was, to] of into) if (to === drop) into.set(was, keep);
+    named.delete(drop);
+    for (const [f, k] of partOf) if (k === drop) partOf.set(f, keep);
+  }
   const mine = Map.groupBy(routes.filter((r) => partOf.has(r.file)), (r) => partOf.get(r.file) as string);
   const parts: ProductPart[] = [...named].map(([key, name]) => {
     const rs = mine.get(key) ?? [];
@@ -232,6 +305,9 @@ export const mapOf = (project: Project): ProductMap => {
   const also = new Map<string, string[][]>();
   for (const [w, to] of SAME) if (named.has(to.replace(/ /g, "-"))) also.set(to.replace(/ /g, "-"), [...(also.get(to.replace(/ /g, "-")) ?? []), w.split(" ")]);
   const words = [...named.keys()].flatMap((k): [string[], string][] => [[k.split("-"), k], ...(also.get(k) ?? []).map((w): [string[], string] => [w, k])]).sort((a, b) => b[0].length - a[0].length);
+  for (const [drop, keep] of into) words.push([drop.split("-"), keep]);
+  // "new" and "edit" are on everything: only the page itself is about them.
+  for (let i = words.length - 1; i >= 0; i--) if (words[i]?.[0].length === 1 && DOES.has(words[i]?.[0][0] ?? "") && !/^(search|export|archive)$/.test(words[i]?.[0][0] ?? "")) words.splice(i, 1);
   // "wait-list" is also written waitlist.
   for (const [w, k] of [...words]) if (w.length > 1 && w.length < 4 && w.join("").length < 16) words.push([[w.join("")], k]);
   // "api" is in the middle of half the paths there are. It names a part only from that part's own page.
