@@ -1,6 +1,7 @@
 // The whole product as one picture (src/core/picture.ts), what's known about each piece of it
 // (src/env/picture.ts), and coding agents shown as their own word. The product here is made up.
 
+import type { Shape } from "../src/core/shape.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,7 +53,7 @@ const write = (f: string, text: string) => {
   mkdirSync(dirname(join(dir, f)), { recursive: true });
   writeFileSync(join(dir, f), text);
 };
-interface Shown { sort: string; note: string; pieces: Piece[]; facts: Record<string, Facts>; whole: Whole }
+interface Shown { sort: string; note: string; pieces: Piece[]; facts: Record<string, Facts>; whole: Whole; shape: Shape }
 const picture = async (): Promise<{ thing: Thing; data: Shown }> => {
   const thing = (await env.look({ at: "shop", kind: "picture" }, me)).groups[0]?.things[0];
   if (!thing) throw new Error("no picture");
@@ -119,6 +120,33 @@ describe("what a product is made of", () => {
     const after = await until(picture, (p) => p.data.pieces.some((x) => x.name === "Saved views"));
     expect(after.data.pieces.map((p) => p.key).filter((k) => before.includes(k))).toEqual(before);
   });
+  it("shows the work its AI does and who checks it, and leads with it when that's most of it", async () => {
+    expect((await picture()).data.shape).toMatchObject({ is: "pages", yours: false });
+    write("lib/desk/sort.ts", 'import { generateText } from "ai";\nexport const sort = () => generateText({});');
+    write("lib/desk/answer.ts", 'import { ToolLoopAgent } from "ai";\nexport const answer = new ToolLoopAgent({ tools: { findOrder }, toolApproval: { sendRefund: "user-approval" } });');
+    write("inngest/intake.ts", 'import { Inngest } from "inngest";\nimport { sort } from "../lib/desk/sort";\nimport { answer } from "../lib/desk/answer";\nnew Inngest().createFunction({ id: "intake" }, {}, async ({ step }) => { await step.run("sort it", sort); await step.run("answer it", answer); });');
+    write("inngest/sweep.ts", 'import { Inngest } from "inngest";\nnew Inngest().createFunction({ id: "sweep" }, {}, async () => 1);');
+    const { data } = await until(picture, (p) => p.data.pieces.some((x) => x.name === "Intake"));
+    const of = (name: string) => data.pieces.find((p) => p.name === name);
+    expect(of("Intake")).toMatchObject({ is: "workflow", ai: { sure: true, steps: ["Sort it", "Answer it"] } });
+    expect(of("Intake")?.on).toEqual(expect.arrayContaining([of("Sort")?.key, of("Answer")?.key]));
+    expect(of("Answer")).toMatchObject({ is: "agent", ai: { uses: ["findOrder"] } });
+    expect(of("Yes to send refund")).toMatchObject({ is: "review" });
+    expect(of("Answer")?.on).toContain(of("Yes to send refund")?.key);
+    // Work with no model in it isn't AI's.
+    expect(of("Sweep")).toMatchObject({ is: "workflow" });
+    expect(of("Sweep")?.ai).toBeUndefined();
+    expect(data.shape).toMatchObject({ is: "both", why: "4 pages and 3 AI steps in the code" });
+    // Nothing reports a job, so none are said to have been seen.
+    expect(data.whole?.jobs).toEqual([]);
+  });
+  it("is drawn the way the person says, until they say otherwise, and no agent can say it", async () => {
+    expect((await say(claude, "show-as", { as: "work" })).was).toBe("refused");
+    expect((await say(me, "show-as", { as: "work" })).was).toBe("done");
+    expect((await picture()).data.shape).toMatchObject({ is: "work", pick: "pages", yours: true });
+    await say(me, "show-as", { as: "auto" });
+    expect((await picture()).data.shape).toMatchObject({ is: "pages", yours: false });
+  });
   it("says so when it can't read pages, and still shows the code", async () => {
     for (const f of Object.keys(FILES)) rmSync(join(dir, f), { force: true });
     write("billing/charge.py", "def charge(): pass\n");
@@ -175,7 +203,7 @@ describe("what's known about each piece", () => {
     expect(data.whole).toMatchObject({ visits: true, errors: true });
   });
   it("never says why, or that anything is stuck", () => {
-    const whole: Whole = { checks: { is: "none", failed: [], url: "", at: "" }, live: null, github: "ok", shared: [], visits: false, errors: false, paid: null, reading: false };
+    const whole: Whole = { checks: { is: "none", failed: [], url: "", at: "" }, live: null, github: "ok", shared: [], visits: false, errors: false, paid: null, jobs: [], reading: false };
     const p = (key: string): Piece => ({ key, name: key, is: "page", at: [], code: [], page: { count: 1, words: NO_WORDS }, on: [] });
     const all = ["a", "b", "c", "d"].map(p);
     expect(sentenceOf("Sample", all, { a: { live: true, errors: { value: 2, what: "errors", from: "x", through: "", days: 7 } } }, { ...whole, live: { at: "", url: "" } })).toBe("Sample is live. a has errors.");

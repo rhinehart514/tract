@@ -2,10 +2,11 @@
 // so a thing is always found where it was; what doesn't fit is counted under one tile at the end, which
 // says what's true of anything in it. Pure.
 
-import type { Piece, Sort } from "../../../../src/core/picture.ts";
+import type { Piece } from "../../../../src/core/picture.ts";
+import { isStep, type ShapeId } from "../../../../src/core/shape.ts";
 
 export interface Line {
-  id: "pages" | "more" | "work" | "keep" | "service";
+  id: "pages" | "more" | "checks" | "steps" | "work" | "keep" | "service";
   shown: Piece[];
   // Counted under one tile at the end of the line.
   rest: Piece[];
@@ -17,29 +18,43 @@ export interface Room {
   pages: number;
   tiles: number;
   deep: number;
+  // The AI's steps say more, so fewer go across.
+  steps: number;
 }
-export const ROOMY: Room = { pages: 7, tiles: 7, deep: 2 };
-export const SMALL: Room = { pages: 6, tiles: 6, deep: 2 };
-export const PHONE: Room = { pages: 7, tiles: 2, deep: 4 };
+export const ROOMY: Room = { pages: 7, tiles: 7, deep: 2, steps: 5 };
+export const SMALL: Room = { pages: 6, tiles: 6, deep: 2, steps: 4 };
+export const PHONE: Room = { pages: 7, tiles: 2, deep: 4, steps: 1 };
 
 const cut = (all: Piece[], most: number): [Piece[], Piece[]] => (all.length <= most ? [all, []] : [all.slice(0, most - 1), all.slice(most - 1)]);
-// A sort this layout has no place of its own for stands with what makes the product work.
-const LINE: Partial<Record<Sort, "page" | "keep" | "service">> = { page: "page", data: "keep", timer: "keep", service: "service" };
-const of = (pieces: readonly Piece[], line: "page" | "work" | "keep" | "service") => pieces.filter((p) => (LINE[p.is] ?? "work") === line);
+// Where a person checks: found in the code, or only a page whose name says so.
+export const isCheck = (p: Piece): boolean => p.is === "review" || p.maybe === "review";
+type Place = "page" | "check" | "step" | "work" | "keep" | "service";
+const placeOf = (p: Piece, works: boolean): Place =>
+  works && isCheck(p) ? "check" : p.is === "page" ? "page" : isStep(p) ? "step" : p.is === "service" ? "service" : p.is === "data" || p.is === "timer" || p.is === "workflow" ? "keep" : "work";
 
-export const linesOf = (pieces: readonly Piece[], room: Room): Line[] => {
-  const pages = of(pieces, "page");
+export const linesOf = (pieces: readonly Piece[], room: Room, shape: ShapeId = "pages"): Line[] => {
+  const works = shape === "work" || shape === "both";
+  const large = shape === "pages" || shape === "both";
+  const of = (...at: Place[]) => pieces.filter((p) => at.includes(placeOf(p, works)));
   const line = (id: Line["id"], all: Piece[], across: number, deep: number): Line => {
     const [shown, rest] = cut(all, across * deep);
     return { id, shown, rest, across: Math.min(across, Math.max(1, shown.length + (rest.length ? 1 : 0))) };
   };
-  return [
-    { id: "pages" as const, shown: pages.slice(0, room.pages), rest: [], across: Math.min(room.pages, Math.max(1, pages.length)) },
-    line("more", pages.slice(room.pages), room.tiles, room.deep),
-    line("work", of(pieces, "work"), room.tiles, room.deep),
-    line("keep", of(pieces, "keep"), room.tiles, room.deep),
-    line("service", of(pieces, "service"), room.tiles, 1),
-  ].filter((l) => l.shown.length || l.rest.length);
+  const pages = of("page");
+  const deep = shape === "both" && room !== PHONE ? 1 : room.deep;
+  const steps = (n: number) => line("steps", of("step"), room.steps, n);
+  // With the work in front the line between its two sides is always drawn, so both are always there.
+  const work = [line("checks", of("check"), room.steps, room === PHONE ? 4 : 1), steps(room === PHONE ? 8 : shape === "both" ? 1 : 2)];
+  const more = line("more", large ? pages.slice(room.pages) : pages, room.tiles, deep);
+  const front = { id: "pages" as const, shown: large ? pages.slice(0, room.pages) : [], rest: [], across: Math.min(room.pages, Math.max(1, pages.length)) };
+  const all = [
+    front,
+    ...(works ? [...work, more] : [more, steps(room.deep)]),
+    line("work", of("work", ...(works ? [] : ["check" as const])), room.tiles, shape === "parts" ? room.deep + 1 : deep),
+    line("keep", of("keep"), room.tiles, deep),
+    line("service", of("service"), room.tiles, 1),
+  ];
+  return all.filter((l) => l.shown.length || l.rest.length || (works && (l.id === "checks" || l.id === "steps")));
 };
 // Where a piece can be seen: itself, or the tile it's counted under.
 export const tileOf = (lines: readonly Line[], key: string): string | null => {

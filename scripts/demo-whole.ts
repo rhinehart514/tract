@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sampleNumbers, makeSample, THREAD } from "./demoproduct.ts";
+import { makeRelay, sampleNumbers, makeSample, THREAD } from "./demoproduct.ts";
 
 const i = process.argv.indexOf("--port");
 const port = Number(i < 0 ? 4456 : process.argv[i + 1]);
@@ -62,6 +62,7 @@ const put = (dir: string, files: Record<string, string>) => {
   return join(root, dir);
 };
 await gtm.truth.register(sample.dir);
+await gtm.truth.register(makeRelay(root));
 const git = (dir: string) => import("node:child_process").then(({ execFileSync }) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "init", "-q"]) && execFileSync("git", ["-C", dir, "add", "-A"]) && execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "The first one"]));
 const plain = put("plain", { "plain.tract": "tract: 1\nproduct: plain\nname: Plain\npromise: The same, without Next.js\noffer: Access by the month\nprice: $9\naudiences:\n  - id: teams\n    who: Small teams\n", "package.json": JSON.stringify({ name: "plain", dependencies: { hono: "4", stripe: "20" } }), ...Object.fromEntries(["intake/read", "intake/sort", "requests/list", "requests/close", "reports/read", "reports/write", "billing/hooks", "billing/pay"].map((f) => [`src/${f}.ts`, "export const x = 1;\n"])) });
 await git(plain);

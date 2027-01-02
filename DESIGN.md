@@ -21,9 +21,11 @@ view and the one place with real colour, apart from other tools' logos. It repla
   Numbers are drawn only where the drawing helps someone decide; small blue text uses `selection-ink`.
 - **What waits on you** (`web/src/now/`): a list beside whatever is open. A line, a thing (a name and its line),
   a list of what was done, one box to type in. Red and green mean a number fell or rose.
-- **A product** (`web/src/whole/`, [adr 0067](docs/adr/0067-the-whole-product-is-the-main-screen.md)): a sentence of its state, the one thing that leads, its parts, and one line
-  to type in. A hairline is live, a dash is changed or not out yet, dots are what nobody could tell, and red is errors seen. What isn't known is
-  said, with one way to connect it. Nothing stands over the lead card's buttons. How the parts are laid out (`web/src/whole/layout/`) is being designed again.
+- **A product** (`web/src/whole/`, [adr 0067](docs/adr/0067-the-whole-product-is-the-main-screen.md)): a sentence of its state, its parts, and one panel
+  it speaks from. A hairline is live, a dash is changed or not out yet, dots are what nobody could tell, and red is errors seen. What isn't known is
+  said, with one way to connect it. The picture leads with what the product is: its pages, the work its AI does, both, or its parts ([adr 0068](docs/adr/0068-the-picture-takes-the-shape-of-the-product.md)). The work is one
+  straight line, a person checking above it and AI below, filled in only when jobs were counted. What it needs, who's on it and the line to type in
+  are one panel in the product's voice, in the flow under the picture, so it never covers anything.
 - **Every product** (`#/`): a row each, its parts small, its state in a sentence, who's on it and what waits.
 - **Agents** (`web/src/agents/`): one plain page of what goes on without the person: the work, with Stop and Pause, what came back, who
   they're waiting to hear from, and what they've allowed. Headings and lines, nothing else, until it's designed.

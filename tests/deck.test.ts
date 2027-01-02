@@ -56,7 +56,7 @@ describe("how a card reads as a row", () => {
 
 describe("what takes the lead", () => {
   const piece = (key: string, name: string): Piece => ({ key, name, is: "page", at: [], code: [], on: [] });
-  const whole = (is: Whole["checks"]["is"]): Whole => ({ checks: { is, failed: ["Tests"], url: "", at: "" }, live: null, github: "ok", shared: [], visits: false, errors: true, paid: null, reading: false });
+  const whole = (is: Whole["checks"]["is"]): Whole => ({ checks: { is, failed: ["Tests"], url: "", at: "" }, live: null, github: "ok", shared: [], visits: false, errors: true, paid: null, jobs: [], reading: false });
   const shown = { space: "shop", pieces: [piece("home", "Home"), piece("order", "Order")], facts: { order: { live: null, errors: { value: 3, what: "errors", from: "Sentry", through: "2026-01-02", days: 7 } } }, whole: whole("failed"), waiting: [{ at: "shop/coder/1", agent: "Claude Code", title: "", part: null }] };
   const wrote = { ...said("shop/w/1"), theirs: { who: "Dee", words: "Can you?" } };
   const ready = deckOf([move({ id: "x", kind: "flow" }), move({ id: "q", kind: "asked", items: [said("shop/a/1")] as Move["items"] }), move({ items: [wrote] as unknown as Move["items"] })]);

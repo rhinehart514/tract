@@ -9,6 +9,7 @@ import { wordsOn, type PageWords } from "../core/pagewords.ts";
 import { pickList, type PickPart } from "../core/partlist.ts";
 import { codeFolders, IS_SCHEMA, pictureOf, tablesAsked, tablesIn, type Picture } from "../core/picture.ts";
 import type { ProductMap } from "../core/productparts.ts";
+import { CAN_HOLD_STEPS, stepsOf, type StepFound } from "../core/aisteps.ts";
 import { headOf } from "../shared/gitref.ts";
 import { folder, openProduct, type OpenProduct, type Source } from "./productmap.ts";
 
@@ -29,6 +30,9 @@ export const unsaved = async (dir: string): Promise<string[]> => {
 };
 
 const SETTINGS = /(^|\/)vercel\.json$/;
+// Read besides the map, which is only JavaScript: how its data is laid out, what runs on a timer, and the
+// Python a product's AI work is often in.
+const BESIDES = (f: string): boolean => IS_SCHEMA.test(f) || SETTINGS.test(f) || (f.endsWith(".py") && CAN_HOLD_STEPS(f));
 const jobsIn = (file: string, text: string): { at: string; when: string; file: string }[] => {
   try {
     const crons = (JSON.parse(text) as { crons?: { path?: unknown; schedule?: unknown }[] }).crons ?? [];
@@ -47,7 +51,7 @@ export interface Read {
 }
 interface Held {
   open: OpenProduct;
-  extra: { words: Map<string, PageWords>; tables: Map<string, string[]>; asks: Map<string, string[]>; jobs: Map<string, { at: string; when: string; file: string }[]> };
+  extra: { words: Map<string, PageWords>; tables: Map<string, string[]>; asks: Map<string, string[]>; jobs: Map<string, { at: string; when: string; file: string }[]>; steps: Map<string, StepFound[]> };
   source: Source;
   head: string | null;
   dirty: Map<string, string>;
@@ -58,11 +62,13 @@ const marks = async (dir: string, files: readonly string[]): Promise<Map<string,
   new Map(await Promise.all(files.slice(0, 3000).map(async (f): Promise<[string, string]> => [f, await stat(join(dir, f)).then((s) => `${s.mtimeMs} ${s.size}`, () => "gone")])));
 
 const begin = async (dir: string): Promise<Held> => {
-  const extra: Held["extra"] = { words: new Map(), tables: new Map(), asks: new Map(), jobs: new Map() };
+  const extra: Held["extra"] = { words: new Map(), tables: new Map(), asks: new Map(), jobs: new Map(), steps: new Map() };
   const note = (path: string, text: string | null) => {
-    for (const m of [extra.words, extra.tables, extra.asks, extra.jobs]) m.delete(path);
+    for (const m of [extra.words, extra.tables, extra.asks, extra.jobs, extra.steps]) m.delete(path);
     if (!text) return;
     if (/\.(tsx|jsx|mdx?)$/.test(path)) extra.words.set(path, wordsOn(text));
+    const does = stepsOf(path, text);
+    if (does.length) extra.steps.set(path, does);
     if (SETTINGS.test(path)) extra.jobs.set(path, jobsIn(path, text));
     const made = tablesIn(path, text);
     if (made.length) extra.tables.set(path, made);
@@ -82,13 +88,14 @@ const begin = async (dir: string): Promise<Held> => {
   const [head, files] = [headOf(dir), await unsaved(dir).catch(() => [])];
   const dirty = await marks(dir, files);
   const open = await openProduct(source);
-  const besides = [...open.map.has].filter((f) => IS_SCHEMA.test(f) || SETTINGS.test(f)).slice(0, 400);
+  const has = [...open.map.has].filter(BESIDES);
+  const besides = [...has.filter((f) => !f.endsWith(".py")).slice(0, 400), ...has.filter((f) => f.endsWith(".py")).slice(0, 2000)];
   for (const [p, text] of await base.read(besides)) note(p, text);
   return { open, extra, source, head, dirty, read: drawn(open, extra) };
 };
 const drawn = (open: OpenProduct, x: Held["extra"]): Read => {
   const jobs = [...x.jobs.values()].flat().map((j) => ({ ...j, file: open.map.routes.find((r) => r.address === j.at)?.file ?? j.file }));
-  const picture = pictureOf(open.map, { words: x.words, tables: x.tables, asks: x.asks, jobs });
+  const picture = pictureOf(open.map, { words: x.words, tables: x.tables, asks: x.asks, jobs, steps: x.steps });
   // With no pages to draw, the folders its code is in come first.
   if (picture.sort !== "next") {
     const had = new Set(picture.pieces.flatMap((p) => p.code));
@@ -114,7 +121,7 @@ const again = async (dir: string, h: Held): Promise<Read> => {
   h.dirty = dirty;
   if (moved.size) {
     const files = [...moved];
-    const besides = files.filter((f) => IS_SCHEMA.test(f) || SETTINGS.test(f));
+    const besides = files.filter(BESIDES);
     if (besides.length) await h.source.read(besides);
     await h.open.changed(files);
     h.read = drawn(h.open, h.extra);

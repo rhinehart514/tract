@@ -2,13 +2,13 @@
 
 Date: 2027-01-02
 
-Status: built on a branch. How the picture is laid out is being designed again for a product that is mostly the work its agents do. Replaces Home as an inbox ([0059](0059-a-business-is-its-drawing-and-the-next-change-is-ready.md)) and the business drawing as the first thing a product opens on ([0060](0060-the-business-is-a-model-and-the-canvas-is-a-view.md)).
+Status: built on a branch. How the picture is laid out, and the panel it speaks from, are [0068](0068-the-picture-takes-the-shape-of-the-product.md). Replaces Home as an inbox ([0059](0059-a-business-is-its-drawing-and-the-next-change-is-ready.md)) and the business drawing as the first thing a product opens on ([0060](0060-the-business-is-a-model-and-the-canvas-is-a-view.md)).
 
 ## The decision
 
 **A product opens on itself.** What it's made of, what's known of each part, the one thing that needs the person, and who's working where are one screen. `#/` is every product, each small. An address that names nothing opens the product they were on last.
 
-**What it's made of is read from its code, and a part is not always a page.** `src/core/picture.ts` gives each part a sort: page, agent, workflow, call, review, code, data, timer or service. Only a Next.js product's pages, its code, its tables, its timers and its services have a reader today. Nothing else in the product asks for a page: facts, sentences, agents' words and typed changes work on any sort.
+**What it's made of is read from its code, and a part is not always a page.** `src/core/picture.ts` gives each part a sort: page, agent, workflow, call, review, code, data, timer or service. A Next.js product's pages, its code, its tables, its timers, its services and the steps its AI takes have a reader today. Nothing else in the product asks for a page: facts, sentences, agents' words and typed changes work on any sort.
 
 **Only a source says something is so.** Changed is git, checked and live are GitHub, visits and errors are a counter or somebody who filed them, and money is a payment. Each is said with whose it is. What no source says is unknown, with the way to connect it. Payments read and not confirmed are shown as that, apart from paid. Nothing is ever called stuck or half built, and no change is said to have caused anything.
 
@@ -30,6 +30,5 @@ Status: built on a branch. How the picture is laid out is being designed again f
 
 ## Not done
 
-- No reader for the agents, workflows, model calls and reviews inside a product.
 - Agents still aren't told to say which part they're on.
 - One product is read at a time, and only Next.js ones have pages.
