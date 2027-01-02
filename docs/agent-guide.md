@@ -119,9 +119,8 @@ restart:
   was on; the next write joins the thread's recent run. `TRACT_RELOAD=off` turns the front off.
 - **stage0** (`pnpm stage0 [ref]`, origin/main by default) is a checkout kept beside Tract's data. When the
   code can't start, the front runs stage0's tools until the code changes again.
-- **Version skew**: every process writes which commit it runs into the `run` folder beside the store, and the
-  app's corner says when the page, the server, the tools or the store's host differ, or when a dev copy
-  waits on `tract promote`. A store host on older code than a client's is asked to hand over, so a new
+- **Version skew**: nothing in the app says when two processes run different code (adr 0064 took the warning
+  out). A store host on older code than a client's is asked to hand over, so a new
   migration lands without anyone restarting anything.
 - **Expand and contract**: migrations only add, and a column older code won't fill has a default; a `.tract`
   field a newer Tract wrote at the top level survives an older one writing the file

@@ -25,7 +25,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath } from "node:url";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Row, Value, WorkspaceStore } from "../core/store.ts";
-import { announce } from "./build.ts";
 import { importSqlite, type ImportReport } from "./import.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { createPGlite, defaultSqlitePath, defaultStorePath, migrate, PARSERS, StoreError, storeExists, toPg } from "./store.ts";
@@ -639,7 +638,6 @@ if (import.meta.main && process.argv.includes("--host")) {
   try {
     const h = await host(dir, { sqlite: defaultSqlitePath() });
     if (!h) process.exit(0);
-    announce("store");
     const stop = () => {
       h.close()
         .catch(() => undefined)
