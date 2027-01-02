@@ -7,10 +7,10 @@ view and the one place with real colour, apart from other tools' logos. It repla
 
 ## Open choices, filled in
 
-- **The frame** (`web/src/lab/shell/`): where you can go is always at the left, in the same order: Home, Activity, Side by side, every
+- **The frame** (`web/src/lab/shell/`): where you can go is always at the left, in the same order: Home, Agents, every
   business with its own colour, and under the one you're in, what's in it. It folds away with `[` and comes over from the side on
   a phone. One panel beside it holds the page, under a 44px line saying where you are.
-- **Keys:** `⌘K` finds anything and goes there. `/` is the input. `G` then `H`, `A` or `S` is Home, Activity, Side by side. Escape goes one out. On Home
+- **Keys:** `⌘K` finds anything and goes there. `/` is the input. `G` then `H` or `A` is Home, Agents. Escape goes one out. On Home
   `J` and `K` move, `Y`, `N` and `L` answer. A tooltip says the key of what it's on.
 - **Accent:** the foreground itself (near-black). The only hue in the chrome is the selection blue (`selection`), on what's selected.
 - **Pastels:** (`--area-*`, `--agent-*`) a flow box's dot, its tile's icon in a drawing seen from far off, or an agent's tag; never a fill or a border anywhere else.
@@ -23,6 +23,10 @@ view and the one place with real colour, apart from other tools' logos. It repla
   a list of what was done, one box to type in. Red and green mean a number fell or rose.
 - **Home** (`web/src/desk/`): an inbox. What's ready is a list at the left, a line each, with the first one open beside it: its real words,
   or the change drawn where it would go. With nothing ready, each business drawn. On a phone the list comes first.
+- **Agents** (`web/src/agents/`): one plain page of what goes on without the person: the work, with Stop and Pause, what came back, who
+  they're waiting to hear from, and what they've allowed. Headings and lines, nothing else, until it's designed.
+- **How old it is:** opened again, a screen is the last one that was there. Until it's caught up, one line says "As of 9:40 AM. Getting the
+  latest.", and when nothing answers, "Cofork isn't answering." with a way to try now. Never a spinner over something that can be read.
 - **A business** (`web/src/business/`): one canvas whose parts move to answer what's asked. What's sold is a filled poster in the
   business's own colour (`--ink-1` to `--ink-6`, picked from its name), the one place a colour fills anything. People are dots,
   each sale is a coin, a line is as wide as what goes along it. Solid is counted, a dashed underline is someone's number, blue

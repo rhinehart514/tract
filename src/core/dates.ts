@@ -8,10 +8,31 @@ const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).
 export const localDay = (at: Date | number = new Date()): string => iso(new Date(at));
 
 // Calendar days between and beside stored days (YYYY-MM-DD): no clock, no timezone.
-export const addDays = (day: string, n: number): string => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+// A year of a site's numbers asks this millions of times about the same few hundred days, and reading
+// and writing a date is slow: each is done once.
+const MOST = 20_000;
+const times = new Map<string, number>();
+const named = new Map<number, string>();
+const timeOf = (day: string): number => {
+  let t = times.get(day);
+  if (t === undefined) {
+    if (times.size > MOST) times.clear();
+    times.set(day, (t = Date.parse(day)));
+  }
+  return t;
+};
+export const addDays = (day: string, n: number): string => {
+  const at = timeOf(day) + n * 86_400_000;
+  let d = named.get(at);
+  if (d === undefined) {
+    if (named.size > MOST) named.clear();
+    named.set(at, (d = new Date(at).toISOString().slice(0, 10)));
+  }
+  return d;
+};
 // A day there is: Date.parse alone rolls February 30 into March.
 export const realDay = (day: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day)) && addDays(day, 0) === day;
-export const daysFrom = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+export const daysFrom = (a: string, b: string): number => Math.round((timeOf(b) - timeOf(a)) / 86_400_000);
 
 // Whole days from today (local) to `by` (YYYY-MM-DD); negative once it's passed; null with no date.
 // The one count of days left: "71d left" in the CLI is "71d left" in the app.

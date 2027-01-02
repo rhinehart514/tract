@@ -128,15 +128,23 @@ export interface Projects {
 // TRACT_HOME says whose folders to look through, and "off" means nobody's.
 export const createProjects = (home = process.env.TRACT_HOME ?? homedir()): Projects => {
   const off = online() || home === "off";
+  // The same list, not a copy of it, until a folder in it moves: what's made of it (../core/found.ts) is
+  // worked out once for each list. Asked for twice at once, it's looked through once.
+  let last: Folder[] = [];
+  let looking: Promise<Folder[]> | null = null;
+  const through = async (): Promise<Folder[]> => {
+    const dirs = findRepos(home).map((r) => r.dir);
+    const out: Folder[] = [];
+    // A few at a time: each asks git for its history. Between them, whoever else is asking is answered.
+    for (let i = 0; i < dirs.length; i += 8) {
+      out.push(...(await Promise.all(dirs.slice(i, i + 8).map(readFolder))).flatMap((f) => f ?? []));
+      await new Promise((r) => setImmediate(r));
+    }
+    if (out.length !== last.length || out.some((f, i) => f !== last[i])) last = out;
+    return last;
+  };
   return {
-    async all() {
-      if (off) return [];
-      const dirs = findRepos(home).map((r) => r.dir);
-      const out: Folder[] = [];
-      // A few at a time: each asks git for its history.
-      for (let i = 0; i < dirs.length; i += 8) out.push(...(await Promise.all(dirs.slice(i, i + 8).map(readFolder))).flatMap((f) => f ?? []));
-      return out;
-    },
+    all: () => (off ? Promise.resolve([]) : (looking ??= through().finally(() => (looking = null)))),
     one: (dir) => (off ? Promise.resolve(null) : readFolder(dir)),
   };
 };

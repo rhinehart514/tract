@@ -24,9 +24,8 @@ import { ask as say } from "@/work/ask";
 import { dataOf } from "@/work/useWorkspace";
 import { WORK } from "@/lab/activity/useActivity";
 import { note, pick as pickHere, setHere, useHere } from "@/lab/shell/ctx";
-import { receiptWords, useBusinesses, useLineup, useOnceAt } from "@/lab/shell/data";
+import { receiptWords, useBusinesses, useOnceAt } from "@/lab/shell/data";
 import { sentence } from "@/lab/shell/words";
-import { headline } from "@/business/together.ts";
 import { All } from "@/business/All";
 import { Picture } from "@/business/Picture";
 import { useModel } from "@/business/useModel";
@@ -534,7 +533,7 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
                 {openCount > 0 && <button type="button" className="rounded-item text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => reveal("open")}>{openCount} {openCount === 1 ? "question" : "questions"} this can't answer yet</button>}
               </>
             ) : (
-              env.startId === "stand" ? <Headline space={space} /> : <span className="max-sm:hidden">{env.says}</span>
+              <span className="max-sm:hidden">{env.says}</span>
             )}
           </p>
         )}
@@ -632,26 +631,13 @@ export function Bench({ env, onSettings }: { env: Env; onSettings: () => void })
   );
 }
 
-// Where things stand says the one thing holding it back at the top on a phone, where the pane that
-// says it is behind a tab.
-function Headline({ space }: { space: string }) {
-  return <span className="text-sm text-foreground sm:hidden">{space === "*" ? <AllSay /> : <OneSays space={space} />}</span>;
-}
-function AllSay() {
-  const lineup = useLineup();
-  return lineup?.businesses.length ? headline(lineup) : "";
-}
-function OneSays({ space }: { space: string }) {
-  return useModel(space).model?.holds.says ?? "";
-}
-
 // The environments to start from, and the ones a person kept, in one short list.
 function Environments({ env }: { env: Env }) {
   const businesses = useBusinesses();
   const { seen } = useLook(useMemo(() => ({ kind: "workspace", limit: 100 }), []));
   const mine = (seen?.groups.flatMap((g) => g.things) ?? []).filter((t) => partsOfAddress(t.at).id !== "main");
   const space = env.space === "*" ? null : env.space;
-  const go = (hash: string) => (window.location.hash = hash);
+  const go = (hash: string) => window.location.assign(hash);
   const current = env.saved ? "Yours" : (STARTS.find((s) => s.id === env.startId)?.name ?? "Environments");
   return (
     <Menu>
@@ -665,7 +651,6 @@ function Environments({ env }: { env: Env }) {
             <span className={cn(env.startId === s.id && !env.saved && "font-medium")}>{s.name}</span>
           </MenuItem>
         ))}
-        {space && <MenuItem onClick={() => go("#/?at=env%2Fstand")}>Every business</MenuItem>}
         {mine.length > 0 && <p className="border-t border-border px-2.5 pt-2 pb-0.5 text-xs text-muted-foreground">Yours</p>}
         {mine.map((t) => (
           <MenuItem key={t.at} onClick={() => go(hashOf(t.at))}>

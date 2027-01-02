@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { GtmError } from "../shared/errors.ts";
+import { perSettings } from "../shared/gitref.ts";
 
 // How a command runs: git and gh, in a folder. Tests pass a fake gh through TRACT_GH.
 export type GhRun = (cmd: "git" | "gh", args: string[], cwd: string) => string;
@@ -33,12 +34,17 @@ const defaultBranch = (run: GhRun, repo: string): string => {
 };
 
 // The repo's origin remote as written ("git@github.com:acme/widget.git"), or null when it has none.
+// Every screen asks, so git is only asked again once the repo's settings have changed.
+const origins = perSettings<string | null>();
 export const originOf = (repo: string, run: GhRun = runCommand): string | null => {
-  try {
-    return run("git", ["remote", "get-url", "origin"], repo) || null;
-  } catch {
-    return null;
-  }
+  const ask = (): string | null => {
+    try {
+      return run("git", ["remote", "get-url", "origin"], repo) || null;
+    } catch {
+      return null;
+    }
+  };
+  return run === runCommand ? origins(repo, ask) : ask();
 };
 
 // What's missing before Tract can open a pull request, in plain words, or null when nothing is.

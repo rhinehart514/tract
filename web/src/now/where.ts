@@ -1,7 +1,8 @@
-// A place in the app's address, and back: #/ is every business, #/in/acme one of them, and what's in it
+// A place in the app's address, and back: #/ is Home, #/agents what goes on without the person, #/in/acme
+// one business, and what's in it
 // goes after ?at=, a page by its path (?at=/prices) and anything else by its kind (?at=change/a1b2).
 // A business alone is its drawing, and a part of it (?at=part/price) is the same drawing with that close
-// up; ?at=env/stand and the like are its records, over it. A kind a business was taught has a / in its own
+// up; ?at=env/people and the like are panes over its records. A kind a business was taught has a / in its own
 // name, written %2F. Any thing the protocol can name has a link.
 
 import { addressOf, partsOfAddress } from "../../../src/protocol/client.ts";
@@ -44,9 +45,9 @@ export const foundHash = (id?: string): string => `#/found${id ? `/${id}` : ""}`
 
 export const spaceOf = (at: Address): string => partsOfAddress(at).space;
 
-// How far out the person is: every business, one of them (its drawing), its records, one intent in it, a
+// How far out the person is: every business, the agents, one business (its drawing), panes over its records, one intent in it, a
 // flow, or one thing. Escape goes one out.
-export type Level = "portfolio" | "found" | "business" | "numbers" | "workspace" | "flow" | "thing";
+export type Level = "portfolio" | "found" | "agents" | "business" | "numbers" | "workspace" | "flow" | "thing";
 export interface Place {
   level: Level;
   space: string | null;
@@ -63,6 +64,7 @@ export const placeIn = (hash: string): Place => {
   const [path = "", query = ""] = hash.replace(/\/s\/settings(?=\?|$)/, "").split("?");
   const found = /^#\/found(?:\/([a-z0-9-]+))?\/?$/.exec(path);
   if (found) return { level: "found", space: null, id: found[1] ?? null, out: "#/" };
+  if (/^#\/agents\/?$/.test(path)) return { level: "agents", space: null, id: null, out: "#/" };
   const m = /^#\/in\/([^/]+)\/?$/.exec(path);
   if (!m?.[1]) return { level: "portfolio", space: null, id: null, out: "#/" };
   const space = partsOfAddress(m[1]).space;

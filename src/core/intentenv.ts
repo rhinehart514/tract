@@ -592,7 +592,7 @@ const refusalOf = (i: Intent, shelves: Shelf[], context: string | null): string 
   const meant = meantBy(i.says, shelves).named[0] ?? context;
   const drafts = shelves.filter((s) => !meant || s.space === meant).flatMap((s) => (s.copy.length ? [{ s, n: s.copy.length }] : []));
   const most = [...drafts].sort((a, b) => b.n - a.n)[0];
-  return `Cofork never sends, posts, books or buys anything.${most ? ` What's drafted for ${most.s.name} is yours to read and send, in Activity.` : " It can draft words for you to send."}`;
+  return `Cofork never sends, posts, books or buys anything.${most ? ` What's drafted for ${most.s.name} is yours to read and send, on Home.` : " It can draft words for you to send."}`;
 };
 
 // The record's straight answer to a question about money, before anything is drawn.

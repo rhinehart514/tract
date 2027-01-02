@@ -8,6 +8,7 @@
 //     changed (a trigger's NOTIFY, src/shared/schema.ts), and only then the small per-product
 //     signatures over those tables are compared to say which product and what kind changed.
 //     Nothing is read from the store while nothing changes;
+//     Anything else kept (what was said, asked, allowed) is "moved": something did, look again;
 //   - starting a product, which only the runner in this process knows about.
 // Nothing runs until someone listens, and everything stops when the last one leaves.
 
@@ -15,7 +16,7 @@ import { statSync, watch, type FSWatcher } from "node:fs";
 import type { WorkspaceStore } from "../core/store.ts";
 import { findTract, readPath } from "../truth/files.ts";
 
-type LiveKind = "file" | "requests" | "signals" | "offer" | "products" | "start" | "activity";
+type LiveKind = "file" | "requests" | "signals" | "offer" | "products" | "start" | "activity" | "moved";
 export type LiveEvent = { product: string | null; kind: LiveKind; dir?: string };
 
 export interface Live {
@@ -77,6 +78,7 @@ export const createLive = (src: LiveSources): Live => {
   // Tables changed since the signatures last ran ("*": all of them, after a reconnect).
   const dirty = new Set<string>();
   let comparing: Promise<void> | null = null;
+  let telling: ReturnType<typeof setTimeout> | null = null;
   let unlisten: (() => Promise<void>) | null = null;
   let generation = 0;
 
@@ -253,6 +255,12 @@ export const createLive = (src: LiveSources): Live => {
       if (!store) return;
       // Listen first, then take the baseline: nothing that lands in between is missed.
       const off = await store.changes((table) => {
+        // Who read what is written down too. Saying so would have everyone look again, for ever.
+        if (table === "env_looks") return;
+        telling ??= setTimeout(() => {
+          telling = null;
+          emit({ product: null, kind: "moved" });
+        }, 40);
         dirty.add(table);
         compare().catch(() => undefined);
       });
@@ -271,6 +279,8 @@ export const createLive = (src: LiveSources): Live => {
     generation += 1;
     if (timer) clearInterval(timer);
     timer = null;
+    if (telling) clearTimeout(telling);
+    telling = null;
     for (const w of watchers.values()) w.watcher?.close();
     watchers.clear();
     for (const t of pending.values()) clearTimeout(t);

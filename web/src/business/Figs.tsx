@@ -225,7 +225,7 @@ function Inside({ id, m, v, aDay, busy, act }: Props): ReactNode {
           ) : (
             <p className="text-muted-foreground">An agent can ask for a standing yes. Only you give one.</p>
           )}
-          <a href={`#/in/${encodeURIComponent(m.space)}?at=env%2Fauthority`} className="self-start rounded-item text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-2">What was done without you</a>
+          <a href="#/agents" className="self-start rounded-item text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:py-2">What was done without you</a>
         </div>
       );
     default:

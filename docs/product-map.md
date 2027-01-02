@@ -120,7 +120,7 @@ Present reality, so explorations start from what exists.
 
 | Section | What exists |
 |---|---|
-| Overview | The home (`web/src/now/`, `src/core/record.ts`), the ranked decisions at `#/waiting` (`src/core/decide.ts`), the gate, the morning list, `tract status` |
+| Overview | The home (`web/src/now/`, `src/core/record.ts`), what goes on without the person at `#/agents` (`web/src/agents/`), the ranked decisions (`src/core/decide.ts`), the gate, the morning list, `tract status` |
 | Research | Signals, people and companies, page snapshots kept as evidence with what changed between them, rivals' changes (`src/signal`) |
 | Strategy | One promise, audiences, offer, bet with test and stop rule, rules (`src/truth`, `src/core/bet.ts`) |
 | Distribution | Surfaces and channels in the `.tract` file, the distribution index (`src/core/distribution.ts`, `src/core/channels.ts`) |

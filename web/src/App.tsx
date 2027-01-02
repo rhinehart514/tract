@@ -1,5 +1,5 @@
 // The Tract shell. The whole app is one space at different distances (lab/shell): every business, one
-// business (its drawing, on a canvas), and over it its records, one intent's workspace or one thing. Settings is
+// business (its drawing, on a canvas), and in it one intent's workspace or one thing. Settings is
 // a sheet over any of them. A business whose file is gone gets the recovery screen. Everything has an
 // address, so Back works.
 
@@ -15,7 +15,7 @@ import { keys } from "@/lib/queries";
 import { oldLink, SHEET_TITLE, sheetOf, withSheet, type SheetId } from "@/lib/route";
 import { addressIn, hashOf, oldExperiments, placeIn, spaceOf } from "@/now/where";
 import { useNotify } from "@/now/useNotify";
-import { Record } from "@/business/Record";
+import { Agents } from "@/agents/Agents";
 import { Desk } from "@/desk/Desk";
 import { FoundScreen } from "@/found/Found";
 import { Environment } from "@/environment/Environment";
@@ -24,7 +24,6 @@ import { Shell } from "@/lab/shell/Shell";
 import { ThingScreen } from "@/lab/thing/Thing";
 import { note } from "@/lab/shell/ctx";
 import { Recovery } from "@/views/Recovery";
-import { BuildNotice } from "@/views/BuildNotice";
 
 const Flow = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Flow })));
 const Front = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Front })));
@@ -90,14 +89,12 @@ export function App() {
   // What goes in the shell, by how far in the address is. Anything worked on is an environment.
   const screen = (): ReactNode => {
     const onSettings = () => openSheet("settings");
+    // On its way to what replaced it.
+    if (moved) return null;
+    if (to.level === "agents") return <Agents />;
     const env = (space: string | null, hash: string) => {
       const start = envOf(hash);
-      return (
-        <>
-          <Environment key={`${space ?? "*"}/${start}`} kind="start" start={start} space={space} onSettings={onSettings} />
-          {space && start === "stand" && <Record key={space} space={space} />}
-        </>
-      );
+      return <Environment key={`${space ?? "*"}/${start}`} kind="start" start={start} space={space} onSettings={onSettings} />;
     };
     // An address that names what isn't here says so, rather than showing something else under its name.
     if ((to.space && !product) || (!to.space && /[?&]at=([^&]*(%2F|\/))?workspace(%2F|\/)/.test(here)))
@@ -148,7 +145,7 @@ export function App() {
           />
         </Lost>
       ) : (
-        <Shell place={to} waiting={/^#\/waiting/.test(here)} onSettings={() => openSheet("settings")}>
+        <Shell place={to} onSettings={() => openSheet("settings")}>
           {products.length === 0 ? <FoundScreen first id={to.id} /> : to.level === "found" ? <FoundScreen id={to.id} /> : screen()}
         </Shell>
       )}
@@ -163,7 +160,6 @@ export function App() {
           )}
         </Sheet>
       )}
-      <BuildNotice />
       <Toaster />
     </div>
   );

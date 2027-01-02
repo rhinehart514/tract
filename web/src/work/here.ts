@@ -149,7 +149,7 @@ export const doIn = (text: string, h: Here): Do[] => {
   // Only where that's all that was asked: "what's waiting and what's overdue" asks for both.
   if (!/\b(and|plus)\b|,/.test(low) && (/^(what('?s| is| are)?|show me( what('?s| is))?|see( what('?s| is))?|anything|is anything) (.* )?(waiting|needs? (me|my|a yes)|(for me )?to (decide|approve|answer|read))\b/.test(low) || /^(approvals?|decisions|waiting on me)$/.test(low))) {
     const s = h.surfaces.find((x) => x.look?.kind === "waiting");
-    return [{ is: "do", says: "Show what's waiting on you", ...(s ? { show: s.id } : { hash: "#/waiting" }) }];
+    return [{ is: "do", says: "Show what's waiting on you", ...(s ? { show: s.id } : { hash: "#/" }) }];
   }
 
   if (/^(leave|exit|close|stop) full ?screen$|^(minimi[sz]e|shrink)( (it|this))?$/.test(low)) return [{ is: "do", says: "Leave full screen", fill: null }];

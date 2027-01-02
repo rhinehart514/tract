@@ -4,13 +4,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { PORT, RUN_DIR } from "../playwright.config.ts";
 import { addDays, localDay } from "../src/core/dates.ts";
 import { createClient, newId, type Client } from "../src/protocol/client.ts";
 import { makeKey } from "../src/protocol/sign.ts";
 import type { Look, Receipt, Seen, Statement, Thing } from "../src/protocol/types.ts";
 import { startRepo } from "../src/truth/start.ts";
+import { hashOf } from "../web/src/now/where.ts";
 
 const BASE = `http://127.0.0.1:${PORT}`;
 type Loose = Statement extends infer T ? (T extends Statement ? Omit<T, "id" | "space"> & { space?: string } : never) : never;
@@ -73,17 +74,17 @@ test.beforeAll(async ({ playwright }) => {
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const main = (page: Page) => page.getByRole("main");
 const waiting = (page: Page) => page.getByRole("region", { name: "Waiting on you" });
-const rowFor = (page: Page, words: string) => waiting(page).locator("li[data-row]").filter({ hasText: words }).first();
-const openRow = async (row: Locator) => {
-  await row.locator("> button").click();
-  return row;
+const pathOf = (at: string) => `/${hashOf(at)}`;
+const atOf = (r: Receipt) => {
+  if (r.was !== "waiting") throw new Error(JSON.stringify(r));
+  return r.at;
 };
-const record = (page: Page) => page.getByRole("region", { name: "On record" });
-// One kind of what's on record, opened.
-const kindOn = async (page: Page, name: RegExp) => {
-  await record(page).getByRole("button", { name }).click();
-  return record(page).getByRole("list", { name });
+// What can be asked for where you are, from the box.
+const ask = async (page: Page, what: string) => {
+  await page.getByRole("button", { name: "What can be done here" }).click();
+  await page.getByRole("group", { name: "What you can do" }).getByRole("button", { name: what }).click();
 };
+const ALL = "/#/?at=env%2Fchannel";
 const box = (page: Page) => page.getByRole("textbox", { name: "Say what you're after" });
 const portfolioRow = (page: Page, name: string) => main(page).getByRole("link", { name, exact: true });
 // The words are in, and what handing them over does is under them.
@@ -99,14 +100,14 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
     const p = new URL(r.url()).pathname;
     if (p.startsWith("/api/")) asked.push(p);
   });
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto(ALL);
   await portfolioRow(page, "Strelva").click();
   await expect(h1(page)).toContainText("Strelva");
-  await page.goto("/#/in/strelva?at=env%2Fstand");
-  await (await kindOn(page, /What was done/)).getByRole("link").first().click();
+  const put = (await bot.c.look({ at: "strelva", kind: "change" })).groups[0]?.things.find((t) => t.name.includes("Put the prices back"));
+  await page.goto(pathOf(put?.at ?? ""));
   await expect(h1(page)).toContainText("Put the prices back");
-  // The shell's own: its live stream, which build this is, and the repos a business could start from.
-  expect([...new Set(asked)].filter((p) => !["/api/state", "/api/events", "/api/build"].includes(p))).toEqual(["/api/key"]);
+  // The shell's own: its live stream and the repos a business could start from.
+  expect([...new Set(asked)].filter((p) => !["/api/state", "/api/events"].includes(p))).toEqual(["/api/key"]);
   // It enrols once: the next visit already has its key.
   asked.length = 0;
   await page.reload();
@@ -115,7 +116,7 @@ test("everything the app shows comes through the protocol", async ({ page }) => 
 });
 
 test("a key that was ended is replaced without a word", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto(ALL);
   await expect(portfolioRow(page, "Acme")).toBeVisible();
   let refused = 0;
   await page.route("**/tract/v0/look", (r) => (refused++ ? r.fallback() : r.fulfill({ status: 401, json: { code: "no_key", says: "This key has been ended." } })));
@@ -126,71 +127,33 @@ test("a key that was ended is replaced without a word", async ({ page }) => {
   await expect(page.getByText("This key has been ended")).toHaveCount(0);
 });
 
-test("a yes is given from what waits with nothing but a keyboard", async ({ page }) => {
-  const r = await bot.say({ is: "want", act: "work", on: page$("/prices"), why: "It carried most of what was lost.", input: { ask: "Find out what the prices page used to say" } });
-  await page.goto("/#/waiting");
-  const row = rowFor(page, "Find out what the prices page used to say");
-  await expect(row).toBeVisible();
-  await expect(row.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
-  await row.focus();
-  await page.keyboard.press("Enter");
-  // The whole of what a yes covers, and how to take it back, is in the row before there's a yes to press.
-  await expect(row.getByText("Why: It carried most of what was lost.")).toBeVisible();
-  await expect(row.getByText("To undo: Stop it any time.")).toBeVisible();
-  const yes = row.getByRole("button", { name: "Yes", exact: true });
-  for (let n = 0; n < 60 && !(await yes.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press("Tab");
-  await expect(yes).toBeFocused();
-  await page.keyboard.press("Enter");
-  // What came of it is where the question was, with how to take it back.
-  await expect(waiting(page).getByText(/^You said yes\. Saved as.*To undo: Stop it any time/)).toBeVisible();
-  if (r.was !== "waiting") throw new Error("not waiting");
-  expect((await bot.c.look({ at: r.at })).thing?.state?.id).toBe("done");
-});
-
-test("a plan that changed is read again before anyone can agree to it", async ({ page }) => {
-  await bot.say({ is: "want", act: "citewatch.example/recheck", input: { questions: 41 } });
-  await page.goto("/#/waiting");
-  const row = await openRow(rowFor(page, "Ask the questions again"));
-  await expect(row.getByText(/It asks them today\./)).toBeVisible();
-  // The pack now says its act does something else.
-  await you.yes(await bot.say({ space: "~", is: "want", act: "pack", input: pack("It asks them today, and every day after.") }));
-  await expect(row.getByText(/It asks them today\.\n/)).toBeVisible();
-  await row.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(row.getByText(/and every day after/)).toBeVisible();
-  await expect(row.getByText(/It changed while you were reading/)).toBeVisible();
-  await expect(row.getByRole("group", { name: /What you're saying yes or no to/ })).toBeFocused();
-  await row.getByRole("button", { name: "No", exact: true }).click();
-  await expect(waiting(page).getByText("You said no. Said no. Nothing was done.")).toBeVisible();
-});
-
 test("what another client says shows while you're looking, and nothing you hold is lost", async ({ page }) => {
-  await page.goto("/#/in/strelva?at=env%2Fstand");
-  await expect(h1(page)).toContainText("Strelva");
-  const done = await kindOn(page, /What was done/);
+  await page.goto("/#/in/strelva?at=env%2Fchannel");
+  const done = page.getByRole("region", { name: "What was done" });
+  await expect(done.getByText("Put the prices back").first()).toBeVisible();
   await box(page).fill("half a thought about something quite long that is still being written");
   await bot.say({ is: "did", says: "Answered a question on the forum", day: localDay(), about: [page$("/")] });
-  await expect(done.getByRole("link", { name: "Answered a question on the forum" })).toBeVisible({ timeout: 8000 });
+  await expect(done.getByText("Answered a question on the forum").first()).toBeVisible({ timeout: 8000 });
   await expect(box(page)).toHaveValue(/^half a thought/);
   await expect(box(page)).toBeFocused();
 });
 
 test("when the door stops answering it says so on the screen and the tab, and when it's back", async ({ page }) => {
-  await page.goto("/#/in/strelva?at=env%2Fstand");
+  await page.goto("/#/in/strelva");
   await expect(h1(page)).toContainText("Strelva");
   await page.route("**/tract/v0/look", (r) => r.abort());
-  // The request already open ends when something changes; every one after it fails.
-  await bot.say({ is: "think", says: "The price is hard to find.", about: "strelva" });
-  await expect(page.getByRole("status").filter({ hasText: "Not up to date. Tract stopped answering." })).toHaveCount(1, { timeout: 15_000 });
+  const old = page.getByRole("status").filter({ hasText: /As of .*Cofork isn't answering/ });
+  await expect(old).toHaveCount(1, { timeout: 15_000 });
   await expect(page).toHaveTitle(/^Not up to date/);
   await page.unroute("**/tract/v0/look");
   await page.getByRole("button", { name: "Try now" }).click();
-  await expect(page.getByText(/Not up to date\. Tract/)).toHaveCount(0);
+  await expect(old).toHaveCount(0);
   await expect(page).not.toHaveTitle(/Not up to date/);
 });
 
 // A kind Tract has never had, answered the way its server answers any kind: among others it comes
 // without its lines, acts and more; asked for by kind, or on its own, it's whole.
-const tasting = async (page: Page, space: string, ago = 0): Promise<void> => {
+const tasting = async (page: Page, space: string, ago = 0, value: (i: number) => number | null = (i) => (i === 12 ? null : 5 + (i % 3))): Promise<void> => {
   const day = (n: number) => addDays(localDay(), n - ago);
   const little: Thing = {
     at: `${space}/tasting/t%2F1`, kind: "tasting", name: "The Tuesday tasting", says: "Eleven came, and four asked the price.", day: day(0), version: "v1",
@@ -198,27 +161,25 @@ const tasting = async (page: Page, space: string, ago = 0): Promise<void> => {
   };
   const thing: Thing = {
     ...little, more: ["Two asked about shipping."],
-    series: [{ metric: "door/people", label: "People at the door", unit: "people", from: { name: "Doorbell", is: "source" }, good: "up", judged: false, through: day(-2), days: Array.from({ length: 30 }, (_, i) => [day(i - 31), i === 12 ? null : 5 + (i % 3)]), breaks: [] }],
+    series: [{ metric: "door/people", label: "People at the door", unit: "people", from: { name: "Doorbell", is: "source" }, good: "up", judged: false, through: day(-2), days: Array.from({ length: 30 }, (_, i) => [day(i - 31), value(i)]), breaks: [] }],
     can: [{ act: "door.example/again", label: "Hold another", input: { type: "object", properties: { when: { type: "string", title: "Which evening" }, seats: { type: "integer" } }, required: ["when", "seats"] }, needs: "yes", then: "The door opens again.", undo: null }],
   };
   await page.route("**/tract/v0/look", async (r) => {
     const q = r.request().postDataJSON() as Look;
-    if (q.at === thing.at) return q.unless ? new Promise(() => undefined) : r.fulfill({ json: { protocol: "tract/0", thing, path: [{ as: "in", to: "", name: "Everything" }, { as: "in", to: space, name: space }], groups: [], version: "s1" } satisfies Seen });
+    if (q.at === thing.at) return r.fulfill({ json: { protocol: "tract/0", thing, path: [{ as: "in", to: "", name: "Everything" }, { as: "in", to: space, name: space }], groups: [], version: "s1" } satisfies Seen });
     if (q.at !== space || (q.kind && q.kind !== "tasting")) return r.fallback();
     const s = (await (await r.fetch({ postData: JSON.stringify({ at: space }) })).json()) as Seen;
     return r.fulfill({ json: { ...s, groups: [{ kind: "tasting", label: "Tastings", total: 1, things: [q.kind ? thing : little], more: null }, ...(q.kind ? [] : s.groups)] } satisfies Seen });
   });
 };
 
-test("a kind nobody here has heard of is listed, opened, gone into and asked of like any other", async ({ page }) => {
+test("a kind nobody here has heard of is opened, gone into and asked of like any other", async ({ page }) => {
   await tasting(page, "strelva");
-  await page.goto("/#/in/strelva?at=env%2Fstand");
-  const row = (await kindOn(page, /Tastings/)).getByRole("listitem");
-  await expect(row).toContainText("Lively");
-  await expect(row).toContainText("Eleven came, and four asked the price.");
-  await row.getByRole("link", { name: "The Tuesday tasting" }).click();
+  await page.goto(pathOf("strelva/tasting/t%2F1"));
   await expect(h1(page)).toContainText("The Tuesday tasting");
   await expect(main(page).getByRole("img", { name: /People at the door.*1 day wasn't read.*never used to say/i }).or(main(page).getByRole("slider", { name: /People at the door/ })).first()).toBeVisible();
+  await expect(main(page)).toContainText("Lively");
+  await expect(main(page).getByText("Eleven came, and four asked the price.")).toBeVisible();
   await expect(main(page).getByText("Two asked about shipping.")).toBeVisible();
   await expect(main(page).getByText("11 people")).toBeVisible();
   await expect(main(page).getByRole("link", { name: "Acme" })).toBeVisible();
@@ -257,8 +218,8 @@ for (const [where, space, ago] of [["with no line of its own", "acme", 0], ["who
   });
 
 const recheck = async (page: Page) => {
-  await page.goto("/#/in/strelva?at=env%2Fstand");
-  await record(page).getByRole("button", { name: "Ask the questions again", exact: true }).click();
+  await page.goto("/#/in/strelva?at=env%2Fpeople");
+  await ask(page, "Ask the questions again");
   return page.getByRole("form", { name: "Ask the questions again" });
 };
 
@@ -310,7 +271,7 @@ for (const [what, was, now] of [["after", "It asks them today.", "It asks them t
 });
 
 test("the box goes to things of every kind, and never hands an agent a business nobody picked", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto(ALL);
   await expect(portfolioRow(page, "Strelva")).toBeVisible();
   await page.keyboard.press("/");
   await expect(box(page)).toBeFocused();
@@ -324,7 +285,7 @@ test("the box goes to things of every kind, and never hands an agent a business 
   await page.keyboard.press("Enter");
   await expect(h1(page)).toContainText("Acme");
 
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto(ALL);
   // Only the hash changed, so the business that was open still has the box until this is here.
   await expect(portfolioRow(page, "Strelva")).toBeVisible();
   const words = "find out why fewer people come back each week";
@@ -346,7 +307,7 @@ test("the box goes to things of every kind, and never hands an agent a business 
 });
 
 test("what couldn't be sent keeps its words, and sending it again is one ask", async ({ page }) => {
-  await page.goto("/#/in/acme?at=env%2Fstand");
+  await page.goto("/#/in/acme?at=env%2Fpeople");
   await typed(page, "write down everything a new shop asks before it orders its first box");
   // The ask lands and the answer to it is lost on the way back.
   let lost = false;
@@ -365,7 +326,7 @@ test("what couldn't be sent keeps its words, and sending it again is one ask", a
 });
 
 test("an ask that failed says so, and sent again it's a new one", async ({ page }) => {
-  await page.goto("/#/in/acme?at=env%2Fstand");
+  await page.goto("/#/in/acme?at=env%2Fpeople");
   const words = "count how many shops come back for a second order of boxes";
   await typed(page, words);
   const wants: string[] = [];
@@ -388,7 +349,7 @@ test("an ask that failed says so, and sent again it's a new one", async ({ page 
 });
 
 test("a failure that never reached the page isn't called done when the words are sent again", async ({ page }) => {
-  await page.goto("/#/in/acme?at=env%2Fstand");
+  await page.goto("/#/in/acme?at=env%2Fpeople");
   await typed(page, "list every shop that asked for a smaller box and never bought one");
   let sent = 0;
   const at = "acme/said/999999";
@@ -420,21 +381,19 @@ test("stopping an agent is one press, since its plan is the sentence under the b
 
 test("all that waits on you is a place too, read through the protocol, every one of them", async ({ page }) => {
   await bot.say({ is: "want", act: "work", input: { ask: "Write down who asked about the price" } });
-  const total = (await bot.c.look({ kind: "waiting" })).groups[0]?.things.filter((t) => t.waits).length ?? 0;
+  const total = (await bot.c.look({ kind: "waiting" })).groups[0]?.total ?? 0;
   const asked: string[] = [];
   page.on("request", (r) => {
     if (new URL(r.url()).pathname.startsWith("/api/")) asked.push(new URL(r.url()).pathname);
   });
-  await page.goto("/#/waiting");
-  await expect(waiting(page).locator("li[data-row]")).toHaveCount(total);
-  const row = await openRow(rowFor(page, "Write down who asked about the price"));
-  await row.getByRole("button", { name: "No", exact: true }).click();
-  await expect(waiting(page).getByText("You said no. Said no. Nothing was done.")).toBeVisible();
-  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/build", "/api/key"].includes(p))).toEqual([]);
+  await page.goto("/#/?at=env%2Fwaiting");
+  await expect(waiting(page).getByRole("row").filter({ hasText: "Write down who asked about the price" })).toBeVisible();
+  await expect(waiting(page)).toContainText(String(total));
+  expect(asked.filter((p) => !["/api/state", "/api/events", "/api/key"].includes(p))).toEqual([]);
 });
 
 test("where you are is in the title and has the focus, and Back returns to the row you left", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto(ALL);
   const acme = portfolioRow(page, "Acme");
   await expect(acme).toBeVisible();
   await expect(page).toHaveTitle("Every business · Cofork");
@@ -451,14 +410,8 @@ test("where you are is in the title and has the focus, and Back returns to the r
   await expect(page.getByRole("navigation", { name: "Where you are" }).getByRole("link", { name: /acme/i })).toBeVisible();
 });
 
-test("what waits and isn't a yes or no is finished from its own row", async ({ page }) => {
-  await page.goto("/#/waiting");
-  await page.getByRole("region", { name: "To finish when you like" }).getByRole("link", { name: /Write the prediction/ }).first().click();
-  await expect(page.getByRole("textbox", { name: "What you expect" })).toBeVisible();
-});
-
 test("going into a business already seen coming is instant, and nothing jumps when the rest lands", async ({ page }) => {
-  await page.goto("/#/?at=env%2Fstand");
+  await page.goto(ALL);
   const row = portfolioRow(page, "Strelva");
   // Seen once, so there's something to show the moment it's opened again.
   await row.click();
@@ -495,13 +448,13 @@ test("a product whose file is gone doesn't take the others with it", async ({ pa
   const file = `${RUN_DIR}acme/${readdirSync(`${RUN_DIR}acme`).find((f) => f.endsWith(".tract")) ?? ""}`;
   renameSync(file, `${file}.gone`);
   try {
-    await page.goto("/#/?at=env%2Fstand");
+    await page.goto(ALL);
     // It's named as the one that can't be read, and the others can still be gone into.
     await expect(main(page)).toContainText(/Acme can't be read right now/);
     await portfolioRow(page, "Strelva").click();
     await expect(h1(page)).toContainText(/Strelva/);
-    await page.goto("/#/in/strelva?at=env%2Fstand");
-    await expect(record(page).getByRole("button", { name: /What was done/ })).toBeVisible();
+    await page.goto("/#/in/strelva?at=env%2Fchannel");
+    await expect(page.getByRole("region", { name: "What was done" })).toContainText("Put the prices back");
   } finally {
     renameSync(`${file}.gone`, file);
   }
@@ -511,7 +464,7 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
   test.describe(name, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" } as Parameters<typeof test.use>[0]);
     test("nothing serious stands in anyone's way", async ({ page }) => {
-      await bot.say({ is: "want", act: "work", input: { ask: `Look at it on ${name}` } });
+      const asked = await bot.say({ is: "want", act: "work", input: { ask: `Look at it on ${name}` } });
       const clean = async (where: string) => {
         await page.waitForTimeout(400);
         const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
@@ -519,31 +472,26 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
         // It reads down, never across.
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       };
-      await page.goto("/#/?at=env%2Fstand");
-      // On a phone it's one pane at a time: how each works is one press away.
-      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it runs/ }).click();
-      await expect(portfolioRow(page, "Strelva")).toBeVisible();
+      await page.goto("/");
+      await expect(page.getByRole("region", { name: "Your businesses" }).getByRole("link", { name: /Strelva/ })).toBeVisible();
       await clean("everything");
-      await page.goto("/#/in/strelva?at=env%2Fstand");
-      if ((page.viewportSize()?.width ?? 1440) < 620) await page.getByRole("tab", { name: /How it runs/ }).click();
-      await kindOn(page, /What was done/);
-      await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
-      await page.getByRole("button", { name: "In words, and day by day" }).click();
-      await page.getByRole("button", { name: "Pick days" }).click();
+      await page.goto("/#/in/strelva");
+      await expect(h1(page)).toContainText("Strelva");
       await clean("a business");
+      await page.goto("/#/in/strelva?at=env%2Fpeople");
       await box(page).fill("prices");
       await expect(page.getByRole("list", { name: "Go to" })).toBeVisible();
       await clean("the box");
       await page.goto("/#/in/strelva?at=%2Fprices");
       await expect(h1(page)).toContainText("/prices");
       await clean("a part");
-      await page.goto("/#/waiting");
-      const row = rowFor(page, `Look at it on ${name}`);
-      await expect(row).toBeVisible();
-      await openRow(row);
-      const yes = row.getByRole("button", { name: "Yes", exact: true });
+      await page.goto("/#/agents");
+      await expect(page.getByRole("region", { name: "What runs without you" })).toBeVisible();
+      await clean("agents");
+      await page.goto(pathOf(atOf(asked)));
+      const yes = main(page).getByRole("button", { name: "Yes", exact: true });
       await expect(yes).toBeVisible();
-      if (touch) for (const b of await row.getByRole("button", { name: /^(Yes|No)$/ }).all()) expect((await b.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
+      if (touch) for (const b of await main(page).getByRole("button", { name: /^(Yes|No)$/ }).all()) expect((await b.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
       await clean("what waits");
     });
   });
@@ -551,9 +499,9 @@ for (const [name, viewport, touch] of [["a wide screen", { width: 1440, height: 
 
 test("it holds with colours forced", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
-  await page.goto("/#/in/strelva?at=env%2Fstand");
-  await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
-  await expect(page.getByRole("slider", { name: /citation/i })).toBeVisible();
+  await tasting(page, "strelva");
+  await page.goto(pathOf("strelva/tasting/t%2F1"));
+  await expect(page.getByRole("slider", { name: /People at the door/ })).toBeVisible();
   // The line is drawn in the colour the person chose for text.
   const [line, text] = await page.evaluate(() => [getComputedStyle(document.querySelector("svg[role=slider] path[fill=none]") as Element).stroke, getComputedStyle(document.querySelector("h1") as Element).color]);
   expect(line).toBe(text);
@@ -579,10 +527,9 @@ test("answered at its own address, it's said as done, not as something that coul
 });
 
 test("numbers below nothing stay inside the picture, over a rule for nothing", async ({ page }) => {
-  await bot.say({ space: "acme", is: "saw", from: "the till", numbers: Array.from({ length: 30 }, (_, i) => ({ metric: "till.example/net", day: addDays(localDay(), -31 + i), value: i * 2 - 40 })) });
-  await page.goto("/#/in/acme?at=env%2Fstand");
-  await record(page).getByRole("button", { name: "Day by day", exact: true }).click();
-  const line = page.getByRole("slider", { name: /till\.example\/net/ }).or(page.getByRole("img", { name: /till\.example\/net/ })).first();
+  await tasting(page, "acme", 0, (i) => i * 2 - 40);
+  await page.goto(pathOf("acme/tasting/t%2F1"));
+  const line = page.getByRole("slider", { name: /People at the door/ });
   await expect(line).toBeVisible();
   const ys = await line.evaluate((el) => ({ high: (el as SVGSVGElement).viewBox.baseVal.height, ys: [...(el.querySelector("path[fill=none]")?.getAttribute("d") ?? "").matchAll(/[ML]-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1])) }));
   expect(ys.ys).toHaveLength(30);
@@ -591,7 +538,7 @@ test("numbers below nothing stay inside the picture, over a rule for nothing", a
 });
 
 test("a name that couldn't be looked up is said, and Enter asks no agent", async ({ page }) => {
-  await page.goto("/#/in/strelva?at=env%2Fstand");
+  await page.goto("/#/in/strelva?at=env%2Fpeople");
   await expect(h1(page)).toContainText("Strelva");
   await page.route("**/tract/v0/look", (r) => ((r.request().postDataJSON() as Look).text ? r.fulfill({ status: 500, json: { code: "internal", says: "Something went wrong." } }) : r.fallback()));
   const work = async () => (await bot.c.look({ at: "strelva", kind: "work" })).groups[0]?.total ?? 0;

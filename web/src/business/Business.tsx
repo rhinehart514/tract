@@ -1,14 +1,14 @@
 // One business, as the thing it is (docs/adr/0060). What's here is the model Tract worked out, arranged
 // for whatever you asked: say what you're after and the same parts move to answer it. Pick any part to
-// change it, try it another way or take it out, and drag back through the days it's had. It's a client of
-// the protocol like the rest of the app: everything here is a look, and everything done is an act.
+// change it, try it another way or take it out. It's a client of the protocol like the rest of the app:
+// everything here is a look, and everything done is an act.
 
-import { ArrowUp, History, Minimize, X } from "lucide-react";
+import { ArrowUp, Minimize, X } from "lucide-react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { addressOf } from "@protocol/client.ts";
 import type { Address } from "@protocol/types.ts";
-import { addDays, fullDay } from "@core/dates.ts";
+import { addDays } from "@core/dates.ts";
 import type { Move } from "@core/moves.ts";
 import { cash, folded, STANDS, type Model } from "@core/operating.ts";
 import type { StepData } from "@core/path.ts";
@@ -24,7 +24,7 @@ import { useWork } from "@/flow/useWork";
 import { useKeys } from "@/hooks/useKeys";
 import { useMedia } from "@/hooks/useMedia";
 import { note } from "@/lab/shell/ctx";
-import { moveOf, receiptWords, sayChange, useLookAt, useNext, useOnceAt } from "@/lab/shell/data";
+import { moveOf, receiptWords, sayChange, useLookAt, useNext } from "@/lab/shell/data";
 import { modalOpen } from "@/lib/focus";
 import { inkOf } from "@/lib/ink";
 import { nameOf, sayMine } from "@/lib/protocol";
@@ -36,12 +36,10 @@ import { PartNode, STAND, strip } from "./Parts";
 import { Picked } from "./Picked";
 import { arrange, PHONE } from "./places";
 import { hear, worthAsking } from "./say";
-import { Time, type Days } from "./Time";
 
 const goTo = (hash: string): void => void (window.location.hash = hash);
 interface Read {
   model: Model;
-  days: Days;
 }
 // Room over the picture for what it says.
 const TOP = { bare: 76, asked: 100 };
@@ -49,24 +47,17 @@ const TOP = { bare: 76, asked: 100 };
 // `part`: the address was of a part, or of a step on one, so it opens with that close up.
 export function Business({ space, words, part = null }: { space: string; words: string | null; part?: string | null }) {
   const now = useLookAt(addressOf(space, "business", "now"));
-  const [day, setDay] = useState<string | null>(null);
-  const then = useOnceAt(day ? addressOf(space, "business", day) : null);
   const view = useLookAt(words ? addressOf(space, "view", words) : null);
   useEffect(() => {
     document.title = `${nameOf(addressOf(space))} · Cofork`;
   }, [space, now.seen]);
   const read = now.seen?.thing?.data as unknown as Read | undefined;
-  const past = then.seen?.thing?.data as unknown as Read | undefined;
-  // What was there stays until what was asked for is here, so nothing blinks between two days.
-  const [held, setHeld] = useState<Model | null>(null);
-  const model = day ? (past?.model ?? held) : (read?.model ?? null);
-  if (model && model !== held) setHeld(model);
   const viewed = (view.seen?.thing?.data as unknown as Viewed | undefined) ?? null;
   const [kept, setKept] = useState<Viewed | null>(null);
   if (viewed && viewed !== kept) setKept(viewed);
   if (!words && kept) setKept(null);
   const error = now.error ?? view.error;
-  if (!read || !model)
+  if (!read)
     return (
       <div className="canvas-fill grid h-full place-items-center p-6" aria-busy={!error}>
         {error && (
@@ -77,7 +68,7 @@ export function Business({ space, words, part = null }: { space: string; words: 
         )}
       </div>
     );
-  return <Place key={part ?? ""} space={space} words={words} part={part} model={model} now={read.model} days={read.days} day={day} onDay={setDay} viewed={words ? (viewed ?? kept) : null} problem={view.error && words ? view.error.message : ""} tick={now.tick} />;
+  return <Place key={part ?? ""} space={space} words={words} part={part} model={read.model} viewed={words ? (viewed ?? kept) : null} problem={view.error && words ? view.error.message : ""} tick={now.tick} />;
 }
 
 interface PlaceProps {
@@ -85,20 +76,15 @@ interface PlaceProps {
   words: string | null;
   part: string | null;
   model: Model;
-  now: Model;
-  days: Days;
-  day: string | null;
-  onDay: (d: string | null) => void;
   viewed: Viewed | null;
   problem: string;
   tick: number;
 }
-function Place({ space, words, part: from, model: m, now, days, day, onDay, viewed, problem, tick }: PlaceProps) {
+function Place({ space, words, part: from, model: m, viewed, problem, tick }: PlaceProps) {
   const still = useReducedMotion() ?? false;
   const phone = useMedia("(max-width: 767px)");
   // Wide enough for a card beside the line, where it covers nothing.
   const big = useMedia("(min-width: 1280px)");
-  const [back, setBack] = useState(false);
   const view = viewed?.view ?? null;
   const lens = view?.lens ?? "whole";
   const projected = view?.projected ?? null;
@@ -123,7 +109,7 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
   const sides = big && room.w >= 960;
   // What's picked or said at the foot covers what it covers: the picture only makes way for the line itself.
   const [low, setLow] = useState(150);
-  const top = words || day ? TOP.asked : TOP.bare;
+  const top = words ? TOP.asked : TOP.bare;
   const fit = useMemo<Camera>(() => {
     const b = where.box;
     if (phone) {
@@ -147,7 +133,7 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
   const moves = useNext(space, tick + done).moves;
   const [passed, setPassed] = useState<readonly string[]>([]);
   const move: Move | null = useMemo(() => moves.map(moveOf).find((x) => (x.press.length > 0 || x.open) && !passed.includes(x.id)) ?? null, [moves, passed]);
-  const readyAt = move && !day ? said(m.parts.find((p) => p.at !== null && (p.at === move.change?.at || move.press.some((x) => x.is === "want" && x.on === p.at) || p.at === move.open))?.id ?? "") : "";
+  const readyAt = move ? said(m.parts.find((p) => p.at !== null && (p.at === move.change?.at || move.press.some((x) => x.is === "want" && x.on === p.at) || p.at === move.open))?.id ?? "") : "";
   const offer = viewed?.offers[0] && lens === "whole" ? viewed.offers[0] : null;
 
   // ---- saying and doing
@@ -186,9 +172,8 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
       return at ? { says: "Claude has it.", bad: false } : receiptWords(r);
     });
   const say = (typed: string) => {
-    const h = hear(typed, now, picked);
+    const h = hear(typed, m, picked);
     if (!h) return;
-    if (day) onDay(null);
     if (h.is === "look") return setText(""), look(h.id);
     void (h.is === "branch" ? act("branch", h.input) : h.is === "draw" ? act("describe", { words: h.words }, h.on ?? undefined) : act("work", { ask: h.words })).then((ok) => {
       if (!ok) return;
@@ -213,7 +198,7 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
       const ask = `${what}. This is to get more people to “${step.label}”: I expect ${t.low} to ${t.high} in 100 to get there. Do what can be done without sending or publishing anything, and say what you did.`;
       const r = await sayMine({ space, act: "work", on: space, input: { ask: ask.slice(0, 1000) } });
       const work = r.was === "done" ? workIn(r.says) : null;
-      const kept = receiptWords(await sayMine({ space, act: "expect", input: { step: step.id, ...t, until: addDays(now.day, 14), ...(work ? { work } : {}) } }));
+      const kept = receiptWords(await sayMine({ space, act: "expect", input: { step: step.id, ...t, until: addDays(m.day, 14), ...(work ? { work } : {}) } }));
       if (kept.bad) return kept;
       if (work) setAsked({ work, words: t.what });
       return { says: work ? "Claude has it. What comes is set beside what you expect." : "Kept. What comes is set beside what you expect.", bad: false };
@@ -232,7 +217,6 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
       if (e.key !== "Escape") return;
       if (picked) return e.preventDefault(), setPicked(null);
       if (typing) return typing.blur();
-      if (day) return e.preventDefault(), onDay(null);
       if (opened.size && !words) return e.preventDefault(), setOpened(new Set());
     },
     { capture: true },
@@ -241,10 +225,10 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
   const ink: CSSProperties & { "--ink": string } = { "--ink": inkOf(space) };
   const at = (id: string) => shown.parts.find((p) => p.id === id);
   const reached = projected?.reaches.map(said) ?? null;
-  const card = part ? "part" : projected ? "what-if" : lens === "whole" && move && !day ? "ready" : null;
+  const card = part ? "part" : projected ? "what-if" : lens === "whole" && move ? "ready" : null;
   const standings = STANDS.filter((s) => s !== "set" && s !== "counted" && (s === "projected" ? projected !== null : m.stands[s] > 0));
   const chip = "h-9 shrink-0 rounded-item bg-background px-3.5 text-sm whitespace-nowrap shadow-card outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:h-11";
-  // Only the line and the days are always there: measured alone, so a card never pushes the picture about.
+  // Only the line is always there: measured alone, so a card never pushes the picture about.
   const base = useCallback((el: HTMLDivElement | null) => {
     if (!el) return undefined;
     const r = new ResizeObserver(() => setLow(el.offsetHeight));
@@ -263,7 +247,7 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
   );
   const cards = (
     <>
-      {card === "part" && part && <Picked key={part.id} p={part} m={m} busy={busy} past={day !== null} onClose={() => setPicked(null)} act={{ ask: (w) => say(w), say: (a, i, on) => void act(a, i, on).then((ok) => ok && setPicked(null)), open: (id) => (setOpened((was) => new Set([...was, id])), setPicked(null)), test: (s, t) => void test(s, t) }} />}
+      {card === "part" && part && <Picked key={part.id} p={part} m={m} busy={busy} onClose={() => setPicked(null)} act={{ ask: (w) => say(w), say: (a, i, on) => void act(a, i, on).then((ok) => ok && setPicked(null)), open: (id) => (setOpened((was) => new Set([...was, id])), setPicked(null)), test: (s, t) => void test(s, t) }} />}
       {card === "what-if" && projected && (
           <section aria-label="What would happen" className="lab-rise w-full max-w-xl space-y-3 rounded-panel bg-background p-4 shadow-float ring-1 ring-border">
             <div>
@@ -322,11 +306,11 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
         <div className="flex max-w-lg min-w-0 items-start gap-2 rounded-tile bg-background py-2 pr-2 pl-3 shadow-card">
           <div role="status" className="min-w-0">
             {words && <p className="truncate text-xs text-muted-foreground">{(view?.words ?? words).replace(/^[a-z]+(:[^~]*)?~/, "")}</p>}
-            <p className="text-base leading-snug font-medium text-balance">{problem || (day ? `How it stood on ${fullDay(day)}` : words && !view ? "Working it out" : (view?.says ?? m.holds.says))}</p>
-            <p className="line-clamp-2 text-sm text-muted-foreground empty:hidden">{day ? "The price and the words are today's." : projected || problem ? "" : (view ? view.because : m.holds.why)[0]}</p>
+            <p className="text-base leading-snug font-medium text-balance">{problem || (words && !view ? "Working it out" : (view?.says ?? m.holds.says))}</p>
+            <p className="line-clamp-2 text-sm text-muted-foreground empty:hidden">{projected || problem ? "" : (view ? view.because : m.holds.why)[0]}</p>
           </div>
-          {(words || day) && (
-            <Button variant="ghost" size="icon" aria-label="Back to all of it" className="size-8 shrink-0 pointer-coarse:size-11" onClick={() => (onDay(null), look(null))}><X /></Button>
+          {words && (
+            <Button variant="ghost" size="icon" aria-label="Back to all of it" className="size-8 shrink-0 pointer-coarse:size-11" onClick={() => look(null)}><X /></Button>
           )}
         </div>
         <div className="flex-1" />
@@ -351,7 +335,7 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
         <div ref={base} className="flex w-full flex-col items-center gap-2">
           {!part && !(phone && card) && (
             <div role="group" aria-label="Ask it" className="flex w-full gap-1.5 overflow-x-auto p-1 pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)] [scrollbar-width:none]">
-              {worthAsking(now).filter((w) => w !== words).map((w) => <button key={w} type="button" className={chip} onClick={() => say(w)}>{w}</button>)}
+              {worthAsking(m).filter((w) => w !== words).map((w) => <button key={w} type="button" className={chip} onClick={() => say(w)}>{w}</button>)}
             </div>
           )}
           <form
@@ -362,10 +346,8 @@ function Place({ space, words, part: from, model: m, now, days, day, onDay, view
             }}
           >
             <input ref={line} value={text} maxLength={300} onChange={(e) => setText(e.target.value)} aria-label="Say what you're after, or what should change" placeholder={part ? (part.kind === "loop" ? `Change “${part.name}”` : part.kind === "price" ? "Make it something else" : `Say something about ${part.name.charAt(0).toLowerCase()}${part.name.slice(1)}`) : phone ? "Say what you're after" : "Say what you're after, or what should change"} className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none pointer-coarse:h-11 pointer-coarse:text-base" />
-            {phone && days.days.length > 1 && <Button type="button" variant="ghost" size="icon" aria-label="Go back in time" aria-expanded={back || day !== null} className="size-11 shrink-0" onClick={() => (setBack(!back), day && onDay(null))}><History /></Button>}
             <Button type="submit" size="icon" variant={card ? "secondary" : "default"} aria-label="Go" aria-disabled={!text.trim() || busy} className="size-10 shrink-0 aria-disabled:opacity-50 pointer-coarse:size-11"><ArrowUp /></Button>
           </form>
-          {(!phone || back || day) && <Time days={days} day={day} unit={m.unit} onDay={(d) => (d && words && look(null), onDay(d))} />}
         </div>
       </div>
       {/* The same business in words, for whoever isn't looking at it. */}

@@ -88,14 +88,15 @@ describe("where you are", () => {
     expect(placeIn("#/in/demo-bakery?at=system%2Fmain")).toMatchObject({ level: "business", whole: true });
     expect(placeIn(oldExperiments("#/in/demo-bakery?at=experiments&step=pay&what=x") ?? "")).toMatchObject({ level: "business", part: "pay" });
     expect(placeIn(oldExperiments("#/in/demo-bakery?at=experiments") ?? "")).toMatchObject({ level: "business", id: "What are we trying" });
-    expect(oldExperiments("#/in/demo-bakery?at=env%2Fstand")).toBeNull();
+    expect(oldExperiments("#/in/demo-bakery?at=env%2Fpeople")).toBeNull();
     expect(placeIn(hashOf("demo-bakery/flow/new"))).toMatchObject({ level: "flow", id: "new" });
     expect(placeIn(hashOf("demo-bakery/person/said-1"))).toMatchObject({ level: "thing", id: "demo-bakery/person/said-1" });
     expect(placeIn("#/in/demo-bakery?at=%2Fprices")).toMatchObject({ level: "thing", id: "demo-bakery/page/%2Fprices" });
-    expect(placeIn("#/in/demo-bakery?at=env%2Fstand")).toMatchObject({ level: "numbers", space: "demo-bakery", out: "#/in/demo-bakery" });
-    expect(["#/in/demo-bakery", "#/in/demo-bakery?at=flow%2Fx", "#/in/demo-bakery?at=env%2Fstand", "#/"].map((h) => onCanvas(placeIn(h)))).toEqual([true, true, false, false]);
+    expect(placeIn("#/in/demo-bakery?at=env%2Fpeople")).toMatchObject({ level: "numbers", space: "demo-bakery", out: "#/in/demo-bakery" });
+    expect(["#/in/demo-bakery", "#/in/demo-bakery?at=flow%2Fx", "#/in/demo-bakery?at=env%2Fpeople", "#/"].map((h) => onCanvas(placeIn(h)))).toEqual([true, true, false, false]);
     expect(placeIn("#/in/demo-bakery/s/settings")).toMatchObject({ level: "business" });
     expect(placeIn("#/waiting").level).toBe("portfolio");
+    expect(placeIn("#/agents").level).toBe("agents");
   });
 });
 

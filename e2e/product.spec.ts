@@ -40,10 +40,10 @@ test("an agent proposes what the product becomes, and only the person's yes puts
   await call("propose_product", { line: { today: TODAY, becomes: BECOMES }, why: "Late rent is one of six things a landlord chases." });
   expect(session()).not.toContain(BECOMES);
 
-  await page.goto("/#/waiting");
-  const activity = page.getByRole("dialog", { name: "Activity" });
-  const row = activity.getByRole("listitem").filter({ hasText: "what your product is becoming" }).last();
-  await row.getByRole("button", { expanded: false }).click();
+  await page.goto("/#/?at=env%2Fwaiting");
+  await page.getByRole("region", { name: "Waiting on you" }).getByRole("row").filter({ hasText: "what your product is becoming" }).last().getByRole("button", { name: /^Open / }).click();
+  // It opens beside the list.
+  const row = page.getByRole("main");
   await expect(row.getByText(BECOMES).first()).toBeVisible();
   await row.getByRole("button", { name: "Yes", exact: true }).click();
 

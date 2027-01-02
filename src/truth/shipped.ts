@@ -5,7 +5,7 @@
 // counts from when it was written. Merges, housekeeping (chore, tests, ci, formatting,
 // dependency bumps) and commits that only touch the .tract file are left out: they're not news to a buyer.
 
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { perCommit } from "../shared/gitref.ts";
@@ -16,6 +16,10 @@ export interface Shipped {
   at: string;
 }
 
+// Never waited for by the whole server: a git history takes a while to read, and every screen asks.
+const git = (repo: string, args: string[]): Promise<string> =>
+  new Promise((ok, no) => execFile("git", ["-C", repo, ...args], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (e, out) => (e ? no(new Error(e.message, { cause: e })) : ok(out))));
+
 const HOUSEKEEPING = /^(chore|test|tests|ci|build|style|refactor|wip|lint|format|deps?|bump|typo|revert|merge)\b|^merge (pull request|branch)/i;
 // A commit that only touched the go-to-market itself (the .tract file, and the .ignore that keeps it
 // out of search) changed nothing a buyer can use.
@@ -24,8 +28,8 @@ const gtmOnly = (files: string[]): boolean => files.length > 0 && files.every((f
 const MAX = 50;
 
 // The git log arguments for "since the changelog, and only since Tract started following".
-const sinceArgs = (repo: string, since: string | null): string[] => {
-  const f = followedSince(repo);
+const sinceArgs = async (repo: string, since: string | null): Promise<string[]> => {
+  const f = await followedSince(repo);
   // A bare day means from its start: git reads "2026-12-08" alone as that day at the current time of
   // day, so a commit from this morning would drop out by the afternoon.
   const window = `--since=${since ? (/^\d{4}-\d{2}-\d{2}$/.test(since) ? `${since} 00:00:00` : since) : "14 days ago"}`;
@@ -48,7 +52,7 @@ export interface Followed {
 const added = new Map<string, Followed>();
 // Until it's committed, git is asked once for each commit that lands.
 const adding = perCommit<string>();
-export const followedSince = (repo: string): Followed | null => {
+export const followedSince = async (repo: string): Promise<Followed | null> => {
   const known = added.get(repo);
   if (known) return known;
   let files: string[];
@@ -60,7 +64,7 @@ export const followedSince = (repo: string): Followed | null => {
   if (!files.length) return null;
   try {
     // Oldest last: the first commit to add any root .tract file.
-    const log = adding(repo, files.join("\0"), () => execFileSync("git", ["-C", repo, "log", "--diff-filter=A", "--format=%H%x1f%cI", "--", ...files.map((f) => `:(top,literal)${f}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 }), () => true);
+    const log = await adding(repo, files.join("\0"), () => git(repo, ["log", "--diff-filter=A", "--format=%H%x1f%cI", "--", ...files.map((f) => `:(top,literal)${f}`)]), () => true);
     const [sha, at] = (log.trim().split("\n").pop() ?? "").split("\x1f");
     if (sha && at) {
       const f = { sha, at };
@@ -81,15 +85,15 @@ export const followedSince = (repo: string): Followed | null => {
 // A folder with no git history has nothing to announce; git failing is reported, not hidden.
 type Listed<T> = { commits: T[]; problem: string | null };
 // "14 days ago" moves on by itself, so an answer is kept for the hour it was worked out in.
-const windowOf = (repo: string, since: string | null): string => JSON.stringify([since, followedSince(repo), Math.floor(Date.now() / 3_600_000)]);
+const windowOf = async (repo: string, since: string | null): Promise<string> => JSON.stringify([since, await followedSince(repo), Math.floor(Date.now() / 3_600_000)]);
 const listings = perCommit<Listed<Shipped>>();
 const details = perCommit<Listed<ShippedDetail>>();
-export const unannounced = (repo: string, since: string | null): Listed<Shipped> =>
-  existsSync(join(repo, ".git")) ? listings(repo, windowOf(repo, since), () => listSince(repo, since), (l) => !l.problem) : { commits: [], problem: null };
-const listSince = (repo: string, since: string | null): Listed<Shipped> => {
+export const unannounced = async (repo: string, since: string | null): Promise<Listed<Shipped>> =>
+  existsSync(join(repo, ".git")) ? listings(repo, await windowOf(repo, since), () => listSince(repo, since), (l) => !l.problem) : { commits: [], problem: null };
+const listSince = async (repo: string, since: string | null): Promise<Listed<Shipped>> => {
   let out: string;
   try {
-    out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%x1e%h%x1f%s%x1f%cI", "--name-only", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    out = await git(repo, ["log", "--no-merges", ...(await sinceArgs(repo, since)), "--format=%x1e%h%x1f%s%x1f%cI", "--name-only", "-n", String(MAX * 2)]);
   } catch (e) {
     return { commits: [], problem: `Couldn't read git history: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
   }
@@ -117,14 +121,14 @@ export interface ShippedDetail extends Shipped {
 }
 const BODY_MAX = 400;
 const FILES_MAX = 12;
-export const unannouncedDetail = (repo: string, since: string | null): Listed<ShippedDetail> => details(repo, windowOf(repo, since), () => detailSince(repo, since), (l) => !l.problem);
-const detailSince = (repo: string, since: string | null): Listed<ShippedDetail> => {
-  const listed = unannounced(repo, since);
+export const unannouncedDetail = async (repo: string, since: string | null): Promise<Listed<ShippedDetail>> => details(repo, await windowOf(repo, since), () => detailSince(repo, since), (l) => !l.problem);
+const detailSince = async (repo: string, since: string | null): Promise<Listed<ShippedDetail>> => {
+  const listed = await unannounced(repo, since);
   if (!listed.commits.length) return { commits: [], problem: listed.problem };
   const want = new Set(listed.commits.map((c) => c.sha));
   let out: string;
   try {
-    out = execFileSync("git", ["-C", repo, "log", "--no-merges", ...sinceArgs(repo, since), "--format=%x1e%h%x1f%b%x1f", "--name-only", "-n", String(MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    out = await git(repo, ["log", "--no-merges", ...(await sinceArgs(repo, since)), "--format=%x1e%h%x1f%b%x1f", "--name-only", "-n", String(MAX * 2)]);
   } catch (e) {
     return { commits: listed.commits.map((c) => ({ ...c, body: "", files: [], more: 0 })), problem: `Couldn't read what each commit changed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
   }
@@ -158,11 +162,11 @@ export interface Work {
 }
 const WORK_MAX = 30;
 const WORK_FILES = 8;
-export const recentWork = (repo: string, days = 14): { commits: Work[]; problem: string | null } => {
+export const recentWork = async (repo: string, days = 14): Promise<{ commits: Work[]; problem: string | null }> => {
   if (!existsSync(join(repo, ".git"))) return { commits: [], problem: null };
   let out: string;
   try {
-    out = execFileSync("git", ["-C", repo, "log", "--no-merges", `--since=${days} days ago`, "--format=%x1e%h%x1f%s%x1f%cI%x1f", "--name-only", "-n", String(WORK_MAX * 2)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    out = await git(repo, ["log", "--no-merges", `--since=${days} days ago`, "--format=%x1e%h%x1f%s%x1f%cI%x1f", "--name-only", "-n", String(WORK_MAX * 2)]);
   } catch (e) {
     return { commits: [], problem: `Couldn't read git history: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` };
   }

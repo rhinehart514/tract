@@ -275,7 +275,19 @@ export const stemOf = (name: string): string | null => {
 const idOf = (dir: string, name: string): string => `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "project"}-${[...dir].reduce((h, c) => (h * 33 + c.charCodeAt(0)) >>> 0, 5381).toString(36)}`;
 const PLAIN_NAME = (dirName: string): string => ((w) => w.charAt(0).toUpperCase() + w.slice(1))(dirName.replace(/[-_]+/g, " ").trim());
 
+// Reading the words of fifty projects takes a second or more, and every screen asks. A folder that hasn't
+// moved is the same object (../truth/found.ts), so what it shows is worked out once.
+const judged = new WeakMap<Folder, { me: string; found: Found }>();
 const foundIn = (all: Folder, me: Set<string>): Found => {
+  const who = [...me].sort().join();
+  const had = judged.get(all);
+  // Nobody changes one in place: joining two makes a third.
+  if (had?.me === who) return had.found;
+  const found = judge(all, me);
+  judged.set(all, { me: who, found });
+  return found;
+};
+const judge = (all: Folder, me: Set<string>): Found => {
   const f = { ...all, files: itsOwn(all) };
   const signs = signsIn(f.files);
   if (f.says.price && !sign(signs, "price")) signs.push({ is: "price", what: f.says.price.replace(/\s*(?:\/\s*|\s(?:a|an|per)\s+)/i, "/"), from: f.says.from.offer ?? "README" });

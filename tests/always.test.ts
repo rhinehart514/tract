@@ -1,9 +1,9 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { alwaysPlist, alwaysUnit, keepAwake, waitTurn } from "../src/always.ts";
+import { alwaysPlist, alwaysUnit, freshen, keepAwake, waitTurn } from "../src/always.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 const at = { bin: "/opt/tract/bin/tract.mjs", node: "/usr/local/bin/node", env: { PATH: "/opt/homebrew/bin:/usr/bin", TRACT_STORE: "/tmp/a & b", TRACT_REDDIT_SECRET: "hush" } };
@@ -15,9 +15,21 @@ describe("staying on", () => {
     expect(x).toContain("<key>RunAtLoad</key><true/>");
     expect(x).toContain("<key>KeepAlive</key><true/>");
     expect(x).toContain("--stay");
+    // Background work is put to the back of the line, and a person is waiting on every screen.
+    expect(x).toContain("<key>ProcessType</key><string>Interactive</string>");
     expect(x).toContain("<key>PATH</key><string>/opt/homebrew/bin:/usr/bin</string>");
     expect(x).toContain("/tmp/a &amp; b");
     expect(x).not.toContain("hush");
+  });
+  it.runIf(process.platform === "darwin")("one turned on as background work is put right once, and nothing else in it moves", () => {
+    vi.stubEnv("XDG_STATE_HOME", mkdtempSync(join(tmpdir(), "tract-on-")));
+    const path = join(mkdtempSync(join(tmpdir(), "tract-plist-")), "x.plist");
+    expect(freshen(path)).toBe(false);
+    const right = alwaysPlist(at);
+    writeFileSync(path, right.replace("<string>Interactive</string>", "<string>Background</string>"));
+    expect(freshen(path)).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(right);
+    expect(freshen(path)).toBe(false);
   });
   it("Linux does the same through systemd", () => {
     const u = alwaysUnit(at);

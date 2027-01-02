@@ -27,12 +27,6 @@ export const paneOf = (kind: string, o: Partial<Surface> & { where?: Where[] } =
 
 export const STARTS: Start[] = [
   {
-    id: "stand",
-    name: "Where things stand",
-    says: "What it's all for, the money in and out against it, and where it breaks.",
-    panes: [paneOf("goal", { w: 7 }), paneOf("money", { w: 5, follows: "goal" }), paneOf("business", { w: 12, follows: "goal" })],
-  },
-  {
     id: "approaches",
     name: "Approaches side by side",
     says: "Each way being tried, what it has shown, and the evidence behind it.",
@@ -61,12 +55,6 @@ export const STARTS: Start[] = [
     name: "What needs you",
     says: "Everything waiting on your yes, with the work under way beside it.",
     panes: [paneOf("waiting", { w: 7 }), paneOf("work", { w: 5 })],
-  },
-  {
-    id: "authority",
-    name: "What runs without you",
-    says: "What you've said agents may do, and everything done under it.",
-    panes: [paneOf("authority", { w: 6 }), paneOf("receipt", { w: 6, follows: "authority" })],
   },
 ];
 export const startOf = (id: string): Start | undefined => STARTS.find((s) => s.id === id);

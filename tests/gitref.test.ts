@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { headOf, shippingHeadOf } from "../src/shared/gitref.ts";
+import { headOf, perCommit, perSettings, shippingHeadOf } from "../src/shared/gitref.ts";
 import { unannounced } from "../src/truth/shipped.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "tract-gitref-"));
@@ -58,17 +58,39 @@ it("can't tell where there's no repo, and says so", () => {
   expect(shippingHeadOf(empty)).toBeNull();
 });
 
-it("lists a commit the moment it lands, though the list before it was kept", () => {
-  const said = () => unannounced(repo, null).commits.map((c) => c.subject);
+it("what a repo's settings say is read once, and again when they're written", () => {
+  const own = join(tmp, "settings");
+  mkdirSync(own);
+  git(own, "init", "-q");
+  const kept = perSettings<string>();
+  let read = 0;
+  const look = () => kept(own, () => (read++, git(own, "config", "--get", "remote.origin.url")));
+  git(own, "remote", "add", "origin", "https://example.com/a.git");
+  expect([look(), look(), read]).toEqual(["https://example.com/a.git", "https://example.com/a.git", 1]);
+  git(own, "remote", "set-url", "origin", "https://example.com/another.git");
+  expect([look(), read]).toEqual(["https://example.com/another.git", 2]);
+});
+
+it("asked for twice at once it's worked out once, and a failure isn't kept", async () => {
+  const kept = perCommit<number>();
+  let n = 0;
+  const work = () => Promise.resolve(++n);
+  expect(await Promise.all([kept(repo, "x", work, () => true), kept(repo, "x", work, () => true)])).toEqual([1, 1]);
+  await expect(kept(repo, "y", () => Promise.reject(new Error("no")), () => true)).rejects.toThrow("no");
+  expect(await kept(repo, "y", work, () => true)).toBe(2);
+});
+
+it("lists a commit the moment it lands, though the list before it was kept", async () => {
+  const said = async () => (await unannounced(repo, null)).commits.map((c) => c.subject);
   git(repo, "checkout", "-q", "main");
-  const before = said();
-  expect(said()).toEqual(before);
+  const before = await said();
+  expect(await said()).toEqual(before);
   commit(repo, "feat: five");
-  expect(said()).toEqual(["feat: five", ...before]);
+  expect(await said()).toEqual(["feat: five", ...before]);
   // The day the .tract file is committed, only what comes after it is news.
   writeFileSync(join(repo, "x.tract"), "{}");
   commit(repo, "gtm");
-  expect(said()).toEqual([]);
+  expect(await said()).toEqual([]);
   commit(repo, "feat: six");
-  expect(said()).toEqual(["feat: six"]);
+  expect(await said()).toEqual(["feat: six"]);
 });

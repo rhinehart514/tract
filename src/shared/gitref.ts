@@ -63,18 +63,45 @@ export const shippingHeadOf = (repo: string): string | null => {
 };
 
 // An answer worked out from a commit is the same answer until the commit moves. `key` holds
-// everything else it depends on.
+// everything else it depends on. Asked for twice at once, it's worked out once.
 export const perCommit = <T>(max = 60) => {
-  const kept = new Map<string, T>();
-  return (repo: string, key: string, work: () => T, keep: (v: T) => boolean): T => {
+  const kept = new Map<string, Promise<T>>();
+  return (repo: string, key: string, work: () => Promise<T>, keep: (v: T) => boolean): Promise<T> => {
     const head = headOf(repo);
     if (!head) return work();
     const k = `${resolve(repo)}\0${head}\0${key}`;
     const had = kept.get(k);
-    if (had !== undefined) return had;
+    if (had) return had;
     const v = work();
-    if (keep(v)) kept.set(k, v);
+    kept.set(k, v);
+    const drop = () => {
+      if (kept.get(k) === v) kept.delete(k);
+    };
+    v.then((x) => {
+      if (!keep(x)) drop();
+    }, drop);
     for (const old of kept.keys()) if (kept.size > max) kept.delete(old);
+    return v;
+  };
+};
+
+// What a repo's settings say is the same until the file is written again.
+export const perSettings = <T>() => {
+  const kept = new Map<string, { stamp: string; v: T }>();
+  return (repo: string, work: () => T): T => {
+    const d = dirsOf(repo);
+    if (!d) return work();
+    let stamp: string;
+    try {
+      const s = statSync(join(d.shared, "config"));
+      stamp = `${s.mtimeMs} ${s.size} ${s.ino}`;
+    } catch {
+      return work();
+    }
+    const had = kept.get(repo);
+    if (had?.stamp === stamp) return had.v;
+    const v = work();
+    kept.set(repo, { stamp, v });
     return v;
   };
 };

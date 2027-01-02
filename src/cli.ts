@@ -24,7 +24,7 @@ import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
 import { appUrl, askForPeople, boardLink, ensureApp, nodeLauncher, portFree, serverLog, tractAt, trimLog } from "./server/launch.ts";
-import { alwaysOn, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
+import { alwaysOn, freshen, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
 import { watchLive } from "./env/live.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
@@ -619,6 +619,7 @@ switch (cmd) {
     const stay = args.includes("--stay");
     if (stay) {
       trimLog(serverLog());
+      if (freshen()) out("Tract was being started as background work, which a busy Mac leaves for last. Run `tract on` once to change that now; otherwise it changes the next time you sign in.");
       await waitTurn(port);
     }
     const g = await gtm({ shoot: process.env.TRACT_PAGE_PICTURES === "off" ? null : shootWithPlaywright() });

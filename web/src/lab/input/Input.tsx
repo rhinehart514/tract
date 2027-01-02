@@ -186,7 +186,7 @@ export const Input = ({ space }: { space: string | null }) => {
       } else if (r.was === "waiting") {
         note("It waits for your yes: read all of it first.");
         done();
-        goTo("#/waiting");
+        goTo(hashOf(r.at));
       } else if (r.was === "changed") note("What this does has changed since it was on screen, so nothing was sent. Read it and send it again.", true);
       else note(r.was === "stale" ? `${r.says} ${r.now.says}` : r.says, true);
     } catch (e) {

@@ -2,16 +2,18 @@
 // to do, arrows to move, Enter to go. Words that are none of those are asked of the business you're in.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { Activity, Columns3, CornerDownLeft, FileText, Inbox, LayoutPanelLeft, Plus, Settings, Target, Workflow } from "lucide-react";
+import { Bot, CornerDownLeft, Inbox, LayoutPanelLeft, Plus, Settings, Target, Workflow } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addressOf } from "@protocol/client.ts";
 import { STARTS } from "@/environment/starts";
 import { stillThere, useOpener } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { hashOf } from "@/now/where";
+import { act, offered } from "../acts/open.ts";
 import { askInput } from "./ctx";
+import { useOnceAt } from "./data";
 import { matches, type Findable } from "./match.ts";
-import { standHash, useSpots } from "./places";
+import { useSpots } from "./places";
 import { Square } from "./Sidebar";
 
 interface Row extends Findable {
@@ -27,7 +29,6 @@ export interface FindProps {
   onOpen: (open: boolean) => void;
   space: string | null;
   businesses: { space: string; name: string }[];
-  onActivity: () => void;
   onSettings: () => void;
 }
 export function Find(props: FindProps) {
@@ -45,29 +46,31 @@ export function Find(props: FindProps) {
   );
 }
 
-function List({ onOpen, space, businesses, onActivity, onSettings }: FindProps) {
+function List({ onOpen, space, businesses, onSettings }: FindProps) {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const spots = useSpots();
   const here = businesses.find((b) => b.space === space);
+  // What can be asked for on the business you're in, each read before it's sent. Drawing and taking it out have
+  // places of their own.
+  const can = useOnceAt(here?.space ?? null).seen?.thing?.can;
   const rows = useMemo<Row[]>(() => {
     const nameOf = (s: string) => businesses.find((b) => b.space === s)?.name ?? "";
     const I = "size-4 shrink-0 text-muted-foreground";
     const mine = [...spots].sort((a, b) => Number(b.space === space) - Number(a.space === space));
     return [
       { id: "home", name: "Home", group: "Go to", icon: <Inbox className={I} />, keys: "G H", run: go("#/") },
-      { id: "activity", name: "Activity", group: "Go to", icon: <Activity className={I} />, keys: "G A", run: onActivity },
-      ...(businesses.length > 1 ? [{ id: "side", name: "Side by side", group: "Go to", also: "every business compare money", icon: <Columns3 className={I} />, keys: "G S", run: go(standHash(null)) }] : []),
+      { id: "agents", name: "Agents", group: "Go to", also: "activity running stop pause waiting to hear replied paid what runs without you authority", icon: <Bot className={I} />, keys: "G A", run: go("#/agents") },
       ...businesses.map((b) => ({ id: b.space, name: b.name, group: "Go to", icon: <Square space={b.space} name={b.name} />, run: go(hashOf(b.space)) })),
       { id: "new", name: "Start a business", group: "Do", icon: <Plus className={I} />, run: () => askInput("New business: ") },
       ...(here ? [{ id: "draw", name: `Draw another for ${here.name}`, group: "Do", also: "flow new", icon: <Plus className={I} />, run: go(hashOf(addressOf(here.space, "flow", "new"))) }] : []),
-      ...(here ? [{ id: "record", name: `Everything on record about ${here.name}`, group: "Go to", icon: <FileText className={I} />, run: go(standHash(here.space)) }] : []),
+      ...(here ? offered(can).filter((c) => c.act !== "draw" && c.act !== "remove-business").map((c) => ({ id: `do-${c.act}`, name: c.label, in: here.name, group: "Do", also: c.then, icon: <Plus className={I} />, run: () => act(here.space, c) })) : []),
       { id: "settings", name: "Settings", group: "Do", also: "budget tools keys", icon: <Settings className={I} />, run: onSettings },
       ...mine.map((s) => ({ id: s.at, name: s.name, in: nameOf(s.space), group: { goal: "Objectives", flow: "Flows", workspace: "Pages" }[s.is], icon: s.is === "goal" ? <Target className={I} /> : s.is === "flow" ? <Workflow className={I} /> : <LayoutPanelLeft className={I} />, run: go(hashOf(s.at)) })),
-      ...STARTS.filter((s) => s.id !== "stand").map((s) => ({ id: `start-${s.id}`, name: s.name, also: s.says, group: "Look at", icon: <LayoutPanelLeft className={I} />, run: go(`${space ? hashOf(space) : "#/"}?at=env%2F${s.id}`) })),
+      ...STARTS.map((s) => ({ id: `start-${s.id}`, name: s.name, also: s.says, group: "Look at", icon: <LayoutPanelLeft className={I} />, run: go(`${space ? hashOf(space) : "#/"}?at=env%2F${s.id}`) })),
     ];
-  }, [spots, businesses, here, space, onActivity, onSettings]);
+  }, [spots, businesses, here, space, can, onSettings]);
   const words = text.trim();
   const found = matches(rows, words);
   const ask: Row | null = words.length > 2 ? { id: "ask", name: `Ask for “${words}”`, group: here ? here.name : "Every business", icon: <CornerDownLeft className="size-4 shrink-0 text-muted-foreground" />, run: () => (here ? go(hashOf(addressOf(here.space, "view", words)))() : askInput(words)) } : null;
