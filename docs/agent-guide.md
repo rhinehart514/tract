@@ -206,6 +206,9 @@ screenshot. The `design-verdicts` skill does this.
 - **Ask first** before renaming or removing anything people or agents depend on: MCP tool names, API fields,
   `.tract` shapes, URLs, env vars (`TRACT_*`).
 - **e2e selectors follow accessible names.** If you move a control, keep its `aria-label` or update the spec.
+- **The Mac app is the same page under a window with no title bar** (`app/Tract.swift`, adr 0065). Anything new at the
+  top left of the frame needs `data-bar="lights"` (or `"sheet"`), or the window's buttons cover it. `e2e/macapp.spec.ts`
+  checks it. Never test on port 4317 or against the installed app.
 
 ## Where to put new knowledge
 

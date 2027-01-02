@@ -125,3 +125,10 @@
 .canvas-fill { height: 100%; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 16px 16px; }
 /* What's read and not panned has no grid behind its text. */
 .canvas-quiet .canvas-fill { background-image: none; }
+
+/* In the Mac app (app/Tract.swift) the page reaches the top of the window: a bar moves it, and the one
+   under its three buttons leaves them room. They keep their size when the page is made smaller. Nothing
+   here applies in a browser. */
+html[data-mac] [data-bar] { -webkit-user-select: none; user-select: none; cursor: default; }
+html[data-mac="window"] [data-bar="lights"] { padding-left: calc(5.25rem / var(--mac-zoom, 1)); }
+@media (width < 42rem) { html[data-mac="window"] [data-bar="sheet"] { padding-left: calc(5.75rem / var(--mac-zoom, 1)); } }

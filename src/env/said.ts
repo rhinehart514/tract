@@ -172,6 +172,13 @@ export const createSaid = (db: Sql) => {
       const r = await db.one("insert into env_keys (name, speaks, token_hash, public_key, spaces) values (?, ?, ?, ?, ?) returning id", k.name.trim().slice(0, 60), k.is, hashOf(token), k.is === "person" ? (k.publicKey ?? "") : "", k.spaces ? JSON.stringify(k.spaces) : "");
       return { token, id: num(r?.id) };
     },
+    // The same person's key with a new private half: one that was only ever in a page's memory went with
+    // the page (the Mac app's). What they said under it stays theirs. Null when there's no such key.
+    async turnKey(was: string, publicKey: string): Promise<{ token: string } | null> {
+      const token = `tract_${randomBytes(24).toString("base64url")}`;
+      const r = await db.one("update env_keys set token_hash = ?, public_key = ? where token_hash = ? and speaks = 'person' and ended_at is null returning id", hashOf(token), publicKey, hashOf(was));
+      return r ? { token } : null;
+    },
     async endKey(id: number): Promise<void> {
       await db.run("update env_keys set ended_at = tract_now() where id = ? and ended_at is null", id);
     },

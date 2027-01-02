@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createClient, newId, partsOfAddress, Refused, type Client } from "@protocol/client.ts";
 import { canonical, digestOf, makeKey, signWant } from "@protocol/sign.ts";
 import { keep, type Kept } from "./kept";
+import { inMacApp } from "./macport";
 import type { Address, Can, Group, Look, Plan, Receipt, Seen, Statement, Thing, Want } from "@protocol/types.ts";
 
 export const DOOR = "/tract/v0";
@@ -14,6 +15,9 @@ export const DOOR = "/tract/v0";
 // ---- who this browser is
 
 // The private half can't be read out of the browser, by this page or any other: it can only sign.
+// The Mac app keeps it in memory alone. A web view keeps such a key under one in the Keychain, and an app
+// that was made again is one the Keychain doesn't know: it holds the page still until someone types their
+// password. So each opening makes a new private half for the same key, and only its token is kept.
 interface Me {
   token: string;
   private: CryptoKey;
@@ -43,19 +47,22 @@ const kept = async <T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDB
     return undefined;
   }
 };
+const TOKEN = "tract:mac:token";
 const enrol = async (had?: Me): Promise<Me> => {
+  const was = inMacApp ? localStorage.getItem(TOKEN) : null;
   const k: Pick<Me, "private" | "public"> = had ?? (await makeKey().then((m) => ({ private: m.key.privateKey, public: m.public })));
   const launch = document.querySelector<HTMLMetaElement>('meta[name="tract-key"]')?.content ?? "";
-  const r = await fetch("/api/key", { method: "POST", headers: { "content-type": "application/json", "x-tract-key": launch }, body: JSON.stringify({ public: k.public, name: "You" }) });
+  const r = await fetch("/api/key", { method: "POST", headers: { "content-type": "application/json", "x-tract-key": launch }, body: JSON.stringify({ public: k.public, name: "You", ...(was ? { was } : {}) }) });
   if (!r.ok) throw new Refused(r.status === 403 ? "Tract has started again since this page was opened. Reload the page." : `Tract wouldn't let this page in (${r.status}).`, r.status);
   const me: Me = { token: ((await r.json()) as { token: string }).token, private: k.private, public: k.public };
-  await kept("readwrite", (s) => s.put(me, "me"));
+  if (inMacApp) localStorage.setItem(TOKEN, me.token);
+  else await kept("readwrite", (s) => s.put(me, "me"));
   return me;
 };
 
 let me: Promise<Me> | null = null;
 const whoami = (): Promise<Me> => {
-  me ??= kept("readonly", (s) => s.get("me") as IDBRequest<Me | undefined>).then((had) => had ?? enrol());
+  me ??= inMacApp ? enrol() : kept("readonly", (s) => s.get("me") as IDBRequest<Me | undefined>).then((had) => had ?? enrol());
   // One that failed is tried again by whoever asks next.
   me.catch(() => (me = null));
   return me;
@@ -177,6 +184,8 @@ export const begin = (kept: ReadonlyMap<string, Kept>): void => {
 // Resolves once what the screen opens on has been answered (early, below).
 let gate: Promise<void> = Promise.resolve();
 const AGAIN = 4000;
+// The Mac app with its window closed still counts, in less of a hurry.
+const AWAY = 15_000;
 // Who is waiting to look again. The server says when anything it holds moves (hooks/useLiveEvents.ts),
 // and everyone looks then; what moves without it saying (git, a file) is found by looking anyway. No
 // request is ever held open for it: a browser gives one address six connections however many tabs are
@@ -217,7 +226,7 @@ export const watch = async (q: Look, see: (s: Seen) => void, signal: AbortSignal
       else down(null);
       version = s.version;
       slow = 500;
-      await until(AGAIN, signal);
+      await until(inMacApp && document.hidden ? AWAY : AGAIN, signal);
     } catch (e) {
       if (signal.aborted) return;
       down(e as Error);
@@ -254,14 +263,15 @@ const unfollow = (c: Cell) => {
   c.stop = null;
   window.clearTimeout(c.late);
 };
-// A tab nobody can see stops asking.
+// A tab nobody can see stops asking. The Mac app goes on for what its Dock count and notifications say.
 const HIDDEN = 30_000;
+const rests = (q: Look): boolean => !(inMacApp && !q.at && (q.kind === "waiting" || q.kind === "work"));
 const following = new Map<Cell, Look>();
 if (typeof document !== "undefined") {
   let timer: number | undefined;
   document.addEventListener("visibilitychange", () => {
     window.clearTimeout(timer);
-    if (document.hidden) timer = window.setTimeout(() => following.forEach((_, c) => unfollow(c)), HIDDEN);
+    if (document.hidden) timer = window.setTimeout(() => following.forEach((q, c) => rests(q) && unfollow(c)), HIDDEN);
     else following.forEach((q, c) => follow(q, c));
   });
 }

@@ -44,7 +44,7 @@ export function Sidebar({ businesses, place, needs, live, ready, onFind, onSetti
   const act = (what: () => void) => () => (onGone?.(), what());
   return (
     <nav aria-label="Places" className="flex h-full min-h-0 flex-col gap-4 p-2">
-      <div className="flex h-8 shrink-0 items-center gap-0.5 pl-2 pointer-coarse:h-11">
+      <div data-bar="lights" className="flex h-8 shrink-0 items-center gap-0.5 pl-2 pointer-coarse:h-11">
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">Cofork</span>
         <Tooltip label="Find anything" keys="⌘K"><button type="button" aria-label="Find anything" onClick={act(onFind)} className="grid size-7 place-items-center rounded-item text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11"><Search aria-hidden="true" className="size-4" /></button></Tooltip>
         <Tooltip label="Start a business"><button type="button" aria-label="Start a business" onClick={act(() => askInput("New business: "))} className="grid size-7 place-items-center rounded-item text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-selection pointer-coarse:size-11"><Plus aria-hidden="true" className="size-4" /></button></Tooltip>
