@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import type { Seen, Thing } from "@protocol/types.ts";
 import { watch } from "@/lib/protocol";
 
-const FINISHED: Record<string, string> = { done: "An agent finished", failed: "An ask didn't finish" };
+export const FINISHED: Record<string, string> = { done: "An agent finished", failed: "An ask didn't finish" };
 
 export function useNotify(): void {
   useEffect(() => {

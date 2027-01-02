@@ -11,9 +11,10 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useKeys } from "@/hooks/useKeys";
 import { useMedia } from "@/hooks/useMedia";
 import { modalOpen } from "@/lib/focus";
+import { useDock } from "@/lib/mac";
 import { placeQuery, useStale, useLook } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
-import { hashOf, onCanvas, type Level, type Place } from "@/now/where";
+import { hashOf, onCanvas, spaceOf, type Level, type Place } from "@/now/where";
 import { useActivity } from "../activity/useActivity";
 import { Input, Noted } from "../input/Input";
 import { ActSheet } from "../acts/ActSheet";
@@ -132,7 +133,10 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
   const business = businesses.find((b) => b.space === place.space)?.name ?? place.space;
   // Counted as Home counts them: one for each yes.
   // With no move to make, what still waits on a yes is counted: it's never called quiet.
-  const needs = deckOf(activity.moves.map(moveOf)).length || activity.waiting.filter((w) => w.waits).length;
+  const asks = deckOf(activity.moves.map(moveOf));
+  const waits = asks.length ? asks.map((a) => a.space) : activity.waiting.filter((w) => w.waits).map((w) => spaceOf(w.at));
+  const needs = waits.length;
+  useDock({ businesses, waits, waiting: activity.waiting, work: activity.all, ready: activity.ready });
   const live = activity.running.filter((w) => w.state?.id === "running").length;
   const crumbs: { label: string; href: string }[] = [{ label: "Home", href: "#/" }];
   // An environment over every business is kept in one, and isn't "in" it.
@@ -156,7 +160,7 @@ export function Shell({ place, onSettings, children }: { place: Place; onSetting
       {wide && !shut && <aside className="w-58 shrink-0">{side}</aside>}
       <div className={cn("flex min-w-0 flex-1 flex-col md:py-2 md:pr-2", shut && "md:pl-2")}>
         <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas md:rounded-panel md:shadow-card", !canvas && "canvas-quiet")}>
-          <header className="relative z-bar flex h-11 shrink-0 items-center gap-1 border-b border-border bg-canvas px-2 md:px-3 pointer-coarse:h-14">
+          <header data-bar={!wide || shut ? "lights" : ""} className="relative z-bar flex h-11 shrink-0 items-center gap-1 border-b border-border bg-canvas px-2 md:px-3 pointer-coarse:h-14">
             {wide ? (
               <Tooltip label={shut ? "Show the places" : "Hide the places"} keys="["><button type="button" aria-label={shut ? "Show the places" : "Hide the places"} aria-expanded={!shut} onClick={fold} className={ICON}><PanelLeft aria-hidden="true" className="size-4" /></button></Tooltip>
             ) : (

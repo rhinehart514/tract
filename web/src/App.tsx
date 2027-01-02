@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/patterns/Skeleton";
 import { Sheet } from "@/components/ui/sheet";
 import { Toaster } from "@/components/ui/toast";
 import { api, detailOf } from "@/lib/api";
+import { startsOne, useMacFrame } from "@/lib/mac";
 import { keys } from "@/lib/queries";
 import { oldLink, SHEET_TITLE, sheetOf, withSheet, type SheetId } from "@/lib/route";
 import { addressIn, hashOf, oldExperiments, placeIn, spaceOf } from "@/now/where";
@@ -22,7 +23,7 @@ import { Environment } from "@/environment/Environment";
 import { envOf, redirected } from "@/environment/route";
 import { Shell } from "@/lab/shell/Shell";
 import { ThingScreen } from "@/lab/thing/Thing";
-import { note } from "@/lab/shell/ctx";
+import { askInput, note } from "@/lab/shell/ctx";
 import { Recovery } from "@/views/Recovery";
 
 const Flow = lazy(() => import("@/flow/Flow").then((m) => ({ default: m.Flow })));
@@ -44,6 +45,7 @@ export function App() {
   // What Claude and the person change shows as it happens: no polling.
   useLiveEvents();
   useNotify();
+  useMacFrame();
   const stateQuery = useQuery({ queryKey: keys.state, queryFn: api.state });
   const state = stateQuery.data ?? null;
   const error = stateQuery.error?.message ?? null;
@@ -67,7 +69,9 @@ export function App() {
   useEffect(() => {
     if (old === null || !state) return;
     replace(state.products.some((p) => p.id === old) ? hashOf(old) : "#/");
-  }, [old, state]);
+    // The Mac app's own menu: the line on Home is where one is started now.
+    if (startsOne(hash)) askInput("New business: ");
+  }, [old, state, hash]);
 
   const { refetch } = stateQuery;
   const refresh = useCallback(() => void refetch(), [refetch]);
@@ -172,7 +176,7 @@ function Lost({ name, children }: { name: string; children: ReactNode }) {
   }, [name]);
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
+      <header data-bar="lights" className="flex h-12 shrink-0 items-center border-b border-border px-4">
         <a href="#/" className="rounded-item text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3">
           Portfolio
         </a>

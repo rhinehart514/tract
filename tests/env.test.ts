@@ -290,6 +290,30 @@ describe("over HTTP", () => {
     expect((await client.answer({ space: P, at: w.at, digest: w.digest }, true)).was).toBe("done");
     expect(ran).toContain("Over the wire");
   });
+  it("turns a page's key to a new private half: the old one is shut out, and what was said stays its own", async () => {
+    const app = createApp(gtm, runner);
+    const ask = async (was?: string) => {
+      const k = await makeKey();
+      const r = await app.request("http://127.0.0.1/api/key", { method: "POST", headers: { host: "127.0.0.1", "content-type": "application/json" }, body: JSON.stringify({ public: k.public, ...(was ? { was } : {}) }) });
+      return { token: ((await r.json()) as { token: string }).token, key: k.key.privateKey };
+    };
+    const count = async () => (await gtm.statements.keys()).length;
+    const first = await ask();
+    const had = await count();
+    const second = await ask(first.token);
+    expect(await count()).toBe(had);
+    await expect(at(first.token, first.key).look()).rejects.toMatchObject({ status: 401 });
+    const c = at(second.token, second.key);
+    const [w] = await c.say({ id: "turn1", space: P, is: "want", act: "work", input: { ask: "After the turn" } });
+    if (w?.was !== "waiting") throw new Error("not waiting");
+    expect((await c.answer({ space: P, at: w.at, digest: w.digest }, true)).was).toBe("done");
+    // An agent's token, or one nobody has, turns nothing: it's a new key like any other.
+    const agent = await gtm.statements.addKey({ name: "x", is: "agent" });
+    await ask(agent.token);
+    await ask("tract_nobody");
+    expect(await count()).toBe(had + 3);
+    await expect(at(agent.token).look()).resolves.toBeTruthy();
+  });
   it("answers bad asks with what to do instead", async () => {
     await expect(client.look({ at: `${P}/nonsense/1` })).rejects.toThrow(/There's waiting, goal/);
     const ended = await gtm.statements.addKey({ name: "x", is: "agent" });

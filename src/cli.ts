@@ -2,7 +2,7 @@
 // `tract start` says what it found and the one next step (src/start-output.ts).
 
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { branchLine } from "./core/branches.ts";
 import { join, resolve } from "node:path";
@@ -22,8 +22,9 @@ import { pathsView, tracesView } from "./mcp/traces.ts";
 import { desirePaths, type PathRun, type PathsRead } from "./core/paths.ts";
 import { compressPath, duration } from "./core/traces.ts";
 import { startServer } from "./server/http.ts";
-import { appUrl, askForPeople, boardLink, ensureApp, nodeLauncher, portFree, serverLog, tractAt, trimLog } from "./server/launch.ts";
+import { appUrl, askForPeople, boardLink, ensureApp, portFree, serverLog, tractAt, trimLog } from "./server/launch.ts";
 import { alwaysOn, freshen, keepAwake, turnOff, turnOn, waitTurn } from "./always.ts";
+import { writeMacApp } from "./macapp.ts";
 import { watchLive } from "./env/live.ts";
 import { digestAtStart, digestInstalled, digestLog, digestSummary, installDigest, jobsLine, lastDigest, logDigest, notify, PATHS_DAY, readSeen, uninstallDigest, weeklyPaths, writeSeen } from "./digest.ts";
 import { morningCheck, seenOf, type BranchTally } from "./core/morning.ts";
@@ -173,31 +174,6 @@ const lstat = (path: string): Stats | null => {
   } catch {
     return null; // nothing at that path
   }
-};
-
-// The double-clickable app: a tiny bundle that starts Tract and opens its window.
-const writeApp = (): void => {
-  const macos = join(APP, "Contents", "MacOS");
-  mkdirSync(macos, { recursive: true });
-  writeFileSync(
-    join(APP, "Contents", "Info.plist"),
-    `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>Tract</string>
-<key>CFBundleDisplayName</key><string>Tract</string>
-<key>CFBundleIdentifier</key><string>dev.tract.app</string>
-<key>CFBundleExecutable</key><string>tract</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
-</dict></plist>
-`,
-  );
-  // A login shell, so Tract finds claude and your tools the way your terminal does, and node is
-  // found when the app opens (not the path setup saw), so a Node upgrade doesn't break it.
-  const launcher = join(macos, "tract");
-  writeFileSync(launcher, nodeLauncher(BIN, ["window"], NODE));
-  chmodSync(launcher, 0o755);
 };
 
 // The local agent with the portfolio's daily budget, as the app's server runs it (null without one).
@@ -359,8 +335,8 @@ switch (cmd) {
 
     // 3. Tract in Applications: double-click it, or find it with Spotlight.
     if (process.platform === "darwin") {
-      writeApp();
-      out(`✓ Tract is in your Applications (${APP})`);
+      const made = writeMacApp({ app: APP, bin: BIN, node: NODE, version: (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version });
+      out(`✓ Tract is in your Applications (${APP})${made.kind === "window" ? "" : `. It opens in a browser window, since its own couldn't be made (${made.why}). With Xcode's command line tools (xcode-select --install), run tract setup again.`}`);
     }
 
     // 4. Claude Code, with the tract MCP in every repo. The gtm entry from before the rename goes.
@@ -697,9 +673,9 @@ switch (cmd) {
     break;
   }
   case "window": {
-    // What the Tract app runs: make sure the board is up, then open it.
+    // What the Tract app runs: make sure the board is up, then open it. The Mac app has its own window, and asks only for the first half.
     await ensureApp();
-    openWindow(appUrl());
+    if (!args.includes("--no-open")) openWindow(appUrl());
     break;
   }
   case "status": {

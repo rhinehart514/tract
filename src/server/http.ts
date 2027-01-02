@@ -751,8 +751,10 @@ export const createApp = (gtm: Gtm, runner: AgentRunner | null = null, store: Wo
 
     // This page as a client of the protocol: its person signs with a key only this browser holds, and
     // this launch's key vouches for it, as it does for every click here.
-    .post("/api/key", valid("json", z.object({ public: z.string().min(40).max(400), name: z.string().trim().min(1).max(60).default("You") })), async (c) => {
+    .post("/api/key", valid("json", z.object({ public: z.string().min(40).max(400), name: z.string().trim().min(1).max(60).default("You"), was: z.string().max(200).optional() })), async (c) => {
       const b = c.req.valid("json");
+      const turned = b.was ? await gtm.statements.turnKey(b.was, b.public) : null;
+      if (turned) return c.json(turned);
       return c.json({ token: (await gtm.statements.addKey({ name: b.name, is: "person", publicKey: b.public })).token });
     })
 
