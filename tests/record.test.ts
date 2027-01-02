@@ -32,6 +32,13 @@ describe("which pages a file makes", () => {
     // Shared by many pages, or no page at all.
     for (const f of ["apps/web/app/layout.tsx", "packages/ui/button.tsx", "includes/header.php", "README.md", "tests/a.php", "app/api/x/route.ts", ".github/x.md"]) expect(routeOf(f), f).toBeNull();
   });
+  it("doesn't take notes about the code for pages", () => {
+    for (const f of ["SECURITY.md", "CONTRIBUTING.md", "Contributing.md", "CODE_OF_CONDUCT.md", "apps/web/SETUP.md", "self-hosting.md", "packages/ui/installation.md", "deployment-guide.md", ".github/SECURITY.md", "guides/HOW_TO_RELEASE.md"]) expect(routeOf(f), f).toBeNull();
+    // A site's own words still are.
+    expect(routeOf("about.md")).toBe("/about.md");
+    expect(routeOf("blog/security.md")).toBe("/blog/security.md");
+    expect(routeOf("public/setup.html")).toBe("/setup.html");
+  });
   it("knows code many pages may share", () => {
     expect(["includes/notes_data.php", "packages/ui/button.tsx", "app/layout.tsx"].every(isShared)).toBe(true);
     expect(["a.php", "tests/a.test.ts", "README.md", "scripts/x.ts"].some(isShared)).toBe(false);

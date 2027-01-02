@@ -5,6 +5,11 @@
 const SERVED = /\.(php|html?|md|mdx|txt|xml)$/;
 const HIDDEN = /(^|\/)(tests?|docs?|vendor|node_modules|includes?|lib|scripts?|cron|founder|gtm|classes|\.[^/]+)\//i;
 
+// Notes for whoever works on the code, which nobody visits: SECURITY.md, Contributing.md, a setup guide.
+const NOTES = /^(security|contribut(ing|ors)|code[_-]of[_-]conduct|governance|maintainers|support|history|releas(e|es|ing)|roadmap|todo|notice|install(ation|ing)?|set-?up|getting[_-]started|self[_-]?host(ing|ed)?|deploy(ment|ing)?|develop(ment|ing)?|docker|architecture|migrat(ion|ing)|upgrad(e|ing)|testing|troubleshooting)([_.-][\w-]+)*\.(mdx?|txt)$/i;
+// At the top of a project, or of an app or package in it, rather than among a site's own pages.
+const TOP = /^((apps|packages|services)\/[^/]+\/)?[^/]+$/;
+
 const clean = (p: string): string => {
   const path = `/${p}`.replace(/\/{2,}/g, "/");
   return path.length > 1 ? path.replace(/\/$/, "") : path;
@@ -31,8 +36,15 @@ const nextPages = (file: string): string | null => {
   return clean(m[1].split("/").map((p) => (/^\[.*\]$/.test(p) ? "*" : p)).join("/").replace(/(^|\/)index$/, ""));
 };
 
+const isNotes = (file: string): boolean => {
+  const name = file.split("/").pop() ?? "";
+  if (/^(README|AGENTS|CLAUDE|LICENSE|CHANGELOG)/i.test(name)) return true;
+  if (/^[A-Z][A-Z0-9]*([_.-][A-Z0-9]+)*\.(mdx?|txt)$/.test(name)) return true;
+  return TOP.test(file) && NOTES.test(name);
+};
+
 const served = (file: string): string | null => {
-  if (!SERVED.test(file) || HIDDEN.test(file) || /(^|\/)(README|AGENTS|CLAUDE|LICENSE|CHANGELOG)/i.test(file)) return null;
+  if (!SERVED.test(file) || HIDDEN.test(file) || isNotes(file)) return null;
   const path = file.replace(/^(public|static|site|www|dist)\//, "");
   return clean(path.replace(/(^|\/)index\.(php|html?)$/, "$1"));
 };
